@@ -1,0 +1,19 @@
+{
+  "name": "local-chat-adapter-ai",
+  "version": "0.1.0",
+  "private": false,
+  "description": "Локальный OpenAI-compatible чат-адаптер для рабочих задач.",
+  "type": "module",
+  "scripts": {
+    "test": "node tests/smoke.test.mjs",
+    "serve": "npx --yes serve ."
+  },
+  "keywords": [
+    "local",
+    "chat",
+    "openai-compatible",
+    "llm",
+    "json-schema"
+  ],
+  "license": "MIT"
+}
