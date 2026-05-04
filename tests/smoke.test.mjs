@@ -27,3 +27,7 @@ for (const snippet of requiredSnippets) {
 
 assert.match(html, /Local Chat Adapter AI/);
 assert.match(html, /response_format/);
+
+const scriptMatch = html.match(/<script>\s*'use strict';([\s\S]*?)<\/script>/);
+assert.ok(scriptMatch, 'Не найден встроенный сценарий приложения.');
+new Function(`'use strict';${scriptMatch[1]}`);

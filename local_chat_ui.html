@@ -49,7 +49,7 @@
   --r-xl:1.25rem;
   --r-pill:999px;
   --sidebar:328px;
-  --chat-max:880px;
+  --chat-max:980px;
   --t:160ms cubic-bezier(.16,1,.3,1);
   --text-xs:.75rem;
   --text-sm:.875rem;
@@ -191,7 +191,11 @@ svg{display:block;flex:0 0 auto}
 .toggle-row{display:flex;align-items:center;justify-content:space-between;gap:.7rem;padding:.28rem 0}.toggle-copy{display:grid;gap:.05rem}.toggle-title{font-size:.86rem;font-weight:700}.toggle-desc{font-size:.72rem;color:var(--muted);line-height:1.35}.toggle{position:relative;width:44px;height:24px;flex:0 0 auto}.toggle input{position:absolute;opacity:0}.toggle span{position:absolute;inset:0;border-radius:var(--r-pill);background:var(--border);transition:background var(--t)}.toggle span::after{content:'';position:absolute;width:18px;height:18px;left:3px;top:3px;border-radius:50%;background:#fff;box-shadow:var(--shadow-sm);transition:transform var(--t)}.toggle input:checked+span{background:var(--primary)}.toggle input:checked+span::after{transform:translateX(20px)}.toggle input:focus-visible+span{outline:2px solid var(--primary);outline-offset:2px}
 .status-pill{min-height:34px;padding:.43rem .6rem;border-radius:var(--r-sm);background:var(--surface-3);display:flex;align-items:center;gap:.45rem;font-size:.78rem;color:var(--muted);border:1px solid transparent;min-width:0}.dot{width:8px;height:8px;border-radius:50%;background:var(--faint);flex:0 0 auto}.dot.checking,.dot.sending,.dot.streaming,.dot.aborting{background:var(--warning);animation:pulse 1s ease-in-out infinite}.dot.connected,.dot.ready,.dot.complete{background:var(--success)}.dot.failed,.dot.error{background:var(--danger)}.dot.fallback{background:var(--info)}@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
 .status-text{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.sidebar-foot{padding:.72rem;border-top:1px solid var(--divider);display:grid;grid-template-columns:1fr 1fr;gap:.45rem}
+.sidebar-foot{padding:.72rem;border-top:1px solid var(--divider);display:grid;grid-template-columns:1fr 1fr 1fr;gap:.45rem}
+.mini-toolbar{display:grid;gap:.45rem}
+.tool-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.42rem;align-items:center}
+.inline-actions{display:flex;align-items:center;gap:.35rem;flex-wrap:wrap}
+.thin-divider{height:1px;background:var(--divider);margin:.08rem 0}
 
 
 /* =====================================================================
@@ -235,7 +239,7 @@ svg{display:block;flex:0 0 auto}
    ===================================================================== */
 .topbar{min-height:58px;padding:.7rem 1.1rem;border-bottom:1px solid var(--divider);background:color-mix(in srgb,var(--surface) 92%,transparent);backdrop-filter:blur(10px);display:flex;align-items:center;gap:.75rem;z-index:20}
 .hamburger{display:none}@media(max-width:860px){.hamburger{display:grid}}
-.top-main{min-width:0;flex:1;display:grid;gap:.08rem}.title-line{display:flex;align-items:center;gap:.45rem;min-width:0}.chat-title{font-weight:750;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:-.01em}.subline{font-size:.74rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.top-actions{display:flex;align-items:center;gap:.35rem}.top-status{max-width:240px}@media(max-width:620px){.top-status{display:none}.subline{max-width:210px}.topbar{padding:.62rem .75rem}}
+.top-main{min-width:0;flex:1;display:grid;gap:.08rem}.title-line{display:flex;align-items:center;gap:.45rem;min-width:0}.chat-title{font-weight:750;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:-.01em}.subline{font-size:.74rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.top-actions{display:flex;align-items:center;gap:.35rem}.top-status{max-width:240px}.payload-pill{display:inline-flex;align-items:center;justify-content:center;min-width:92px;border:1px solid var(--border);border-radius:var(--r-pill);background:var(--surface-2);padding:.16rem .5rem;font-size:.72rem;font-weight:750;color:var(--muted)}.payload-pill.warn{color:var(--warning);border-color:color-mix(in srgb,var(--warning) 36%,var(--border));background:var(--warning-bg)}.payload-pill.danger{color:var(--danger);border-color:color-mix(in srgb,var(--danger) 36%,var(--border));background:var(--danger-bg)}@media(max-width:620px){.top-status{display:none}.subline{max-width:210px}.topbar{padding:.62rem .75rem}}
 
 /* =====================================================================
    CHAT AREA
@@ -260,7 +264,8 @@ svg{display:block;flex:0 0 auto}
    TOASTS / DIALOG
    ===================================================================== */
 .toast-box{position:fixed;left:50%;bottom:1.1rem;transform:translateX(-50%);display:grid;gap:.45rem;z-index:999;pointer-events:none;max-width:min(92vw,560px)}.toast{pointer-events:auto;display:flex;align-items:flex-start;gap:.6rem;background:var(--surface-2);border:1px solid var(--border);border-radius:var(--r-lg);padding:.72rem .9rem;box-shadow:var(--shadow-lg);font-size:.86rem;animation:toastIn 160ms ease-out}.toast.success{border-color:color-mix(in srgb,var(--success) 30%,var(--border))}.toast.error{border-color:color-mix(in srgb,var(--danger) 30%,var(--border))}.toast.warn{border-color:color-mix(in srgb,var(--warning) 35%,var(--border))}.toast.info{border-color:color-mix(in srgb,var(--info) 30%,var(--border))}@keyframes toastIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}.toast-dot{width:8px;height:8px;border-radius:50%;margin-top:.42rem;background:var(--info);flex:0 0 auto}.toast.success .toast-dot{background:var(--success)}.toast.error .toast-dot{background:var(--danger)}.toast.warn .toast-dot{background:var(--warning)}
-.dialog-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.42);display:none;align-items:center;justify-content:center;z-index:1000;padding:1rem}.dialog-backdrop.visible{display:flex}.dialog{width:min(460px,100%);background:var(--surface-2);border:1px solid var(--border);border-radius:var(--r-xl);box-shadow:var(--shadow-lg);padding:1rem}.dialog h2{font-size:1.05rem;margin-bottom:.45rem}.dialog p{font-size:.88rem;color:var(--muted);margin-bottom:.8rem}.dialog-actions{display:flex;justify-content:flex-end;gap:.45rem;margin-top:.8rem}
+.schema-editor{min-height:150px;font-family:var(--mono);font-size:.78rem;line-height:1.45}
+.dialog-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.42);display:none;align-items:center;justify-content:center;z-index:1000;padding:1rem}.dialog-backdrop.visible{display:flex}.dialog{width:min(460px,100%);background:var(--surface-2);border:1px solid var(--border);border-radius:var(--r-xl);box-shadow:var(--shadow-lg);padding:1rem}.dialog.large{width:min(920px,100%)}.dialog h2{font-size:1.05rem;margin-bottom:.45rem}.dialog p{font-size:.88rem;color:var(--muted);margin-bottom:.8rem}.dialog-actions{display:flex;justify-content:flex-end;gap:.45rem;margin-top:.8rem}.inspector-textarea{width:100%;min-height:360px;max-height:62vh;resize:vertical;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--bg);color:var(--text);padding:.75rem;font-family:var(--mono);font-size:.78rem;line-height:1.45;white-space:pre}.export-actions{display:flex;gap:.45rem;flex-wrap:wrap}
 </style>
 </head>
 <body>
@@ -271,7 +276,7 @@ svg{display:block;flex:0 0 auto}
         <span class="brand-mark" aria-hidden="true">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 10h.01M12 10h.01M16 10h.01"/></svg>
         </span>
-        <span class="brand-text"><span class="brand-title">Local Chat UI</span><span class="brand-sub">OpenAI-compatible</span></span>
+        <span class="brand-text"><span class="brand-title">Local Chat Adapter AI</span><span class="brand-sub">OpenAI-compatible</span></span>
       </div>
       <button class="icon-btn" id="closeSidebarBtn" aria-label="Закрыть боковую панель">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M18 6 6 18M6 6l12 12"/></svg>
@@ -288,6 +293,15 @@ svg{display:block;flex:0 0 auto}
         <label class="sr-only" for="chatSearch">Поиск по чатам</label>
         <input id="chatSearch" class="search-input" type="search" placeholder="Поиск по чатам" autocomplete="off" />
       </div>
+      <div class="mini-toolbar" aria-label="Проекты">
+        <div class="tool-row">
+          <label class="sr-only" for="projectFilter">Фильтр проекта</label>
+          <select class="select" id="projectFilter"></select>
+          <button class="icon-btn" id="newProjectBtn" type="button" aria-label="Создать проект" title="Создать проект">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+        </div>
+      </div>
     </div>
 
     <div class="sidebar-scroll">
@@ -300,7 +314,8 @@ svg{display:block;flex:0 0 auto}
     </div>
 
     <div class="sidebar-foot">
-      <button class="btn btn-ghost btn-sm" id="exportCurrentBtn" type="button">Экспорт</button>
+      <button class="btn btn-ghost btn-sm" id="exportMdBtn" type="button">MD</button>
+      <button class="btn btn-ghost btn-sm" id="exportJsonBtn" type="button">JSON</button>
       <button class="btn btn-danger btn-sm" id="clearChatBtn" type="button">Очистить</button>
     </div>
   </aside>
@@ -327,6 +342,14 @@ svg{display:block;flex:0 0 auto}
               <input class="input" id="baseUrl" type="url" placeholder="https://api.example.com/v1" autocomplete="off" spellcheck="false" />
             </div>
             <div class="field">
+              <label for="profileSelect">Профиль подключения</label>
+              <select class="select" id="profileSelect"></select>
+            </div>
+            <div class="field">
+              <label for="profileName">Название профиля</label>
+              <input class="input" id="profileName" type="text" placeholder="MWS / OpenRouter / Local" autocomplete="off" spellcheck="false" />
+            </div>
+            <div class="field">
               <label for="apiKey">API key</label>
               <div class="pw-wrap">
                 <input class="input" id="apiKey" type="password" placeholder="Bearer token" autocomplete="off" spellcheck="false" />
@@ -334,6 +357,14 @@ svg{display:block;flex:0 0 auto}
                   <svg id="eyeIcon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>
                 </button>
               </div>
+            </div>
+            <div class="toggle-row">
+              <div class="toggle-copy"><span class="toggle-title">Сохранять ключ в профиле</span><span class="toggle-desc">Ключ останется только в IndexedDB этого браузера. По умолчанию выключено.</span></div>
+              <label class="toggle" aria-label="Сохранять API key в профиле"><input id="profileSaveKeyToggle" type="checkbox" /><span></span></label>
+            </div>
+            <div class="grid-2">
+              <button class="btn btn-secondary btn-sm" id="saveProfileBtn" type="button">Сохранить профиль</button>
+              <button class="btn btn-danger btn-sm" id="deleteProfileBtn" type="button">Удалить профиль</button>
             </div>
             <div class="status-pill" id="connPill" role="status" aria-live="polite"><span class="dot" id="connDot"></span><span class="status-text" id="connText">Не проверено</span></div>
             <div class="grid-2">
@@ -354,6 +385,14 @@ svg{display:block;flex:0 0 auto}
             <div class="field">
               <label for="modelInput">Model ID</label>
               <input class="input" id="modelInput" type="text" placeholder="gpt-4o-mini" autocomplete="off" spellcheck="false" />
+            </div>
+            <div class="toggle-row">
+              <div class="toggle-copy"><span class="toggle-title">Compare models</span><span class="toggle-desc">Один запрос будет отправлен в несколько моделей без streaming.</span></div>
+              <label class="toggle" aria-label="Включить сравнение моделей"><input id="compareToggle" type="checkbox" /><span></span></label>
+            </div>
+            <div class="field">
+              <label for="compareModels">Модели для сравнения</label>
+              <textarea class="textarea" id="compareModels" rows="3" placeholder="gpt-4o-mini&#10;gpt-4.1-mini"></textarea>
             </div>
           </div>
         </div>
@@ -396,6 +435,39 @@ svg{display:block;flex:0 0 auto}
               <div class="toggle-copy"><span class="toggle-title">JSON mode</span><span class="toggle-desc">Просит API вернуть JSON через response_format: json_object. Включайте только если модель это поддерживает.</span></div>
               <label class="toggle" aria-label="Включить JSON mode"><input id="jsonToggle" type="checkbox" /><span></span></label>
             </div>
+            <div class="toggle-row">
+              <div class="toggle-copy"><span class="toggle-title">Structured Output</span><span class="toggle-desc">Отправляет response_format json_schema для строгого JSON-ответа.</span></div>
+              <label class="toggle" aria-label="Включить Structured Output"><input id="structuredToggle" type="checkbox" /><span></span></label>
+            </div>
+            <div class="field">
+              <label for="jsonSchemaEditor">JSON Schema editor</label>
+              <textarea class="textarea schema-editor" id="jsonSchemaEditor" rows="8" spellcheck="false"></textarea>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Проект чата</div>
+          <div class="fields">
+            <div class="field">
+              <label for="projectSelect">Папка / проект</label>
+              <select class="select" id="projectSelect"></select>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Шаблоны prompt</div>
+          <p class="mini-help">Быстрые режимы для аудита кода, тендеров, требований и сжатия документов.</p>
+          <div class="fields">
+            <div class="field">
+              <label for="promptTemplateSelect">Шаблон</label>
+              <select class="select" id="promptTemplateSelect"></select>
+            </div>
+            <div class="grid-2">
+              <button class="btn btn-secondary btn-sm" id="applyTemplateBtn" type="button">System prompt</button>
+              <button class="btn btn-secondary btn-sm" id="insertTemplateBtn" type="button">В поле ввода</button>
+            </div>
           </div>
         </div>
 
@@ -423,6 +495,11 @@ svg{display:block;flex:0 0 auto}
         <div class="subline" id="topMeta">Выберите модель и отправьте сообщение</div>
       </div>
       <div class="top-actions">
+        <span class="payload-pill" id="payloadIndicator" title="Примерный размер payload">payload 0 KB</span>
+        <button class="settings-open-btn" id="contextInspectorBtn" type="button" aria-label="Показать контекст чата" title="Контекст чата">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h16M4 12h16M4 19h10"/><path d="M19 16v6M16 19h6"/></svg>
+          <span>Контекст</span>
+        </button>
         <button class="settings-open-btn" id="openSettingsBtn" type="button" aria-label="Открыть настройки API" aria-controls="settingsPanel" aria-expanded="false" title="Настройки API">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 21v-7"/><path d="M4 10V3"/><path d="M12 21v-9"/><path d="M12 8V3"/><path d="M20 21v-5"/><path d="M20 12V3"/><path d="M2 14h4"/><path d="M10 8h4"/><path d="M18 16h4"/></svg>
           <span>Настройки</span>
@@ -472,7 +549,7 @@ svg{display:block;flex:0 0 auto}
             </button>
           </div>
         </div>
-        <div class="hint-line">Enter — новая строка · Ctrl/Cmd+Enter — отправить · Переключение модели влияет только на следующий запрос</div>
+        <div class="hint-line">Enter — новая строка · Ctrl/Cmd+Enter — отправить · Ctrl+K — контекст · размер payload считается до отправки</div>
       </div>
     </footer>
   </main>
@@ -480,7 +557,7 @@ svg{display:block;flex:0 0 auto}
 <div class="overlay" id="overlay" aria-hidden="true"></div>
 <div class="toast-box" id="toastBox" aria-live="polite" aria-atomic="true"></div>
 <div class="dialog-backdrop" id="dialogBackdrop" role="presentation">
-  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dialogTitle">
+  <div class="dialog" id="dialogBox" role="dialog" aria-modal="true" aria-labelledby="dialogTitle">
     <h2 id="dialogTitle">Подтверждение</h2>
     <p id="dialogText"></p>
     <div id="dialogExtra"></div>
@@ -493,7 +570,7 @@ svg{display:block;flex:0 0 auto}
    STATE / CONSTANTS
    ===================================================================== */
 const DB_NAME = 'local-chat-ui-db';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const CHAT_STORE = 'chats';
 const META_STORE = 'meta';
 const MAX_FILE_CHARS = 120000;
@@ -502,6 +579,64 @@ const RECENT_MESSAGE_LIMIT = 18;
 const COMPACT_TRIGGER_CHARS = 28000;
 const MAX_COMPACT_CHARS = 6500;
 const MAX_PAYLOAD_CHARS = 90000;
+const DEFAULT_JSON_SCHEMA = `{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "summary": { "type": "string" },
+    "items": {
+      "type": "array",
+      "items": { "type": "string" }
+    }
+  },
+  "required": ["summary", "items"]
+}`;
+
+const BUILT_IN_PROJECTS = Object.freeze([
+  { id: 'inbox', name: 'Общее', createdAt: 'builtin' },
+  { id: 'code', name: 'Код', createdAt: 'builtin' },
+  { id: 'docs', name: 'Документы', createdAt: 'builtin' },
+  { id: 'tenders', name: 'Тендеры', createdAt: 'builtin' },
+]);
+
+const BUILT_IN_PROFILES = Object.freeze([
+  { id: 'openai', name: 'OpenAI', baseUrl: 'https://api.openai.com/v1', modelId: 'gpt-4o-mini', apiKey: '', saveKey: false },
+  { id: 'openrouter', name: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', modelId: '', apiKey: '', saveKey: false },
+  { id: 'local', name: 'Local', baseUrl: 'http://localhost:11434/v1', modelId: 'llama3.1', apiKey: '', saveKey: false },
+]);
+
+const PROMPT_TEMPLATES = Object.freeze([
+  {
+    id: 'analyst',
+    title: 'Системный аналитик',
+    systemPrompt: 'Ты системный аналитик. Выделяй цели, акторов, ограничения, риски, открытые вопросы и следующие шаги. Отвечай структурно и проверяемо.',
+    prompt: 'Проанализируй материал как системный аналитик: цели, требования, риски, вопросы, следующие шаги.'
+  },
+  {
+    id: 'code-review',
+    title: 'Код-ревью',
+    systemPrompt: 'Ты senior code reviewer. Сначала перечисляй дефекты и риски с приоритетом, затем кратко предлагай исправления. Не пересказывай очевидное.',
+    prompt: 'Проведи ревью кода: найди баги, риски, проблемы архитектуры и недостающие тесты.'
+  },
+  {
+    id: 'tender',
+    title: 'Тендерный эксперт',
+    systemPrompt: 'Ты эксперт по тендерной документации. Извлекай требования, сроки, критерии оценки, риски отклонения и список обязательных документов.',
+    prompt: 'Извлеки из документа тендера требования, сроки, критерии, риски и список документов.'
+  },
+  {
+    id: 'requirements',
+    title: 'Извлечение требований',
+    systemPrompt: 'Ты инженер требований. Разделяй функциональные, нефункциональные, интеграционные требования и критерии приемки.',
+    prompt: 'Извлеки требования из текста и оформи их по категориям с критериями приемки.'
+  },
+  {
+    id: 'summary',
+    title: 'Сжатие документа',
+    systemPrompt: 'Ты редактор-аналитик. Делай краткое резюме, сохраняй факты, числа, обязательства и спорные места.',
+    prompt: 'Сделай краткое резюме документа: факты, решения, обязательства, риски, следующие действия.'
+  }
+]);
 
 const DEFAULT_SETTINGS = Object.freeze({
   baseUrl: 'https://api.openai.com/v1',
@@ -511,11 +646,20 @@ const DEFAULT_SETTINGS = Object.freeze({
   systemPrompt: 'Ты полезный ассистент. Отвечай точно, структурированно и без лишней воды.',
   stream: true,
   jsonMode: false,
+  structuredMode: false,
+  jsonSchema: DEFAULT_JSON_SCHEMA,
+  compareMode: false,
+  compareModels: '',
 });
 
 const state = {
   settings: { ...DEFAULT_SETTINGS, apiKey: '' },
   chats: [],
+  projects: [],
+  profiles: [],
+  activeProjectId: 'inbox',
+  projectFilterId: 'all',
+  currentProfileId: 'openai',
   currentChatId: null,
   pendingFiles: [],
   models: [],
@@ -681,7 +825,18 @@ function idbGetAll(storeName) {
 async function persistMeta() {
   if (!state.storage.enabled) return;
   const safeSettings = sanitizeSettingsForStorage(readSettingsSnapshot());
-  await idbPut(META_STORE, { key: 'app', currentChatId: state.currentChatId, settings: safeSettings, theme: state.theme, updatedAt: nowIso() });
+  await idbPut(META_STORE, {
+    key: 'app',
+    currentChatId: state.currentChatId,
+    settings: safeSettings,
+    theme: state.theme,
+    projects: state.projects,
+    profiles: sanitizeProfilesForStorage(state.profiles),
+    activeProjectId: state.activeProjectId,
+    projectFilterId: state.projectFilterId,
+    currentProfileId: state.currentProfileId,
+    updatedAt: nowIso()
+  });
 }
 async function persistChat(chat) {
   if (!state.storage.enabled || !chat) return;
@@ -703,6 +858,13 @@ function sanitizeSettingsForStorage(settings) {
   const { apiKey, maxTokensRaw, ...rest } = settings;
   return { ...rest, apiKeyConfigured: Boolean(apiKey) };
 }
+function sanitizeProfilesForStorage(profiles) {
+  return (profiles || []).map(profile => ({
+    ...profile,
+    apiKey: profile.saveKey ? String(profile.apiKey || '') : '',
+    saveKey: Boolean(profile.saveKey),
+  }));
+}
 function cloneChatForStorage(chat) {
   return JSON.parse(JSON.stringify(chat));
 }
@@ -723,6 +885,10 @@ function readSettingsSnapshot() {
     systemPrompt: dom.systemPrompt.value.trim(),
     stream: dom.streamToggle.checked,
     jsonMode: dom.jsonToggle.checked,
+    structuredMode: dom.structuredToggle.checked,
+    jsonSchema: dom.jsonSchemaEditor.value.trim(),
+    compareMode: dom.compareToggle.checked,
+    compareModels: dom.compareModels.value.trim(),
   };
   return Object.freeze(snapshot);
 }
@@ -738,9 +904,14 @@ function applySettings(settings, { keepApiKey = true } = {}) {
   dom.systemPrompt.value = s.systemPrompt || '';
   dom.streamToggle.checked = Boolean(s.stream);
   dom.jsonToggle.checked = Boolean(s.jsonMode);
+  dom.structuredToggle.checked = Boolean(s.structuredMode);
+  dom.jsonSchemaEditor.value = s.jsonSchema || DEFAULT_JSON_SCHEMA;
+  dom.compareToggle.checked = Boolean(s.compareMode);
+  dom.compareModels.value = s.compareModels || '';
   syncModelSelectToInput();
   updateTopMeta();
   updateSendAvailability();
+  updatePayloadIndicator();
 }
 function validateForSend(snapshot, text, files) {
   const errors = [];
@@ -750,6 +921,11 @@ function validateForSend(snapshot, text, files) {
   if (!String(text || '').trim() && (!files || files.length === 0)) errors.push('Введите сообщение или добавьте файл.');
   if (snapshot.temperature < 0 || snapshot.temperature > 2) errors.push('Temperature должен быть от 0 до 2.');
   if (snapshot.maxTokensRaw && (!Number.isInteger(snapshot.maxTokens) || snapshot.maxTokens < 1)) errors.push('Max tokens должен быть положительным целым числом или пустым.');
+  if (snapshot.structuredMode) {
+    try { buildJsonSchemaResponseFormat(snapshot); }
+    catch (e) { errors.push(e.message || 'JSON Schema невалидна.'); }
+  }
+  if (snapshot.compareMode && parseCompareModels(snapshot).length < 2) errors.push('Для Compare models укажите минимум две модели, включая основную или дополнительные.');
   return errors;
 }
 function snapshotForChat(chat) {
@@ -763,6 +939,127 @@ function saveSettingsToCurrentChat() {
   schedulePersistCurrent();
 }
 
+function normalizeCollection(items, builtins) {
+  const map = new Map();
+  builtins.forEach(item => map.set(item.id, { ...item }));
+  (items || []).forEach(item => {
+    if (item?.id && item?.name) map.set(item.id, { ...item });
+  });
+  return Array.from(map.values());
+}
+function projectName(id) {
+  return state.projects.find(project => project.id === id)?.name || 'Общее';
+}
+function renderProjectOptions() {
+  if (!dom.projectFilter || !dom.projectSelect) return;
+  dom.projectFilter.innerHTML = '<option value="all">Все проекты</option>' + state.projects.map(project => `<option value="${escapeHtml(project.id)}">${escapeHtml(project.name)}</option>`).join('');
+  dom.projectFilter.value = state.projectFilterId || 'all';
+  dom.projectSelect.innerHTML = state.projects.map(project => `<option value="${escapeHtml(project.id)}">${escapeHtml(project.name)}</option>`).join('');
+  const chat = getCurrentChat();
+  dom.projectSelect.value = chat?.projectId || state.activeProjectId || 'inbox';
+}
+async function createProjectFromPrompt() {
+  const name = prompt('Название проекта:', '');
+  const clean = String(name || '').trim();
+  if (!clean) return;
+  const project = { id: uid('project'), name: clean.slice(0, 64), createdAt: nowIso() };
+  state.projects.push(project);
+  state.activeProjectId = project.id;
+  state.projectFilterId = project.id;
+  renderProjectOptions();
+  renderChatList();
+  await persistMeta().catch(console.warn);
+}
+function setCurrentChatProject(projectId) {
+  const chat = getCurrentChat();
+  if (!chat || !state.projects.some(project => project.id === projectId)) return;
+  chat.projectId = projectId;
+  state.activeProjectId = projectId;
+  chat.updatedAt = nowIso();
+  renderAll();
+  persistChat(chat).catch(console.warn);
+  persistMeta().catch(console.warn);
+}
+function renderProfileOptions() {
+  if (!dom.profileSelect) return;
+  dom.profileSelect.innerHTML = state.profiles.map(profile => `<option value="${escapeHtml(profile.id)}">${escapeHtml(profile.name)}</option>`).join('');
+  dom.profileSelect.value = state.currentProfileId || state.profiles[0]?.id || '';
+  const profile = state.profiles.find(item => item.id === dom.profileSelect.value);
+  dom.profileName.value = profile?.name || '';
+  dom.profileSaveKeyToggle.checked = Boolean(profile?.saveKey);
+}
+function applyProfile(profileId) {
+  const profile = state.profiles.find(item => item.id === profileId);
+  if (!profile) return;
+  state.currentProfileId = profile.id;
+  dom.profileName.value = profile.name;
+  dom.profileSaveKeyToggle.checked = Boolean(profile.saveKey);
+  dom.baseUrl.value = profile.baseUrl || '';
+  dom.modelInput.value = profile.modelId || '';
+  if (profile.saveKey) dom.apiKey.value = profile.apiKey || '';
+  syncModelSelectToInput();
+  saveSettingsToCurrentChat();
+  updateTopMeta();
+  updatePayloadIndicator();
+  persistMeta().catch(console.warn);
+}
+async function saveConnectionProfile() {
+  const name = dom.profileName.value.trim() || dom.modelInput.value.trim() || 'Профиль';
+  const existingId = dom.profileSelect.value || uid('profile');
+  const profile = {
+    id: existingId,
+    name: name.slice(0, 64),
+    baseUrl: normalizeBaseUrl(dom.baseUrl.value),
+    modelId: dom.modelInput.value.trim(),
+    apiKey: dom.profileSaveKeyToggle.checked ? dom.apiKey.value.trim() : '',
+    saveKey: dom.profileSaveKeyToggle.checked,
+    updatedAt: nowIso(),
+  };
+  const idx = state.profiles.findIndex(item => item.id === existingId);
+  if (idx >= 0) state.profiles[idx] = profile;
+  else state.profiles.push(profile);
+  state.currentProfileId = profile.id;
+  renderProfileOptions();
+  await persistMeta().catch(console.warn);
+  toast('Профиль подключения сохранён', 'success');
+}
+async function deleteConnectionProfile() {
+  const id = dom.profileSelect.value;
+  if (!id || state.profiles.length <= 1) { toast('Нужен хотя бы один профиль.', 'warn'); return; }
+  const profile = state.profiles.find(item => item.id === id);
+  const ok = await confirmDialog('Удалить профиль?', `Профиль «${profile?.name || id}» будет удалён из локального хранилища.`, 'Удалить');
+  if (!ok) return;
+  state.profiles = state.profiles.filter(item => item.id !== id);
+  state.currentProfileId = state.profiles[0]?.id || 'openai';
+  renderProfileOptions();
+  applyProfile(state.currentProfileId);
+  await persistMeta().catch(console.warn);
+}
+function renderPromptTemplates() {
+  if (!dom.promptTemplateSelect) return;
+  dom.promptTemplateSelect.innerHTML = PROMPT_TEMPLATES.map(template => `<option value="${escapeHtml(template.id)}">${escapeHtml(template.title)}</option>`).join('');
+}
+function selectedPromptTemplate() {
+  return PROMPT_TEMPLATES.find(template => template.id === dom.promptTemplateSelect.value) || PROMPT_TEMPLATES[0];
+}
+function applySelectedTemplateToSystem() {
+  const template = selectedPromptTemplate();
+  if (!template) return;
+  dom.systemPrompt.value = template.systemPrompt;
+  saveSettingsToCurrentChat();
+  updatePayloadIndicator();
+  toast(`Шаблон включён: ${template.title}`, 'success');
+}
+function insertSelectedTemplatePrompt() {
+  const template = selectedPromptTemplate();
+  if (!template) return;
+  const sep = dom.messageInput.value.trim() ? '\n\n' : '';
+  dom.messageInput.value += sep + template.prompt;
+  autoResizeComposer();
+  updateSendAvailability();
+  dom.messageInput.focus();
+}
+
 /* =====================================================================
    CHAT MODEL
    ===================================================================== */
@@ -771,6 +1068,8 @@ function createEmptyChat(title = 'Новый чат') {
   return {
     id: uid('chat'),
     title,
+    projectId: state.activeProjectId || 'inbox',
+    pinned: false,
     createdAt: ts,
     updatedAt: ts,
     messages: [],
@@ -844,7 +1143,34 @@ async function clearCurrentChat() {
   toast('Чат очищен', 'success');
 }
 function sortChats() {
-  state.chats.sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+  state.chats.sort((a, b) => {
+    if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
+    return String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''));
+  });
+}
+async function duplicateChat(id) {
+  const source = getChat(id);
+  if (!source) return;
+  const copy = cloneChatForStorage(source);
+  copy.id = uid('chat');
+  copy.title = `${source.title || 'Чат'} — копия`.slice(0, 90);
+  copy.createdAt = nowIso();
+  copy.updatedAt = copy.createdAt;
+  copy.pinned = false;
+  copy.messages = (copy.messages || []).map(message => ({ ...message, id: uid('msg') }));
+  state.chats.unshift(copy);
+  state.currentChatId = copy.id;
+  renderAll();
+  await persistChat(copy).catch(console.warn);
+  await persistMeta().catch(console.warn);
+}
+async function togglePinChat(id) {
+  const chat = getChat(id);
+  if (!chat) return;
+  chat.pinned = !chat.pinned;
+  chat.updatedAt = nowIso();
+  renderAll();
+  await persistChat(chat).catch(console.warn);
 }
 
 /* =====================================================================
@@ -887,16 +1213,19 @@ async function addFiles(fileList) {
   }
   renderPendingFiles();
   updateSendAvailability();
+  updatePayloadIndicator();
   toast(`Добавлено файлов: ${files.length}`, 'success');
 }
 function removePendingFile(id) {
   state.pendingFiles = state.pendingFiles.filter(f => f.id !== id);
   renderPendingFiles();
   updateSendAvailability();
+  updatePayloadIndicator();
 }
 function clearPendingFiles() {
   state.pendingFiles = [];
   renderPendingFiles();
+  updatePayloadIndicator();
 }
 function cloneAttachments(files) {
   return files.map(f => ({ ...f }));
@@ -971,6 +1300,17 @@ function buildPayloadMessages(chat, settings) {
   messages.push(...selected);
   return messages;
 }
+function buildJsonSchemaResponseFormat(settings) {
+  const raw = String(settings.jsonSchema || '').trim();
+  if (!raw) throw new Error('JSON Schema пустая.');
+  let schema = null;
+  try { schema = JSON.parse(raw); }
+  catch (e) { throw new Error(`JSON Schema не является валидным JSON: ${e.message || e}`); }
+  if (!schema || typeof schema !== 'object' || Array.isArray(schema)) throw new Error('JSON Schema должна быть JSON-объектом.');
+  if (schema.type !== 'object') throw new Error('Для Structured Output корневая schema должна иметь type: "object".');
+  const name = String(schema.title || 'structured_result').toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 48) || 'structured_result';
+  return { type: 'json_schema', json_schema: { name, strict: true, schema } };
+}
 function buildPayload(chat, settings, useStream) {
   const payload = {
     model: settings.modelId,
@@ -979,8 +1319,40 @@ function buildPayload(chat, settings, useStream) {
     stream: Boolean(useStream),
   };
   if (Number.isInteger(settings.maxTokens) && settings.maxTokens > 0) payload.max_tokens = settings.maxTokens;
-  if (settings.jsonMode) payload.response_format = { type: 'json_object' };
+  if (settings.structuredMode) payload.response_format = buildJsonSchemaResponseFormat(settings);
+  else if (settings.jsonMode) payload.response_format = { type: 'json_object' };
   return payload;
+}
+function parseCompareModels(settings) {
+  const raw = `${settings.modelId || ''}\n${settings.compareModels || ''}`;
+  const models = raw.split(/[\n,;]+/).map(item => item.trim()).filter(Boolean);
+  return [...new Set(models)];
+}
+function buildDraftChatForPayload() {
+  const chat = getCurrentChat() ? cloneChatForStorage(getCurrentChat()) : createEmptyChat();
+  const text = dom.messageInput?.value?.trim() || '';
+  const files = cloneAttachments(state.pendingFiles || []);
+  if (text || files.length) {
+    chat.messages.push({ id: 'draft', role: 'user', content: text || 'Проанализируй прикреплённые файлы.', attachments: files, createdAt: nowIso(), status: 'complete' });
+  }
+  return chat;
+}
+function estimatePayloadBytes(payload) {
+  return new Blob([JSON.stringify(payload)]).size;
+}
+function updatePayloadIndicator() {
+  if (!dom.payloadIndicator || !dom.messageInput) return;
+  try {
+    const settings = readSettingsSnapshot();
+    const payload = buildPayload(buildDraftChatForPayload(), settings, settings.stream && !settings.compareMode);
+    const bytes = estimatePayloadBytes(payload);
+    dom.payloadIndicator.textContent = `payload ${bytesToHuman(bytes)}`;
+    dom.payloadIndicator.classList.toggle('danger', bytes > MAX_PAYLOAD_CHARS * 1.35);
+    dom.payloadIndicator.classList.toggle('warn', bytes > MAX_PAYLOAD_CHARS * 0.8 && bytes <= MAX_PAYLOAD_CHARS * 1.35);
+  } catch {
+    dom.payloadIndicator.textContent = 'payload ?';
+    dom.payloadIndicator.classList.add('warn');
+  }
 }
 
 /* =====================================================================
@@ -1136,6 +1508,50 @@ async function runNonStreamRequest(chat, settings, assistantMessage) {
   const data = await parseJsonStrict(response, '/chat/completions');
   return extractNonStreamContent(data);
 }
+async function runCompareRequest(chatId, settings) {
+  const chat = getChat(chatId);
+  if (!chat || state.request.busy) return;
+  const models = parseCompareModels(settings);
+  state.request.chatId = chatId;
+  state.request.snapshot = settings;
+  state.request.startedAt = Date.now();
+  const baselineChat = cloneChatForStorage(chat);
+  setBusy(true);
+  setAppStatus('sending', `Сравнение моделей: ${models.length}`);
+  renderAll();
+  try {
+    for (const modelId of models) {
+      const assistant = { id: uid('msg'), role: 'assistant', modelId, compare: true, content: '', createdAt: nowIso(), status: 'streaming', invalidSseChunks: 0 };
+      chat.messages.push(assistant);
+      chat.updatedAt = nowIso();
+      renderAll();
+      try {
+        const text = await runNonStreamRequest(baselineChat, { ...settings, modelId, stream: false }, assistant);
+        assistant.content = text;
+        assistant.status = 'complete';
+      } catch (err) {
+        const normalized = normalizeThrown(err, `/chat/completions ${modelId}`);
+        if (normalized.kind === 'abort') {
+          assistant.content = 'Сравнение остановлено пользователем.';
+          assistant.status = 'stopped';
+          updateStreamingMessage(chatId, assistant.id, assistant.content, { final: true });
+          break;
+        }
+        assistant.content = `Ошибка модели ${modelId}: ${normalized.message}${normalized.hint ? '\n\n' + normalized.hint : ''}`;
+        assistant.status = 'incomplete';
+      }
+      updateStreamingMessage(chatId, assistant.id, assistant.content, { final: true });
+      await persistChat(chat).catch(console.warn);
+    }
+    setAppStatus('complete', 'Сравнение завершено');
+  } finally {
+    chat.updatedAt = nowIso();
+    maybeUpdateCompactMemory(chat);
+    renderAll();
+    await persistChat(chat).catch(console.warn);
+    setBusy(false, { keepStatus: true });
+  }
+}
 async function runStreamRequest(chat, settings, assistantMessage, onPartial) {
   const controller = new AbortController();
   state.request.controller = controller;
@@ -1274,16 +1690,20 @@ function renderAll() {
   sortChats();
   renderChatList();
   renderMessages();
+  renderProjectOptions();
   updateCurrentHeader();
   updateTopMeta();
   updateStorageBadge();
+  updatePayloadIndicator();
 }
 function renderChatList() {
   const query = dom.chatSearch.value.trim().toLowerCase();
   const activeRequestChatId = state.request.busy ? state.request.chatId : null;
   const list = state.chats.filter(chat => {
+    if (state.projectFilterId && state.projectFilterId !== 'all' && (chat.projectId || 'inbox') !== state.projectFilterId) return false;
     if (!query) return true;
-    const hay = `${chat.title} ${chat.messages.map(m => m.content).join(' ')}`.toLowerCase();
+    const fileText = chat.messages.flatMap(m => (m.attachments || []).map(f => `${f.name} ${f.text || ''}`)).join(' ');
+    const hay = `${chat.title} ${projectName(chat.projectId)} ${chat.messages.map(m => m.content).join(' ')} ${fileText}`.toLowerCase();
     return hay.includes(query);
   });
   dom.chatList.innerHTML = '';
@@ -1301,10 +1721,12 @@ function renderChatList() {
     const last = chat.messages.at(-1);
     row.innerHTML = `
       <button class="chat-main" type="button" data-chat-switch="${escapeHtml(chat.id)}" aria-label="Открыть чат ${escapeHtml(chat.title)}">
-        <div class="chat-name">${escapeHtml(chat.title)}</div>
-        <div class="chat-meta">${chat.messages.length ? `${chat.messages.length} сообщ. · ${formatDateShort(chat.updatedAt)}` : 'Пустой чат'}</div>
+        <div class="chat-name">${chat.pinned ? '★ ' : ''}${escapeHtml(chat.title)}</div>
+        <div class="chat-meta">${projectName(chat.projectId)} · ${chat.messages.length ? `${chat.messages.length} сообщ. · ${formatDateShort(chat.updatedAt)}` : 'Пустой чат'}</div>
       </button>
       <div class="chat-actions">
+        <button class="icon-btn" type="button" data-chat-pin="${escapeHtml(chat.id)}" aria-label="Закрепить чат" title="${chat.pinned ? 'Открепить' : 'Закрепить'}"><svg width="14" height="14" viewBox="0 0 24 24" fill="${chat.pinned ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2"><path d="m14 4 6 6-4 1-5 5v4H9v-4l-5-5 1-1 5 2 3-3-2-4 3-1Z"/></svg></button>
+        <button class="icon-btn" type="button" data-chat-duplicate="${escapeHtml(chat.id)}" aria-label="Дублировать чат" title="Дублировать"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M4 16V6a2 2 0 0 1 2-2h10"/></svg></button>
         <button class="icon-btn" type="button" data-chat-rename="${escapeHtml(chat.id)}" aria-label="Переименовать чат" title="Переименовать"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg></button>
         <button class="icon-btn" type="button" data-chat-delete="${escapeHtml(chat.id)}" aria-label="Удалить чат" title="Удалить"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg></button>
       </div>`;
@@ -1317,7 +1739,7 @@ function updateCurrentHeader() {
 }
 function updateTopMeta() {
   const s = readSettingsSnapshot();
-  dom.topMeta.textContent = `${s.modelId || 'Модель не выбрана'} · ${s.stream ? 'streaming' : 'non-stream'} · T ${s.temperature.toFixed(2)}`;
+  dom.topMeta.textContent = `${projectName(getCurrentChat()?.projectId)} · ${s.modelId || 'Модель не выбрана'} · ${s.compareMode ? 'compare' : (s.stream ? 'streaming' : 'non-stream')} · T ${s.temperature.toFixed(2)}`;
 }
 function updateStorageBadge() {
   dom.storageBadge.textContent = state.storage.enabled ? 'DB on' : 'DB off';
@@ -1331,7 +1753,7 @@ function renderMessages() {
   if (chat?.compact?.summary) {
     const banner = document.createElement('div');
     banner.className = 'compaction-banner';
-    banner.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h12M4 17h8"/></svg><span>Старый контекст сжат: ${chat.compact.sourceCount || 0} сообщений</span>`;
+    banner.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h12M4 17h8"/></svg><span>Старый контекст сжат: ${chat.compact.sourceCount || 0} сообщений</span><button class="msg-btn" type="button" data-show-compact="1">Показать summary</button>`;
     dom.messageList.appendChild(banner);
   }
   for (const msg of messages) dom.messageList.appendChild(createMessageNode(msg));
@@ -1341,11 +1763,11 @@ function createMessageNode(msg) {
   const node = document.createElement('article');
   node.className = `message msg-${msg.role === 'error' ? 'error' : msg.role}`;
   node.dataset.messageId = msg.id;
-  const roleLabel = msg.role === 'user' ? 'Вы' : msg.role === 'assistant' ? 'Ассистент' : 'Ошибка';
+  const roleLabel = msg.role === 'user' ? 'Вы' : msg.role === 'assistant' ? `Ассистент${msg.modelId ? ' · ' + msg.modelId : ''}` : 'Ошибка';
   const actions = msg.role === 'assistant'
-    ? `<div class="msg-actions"><button class="msg-btn" type="button" data-copy-message="${escapeHtml(msg.id)}">Copy</button><button class="msg-btn" type="button" data-retry-message="${escapeHtml(msg.id)}">Retry</button></div>`
+    ? `<div class="msg-actions"><button class="msg-btn" type="button" data-copy-message="${escapeHtml(msg.id)}">Copy</button><button class="msg-btn" type="button" data-favorite-message="${escapeHtml(msg.id)}">${msg.favorite ? '★' : '☆'}</button><button class="msg-btn" type="button" data-fork-message="${escapeHtml(msg.id)}">Fork</button><button class="msg-btn" type="button" data-retry-message="${escapeHtml(msg.id)}">Retry</button></div>`
     : msg.role === 'user'
-      ? `<div class="msg-actions"><button class="msg-btn" type="button" data-copy-message="${escapeHtml(msg.id)}">Copy</button><button class="msg-btn" type="button" data-edit-message="${escapeHtml(msg.id)}">Edit</button></div>`
+      ? `<div class="msg-actions"><button class="msg-btn" type="button" data-copy-message="${escapeHtml(msg.id)}">Copy</button><button class="msg-btn" type="button" data-favorite-message="${escapeHtml(msg.id)}">${msg.favorite ? '★' : '☆'}</button><button class="msg-btn" type="button" data-fork-message="${escapeHtml(msg.id)}">Fork</button><button class="msg-btn" type="button" data-edit-message="${escapeHtml(msg.id)}">Edit</button></div>`
       : '';
   const body = msg.role === 'assistant'
     ? `<div class="md${msg.status === 'streaming' ? ' stream-cursor' : ''}" data-message-content>${msg.status === 'streaming' ? escapeHtml(msg.content || '') : renderMarkdown(msg.content || '')}</div>${renderTags(msg)}`
@@ -1468,7 +1890,11 @@ async function sendMessageFromComposer() {
 async function startAssistantRequest(chatId, settings) {
   const chat = getChat(chatId);
   if (!chat || state.request.busy) return;
-  const assistant = { id: uid('msg'), role: 'assistant', content: '', createdAt: nowIso(), status: 'streaming', invalidSseChunks: 0 };
+  if (settings.compareMode) {
+    await runCompareRequest(chatId, settings);
+    return;
+  }
+  const assistant = { id: uid('msg'), role: 'assistant', modelId: settings.modelId, content: '', createdAt: nowIso(), status: 'streaming', invalidSseChunks: 0 };
   chat.messages.push(assistant);
   chat.updatedAt = nowIso();
   state.request.chatId = chatId;
@@ -1577,6 +2003,36 @@ function editUserMessage(messageId) {
   updateSendAvailability();
   toast('Сообщение перенесено в поле ввода. История после него удалена.', 'info');
 }
+async function toggleFavoriteMessage(messageId) {
+  const chat = getCurrentChat();
+  const msg = chat?.messages.find(message => message.id === messageId);
+  if (!chat || !msg) return;
+  msg.favorite = !msg.favorite;
+  chat.updatedAt = nowIso();
+  renderMessages();
+  await persistChat(chat).catch(console.warn);
+}
+async function forkFromMessage(messageId) {
+  if (state.request.busy) { toast('Сначала остановите генерацию.', 'warn'); return; }
+  const source = getCurrentChat();
+  if (!source) return;
+  const idx = source.messages.findIndex(message => message.id === messageId);
+  if (idx < 0) return;
+  const fork = cloneChatForStorage(source);
+  fork.id = uid('chat');
+  fork.title = `${source.title || 'Чат'} — fork`.slice(0, 90);
+  fork.createdAt = nowIso();
+  fork.updatedAt = fork.createdAt;
+  fork.pinned = false;
+  fork.messages = fork.messages.slice(0, idx + 1).map(message => ({ ...message, id: uid('msg') }));
+  fork.compact = { summary: '', throughMessageId: null, updatedAt: null, sourceCount: 0 };
+  state.chats.unshift(fork);
+  state.currentChatId = fork.id;
+  renderAll();
+  await persistChat(fork).catch(console.warn);
+  await persistMeta().catch(console.warn);
+  toast('Создана новая ветка от выбранного сообщения', 'success');
+}
 
 /* =====================================================================
    MODELS / CONNECTION
@@ -1656,6 +2112,46 @@ function exportCurrentChat() {
   downloadJson(`${safeFilename(chat.title)}.json`, data);
   toast('Экспорт текущего чата готов', 'success');
 }
+function downloadText(filename, text, type = 'text/plain;charset=utf-8') {
+  const blob = new Blob([text], { type });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+function chatToMarkdown(chat) {
+  const lines = [
+    `# ${chat.title || 'Чат'}`,
+    '',
+    `- Проект: ${projectName(chat.projectId)}`,
+    `- Экспорт: ${nowIso()}`,
+    `- Сообщений: ${(chat.messages || []).length}`,
+    ''
+  ];
+  if (chat.compact?.summary) {
+    lines.push('## Compact summary', '', chat.compact.summary, '');
+  }
+  for (const message of chat.messages || []) {
+    const title = message.role === 'user' ? 'Пользователь' : message.role === 'assistant' ? `Ассистент${message.modelId ? ' · ' + message.modelId : ''}` : 'Ошибка';
+    lines.push(`## ${title}`, '', message.content || '');
+    if (message.attachments?.length) {
+      lines.push('', '### Файлы');
+      for (const file of message.attachments) lines.push(`- ${file.name} (${bytesToHuman(file.size)})${file.truncated ? ', обрезан' : ''}`);
+    }
+    lines.push('');
+  }
+  return lines.join('\n');
+}
+function exportCurrentChatMarkdown() {
+  const chat = getCurrentChat();
+  if (!chat) return;
+  downloadText(`${safeFilename(chat.title)}.md`, chatToMarkdown(chat), 'text/markdown;charset=utf-8');
+  toast('Markdown экспорт готов', 'success');
+}
 function exportAllChats() {
   const data = {
     exportedAt: nowIso(),
@@ -1672,6 +2168,9 @@ function safeFilename(value) {
 }
 function confirmDialog(title, text, okText = 'Да') {
   return new Promise(resolve => {
+    dom.dialogBox.classList.remove('large');
+    dom.dialogExtra.innerHTML = '';
+    dom.dialogCancel.classList.remove('hidden');
     dom.dialogTitle.textContent = title;
     dom.dialogText.textContent = text;
     dom.dialogOk.textContent = okText;
@@ -1685,6 +2184,47 @@ function confirmDialog(title, text, okText = 'Да') {
     dom.dialogOk.onclick = () => cleanup(true);
     dom.dialogCancel.onclick = () => cleanup(false);
   });
+}
+function alertDialog(title, text, extraHtml = '', { large = false } = {}) {
+  return new Promise(resolve => {
+    dom.dialogBox.classList.toggle('large', Boolean(large));
+    dom.dialogTitle.textContent = title;
+    dom.dialogText.textContent = text;
+    dom.dialogExtra.innerHTML = extraHtml;
+    dom.dialogOk.textContent = 'Закрыть';
+    dom.dialogCancel.classList.add('hidden');
+    dom.dialogBackdrop.classList.add('visible');
+    const cleanup = () => {
+      dom.dialogBackdrop.classList.remove('visible');
+      dom.dialogExtra.innerHTML = '';
+      dom.dialogCancel.classList.remove('hidden');
+      dom.dialogOk.onclick = null;
+      resolve();
+    };
+    dom.dialogOk.onclick = cleanup;
+  });
+}
+function showCompactSummary() {
+  const chat = getCurrentChat();
+  const summary = chat?.compact?.summary || 'Сжатого summary пока нет.';
+  alertDialog('Compact summary', `Сжато сообщений: ${chat?.compact?.sourceCount || 0}`, `<textarea class="inspector-textarea" readonly>${escapeHtml(summary)}</textarea>`, { large: true });
+}
+function showContextInspector() {
+  try {
+    const settings = readSettingsSnapshot();
+    const draftChat = buildDraftChatForPayload();
+    const payload = buildPayload(draftChat, settings, settings.stream && !settings.compareMode);
+    const view = {
+      bytes: estimatePayloadBytes(payload),
+      project: projectName(draftChat.projectId),
+      compact: draftChat.compact || null,
+      files: draftChat.messages.flatMap(message => (message.attachments || []).map(file => ({ messageId: message.id, name: file.name, size: file.size, chars: file.text?.length || 0, truncated: Boolean(file.truncated) }))),
+      payload,
+    };
+    alertDialog('Контекст чата', 'То, что будет отправлено в API для следующего запроса.', `<textarea class="inspector-textarea" readonly>${escapeHtml(JSON.stringify(view, null, 2))}</textarea>`, { large: true });
+  } catch (e) {
+    alertDialog('Контекст недоступен', e.message || String(e));
+  }
 }
 
 function syncTemperatureUi() {
@@ -1729,9 +2269,13 @@ function bindEvents() {
   dom.chatSearch.addEventListener('input', renderChatList);
   dom.chatList.addEventListener('click', async (e) => {
     const switchBtn = e.target.closest('[data-chat-switch]');
+    const pinBtn = e.target.closest('[data-chat-pin]');
+    const duplicateBtn = e.target.closest('[data-chat-duplicate]');
     const renameBtn = e.target.closest('[data-chat-rename]');
     const deleteBtn = e.target.closest('[data-chat-delete]');
     if (switchBtn) { saveSettingsToCurrentChat(); setCurrentChat(switchBtn.dataset.chatSwitch, { applyStoredSettings: true }); closeSidebar(); return; }
+    if (pinBtn) { await togglePinChat(pinBtn.dataset.chatPin); return; }
+    if (duplicateBtn) { await duplicateChat(duplicateBtn.dataset.chatDuplicate); return; }
     if (renameBtn) { await promptRename(renameBtn.dataset.chatRename); return; }
     if (deleteBtn) {
       const chat = getChat(deleteBtn.dataset.chatDelete);
@@ -1741,12 +2285,20 @@ function bindEvents() {
     }
   });
   dom.renameTopBtn.addEventListener('click', () => promptRename(state.currentChatId));
+  dom.newProjectBtn.addEventListener('click', createProjectFromPrompt);
+  dom.projectFilter.addEventListener('change', () => { state.projectFilterId = dom.projectFilter.value; renderChatList(); persistMeta().catch(console.warn); });
+  dom.projectSelect.addEventListener('change', () => setCurrentChatProject(dom.projectSelect.value));
+  dom.profileSelect.addEventListener('change', () => applyProfile(dom.profileSelect.value));
+  dom.saveProfileBtn.addEventListener('click', saveConnectionProfile);
+  dom.deleteProfileBtn.addEventListener('click', deleteConnectionProfile);
+  dom.applyTemplateBtn.addEventListener('click', applySelectedTemplateToSystem);
+  dom.insertTemplateBtn.addEventListener('click', insertSelectedTemplatePrompt);
   dom.checkBtn.addEventListener('click', checkConnection);
   dom.loadModelsBtn.addEventListener('click', loadModels);
   dom.modelSelect.addEventListener('change', () => { if (dom.modelSelect.value) { dom.modelInput.value = dom.modelSelect.value; saveSettingsToCurrentChat(); updateTopMeta(); } });
   dom.modelInput.addEventListener('input', () => { syncModelSelectToInput(); saveSettingsToCurrentChat(); updateTopMeta(); });
-  [dom.baseUrl, dom.systemPrompt, dom.maxTokens].forEach(el => el.addEventListener('input', () => { saveSettingsToCurrentChat(); updateTopMeta(); }));
-  dom.temperature.addEventListener('input', () => { syncTemperatureUi(); saveSettingsToCurrentChat(); updateTopMeta(); });
+  [dom.baseUrl, dom.systemPrompt, dom.maxTokens, dom.jsonSchemaEditor, dom.compareModels].forEach(el => el.addEventListener('input', () => { saveSettingsToCurrentChat(); updateTopMeta(); updatePayloadIndicator(); }));
+  dom.temperature.addEventListener('input', () => { syncTemperatureUi(); saveSettingsToCurrentChat(); updateTopMeta(); updatePayloadIndicator(); });
   dom.settingsPanel.addEventListener('click', (e) => {
     const preset = e.target.closest('[data-temp-preset]');
     if (!preset) return;
@@ -1756,9 +2308,11 @@ function bindEvents() {
     updateTopMeta();
     toast(`Temperature: ${Number(dom.temperature.value).toFixed(2)}`, 'info', 1500);
   });
-  dom.streamToggle.addEventListener('change', () => { saveSettingsToCurrentChat(); updateTopMeta(); });
-  dom.jsonToggle.addEventListener('change', () => saveSettingsToCurrentChat());
-  dom.apiKey.addEventListener('input', updateSendAvailability);
+  dom.streamToggle.addEventListener('change', () => { saveSettingsToCurrentChat(); updateTopMeta(); updatePayloadIndicator(); });
+  dom.jsonToggle.addEventListener('change', () => { saveSettingsToCurrentChat(); updatePayloadIndicator(); });
+  dom.structuredToggle.addEventListener('change', () => { saveSettingsToCurrentChat(); updatePayloadIndicator(); });
+  dom.compareToggle.addEventListener('change', () => { saveSettingsToCurrentChat(); updateTopMeta(); updatePayloadIndicator(); });
+  dom.apiKey.addEventListener('input', () => { updateSendAvailability(); updatePayloadIndicator(); });
   dom.toggleKeyBtn.addEventListener('click', () => {
     const show = dom.apiKey.type === 'password';
     dom.apiKey.type = show ? 'text' : 'password';
@@ -1766,7 +2320,7 @@ function bindEvents() {
   });
   dom.sendBtn.addEventListener('click', sendMessageFromComposer);
   dom.stopBtn.addEventListener('click', stopGeneration);
-  dom.messageInput.addEventListener('input', () => { autoResizeComposer(); updateSendAvailability(); });
+  dom.messageInput.addEventListener('input', () => { autoResizeComposer(); updateSendAvailability(); updatePayloadIndicator(); });
   dom.messageInput.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); sendMessageFromComposer(); }
   });
@@ -1780,11 +2334,17 @@ function bindEvents() {
     const copyBtn = e.target.closest('[data-copy-message]');
     const retryBtn = e.target.closest('[data-retry-message]');
     const editBtn = e.target.closest('[data-edit-message]');
+    const favoriteBtn = e.target.closest('[data-favorite-message]');
+    const forkBtn = e.target.closest('[data-fork-message]');
+    const compactBtn = e.target.closest('[data-show-compact]');
     const codeBtn = e.target.closest('[data-copy-code]');
     if (copyBtn) {
       const msg = currentMessages().find(m => m.id === copyBtn.dataset.copyMessage);
       if (msg) { await copyText(msg.content || ''); toast('Скопировано', 'success', 1700); }
     }
+    if (compactBtn) showCompactSummary();
+    if (favoriteBtn) await toggleFavoriteMessage(favoriteBtn.dataset.favoriteMessage);
+    if (forkBtn) await forkFromMessage(forkBtn.dataset.forkMessage);
     if (retryBtn) await retryAssistant(retryBtn.dataset.retryMessage);
     if (editBtn) editUserMessage(editBtn.dataset.editMessage);
     if (codeBtn) {
@@ -1792,15 +2352,20 @@ function bindEvents() {
       if (pre) { await copyText(pre.textContent || ''); codeBtn.textContent = 'Copied ✅'; setTimeout(() => { codeBtn.textContent = 'Copy'; }, 1200); }
     }
   });
-  dom.exportCurrentBtn.addEventListener('click', exportCurrentChat);
+  dom.exportMdBtn.addEventListener('click', exportCurrentChatMarkdown);
+  dom.exportJsonBtn.addEventListener('click', exportCurrentChat);
   dom.clearChatBtn.addEventListener('click', clearCurrentChat);
+  dom.contextInspectorBtn.addEventListener('click', showContextInspector);
   dom.themeBtn.addEventListener('click', () => setTheme(state.theme === 'dark' ? 'light' : 'dark'));
   dom.openSidebarBtn.addEventListener('click', openSidebar);
   dom.closeSidebarBtn.addEventListener('click', closeSidebar);
   dom.openSettingsBtn.addEventListener('click', openSettings);
   dom.closeSettingsBtn.addEventListener('click', closeSettings);
   dom.overlay.addEventListener('click', closePanels);
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') { closePanels(); dom.dialogBackdrop.classList.remove('visible'); } });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { closePanels(); dom.dialogBackdrop.classList.remove('visible'); }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); showContextInspector(); }
+  });
   dom.emptyState.addEventListener('click', e => { const btn = e.target.closest('[data-prompt]'); if (btn) { dom.messageInput.value = btn.dataset.prompt; autoResizeComposer(); updateSendAvailability(); dom.messageInput.focus(); } });
 }
 async function promptRename(chatId) {
@@ -1821,13 +2386,13 @@ function autoResizeComposer() {
 function collectDom() {
   Object.assign(dom, {
     app: $('app'), sidebar: $('sidebar'), settingsPanel: $('settingsPanel'), overlay: $('overlay'), openSidebarBtn: $('openSidebarBtn'), closeSidebarBtn: $('closeSidebarBtn'), openSettingsBtn: $('openSettingsBtn'), closeSettingsBtn: $('closeSettingsBtn'),
-    newChatBtn: $('newChatBtn'), chatSearch: $('chatSearch'), chatList: $('chatList'), currentChatTitle: $('currentChatTitle'), renameTopBtn: $('renameTopBtn'), topMeta: $('topMeta'),
-    baseUrl: $('baseUrl'), apiKey: $('apiKey'), modelSelect: $('modelSelect'), modelInput: $('modelInput'), temperature: $('temperature'), temperatureValue: $('temperatureValue'), maxTokens: $('maxTokens'), systemPrompt: $('systemPrompt'), streamToggle: $('streamToggle'), jsonToggle: $('jsonToggle'), toggleKeyBtn: $('toggleKeyBtn'), eyeIcon: $('eyeIcon'),
+    newChatBtn: $('newChatBtn'), chatSearch: $('chatSearch'), chatList: $('chatList'), currentChatTitle: $('currentChatTitle'), renameTopBtn: $('renameTopBtn'), topMeta: $('topMeta'), projectFilter: $('projectFilter'), newProjectBtn: $('newProjectBtn'),
+    baseUrl: $('baseUrl'), apiKey: $('apiKey'), profileSelect: $('profileSelect'), profileName: $('profileName'), profileSaveKeyToggle: $('profileSaveKeyToggle'), saveProfileBtn: $('saveProfileBtn'), deleteProfileBtn: $('deleteProfileBtn'), modelSelect: $('modelSelect'), modelInput: $('modelInput'), compareToggle: $('compareToggle'), compareModels: $('compareModels'), projectSelect: $('projectSelect'), promptTemplateSelect: $('promptTemplateSelect'), applyTemplateBtn: $('applyTemplateBtn'), insertTemplateBtn: $('insertTemplateBtn'), temperature: $('temperature'), temperatureValue: $('temperatureValue'), maxTokens: $('maxTokens'), systemPrompt: $('systemPrompt'), streamToggle: $('streamToggle'), jsonToggle: $('jsonToggle'), structuredToggle: $('structuredToggle'), jsonSchemaEditor: $('jsonSchemaEditor'), toggleKeyBtn: $('toggleKeyBtn'), eyeIcon: $('eyeIcon'),
     checkBtn: $('checkBtn'), loadModelsBtn: $('loadModelsBtn'), connDot: $('connDot'), connText: $('connText'), appDot: $('appDot'), appStatus: $('appStatus'), storageBadge: $('storageBadge'),
     chatScroll: $('chatScroll'), chatInner: $('chatInner'), emptyState: $('emptyState'), messageList: $('messageList'),
     composer: $('composer'), composerBox: $('composerBox'), pendingFiles: $('pendingFiles'), attachBtn: $('attachBtn'), fileInput: $('fileInput'), messageInput: $('messageInput'), sendBtn: $('sendBtn'), stopBtn: $('stopBtn'),
-    exportCurrentBtn: $('exportCurrentBtn'), clearChatBtn: $('clearChatBtn'), themeBtn: $('themeBtn'), themeIcon: $('themeIcon'), toastBox: $('toastBox'),
-    dialogBackdrop: $('dialogBackdrop'), dialogTitle: $('dialogTitle'), dialogText: $('dialogText'), dialogExtra: $('dialogExtra'), dialogCancel: $('dialogCancel'), dialogOk: $('dialogOk'),
+    exportMdBtn: $('exportMdBtn'), exportJsonBtn: $('exportJsonBtn'), clearChatBtn: $('clearChatBtn'), contextInspectorBtn: $('contextInspectorBtn'), payloadIndicator: $('payloadIndicator'), themeBtn: $('themeBtn'), themeIcon: $('themeIcon'), toastBox: $('toastBox'),
+    dialogBackdrop: $('dialogBackdrop'), dialogBox: $('dialogBox'), dialogTitle: $('dialogTitle'), dialogText: $('dialogText'), dialogExtra: $('dialogExtra'), dialogCancel: $('dialogCancel'), dialogOk: $('dialogOk'),
   });
 }
 async function initStorage() {
@@ -1836,14 +2401,25 @@ async function initStorage() {
     state.storage.enabled = true;
     const [chats, meta] = await Promise.all([idbGetAll(CHAT_STORE), idbGet(META_STORE, 'app')]);
     state.chats = Array.isArray(chats) ? chats : [];
+    state.projects = normalizeCollection(meta?.projects, BUILT_IN_PROJECTS);
+    state.profiles = normalizeCollection(meta?.profiles, BUILT_IN_PROFILES);
+    state.activeProjectId = meta?.activeProjectId || 'inbox';
+    state.projectFilterId = meta?.projectFilterId || 'all';
+    state.currentProfileId = meta?.currentProfileId || state.profiles[0]?.id || 'openai';
     if (meta?.settings) applySettings(meta.settings, { keepApiKey: true });
     else applySettings(DEFAULT_SETTINGS, { keepApiKey: false });
     setTheme(meta?.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
     if (!state.chats.length) state.chats.push(createEmptyChat());
+    state.chats.forEach(chat => { if (!chat.projectId) chat.projectId = 'inbox'; });
     state.currentChatId = meta?.currentChatId && state.chats.some(c => c.id === meta.currentChatId) ? meta.currentChatId : state.chats[0].id;
   } catch (e) {
     state.storage.enabled = false;
     state.storage.failedReason = e.message || String(e);
+    state.projects = normalizeCollection([], BUILT_IN_PROJECTS);
+    state.profiles = normalizeCollection([], BUILT_IN_PROFILES);
+    state.activeProjectId = 'inbox';
+    state.projectFilterId = 'all';
+    state.currentProfileId = 'openai';
     applySettings(DEFAULT_SETTINGS, { keepApiKey: false });
     setTheme(matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
     state.chats = [createEmptyChat()];
@@ -1855,6 +2431,8 @@ async function init() {
   collectDom();
   await initStorage();
   bindEvents();
+  renderProfileOptions();
+  renderPromptTemplates();
   setConnectionStatus('unknown', 'Не проверено');
   setAppStatus('ready', 'Готово');
   renderAll();
