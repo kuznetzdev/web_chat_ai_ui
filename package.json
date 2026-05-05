@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "test": "node tests/smoke.test.mjs",
+    "verify": "node tools/verify_ui.mjs local_chat_ui.html",
     "serve": "npx --yes serve ."
   },
   "keywords": [
