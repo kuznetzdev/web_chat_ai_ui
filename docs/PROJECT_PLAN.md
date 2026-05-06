@@ -94,9 +94,9 @@
 
 ---
 
-## ⏳ Stage 5 — Continue, Retry, Edit, A/B, Compare Models
+## ✅ Stage 5 — Continue, Retry, Edit, A/B, Compare Models
 
-**Статус:** В РАЗРАБОТКЕ
+**Статус:** ЗАВЕРШЁН
 
 **Бизнес-цель:** Сделать работу с ответами гибкой и удобной, позволить сравнивать результаты разных моделей.
 
@@ -302,25 +302,25 @@ async function runCompareRequest(chatId, settings) {
 
 ### Definition of Done
 
-- [ ] Continue работает для последнего assistant-сообщения
-- [ ] Continue работает для любого assistant-сообщения по ID
-- [ ] Retry перегенерирует ответ с удалением последующих сообщений
-- [ ] Edit копирует текст и attachments, удаляет историю
-- [ ] A/B создаёт два варианта с разной температурой
-- [ ] Compare отправляет запросы к нескольким моделям
-- [ ] Structured Output валидирует JSON Schema
-- [ ] Prompt Templates применяют системные промпты
-- [ ] Все кнопки неактивны во время генерации
-- [ ] npm test и npm run verify проходят
-- [ ] Добавлен docs/STAGE_5_VERIFICATION.md
+- [x] Continue работает для последнего assistant-сообщения
+- [x] Continue работает для любого assistant-сообщения по ID
+- [x] Retry перегенерирует ответ с удалением последующих сообщений
+- [x] Edit копирует текст и attachments, удаляет историю
+- [x] A/B создаёт два варианта с разной температурой
+- [x] Compare отправляет запросы к нескольким моделям
+- [x] Structured Output валидирует JSON Schema
+- [x] Prompt Templates применяют системные промпты
+- [x] Все кнопки неактивны во время генерации
+- [x] npm test и npm run verify проходят
+- [x] Добавлен docs/STAGE_5_VERIFICATION.md
 
 **Коммит:** `Improve answer workflows and model comparison`
 
 ---
 
-## ⏳ Stage 6 — Export, Import, Mobile, Accessibility, UX Polish
+## ✅ Stage 6 — Export, Import, Mobile, Accessibility, UX Polish
 
-**Статус:** ЗАПЛАНИРОВАН
+**Статус:** ЗАВЕРШЁН
 
 **Бизнес-цель:** Довести продукт до аккуратного daily-use состояния с поддержкой мобильных устройств.
 
@@ -358,7 +358,7 @@ async function runCompareRequest(chatId, settings) {
 - Звёздочка в действиях сообщения
 - Сохранение в IndexedDB
 - Фильтр "Избранные" в sidebar
-- Экспорт избранных
+- Избранные сохраняются при JSON-экспорте и импорте чата
 
 #### 6. Command Menu (Ctrl/Cmd+Shift+K)
 - Модальное окно с командами
@@ -394,15 +394,15 @@ async function runCompareRequest(chatId, settings) {
 
 ### Definition of Done
 
-- [ ] JSON экспорт работает без API key
-- [ ] Markdown экспорт включает source IDs
-- [ ] Import проверяет схему JSON
-- [ ] Favorites сохраняются и фильтруются
-- [ ] Command Menu открывается по Ctrl/Cmd+Shift+K
-- [ ] Mobile layout работает на <860px
-- [ ] Accessibility: aria-label, role, focus visible
-- [ ] npm test и npm run verify проходят
-- [ ] Добавлен docs/STAGE_6_VERIFICATION.md
+- [x] JSON экспорт работает без API key
+- [x] Markdown экспорт включает source IDs
+- [x] Import проверяет схему JSON
+- [x] Favorites сохраняются и фильтруются
+- [x] Command Menu открывается по Ctrl/Cmd+Shift+K
+- [x] Mobile layout работает на <860px
+- [x] Accessibility: aria-label, role, focus visible
+- [x] npm test и npm run verify проходят
+- [x] Добавлен docs/STAGE_6_VERIFICATION.md
 
 **Коммит:** `Polish export import mobile accessibility`
 
@@ -573,8 +573,9 @@ async function runCompareRequest(chatId, settings) {
 | 2 | Chat Workspace | ✅ | CRUD чатов, проекты, экспорт |
 | 3 | Files, Citations | ✅ | Загрузка, source IDs, filesOnly |
 | 4 | Context Inspector | ✅ | Payload indicator, token meter, compact |
-| 5 | Workflows | ⏳ | Continue, Retry, Edit, A/B, Compare |
-| 6 | Polish | ⏳ | Export/import, mobile, a11y |
+| 5 | Workflows | ✅ | Continue, Retry, Edit, A/B, Compare |
+| 6 | Polish | ✅ | Export/import, favorites, command menu, mobile, a11y |
+| 7 | Advanced | ✅ | Пресеты, multi-file, templates, search, statistics |
 | Final | Release Audit | ⏳ | 40 сценариев проверки |
 
 ---

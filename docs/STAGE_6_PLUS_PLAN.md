@@ -9,15 +9,15 @@
 | 3 | Files, Citations | ✅ ЗАВЕРШЁН | docs/STAGE_3_VERIFICATION.md |
 | 4 | Context Inspector, Token Meter | ✅ ЗАВЕРШЁН | docs/STAGE_4_VERIFICATION.md |
 | 5 | Workflows (Continue, Retry, Edit, A/B, Compare) | ✅ ЗАВЕРШЁН | docs/STAGE_5_VERIFICATION.md |
-| 6 | Export, Import, Mobile, Accessibility | ⏳ ЗАПЛАНИРОВАН | - |
-| 7 | Advanced Features | ⏳ ЗАПЛАНИРОВАН | - |
+| 6 | Export, Import, Mobile, Accessibility | ✅ ЗАВЕРШЁН | docs/STAGE_6_VERIFICATION.md |
+| 7 | Advanced Features | ✅ ЗАВЕРШЁН | docs/STAGE_7_VERIFICATION.md |
 | Final | Release Audit | ⏳ ЗАПЛАНИРОВАН | - |
 
 ---
 
 # Stage 6 — Export, Import, Mobile, Accessibility, UX Polish
 
-**Статус:** ЗАПЛАНИРОВАН
+**Статус:** ЗАВЕРШЁН
 
 **Бизнес-цель:** Довести продукт до production-ready состояния с поддержкой мобильных устройств и профессиональным UX.
 
@@ -144,6 +144,7 @@ Scenario: Ошибка импорта невалидного JSON
 - ✅ Сохранение favorite: true/false в IndexedDB
 - ✅ Фильтр "Избранные" в sidebar
 - ✅ Счетчик избранных сообщений
+- ✅ Избранные сохраняются при JSON-экспорте и импорте чата
 
 **Критерии приемки:**
 ```gherkin
@@ -262,22 +263,22 @@ Scenario: Screen reader support
 
 ## Definition of Done для Stage 6
 
-- [ ] JSON экспорт работает без API key
-- [ ] Markdown экспорт включает source IDs
-- [ ] Import JSON проверяет схему и нормализует
-- [ ] Favorites сохраняются и фильтруются
-- [ ] Command Menu открывается по Ctrl/Cmd+Shift+K
-- [ ] Mobile layout работает на <860px
-- [ ] Accessibility: aria-label, role, focus visible
-- [ ] Keyboard shortcuts работают
-- [ ] `npm test` и `npm run verify` проходят
-- [ ] Добавлен `docs/STAGE_6_VERIFICATION.md`
+- [x] JSON экспорт работает без API key
+- [x] Markdown экспорт включает source IDs
+- [x] Import JSON проверяет схему и нормализует
+- [x] Favorites сохраняются и фильтруются
+- [x] Command Menu открывается по Ctrl/Cmd+Shift+K
+- [x] Mobile layout работает на <860px
+- [x] Accessibility: aria-label, role, focus visible
+- [x] Keyboard shortcuts работают
+- [x] `npm test` и `npm run verify` проходят
+- [x] Добавлен `docs/STAGE_6_VERIFICATION.md`
 
 ---
 
 # Stage 7 — Advanced Features
 
-**Статус:** ЗАПЛАНИРОВАН
+**Статус:** ЗАВЕРШЁН
 
 **Бизнес-цель:** Добавить продвинутые функции для профессионального использования.
 
@@ -349,13 +350,13 @@ Scenario: Screen reader support
 
 ## Definition of Done для Stage 7
 
-- [ ] 10+ system prompt пресетов
-- [ ] Multi-file analysis работает (до 15 файлов)
-- [ ] Chat templates доступны при создании
-- [ ] Search across chats работает
-- [ ] Chat statistics отображается
-- [ ] `npm test` и `npm run verify` проходят
-- [ ] Добавлен `docs/STAGE_7_VERIFICATION.md`
+- [x] 10+ system prompt пресетов
+- [x] Multi-file analysis работает (до 15 файлов)
+- [x] Chat templates доступны при создании
+- [x] Search across chats работает
+- [x] Chat statistics отображается
+- [x] `npm test` и `npm run verify` проходят
+- [x] Добавлен `docs/STAGE_7_VERIFICATION.md`
 
 ---
 
@@ -593,8 +594,8 @@ Scenario: Screen reader support
 | 3 | Files, Citations | 7 | Средняя | ✅ |
 | 4 | Context Inspector | 5 | Средняя | ✅ |
 | 5 | Workflows | 9 | Высокая | ✅ |
-| 6 | Polish | 8 | Средняя | ⏳ |
-| 7 | Advanced | 5 | Высокая | ⏳ |
+| 6 | Polish | 8 | Завершено | ✅ |
+| 7 | Advanced | 5 | Завершено | ✅ |
 | Final | Audit | 40 | Низкая | ⏳ |
 
 **Всего:** 87 функций + 40 сценариев проверки
@@ -603,18 +604,17 @@ Scenario: Screen reader support
 
 ## Рекомендации по приоритетам
 
-1. **Stage 6 (Polish)** — критичен для production-ready
-   - Export/Import для миграции данных
-   - Mobile для работы в пути
-   - Accessibility для инклюзивности
-
-2. **Stage 7 (Advanced)** — для power users
-   - System prompts экономят время
-   - Search ускоряет навигацию
-   - Statistics для контроля
-
-3. **Final Audit** — обязательная проверка
-   - 40 сценариев покрывают 95% использования
+1. **Final Audit** — обязательная следующая проверка
+   - 40 сценариев покрывают основные рабочие потоки
    - Документирование багов
    - Подготовка к релизу
-|
+
+2. **Расширение Stage 7 после аудита**
+   - Добавить больше шаблонов чатов, если появятся повторяемые сценарии
+   - Расширить статистику до отчёта по всем чатам
+   - Добавить сценарные браузерные тесты для командного меню
+
+3. **Архитектурная декомпозиция** — после финального аудита
+   - Разнести один HTML на модули
+   - Добавить браузерные сценарные тесты
+   - Сохранить статический артефакт сборки

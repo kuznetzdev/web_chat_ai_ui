@@ -35,7 +35,9 @@ const requiredDomIds = [
   'chatList', 'messageList', 'messageInput', 'sendBtn', 'stopBtn', 'continueBtn', 'abBtn',
   'profileSelect', 'baseUrl', 'apiKey', 'modelSelect', 'modelInput', 'compareToggle',
   'filesOnlyToggle', 'citeFilesToggle', 'autoCompactToggle', 'contextInspectorBtn',
-  'payloadIndicator', 'tokenMeterFill', 'settingsPanel', 'overlay'
+  'payloadIndicator', 'tokenMeterFill', 'settingsPanel', 'overlay',
+  'importJsonBtn', 'importJsonInput', 'favoriteFilterBtn', 'favoriteCount',
+  'commandMenuBtn', 'commandBackdrop', 'commandSearch', 'commandList'
 ];
 for (const id of requiredDomIds) {
   if (!ids.includes(id)) fail(`Required DOM id is missing: ${id}`);
@@ -47,14 +49,17 @@ const requiredFunctions = [
   'startAssistantRequest', 'stopGeneration', 'retryAssistant', 'continueFromAssistant',
   'editUserMessage', 'forkFromMessage', 'duplicateChat', 'generateAB', 'runCompareRequest',
   'parseFile', 'formatAttachmentsForModel', 'collectFileSources', 'showContextInspector',
-  'exportCurrentChat', 'exportCurrentChatMarkdown'
+  'exportCurrentChat', 'exportCurrentChatMarkdown', 'importJsonChat', 'normalizeImportedChat',
+  'toggleFavoriteMessage', 'commandDefinitions', 'openCommandMenu', 'renderCommandMenu',
+  'createChatFromTemplate', 'showChatStatistics'
 ];
 for (const fn of requiredFunctions) requireText(`function ${fn}`, `${fn} function`);
 
 const requiredActionAttributes = [
   'data-chat-switch', 'data-chat-duplicate', 'data-chat-pin', 'data-chat-rename',
   'data-chat-delete', 'data-copy-message', 'data-retry-message', 'data-edit-message',
-  'data-fork-message', 'data-continue-message', 'data-remove-message-file', 'data-copy-code'
+  'data-fork-message', 'data-continue-message', 'data-remove-message-file', 'data-copy-code',
+  'data-favorite-message', 'data-command-id'
 ];
 for (const attr of requiredActionAttributes) requireText(attr, `${attr} action`);
 
@@ -64,6 +69,20 @@ const requiredLifecycleFragments = [
   'max_tokens', 'apiKey:{exported:false', 'tokens ≈ chars / 4'
 ];
 for (const fragment of requiredLifecycleFragments) requireText(fragment, fragment);
+
+const stage6Fragments = [
+  'version:\'0.7.0\'',
+  'favoriteOnly',
+  'aria-pressed',
+  'Ctrl/Cmd+Shift+K',
+  'role="listbox"',
+  'accept="application/json,.json"',
+  'MAX_FILES=15',
+  'Новый чат: код-ревью',
+  'Статистика текущего чата',
+  'Продуктовый аналитик',
+];
+for (const fragment of stage6Fragments) requireText(fragment, fragment);
 
 const payloadFunctionStart = html.indexOf('function buildPayload(');
 const sendFunctionStart = html.indexOf('function sendMessageFromComposer(');
@@ -84,6 +103,7 @@ console.log(JSON.stringify({
     'core functions',
     'message/chat action attributes',
     'request lifecycle fragments',
+    'stage 6/7 fragments',
     'central payload path markers'
   ]
 }, null, 2));
