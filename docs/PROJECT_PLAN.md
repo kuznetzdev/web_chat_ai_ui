@@ -420,7 +420,7 @@ async function runCompareRequest(chatId, settings) {
 1. Создание нового чата
 2. Переключение между чатами
 3. Удаление чата
-4. Переименование чата
+4. Переименование чатов
 5. Fork чата
 6. Поиск по чатам
 7. Проектная фильтрация
@@ -611,13 +611,3 @@ async function runCompareRequest(chatId, settings) {
 | Lighthouse Performance | > 90 |
 | Lighthouse Accessibility | > 90 |
 | Lighthouse Best Practices | > 90 |
-</content>
-<task_progress>
-- [x] Изучить текущую структуру local_chat_ui.html
-- [x] Реализовать Stage 4 (уже завершён)
-- [x] Создать docs/STAGE_4_VERIFICATION.md
-- [x] Создать общий план проекта docs/PROJECT_PLAN.md
-- [ ] Stage 5 — Continue, Retry, Edit, A/B, Compare Models
-- [ ] Stage 6 — Export, Import, Mobile, Accessibility
-- [ ] Final Stage — Release Audit
-</task_progress>
