@@ -1,34 +1,40 @@
 import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 
 const file = process.argv[2] || 'local_chat_ui.html';
 const html = readFileSync(file, 'utf8');
+
+// Load external JS files referenced by the HTML shell
+const root = dirname(fileURLToPath(import.meta.url)).replace(/[/\\]tools$/, '');
+const jsSources = ['src/constants.js', 'src/core.js', 'src/db.js', 'src/markdown.js', 'src/app.js'];
+const combinedJs = jsSources.map((p) => readFileSync(join(root, p), 'utf8')).join('\n');
 
 function fail(message) {
   throw new Error(message);
 }
 
 function requireText(text, label = text) {
-  if (!html.includes(text)) fail(`Missing required fragment: ${label}`);
+  if (!html.includes(text) && !combinedJs.includes(text))
+    fail(`Missing required fragment: ${label}`);
 }
 
-const scriptMatch = html.match(/<script>\s*'use strict';([\s\S]*?)<\/script>\s*<\/body>/);
-if (!scriptMatch) fail('Main inline script not found');
-const script = `'use strict';${scriptMatch[1]}`;
-new vm.Script(script, { filename: 'local_chat_ui.inline.js' });
+// Syntax check combined JS
+new vm.Script(`'use strict';\n${combinedJs}`, { filename: 'combined.js' });
 
 const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]);
 const duplicateIds = ids.filter((id, index) => ids.indexOf(id) !== index);
 if (duplicateIds.length) fail(`Duplicate DOM ids: ${[...new Set(duplicateIds)].join(', ')}`);
 
-const collectDomMatch = script.match(/\[([^\]]+)\]\.forEach\(id=>\{dom\[id\]/);
+const collectDomMatch = combinedJs.match(/\[([^\]]+)\]\.forEach\(id=>\{dom\[id\]/);
 if (!collectDomMatch) fail('collectDom id registry not found');
 const collectDomRefs = [...collectDomMatch[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
 const missingDomRefs = collectDomRefs.filter((id) => !ids.includes(id));
 if (missingDomRefs.length) fail(`Missing DOM ids referenced by collectDom: ${missingDomRefs.join(', ')}`);
 
 for (const forbidden of ['localStorage', 'sessionStorage']) {
-  if (new RegExp(`\\b${forbidden}\\b`).test(html)) fail(`Forbidden ${forbidden} reference found`);
+  if (new RegExp(`\\b${forbidden}\\b`).test(html + combinedJs)) fail(`Forbidden ${forbidden} reference found`);
 }
 
 const requiredDomIds = [
@@ -84,8 +90,8 @@ const stage6Fragments = [
 ];
 for (const fragment of stage6Fragments) requireText(fragment, fragment);
 
-const payloadFunctionStart = html.indexOf('function buildPayload(');
-const sendFunctionStart = html.indexOf('function sendMessageFromComposer(');
+const payloadFunctionStart = combinedJs.indexOf('function buildPayload(');
+const sendFunctionStart = combinedJs.indexOf('function sendMessageFromComposer(');
 if (payloadFunctionStart === -1 || sendFunctionStart === -1) fail('Payload/send functions are missing');
 
 console.log(JSON.stringify({
@@ -95,7 +101,7 @@ console.log(JSON.stringify({
   domIds: new Set(ids).size,
   collectDomRefs: collectDomRefs.length,
   checks: [
-    'inline JavaScript syntax',
+    'external JavaScript syntax (combined)',
     'duplicate DOM ids',
     'collectDom references',
     'forbidden browser storage',

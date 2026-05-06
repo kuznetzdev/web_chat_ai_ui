@@ -6,6 +6,15 @@ import vm from 'node:vm';
 const root = resolve(import.meta.dirname, '..');
 const html = readFileSync(resolve(root, 'local_chat_ui.html'), 'utf8');
 
+// Load external JS files in dependency order
+const jsFiles = ['src/constants.js', 'src/core.js', 'src/db.js', 'src/markdown.js', 'src/app.js'];
+const combinedJs = jsFiles.map(f => readFileSync(resolve(root, f), 'utf8')).join('\n');
+
+// Verify external JS files are referenced (not inline)
+assert.ok(html.includes('src/constants.js'), 'HTML must load src/constants.js');
+assert.ok(html.includes('src/app.js'), 'HTML must load src/app.js');
+assert.doesNotMatch(html, /<script>\s*'use strict'/, 'No inline application script allowed');
+
 const requiredSnippets = [
   'id="profileSelect"',
   'id="projectSelect"',
@@ -57,23 +66,22 @@ const requiredSnippets = [
 ];
 
 for (const snippet of requiredSnippets) {
-  assert.ok(html.includes(snippet), `Required fragment is missing: ${snippet}`);
+  assert.ok(html.includes(snippet) || combinedJs.includes(snippet), `Required fragment is missing: ${snippet}`);
 }
 
 assert.match(html, /Local Chat AI UI|Local Chat Adapter AI/);
-assert.doesNotMatch(html, /\blocalStorage\b/, 'localStorage must not be used');
-assert.doesNotMatch(html, /\bsessionStorage\b/, 'sessionStorage must not be used');
+const allSources = html + combinedJs;
+assert.doesNotMatch(allSources, /\blocalStorage\b/, 'localStorage must not be used');
+assert.doesNotMatch(allSources, /\bsessionStorage\b/, 'sessionStorage must not be used');
 
 const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map((match) => match[1]);
 const duplicateIds = ids.filter((id, index) => ids.indexOf(id) !== index);
 assert.deepEqual([...new Set(duplicateIds)], [], 'Duplicate DOM ids are not allowed');
 
-const scriptMatch = html.match(/<script>\s*'use strict';([\s\S]*?)<\/script>/);
-assert.ok(scriptMatch, 'Main inline application script was not found');
-const scriptBody = `'use strict';${scriptMatch[1]}`;
-new vm.Script(scriptBody, { filename: 'local_chat_ui.inline.js' });
+// Syntax-check combined external scripts
+new vm.Script(combinedJs, { filename: 'local_chat_ui.combined.js' });
 
-const collectDomMatch = scriptBody.match(/\[([^\]]+)\]\.forEach\(id=>\{dom\[id\]/);
+const collectDomMatch = combinedJs.match(/\[([^\]]+)\]\.forEach\(id=>\{dom\[id\]/);
 assert.ok(collectDomMatch, 'collectDom registry was not found');
 const collectDomRefs = [...collectDomMatch[1].matchAll(/'([^']+)'/g)].map((match) => match[1]);
 const missingDomRefs = collectDomRefs.filter((id) => !ids.includes(id));
@@ -84,12 +92,14 @@ const centralPayloadOnly = [
   'function buildPayloadMessages(chat,settings)',
 ];
 for (const snippet of centralPayloadOnly) {
-  assert.ok(html.includes(snippet), `Central payload path is missing: ${snippet}`);
+  assert.ok(combinedJs.includes(snippet), `Central payload path is missing: ${snippet}`);
 }
 
 console.log(JSON.stringify({
   ok: true,
   htmlBytes: Buffer.byteLength(html),
+  jsBytes: Buffer.byteLength(combinedJs),
+  jsFiles: jsFiles.length,
   domIds: new Set(ids).size,
   collectDomRefs: collectDomRefs.length,
   checks: [
