@@ -4,19 +4,60 @@
 
 ## Возможности
 
+### Подключение и модели
 - Профили подключений: разные `Base URL`, модель и опционально ключ в локальном IndexedDB.
-- Проекты для чатов, закрепление, дублирование и fork от конкретного сообщения.
+- Загрузка списка моделей с `/models`; ручной ввод Model ID.
+- Streaming (SSE) с автоматическим fallback на non-streaming при ошибке.
+- JSON mode (`response_format: json_object`) и Structured Output (`response_format: json_schema`).
+- Compare models — параллельные non-streaming ответы от нескольких моделей.
+
+### Чаты и рабочее пространство
+- Проекты для чатов; закрепление, дублирование, fork от конкретного сообщения.
 - Поиск по названиям, истории сообщений и тексту прикреплённых файлов.
-- Избранные сообщения внутри чата с фильтром по избранным.
-- Видимый compact summary старой истории.
-- Панель контекста: payload, файлы, summary и примерный размер перед отправкой.
-- 12 шаблонов system prompt для аналитики, тендеров, требований, QA, DevOps, исследований, сжатия документов и код-ревью.
-- Structured Output через `response_format: json_schema`.
-- JSON mode, compare models, импорт/экспорт текущего чата в Markdown/JSON, шаблонные чаты, статистика чата и командное меню `Ctrl/Cmd+Shift+K`.
+- Избранные сообщения с фильтром по избранным в сайдбаре.
+- Видимый compact summary старой истории с автосжатием.
+
+### Работа с ответами
+- Continue — продолжить ответ с места остановки.
+- Retry — перегенерировать ответ ассистента.
+- **Edit user message** — отредактировать своё сообщение и отправить заново с обрезкой истории.
+- A/B regeneration — два варианта ответа с разной температурой.
+
+### Агенты (новое в Stage 8)
+- Создание агентов с именем, system prompt и temperature.
+- Retrieval-параметры: Top K, chunk size, threshold.
+- Прикрепление файлов к агенту.
+- Активация агента копирует его system prompt в настройки.
+- Агенты хранятся в IndexedDB (store `agents`).
+
+### Файлы и контекст
+- До 15 файлов на запрос: TXT, MD, JSON, CSV, PDF-текст (pdfjs), DOCX (docx4js).
+- Citations [F1], [F2] — режим только по файлам.
+- Панель контекста (`Ctrl/Cmd+K`): payload, файлы, summary и примерный размер перед отправкой.
+- **Реальный подсчёт токенов** из ответа API (`usage.prompt_tokens / completion_tokens`) — badge под каждым сообщением.
+
+### UX и инструменты
+- **Реалтайм Markdown Preview** в composer с debounce 120ms.
+- **Параллельная работа**: можно вести генерацию в нескольких чатах одновременно; черновик composer сохраняется per-chat.
+- 12 шаблонов system prompt: аналитика, тендеры, требования, QA, DevOps, исследования, правовой обзор, протокол встречи, перевод и др.
+- Командное меню `Ctrl/Cmd+Shift+K` с поиском.
+- JSON / Markdown экспорт и импорт. API key не экспортируется.
+- Статистика чата: сообщения, файлы, токены (реальные + аппроксимация).
+- Светлая/тёмная тема. Мобильный responsive layout (< 860px, drawer sidebar).
+
+## Структура файлов
+
+```
+local_chat_ui.html     — HTML-оболочка, DOM
+src/styles.css         — все стили
+src/constants.js       — константы, шаблоны, DEFAULT_SETTINGS, DEFAULT_AGENT
+src/core.js            — state, dom-registry, утилиты
+src/db.js              — IndexedDB v2 (stores: chats, meta, agents, agentfiles, agentchunks)
+src/markdown.js        — renderMarkdown, renderInlineMarkdown
+src/app.js             — весь orchestration, UI, HTTP, события
+```
 
 ## Запуск
-
-Самый простой вариант:
 
 ```powershell
 start .\local_chat_ui.html
@@ -32,14 +73,44 @@ npm run serve
 
 ```powershell
 npm test
+npm run verify
 ```
 
-Тест без внешних зависимостей проверяет наличие ключевых сценариев и синтаксическую целостность встроенного скрипта.
+Smoke-тест проверяет синтаксис всех JS-файлов, DOM-ids, collectDom-ссылки и наличие ключевых фрагментов. Verify-скрипт дополнительно проверяет все функции, action-атрибуты и фрагменты lifecycle.
 
 ## Безопасность
 
-API key не сохраняется в историю чатов. В профиле подключения ключ сохраняется только если явно включить переключатель "Сохранять ключ в профиле"; данные остаются в IndexedDB текущего браузера.
+API key не сохраняется в историю чатов и не экспортируется. В профиле подключения ключ сохраняется только если явно включить переключатель «Сохранять ключ в профиле»; данные остаются в IndexedDB текущего браузера.
+
+## Changelog
+
+### Stage 8 (2026-05-06)
+- **Edit user message** — редактирование своего сообщения с обрезкой истории и повторной отправкой
+- **Реалтайм MD Preview** — превью Markdown в composer, debounce 120ms, ограничение >20k символов
+- **Агенты** — CRUD с system prompt, temperature, retrieval-параметрами и файлами; хранятся в IndexedDB
+- **Параллельные чаты** — независимые AbortController per-chat; черновики composer per-chat
+- **Реальный подсчёт токенов** — `usage` из API, badge `in→out` под сообщениями
+- **Overflow fix** — устранён горизонтальный скролл на длинных строках, таблицах, коде
+- **Нормализация** — монолитный HTML разбит на 6 файлов (`src/constants`, `core`, `db`, `markdown`, `app`, `styles`)
+- IndexedDB v2: добавлены stores `agents`, `agentfiles`, `agentchunks`
+
+### Stage 7 (ранее)
+- Compact memory с автосжатием истории
+- Профили подключений с сохранением ключа
+- Статистика чата и Context Inspector
+
+### Stage 6 (ранее)
+- JSON / Markdown экспорт и импорт
+- Избранные сообщения
+- Командное меню (`Ctrl/Cmd+Shift+K`)
+- Мобильный layout, accessibility (ARIA, focus trap)
+
+### Stage 5 (ранее)
+- Continue, Retry, A/B, Compare models
+- Structured Output (JSON Schema editor)
+- 12 шаблонов system prompt
 
 ## Архитектура развития
 
 Сейчас проект оставлен статическим и простым для локального использования. План масштабирования описан в [docs/architecture.md](docs/architecture.md).
+
