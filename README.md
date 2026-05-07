@@ -34,7 +34,7 @@
 - Агенты хранятся в IndexedDB (store `agents`).
 
 ### Файлы и контекст
-- До 15 файлов на запрос: TXT, MD, JSON, CSV, PDF-текст (pdfjs), DOCX (docx4js).
+- До 15 файлов на запрос: TXT, MD, JSON, CSV, PDF-текст (pdfjs), DOCX (Mammoth CDN).
 - Citations [F1], [F2] — режим только по файлам.
 - Панель контекста (`Ctrl/Cmd+K`): payload, файлы, summary и примерный размер перед отправкой.
 - **Реальный подсчёт токенов** из ответа API (`usage.prompt_tokens / completion_tokens`) — badge под каждым сообщением.

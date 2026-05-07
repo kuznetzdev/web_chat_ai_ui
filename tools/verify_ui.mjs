@@ -38,7 +38,7 @@ for (const forbidden of ['localStorage', 'sessionStorage']) {
 }
 
 const requiredDomIds = [
-  'chatList', 'messageList', 'messageInput', 'sendBtn', 'stopBtn', 'continueBtn', 'abBtn',
+  'chatList', 'messageList', 'messageInput', 'sendBtn', 'stopBtn', 'abBtn',
   'profileSelect', 'baseUrl', 'apiKey', 'modelSelect', 'modelInput', 'compareToggle',
   'filesOnlyToggle', 'citeFilesToggle', 'autoCompactToggle', 'contextInspectorBtn',
   'payloadIndicator', 'tokenMeterFill', 'settingsPanel', 'overlay',
@@ -80,7 +80,7 @@ const stage6Fragments = [
   'version:\'0.7.0\'',
   'favoriteOnly',
   'aria-pressed',
-  'Ctrl/Cmd+Shift+K',
+  'Ctrl+Shift+K — команды',
   'role="listbox"',
   'accept="application/json,.json"',
   'MAX_FILES=15',
