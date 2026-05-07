@@ -576,7 +576,184 @@ async function runCompareRequest(chatId, settings) {
 | 5 | Workflows | ✅ | Continue, Retry, Edit, A/B, Compare |
 | 6 | Polish | ✅ | Export/import, favorites, command menu, mobile, a11y |
 | 7 | Advanced | ✅ | Пресеты, multi-file, templates, search, statistics |
-| Final | Release Audit | ⏳ | 40 сценариев проверки |
+| 8 | Agents & Edit | ✅ | Агенты, Edit message, MD Preview, parallel chats, token counting, overflow fix, нормализация модулей |
+| 9 | UX Polish | ✅ | Drag-and-drop, topbar model dropdown, выравнивание метаданных сообщений |
+| 10 | Search & Navigation | 🔲 | In-chat поиск с подсветкой, keyboard shortcuts, лучшая навигация |
+| 11 | Code & Markdown UX | 🔲 | Syntax highlighting, math (KaTeX), улучшенный code copy |
+| 12 | Multimodal / Vision | 🔲 | Поддержка изображений, paste/drag, vision-модели |
+
+---
+
+## ✅ Stage 8 — Agents, Edit, Parallel Chats, Token Counting, Preview
+
+**Статус:** ЗАВЕРШЁН (2026-05-06)
+
+**Функции:**
+- Edit user message с Edit-баннером и resend
+- Реалтайм MD Preview в composer (debounce 120ms)
+- Агенты — CRUD, system prompt, temperature, retrieval-параметры, файлы (IndexedDB: agents, agentfiles, agentchunks)
+- Параллельные чаты — независимые AbortController per-chat; черновики per-chat
+- Реальный подсчёт токенов — usage.prompt_tokens/completion_tokens, badge под сообщениями
+- Overflow fix — устранён горизонтальный скролл страницы
+- Нормализация — монолитный HTML → 6 модулей (`src/constants`, `core`, `db`, `markdown`, `app`, `styles`)
+- IndexedDB v2: новые stores `agents`, `agentfiles`, `agentchunks`
+
+**Файл верификации:** `docs/STAGE_8_VERIFICATION.md`
+
+---
+
+## ✅ Stage 9 — UX Polish: Drag-and-Drop, Model Dropdown, Message Meta Alignment
+
+**Статус:** ЗАВЕРШЁН (2026-05-07)
+
+**Бизнес-цель:** Улучшить повседневный UX: быстрая загрузка файлов без клика, удобный выбор модели прямо в topbar, корректное и понятное отображение метаданных сообщений.
+
+### Реализованные изменения
+
+#### 1. Drag-and-drop файлов
+- Глобальный drag-and-drop на область `window` (dragover / dragleave / drop)
+- Полупрозрачный overlay (`#dropOverlay`) с подсказкой и stacked SVG иконкой
+- Counter для вложенных dragenter/dragleave (`state.dragCounter`)
+- Поддерживает те же типы, что и обычная загрузка: TXT, MD, JSON, CSV, PDF, DOCX
+- При дропе вызывается тот же обработчик `processFiles()`
+
+#### 2. Dropdown модели в topbar (`#topModelSelect`)
+- `<select id="topModelSelect">` вместо текстового `<input>` в заголовке чата
+- `populateTopModelSelect(models, current)` заполняет при загрузке списка `/models`
+- `syncTopModelSelect(modelId)` — двусторонняя синхронизация со `#modelInput`
+- При ручном изменении dropdown обновляет `settings.modelId` и `#modelInput`
+- При загрузке профиля/настроек sync вызывается автоматически
+
+#### 3. Выравнивание метаданных сообщений пользователя
+- `.msg-user .msg-head { justify-content: flex-end }` — «ВЫ» и «<время>» идут вместе у правого края пузырька
+- Ассистент не изменён: роль + модель слева, время справа (стандартный `space-between`)
+
+### Definition of Done
+- [x] Drag-and-drop открывает overlay и загружает файлы
+- [x] topModelSelect — `<select>`, обновляет modelId двусторонне
+- [x] «ВЫ <время>» прижато к правому краю у user-сообщений
+- [x] smoke.test.mjs ok, verify_ui.mjs ok
+
+---
+
+## 🔲 Stage 10 — Search & Navigation UX
+
+**Статус:** ЗАПЛАНИРОВАН
+
+**Бизнес-цель:** Навигация по длинным чатам становится болью при 50+ сообщениях. Добавить inline-поиск и удобные горячие клавиши.
+
+### Планируемые функции
+
+#### 1. In-chat поиск с подсветкой
+- Кнопка/горячая клавиша (`Ctrl+F`) открывает строку поиска над лентой сообщений
+- Совпадения подсвечиваются в `<mark>` прямо внутри пузырьков (без изменения DOM сообщений в state)
+- Счётчик совпадений «3 / 17», кнопки ▲▼ для перехода
+- При закрытии подсветка убирается
+- Работает поверх уже отрендеренных `renderMarkdown` блоков (DOM highlight post-process)
+
+#### 2. Keyboard navigation
+- `j` / `k` (или `↓` / `↑` когда composer не в фокусе) — скролл к следующему / предыдущему сообщению
+- `Ctrl+Home` / `Ctrl+End` — перепрыгнуть в начало / конец ленты
+- `Ctrl+L` или `/` — фокус на composer (если не в режиме редактирования поля)
+- `Escape` — закрыть поиск / диалог / отменить edit
+
+#### 3. Расширение Command Menu
+- Команды: «Перейти к первому сообщению», «Перейти к последнему ответу ассистента», «Скопировать последний ответ», «Новый чат»
+- Быстрые команды смены темы и очистки чата
+- История последних 5 использованных команд наверху списка
+
+### Технические детали
+
+```javascript
+// In-chat search highlight (post-render)
+function highlightInChat(query) {
+  if (!query.trim()) return clearHighlight();
+  const walker = document.createTreeWalker(dom.messageList, NodeFilter.SHOW_TEXT);
+  // wrap matching text nodes with <mark class="search-hit">
+}
+
+// Keyboard navigation
+document.addEventListener('keydown', e => {
+  if (e.target === dom.messageInput) return; // не мешать вводу
+  if (e.key === 'j') scrollToMessage(nextMessageIdx());
+  if (e.key === 'k') scrollToMessage(prevMessageIdx());
+});
+```
+
+### Definition of Done
+- [ ] Ctrl+F открывает search bar, ESC закрывает
+- [ ] Подсветка работает в plain text и Markdown-блоках
+- [ ] j/k навигация не мешает вводу в textarea
+- [ ] 5+ новых команд в Command Menu
+- [ ] smoke.test.mjs и verify_ui.mjs ok
+
+---
+
+## 🔲 Stage 11 — Code & Markdown UX: Syntax Highlighting, Math
+
+**Статус:** ЗАПЛАНИРОВАН
+
+**Бизнес-цель:** Разработчики — основная аудитория. Подсветка синтаксиса и формулы критически важны для комфортной работы.
+
+### Планируемые функции
+
+#### 1. Syntax highlighting (Prism.js / highlight.js)
+- Минимальная сборка highlight.js (только популярные языки: js, ts, python, sql, bash, json, yaml, diff)
+- CDN lazy-load при первом появлении code-блока (Intersection Observer или одноразовый триггер)
+- Автодетект языка из fenced code block ` ```lang `
+- Тема оформления согласует с light/dark CSS переменными (кастомизация через CSS vars)
+
+#### 2. Math rendering (KaTeX)
+- Lazy-load KaTeX с CDN при первом `$$` или `$...$` в ответе
+- Inline формулы: `$E=mc^2$` → `<span class="katex-inline">`
+- Block формулы: `$$...$$` → `<div class="katex-block">`
+- Graceful fallback: если KaTeX не загрузился — показать исходный код
+
+#### 3. Code copy improvements
+- Кнопка Copy показывает «✓ Скопировано» на 2 секунды после нажатия
+- Filename detection из первой строки комментария или из code-bar label
+- «Download» кнопка для блоков кода > 50 строк (скачать как `.txt/.{lang}`)
+
+### Definition of Done
+- [ ] Код в ответах подсвечивается для js, py, sql, bash, json, yaml
+- [ ] `$формула$` рендерится KaTeX
+- [ ] Copy показывает «✓ Скопировано»
+- [ ] Нет регрессий в Markdown рендеринге
+- [ ] smoke.test.mjs и verify_ui.mjs ok
+
+---
+
+## 🔲 Stage 12 — Multimodal / Vision Support
+
+**Статус:** ЗАПЛАНИРОВАН
+
+**Бизнес-цель:** Модели с поддержкой vision (GPT-4o, Claude, Gemini) активно используются. Нужна поддержка изображений в чате.
+
+### Планируемые функции
+
+#### 1. Image drag-and-drop и paste
+- PNG, JPG, WEBP, GIF принимаются при drag-and-drop и `Ctrl+V` в composer
+- Ограничение: ≤ 10 изображений, ≤ 5 MB каждое
+- Конвертация в base64 Data URL (`FileReader`)
+- Превью в `pending-chip` — миниатюра 48×48px вместо иконки файла
+
+#### 2. Отправка в API
+- В payload: `content: [{type: "text", text: "..."}, {type: "image_url", image_url: {url: "data:..."}}]`
+- Vision-режим автоматически активируется при наличии изображений
+- Graceful fallback: если API вернул ошибку о неподдерживаемом типе — показать понятное сообщение, не crash
+
+#### 3. Отображение в ленте сообщений
+- В user-сообщении: миниатюры изображений в `attachment-card` с лайтбокс-просмотром
+- Лайтбокс: клик → overlay с полным изображением, ESC закрывает
+- Не хранить base64 в IndexedDB по умолчанию (только ссылку на File, если доступна)
+
+### Definition of Done
+- [ ] PNG/JPG принимаются через drag-and-drop и paste
+- [ ] Изображения уходят в API как base64 image_url
+- [ ] Превью в composer и в ленте
+- [ ] Лайтбокс работает
+- [ ] Graceful error при vision-неподдерживающем API
+- [ ] smoke.test.mjs и verify_ui.mjs ok
 
 ---
 
