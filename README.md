@@ -88,6 +88,16 @@ API key не сохраняется в историю чатов и не экс�
 
 ## Changelog
 
+### Stage 10 (2026-05-07)
+- **Режим размышлений (Thinking mode)** — поддержка extended thinking для Claude (Anthropic), DeepSeek-R1, QwQ и совместимых моделей
+  - Тоггл «Режим размышлений» в настройках с полем «Бюджет токенов» (мин. 1024)
+  - Передаёт `thinking:{type:'enabled',budget_tokens:N}` в payload
+  - Стриминг: считывает `delta.reasoning_content` / `delta.thinking` в отдельный буфер
+  - Non-stream: извлекает `message.reasoning_content` / `message.thinking`
+  - Автоматически вырезает `<think>…</think>` теги (DeepSeek-R1/QwQ) из основного текста
+  - Сворачиваемый блок «Размышления» перед ответом; анимирует пульс во время генерации
+  - Блок размышлений сохраняется и восстанавливается из IndexedDB
+
 ### Stage 9 (2026-05-07)
 - **Drag-and-drop файлов** — перетаскивание файлов в любую область браузера с overlay-подсказкой; поддерживает все те же типы (TXT, MD, JSON, CSV, PDF, DOCX)
 - **Dropdown модели в topbar** — `<select>` вместо `<input>` в заголовке; синхронизируется с настройками двусторонне (`syncTopModelSelect`, `populateTopModelSelect`)
