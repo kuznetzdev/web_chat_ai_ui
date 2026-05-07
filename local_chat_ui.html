@@ -19,7 +19,7 @@
     <div class="sidebar-actions">
       <button class="btn btn-primary" id="newChatBtn" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>Новый чат</button>
       <div class="search-wrap"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><label class="sr-only" for="chatSearch">Поиск по чатам</label><input id="chatSearch" class="search-input" type="search" placeholder="Поиск по всем чатам и файлам" autocomplete="off"></div>
-      <div class="grid-2"><select class="select" id="projectFilter" aria-label="Фильтр проекта"></select><button class="btn btn-secondary btn-sm" id="newProjectBtn" type="button">+ проект</button></div>
+      <div class="grid-3"><select class="select" id="projectFilter" aria-label="Фильтр проекта"></select><button class="btn btn-secondary btn-sm" id="newProjectBtn" type="button" title="Создать проект">+</button><button class="icon-btn" id="deleteProjectBtn" type="button" title="Удалить текущий проект">×</button></div>
       <button class="btn btn-secondary btn-sm favorite-filter" id="favoriteFilterBtn" type="button" aria-pressed="false"><span>Избранное</span><span class="count-pill" id="favoriteCount">0</span></button>
     </div>
     <div class="sidebar-scroll">
@@ -79,7 +79,7 @@
       </div></div>
       <div class="card"><div class="card-title">Проект чата</div><select class="select" id="projectSelect"></select></div>
       <div class="card"><div class="card-title">Шаблоны prompt</div><p class="mini-help">Быстрые режимы для кода, документов, тендеров и требований.</p><div class="fields"><select class="select" id="promptTemplateSelect"></select><div class="grid-2"><button class="btn btn-secondary btn-sm" id="applyTemplateBtn" type="button">System prompt</button><button class="btn btn-secondary btn-sm" id="insertTemplateBtn" type="button">Ввод</button></div></div></div>
-      <div class="card"><div class="card-title">System prompt</div><textarea class="textarea" id="systemPrompt" rows="5" placeholder="Ты полезный ассистент..."></textarea></div>
+      <div class="card"><div class="card-title">System prompt</div><textarea class="textarea" id="systemPrompt" rows="5" placeholder="Ты полезный ассистент..."></textarea><div class="grid-3" style="margin-top:.5rem"><select class="select" id="promptProfileSelect"><option value="">— профили prompt —</option></select><button class="btn btn-secondary btn-sm" id="savePromptProfileBtn" type="button">Сохранить</button><button class="btn btn-secondary btn-sm" id="deletePromptProfileBtn" type="button">Удалить</button></div></div>
     </section>
   </aside>
 
