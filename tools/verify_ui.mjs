@@ -43,7 +43,10 @@ const requiredDomIds = [
   'filesOnlyToggle', 'citeFilesToggle', 'autoCompactToggle', 'contextInspectorBtn',
   'payloadIndicator', 'tokenMeterFill', 'settingsPanel', 'overlay',
   'importJsonBtn', 'importJsonInput', 'favoriteFilterBtn', 'favoriteCount',
-  'commandMenuBtn', 'commandBackdrop', 'commandSearch', 'commandList'
+  'commandMenuBtn', 'commandBackdrop', 'commandSearch', 'commandList',
+  // Stage 10
+  'thinkingToggle', 'thinkingBudget', 'promptProfileSelect',
+  'deleteProjectBtn', 'savePromptProfileBtn', 'deletePromptProfileBtn',
 ];
 for (const id of requiredDomIds) {
   if (!ids.includes(id)) fail(`Required DOM id is missing: ${id}`);
@@ -57,7 +60,10 @@ const requiredFunctions = [
   'parseFile', 'formatAttachmentsForModel', 'collectFileSources', 'showContextInspector',
   'exportCurrentChat', 'exportCurrentChatMarkdown', 'importJsonChat', 'normalizeImportedChat',
   'toggleFavoriteMessage', 'commandDefinitions', 'openCommandMenu', 'renderCommandMenu',
-  'createChatFromTemplate', 'showChatStatistics'
+  'createChatFromTemplate', 'showChatStatistics',
+  // Stage 10
+  'deleteProjectFromPrompt', 'saveCurrentPromptProfile', 'applyPromptProfile',
+  'deleteCurrentPromptProfile', 'renderPromptProfileSelect', 'stripThinkTags',
 ];
 for (const fn of requiredFunctions) requireText(`function ${fn}`, `${fn} function`);
 
@@ -65,14 +71,18 @@ const requiredActionAttributes = [
   'data-chat-switch', 'data-chat-duplicate', 'data-chat-pin', 'data-chat-rename',
   'data-chat-delete', 'data-copy-message', 'data-retry-message', 'data-edit-message',
   'data-fork-message', 'data-continue-message', 'data-remove-message-file', 'data-copy-code',
-  'data-favorite-message', 'data-command-id'
+  'data-favorite-message', 'data-command-id',
+  // Stage 10
+  'data-download-file',
 ];
 for (const attr of requiredActionAttributes) requireText(attr, `${attr} action`);
 
 const requiredLifecycleFragments = [
   'AbortController', 'controller.abort()', 'getReader()', 'TextDecoder', 'data:', '[DONE]',
   'finally', 'setBusy(false', 'streaming_unsupported', 'fallback', 'response_format',
-  'max_tokens', 'apiKey:{exported:false', 'tokens ≈ chars / 4'
+  'max_tokens', 'apiKey:{exported:false', 'tokens ≈ chars / 4',
+  // Stage 10
+  'thinking_unsupported', 'thinkingUnsupportedModels', 'promptProfiles', 'ai-file-card',
 ];
 for (const fragment of requiredLifecycleFragments) requireText(fragment, fragment);
 

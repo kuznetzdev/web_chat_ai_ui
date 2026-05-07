@@ -62,6 +62,22 @@ const requiredSnippets = [
   'MAX_FILES=15',
   'Продуктовый аналитик',
   'Новый чат: код-ревью',
+  // Stage 10
+  'id="thinkingToggle"',
+  'id="thinkingBudget"',
+  'id="promptProfileSelect"',
+  'id="deleteProjectBtn"',
+  'function deleteProjectFromPrompt',
+  'function saveCurrentPromptProfile',
+  'function applyPromptProfile',
+  'function deleteCurrentPromptProfile',
+  'function renderPromptProfileSelect',
+  'function stripThinkTags',
+  'thinking_unsupported',
+  'thinkingUnsupportedModels',
+  'data-download-file',
+  'ai-file-card',
+  'promptProfiles',
 ];
 
 for (const snippet of requiredSnippets) {
