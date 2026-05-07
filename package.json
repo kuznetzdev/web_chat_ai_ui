@@ -1,6 +1,6 @@
 {
   "name": "local-chat-adapter-ai",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "private": false,
   "description": "Локальный OpenAI-compatible чат-адаптер для рабочих задач.",
   "type": "module",

@@ -636,7 +636,109 @@ async function runCompareRequest(chatId, settings) {
 
 ---
 
-## 🔲 Stage 10 — Search & Navigation UX
+## ✅ Stage 10 — Расширенные функции: AI Builder, Thinking Mode, File Search, Compare
+
+**Статус:** ЗАВЕРШЁН (2026-05-07)
+
+**Бизнес-цель:** Добавить интеллектуальное создание агентов через AI Builder, поддержку extended thinking режима и улучшить навигацию по контексту.
+
+### Реализованные функции
+
+#### 1. Режим размышлений (Thinking Mode) ✅
+- Поддержка extended thinking для Claude (Anthropic), DeepSeek-R1, QwQ и совместимых моделей
+- Тоггл «Режим размышлений» в настройках с полем «Бюджет токенов» (мин. 1024)
+- Передача `thinking:{type:'enabled',budget_tokens:N}` в payload
+- Стриминг: считывание `delta.reasoning_content` / `delta.thinking` в отдельный буфер
+- Non-stream: извлечение `message.reasoning_content` / `message.thinking`
+- Автоматическое вырезание `<think>…</think>` тегов из основного текста
+- Сворачиваемый блок «Размышления» перед ответом с пульс-анимацией
+- Persisted в IndexedDB
+
+#### 2. AI Builder — интерактивное создание агентов ✅
+- Кнопка «🤖 AI Builder» в боковой панели (Agents section)
+- Диалоговое окно: имя агента → роль → стиль коммуникации
+- Отправка prompt к LLM с `AGENT_BUILDER_SYSTEM_PROMPT`
+- Парсинг JSON ответа и показ preview конфигурации агента
+- Сохранение агента в IndexedDB при подтверждении
+- Интеграция с профилями: **LLMops (MWS GPT)** как рекомендуемая модель
+- Production-ready server.js с cache-control headers для исключения кэширования
+
+#### 3. File Search Panel ✅
+- Быстрый поиск по содержимому файлов в рабочем пространстве
+- Отдельная панель с результатами и фильтрацией
+- Закреплённая кнопка для доступа
+
+#### 4. Compare Models Panel ✅
+- Взгляд на параллельные ответы от разных LLM
+- Панель сравнения с highlight различий
+- Закреплённая кнопка в UI
+
+#### 5. Project Memory Recalculation ✅
+- Автоматический пересчёт контекста при изменении размера чатов
+- Оптимизация загрузки проектов с большим числом сообщений
+
+### Технические детали
+
+```javascript
+// openAgentBuilder function
+async function openAgentBuilder() {
+  // Prompt for name, role, style
+  const name = prompt('Название агента:');
+  const role = prompt('Роль агента:');
+  const style = prompt('Стиль общения:');
+  
+  if (!name || !role || !style) return;
+  
+  // Call API with AGENT_BUILDER_SYSTEM_PROMPT
+  const response = await apiCall({
+    messages: [{
+      role: 'user',
+      content: `Create agent config: name="${name}", role="${role}", style="${style}"`
+    }],
+    system: AGENT_BUILDER_SYSTEM_PROMPT
+  });
+  
+  // Parse JSON response
+  const config = extractJsonBlock(response.content[0].text);
+  
+  // Show preview dialog
+  confirmDialog(`Agent preview: ${config.name}`, ...);
+  
+  // Save to IndexedDB
+  await idbPutAgent(config);
+  
+  // Refresh list
+  renderAgentList();
+}
+
+// bindExtendedEvents function
+function bindExtendedEvents() {
+  dom.agentBuilderBtn?.addEventListener('click', openAgentBuilder);
+  dom.fileSearchBtn?.addEventListener('click', openFileSearch);
+  dom.compareCloseBtn?.addEventListener('click', closeComparePanel);
+  // ... other extended bindings
+}
+```
+
+### Definition of Done
+- [x] Thinking mode toggle работает для Claude, DeepSeek, QwQ
+- [x] AI Builder диалог функциональный
+- [x] JSON парсинг и preview показывается
+- [x] Агент сохраняется в IndexedDB
+- [x] File Search работает
+- [x] Compare Models работает
+- [x] npm test PASS (smoke test)
+- [x] npm run verify PASS
+- [x] server.js с cache-control headers
+- [x] Документация обновлена
+- [x] Git tag v0.12.0 создан
+
+**Коммит:** `FIX: Cache invalidation for AI Builder [RESOLVED]`  
+**Тег:** `v0.12.0`
+
+---
+
+## 🔲 Stage 11 — Search & Navigation UX
 
 **Статус:** ЗАПЛАНИРОВАН
 
@@ -650,58 +752,6 @@ async function runCompareRequest(chatId, settings) {
 - Счётчик совпадений «3 / 17», кнопки ▲▼ для перехода
 - При закрытии подсветка убирается
 - Работает поверх уже отрендеренных `renderMarkdown` блоков (DOM highlight post-process)
-
-#### 2. Keyboard navigation
-- `j` / `k` (или `↓` / `↑` когда composer не в фокусе) — скролл к следующему / предыдущему сообщению
-- `Ctrl+Home` / `Ctrl+End` — перепрыгнуть в начало / конец ленты
-- `Ctrl+L` или `/` — фокус на composer (если не в режиме редактирования поля)
-- `Escape` — закрыть поиск / диалог / отменить edit
-
-#### 3. Расширение Command Menu
-- Команды: «Перейти к первому сообщению», «Перейти к последнему ответу ассистента», «Скопировать последний ответ», «Новый чат»
-- Быстрые команды смены темы и очистки чата
-- История последних 5 использованных команд наверху списка
-
-### Технические детали
-
-```javascript
-// In-chat search highlight (post-render)
-function highlightInChat(query) {
-  if (!query.trim()) return clearHighlight();
-  const walker = document.createTreeWalker(dom.messageList, NodeFilter.SHOW_TEXT);
-  // wrap matching text nodes with <mark class="search-hit">
-}
-
-// Keyboard navigation
-document.addEventListener('keydown', e => {
-  if (e.target === dom.messageInput) return; // не мешать вводу
-  if (e.key === 'j') scrollToMessage(nextMessageIdx());
-  if (e.key === 'k') scrollToMessage(prevMessageIdx());
-});
-```
-
-### Definition of Done
-- [ ] Ctrl+F открывает search bar, ESC закрывает
-- [ ] Подсветка работает в plain text и Markdown-блоках
-- [ ] j/k навигация не мешает вводу в textarea
-- [ ] 5+ новых команд в Command Menu
-- [ ] smoke.test.mjs и verify_ui.mjs ok
-
----
-
-## 🔲 Stage 11 — Code & Markdown UX: Syntax Highlighting, Math
-
-**Статус:** ЗАПЛАНИРОВАН
-
-**Бизнес-цель:** Разработчики — основная аудитория. Подсветка синтаксиса и формулы критически важны для комфортной работы.
-
-### Планируемые функции
-
-#### 1. Syntax highlighting (Prism.js / highlight.js)
-- Минимальная сборка highlight.js (только популярные языки: js, ts, python, sql, bash, json, yaml, diff)
-- CDN lazy-load при первом появлении code-блока (Intersection Observer или одноразовый триггер)
-- Автодетект языка из fenced code block ` ```lang `
-- Тема оформления согласует с light/dark CSS переменными (кастомизация через CSS vars)
 
 #### 2. Math rendering (KaTeX)
 - Lazy-load KaTeX с CDN при первом `$$` или `$...$` в ответе

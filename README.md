@@ -33,6 +33,14 @@
 - Активация агента копирует его system prompt в настройки.
 - Агенты хранятся в IndexedDB (store `agents`).
 
+### AI Builder (новое в Stage 10)
+- **Интерактивное создание агентов** — интерпретирует естественный язык в конфигурацию агента
+- Диалоговое окно: имя агента → роль → стиль коммуникации
+- Отправляет prompt с `AGENT_BUILDER_SYSTEM_PROMPT` к LLM
+- Парсит JSON ответ и предпросмотр конфигурацию
+- Сохраняет в IndexedDB при подтверждении
+- Интеграция с профилями: LLMops (MWS GPT) — рекомендуемая модель для builder
+
 ### Файлы и контекст
 - До 15 файлов на запрос: TXT, MD, JSON, CSV, PDF-текст (pdfjs), DOCX (Mammoth CDN).
 - Citations [F1], [F2] — режим только по файлам.
@@ -67,7 +75,13 @@ src/app.js             — весь orchestration, UI, HTTP, события
 start .\local_chat_ui.html
 ```
 
-Через локальный статический сервер:
+Через локальный статический сервер (с cache-busting headers):
+
+```powershell
+node server.js
+```
+
+Или npm script:
 
 ```powershell
 npm run serve
@@ -88,7 +102,7 @@ API key не сохраняется в историю чатов и не экс�
 
 ## Changelog
 
-### Stage 10 (2026-05-07)
+### Stage 10 (2026-05-07) ✅ ЗАВЕРШЁН
 - **Режим размышлений (Thinking mode)** — поддержка extended thinking для Claude (Anthropic), DeepSeek-R1, QwQ и совместимых моделей
   - Тоггл «Режим размышлений» в настройках с полем «Бюджет токенов» (мин. 1024)
   - Передаёт `thinking:{type:'enabled',budget_tokens:N}` в payload
@@ -97,6 +111,28 @@ API key не сохраняется в историю чатов и не экс�
   - Автоматически вырезает `<think>…</think>` теги (DeepSeek-R1/QwQ) из основного текста
   - Сворачиваемый блок «Размышления» перед ответом; анимирует пульс во время генерации
   - Блок размышлений сохраняется и восстанавливается из IndexedDB
+
+- **AI Builder — интерактивное создание агентов** (новое)
+  - Кнопка «🤖 AI Builder» в боковой панели (Agents section)
+  - Диалоговое окно для ввода: имя агента → роль → стиль
+  - Отправляет prompt к LLM с `AGENT_BUILDER_SYSTEM_PROMPT`
+  - Парсит JSON ответ, показывает preview конфигурации
+  - Сохраняет агента в IndexedDB
+  - Рекомендуемая модель: **LLMops (MWS GPT)** как основной профиль
+
+- **File Search & Compare Panels** (новое)
+  - File Search: быстрый поиск по содержимому файлов в рабочем пространстве
+  - Compare Models: взгляду на параллельные ответы от разных LLM
+  - Закреплённые кнопки в UI для доступа к этим режимам
+
+- **Project Memory Recalculation**
+  - Автоматический пересчёт контекста при изменении размера чатов
+  - Оптимизация загрузки проектов с большим числом сообщений
+
+- **Production-ready server.js**
+  - Cache-Control headers (no-store, no-cache, must-revalidate, max-age=0)
+  - Отключение кэширования для всех статических файлов
+  - Graceful asset serving с правильными MIME-types
 
 ### Stage 9 (2026-05-07)
 - **Drag-and-drop файлов** — перетаскивание файлов в любую область браузера с overlay-подсказкой; поддерживает все те же типы (TXT, MD, JSON, CSV, PDF, DOCX)
