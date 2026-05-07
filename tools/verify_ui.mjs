@@ -68,14 +68,23 @@ const requiredFunctions = [
 for (const fn of requiredFunctions) requireText(`function ${fn}`, `${fn} function`);
 
 const requiredActionAttributes = [
-  'data-chat-switch', 'data-chat-duplicate', 'data-chat-pin', 'data-chat-rename',
-  'data-chat-delete', 'data-copy-message', 'data-retry-message', 'data-edit-message',
+  'data-chat-switch', 'data-copy-message', 'data-retry-message', 'data-edit-message',
   'data-fork-message', 'data-continue-message', 'data-remove-message-file', 'data-copy-code',
   'data-favorite-message', 'data-command-id',
   // Stage 10
   'data-download-file',
 ];
 for (const attr of requiredActionAttributes) requireText(attr, `${attr} action`);
+
+// Chat actions are now available via single kebab menu (data-chat-menu + data-action)
+// but we keep backward-compatible verification for legacy inline action buttons.
+const hasLegacyChatActions = ['data-chat-duplicate', 'data-chat-pin', 'data-chat-rename', 'data-chat-delete']
+  .every((attr) => html.includes(attr) || combinedJs.includes(attr));
+const hasMenuChatActions = (html.includes('data-chat-menu') || combinedJs.includes('data-chat-menu'))
+  && (html.includes('data-action') || combinedJs.includes('data-action'));
+if (!hasLegacyChatActions && !hasMenuChatActions) {
+  fail('Missing chat action controls: expected legacy inline buttons or kebab menu actions');
+}
 
 const requiredLifecycleFragments = [
   'AbortController', 'controller.abort()', 'getReader()', 'TextDecoder', 'data:', '[DONE]',

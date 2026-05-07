@@ -30,7 +30,10 @@
       <section style="margin-top:.6rem">
         <div class="section-title">Агенты <span id="activeAgentBadge" class="count-pill" style="color:var(--primary)"></span></div>
         <div id="agentList" class="chat-list" role="list"></div>
-        <button class="btn btn-secondary btn-sm" id="newAgentBtn" type="button" style="width:100%;margin-top:.4rem">+ Новый агент</button>
+        <div class="grid-2">
+          <button class="btn btn-secondary btn-sm" id="newAgentBtn" type="button" style="width:100%;margin-top:.4rem">+ Новый агент</button>
+          <button class="btn btn-secondary btn-sm" id="agentBuilderBtn" type="button" style="width:100%;margin-top:.4rem">AI Builder</button>
+        </div>
       </section>
     </div>
     <div class="sidebar-foot">
@@ -78,6 +81,11 @@
         <div class="field"><label>Индикатор размера</label><div class="token-meter"><div class="token-meter-bar"><div class="token-meter-fill" id="tokenMeterFill"></div></div><div class="field-desc" id="tokenMeterText">≈0 токенов · 0 KB</div></div></div>
       </div></div>
       <div class="card"><div class="card-title">Проект чата</div><select class="select" id="projectSelect"></select></div>
+      <div class="card"><div class="card-title">Память проекта</div><div class="fields">
+        <div class="grid-3"><button class="btn btn-secondary btn-sm" id="projectMemoryRecalcBtn" type="button">Пересчитать</button><button class="btn btn-secondary btn-sm" id="projectMemoryEditBtn" type="button">Редактировать</button><button class="btn btn-danger btn-sm" id="projectMemoryClearBtn" type="button">Очистить</button></div>
+        <textarea class="textarea" id="projectMemoryView" rows="7" readonly placeholder="Память проекта пока пуста"></textarea>
+        <div class="toggle-row"><div class="toggle-copy"><span class="toggle-title">Использовать по умолчанию в проекте</span></div><label class="toggle"><input id="projectMemoryDefaultToggle" type="checkbox"><span></span></label></div>
+      </div></div>
       <div class="card"><div class="card-title">Шаблоны prompt</div><p class="mini-help">Быстрые режимы для кода, документов, тендеров и требований.</p><div class="fields"><select class="select" id="promptTemplateSelect"></select><div class="grid-2"><button class="btn btn-secondary btn-sm" id="applyTemplateBtn" type="button">System prompt</button><button class="btn btn-secondary btn-sm" id="insertTemplateBtn" type="button">Ввод</button></div></div></div>
       <div class="card"><div class="card-title">System prompt</div><textarea class="textarea" id="systemPrompt" rows="5" placeholder="Ты полезный ассистент..."></textarea><div class="grid-3" style="margin-top:.5rem"><select class="select" id="promptProfileSelect"><option value="">— профили prompt —</option></select><button class="btn btn-secondary btn-sm" id="savePromptProfileBtn" type="button">Сохранить</button><button class="btn btn-secondary btn-sm" id="deletePromptProfileBtn" type="button">Удалить</button></div></div>
     </section>
@@ -122,6 +130,7 @@
 
     <footer class="composer" id="composer">
       <div class="composer-inner">
+        <div class="toggle-row" style="padding:0 .2rem"><div class="toggle-copy"><span class="toggle-title">Контекст проекта</span></div><label class="toggle"><input id="chatUseProjectMemoryToggle" type="checkbox"><span></span></label><button class="btn btn-secondary btn-sm" id="fileSearchBtn" type="button" style="margin-left:auto">Поиск по файлам</button></div>
         <div class="pending-files" id="pendingFiles"></div>
         <div class="composer-box" id="composerBox">
           <button class="round-btn" id="attachBtn" type="button" title="Добавить файлы"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.44 11.05 12.25 20.24a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66L9.64 17.2a2 2 0 0 1-2.83-2.83l8.49-8.49"/></svg></button>
@@ -169,6 +178,18 @@
         <div class="field"><label for="agentTemperature">Temperature <span id="agentTemperatureValue" class="value-chip">0.20</span></label><input id="agentTemperature" class="input" type="range" min="0" max="2" step="0.05" value="0.2"></div>
       </div>
       <div class="field"><label for="agentSystemPrompt">System Prompt</label><textarea class="textarea" id="agentSystemPrompt" rows="4"></textarea></div>
+      <div class="toggle-row"><div class="toggle-copy"><span class="toggle-title">Advanced режим</span></div><label class="toggle"><input id="agentAdvancedToggle" type="checkbox"><span></span></label></div>
+      <div id="agentAdvancedBlock" class="hidden">
+        <div class="grid-2">
+          <div class="field"><label for="agentTopP">top_p</label><input class="input" id="agentTopP" type="number" min="0" max="1" step="0.01" placeholder="auto"></div>
+          <div class="field"><label for="agentMaxOutputTokens">Max output tokens</label><input class="input" id="agentMaxOutputTokens" type="number" min="1" step="128" placeholder="auto"></div>
+        </div>
+        <div class="grid-2">
+          <div class="field"><label for="agentTimeoutMs">Timeout ms</label><input class="input" id="agentTimeoutMs" type="number" min="1000" step="500" value="120000"></div>
+          <div class="field"><label for="agentOutputLang">Язык ответа</label><input class="input" id="agentOutputLang" placeholder="ru / en / auto" value="auto"></div>
+        </div>
+        <div class="field"><label for="agentVerbosity">Краткость</label><select class="select" id="agentVerbosity"><option value="brief">brief</option><option value="normal" selected>normal</option><option value="detailed">detailed</option></select></div>
+      </div>
       <div class="toggle-row"><div class="toggle-copy"><span class="toggle-title">Retrieval по файлам</span><span class="toggle-desc">Искать релевантные чанки в файлах агента перед ответом.</span></div><label class="toggle"><input id="agentRetrievalToggle" type="checkbox"><span></span></label></div>
       <div class="field" id="agentRetrievalParams" style="display:none">
         <div class="grid-2">
@@ -205,6 +226,30 @@
   </div>
 </div>
 
+<div class="dialog-backdrop" id="fileSearchBackdrop">
+  <div class="dialog large" id="fileSearchBox" role="dialog" aria-modal="true" aria-labelledby="fileSearchTitle">
+    <h2 id="fileSearchTitle">Поиск по вложенным файлам</h2>
+    <div class="fields">
+      <input class="input" id="fileSearchInput" placeholder="Введите запрос по имени или содержимому файла">
+      <div class="grid-3"><select class="select" id="fileSearchProjectFilter"></select><input class="input" id="fileSearchTypeFilter" placeholder="тип: pdf/docx/txt"><label style="display:flex;align-items:center;gap:.4rem"><input id="fileSearchCurrentChatOnly" type="checkbox">только текущий чат</label></div>
+      <div id="fileSearchResults" style="max-height:52vh;overflow:auto;display:grid;gap:.4rem"></div>
+    </div>
+    <div class="dialog-actions"><button class="btn btn-secondary" id="fileSearchCloseBtn" type="button">Закрыть</button></div>
+  </div>
+</div>
+
+<div class="dialog-backdrop" id="compareBackdrop">
+  <div class="dialog large" id="compareBox" role="dialog" aria-modal="true" aria-labelledby="compareTitle">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:.7rem">
+      <h2 id="compareTitle">Compare Models</h2>
+      <div style="display:flex;gap:.4rem;align-items:center"><label style="font-size:.78rem;color:var(--muted);display:flex;align-items:center;gap:.35rem"><input id="compareSyncScrollToggle" type="checkbox">Sync scroll</label><button class="btn btn-secondary btn-sm" id="compareCloseBtn" type="button">Закрыть</button></div>
+    </div>
+    <div class="compare-prompt-wrap"><button class="btn btn-secondary btn-sm" id="comparePromptToggleBtn" type="button">Свернуть запрос</button><pre id="comparePromptBlock" class="compare-prompt"></pre></div>
+    <div id="compareColumns" class="compare-columns"></div>
+  </div>
+</div>
+
+<div id="chatMenuDropdown" class="chat-menu-dropdown hidden" role="menu" aria-label="Действия с чатом"></div>
 <script src="src/constants.js"></script>
 <script src="src/core.js"></script>
 <script src="src/db.js"></script>
