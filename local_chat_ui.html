@@ -249,6 +249,28 @@
   </div>
 </div>
 
+<div class="dialog-backdrop" id="builderBackdrop">
+  <div class="builder-dialog" id="builderBox" role="dialog" aria-modal="true" aria-labelledby="builderTitle">
+    <div class="builder-dialog-head">
+      <span id="builderTitle">🤖 AI Builder — создание агента</span>
+      <button class="icon-btn" id="builderCloseBtn" type="button" aria-label="Закрыть" style="font-size:1.2rem;width:32px;height:32px">✕</button>
+    </div>
+    <div class="builder-messages" id="builderMessages"></div>
+    <div class="builder-typing hidden" id="builderTyping">
+      <span class="typing-dot"></span><span class="typing-dot"></span><span class="typing-dot"></span>
+      <span style="font-size:.78rem;color:var(--muted);margin-left:.3rem">Думает…</span>
+    </div>
+    <div class="builder-compose">
+      <textarea class="input" id="builderInput" rows="2" placeholder="Напишите ответ… (Enter — отправить, Shift+Enter — перенос строки)"></textarea>
+      <button class="btn btn-primary" id="builderSendBtn" type="button">Отправить</button>
+    </div>
+    <div class="dialog-actions">
+      <button class="btn btn-secondary" id="builderCancelBtn" type="button">Отмена</button>
+      <button class="btn btn-primary hidden" id="builderApplyBtn" type="button">✓ Сохранить агента</button>
+    </div>
+  </div>
+</div>
+
 <div id="chatMenuDropdown" class="chat-menu-dropdown hidden" role="menu" aria-label="Действия с чатом"></div>
 <script src="src/constants.js"></script>
 <script src="src/core.js"></script>
