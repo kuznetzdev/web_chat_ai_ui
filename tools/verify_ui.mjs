@@ -40,7 +40,13 @@ for (const scriptSource of scriptSources) {
 }
 const appScript = scripts.get('src/app.js') || '';
 const retrievalScript = scripts.get('src/retrieval.js') || '';
-searchText = [html, ...scripts.values()].join('\n');
+const stylesheetSources = [...html.matchAll(/<link\s+[^>]*rel="stylesheet"[^>]*href="([^"]+)"[^>]*>/g)].map((match) => match[1]);
+const stylesheets = new Map();
+for (const stylesheetSource of stylesheetSources) {
+  const stylesheetPath = resolve(root, stylesheetSource);
+  if (existsSync(stylesheetPath)) stylesheets.set(stylesheetSource, readFileSync(stylesheetPath, 'utf8'));
+}
+searchText = [html, ...scripts.values(), ...stylesheets.values()].join('\n');
 
 const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map((match) => match[1]);
 const duplicateIds = ids.filter((id, index) => ids.indexOf(id) !== index);
@@ -68,6 +74,7 @@ const requiredDomIds = [
   'commandMenuBtn', 'commandBackdrop', 'commandSearch', 'commandList',
   'thinkingToggle', 'thinkingBudget', 'agentList', 'newAgentBtn', 'agentBuilderBtn',
   'agentDialogBackdrop', 'agentNameInput', 'agentSystemPrompt', 'agentDialogSave',
+  'closePreviewBtn',
   'builderBackdrop', 'builderMessages', 'builderInput', 'builderSendBtn',
   'builderCloseBtn', 'builderApplyBtn',
 ];
@@ -179,6 +186,29 @@ const stage12Fragments = [
   'compaction-banner',
 ];
 for (const fragment of stage12Fragments) requireText(fragment, fragment);
+
+const releaseAuditFragments = [
+  "version:APP_VERSION",
+  "autocomplete=\"off\"",
+  "id=\"renameTopBtn\" title=\"Переименовать чат\" aria-label=\"Переименовать чат\"",
+  "id=\"attachBtn\" type=\"button\" title=\"Добавить файлы\" aria-label=\"Добавить файлы\"",
+  "id=\"previewToggleBtn\" type=\"button\" title=\"MD Preview\" aria-label=\"Показать предпросмотр Markdown\"",
+  "id=\"sendBtn\" type=\"button\" title=\"Отправить\" aria-label=\"Отправить сообщение\"",
+  "id=\"closePreviewBtn\" type=\"button\" aria-label=\"Закрыть предпросмотр Markdown\"",
+  "id=\"agentDialogCloseBtn\" type=\"button\" aria-label=\"Закрыть диалог агента\"",
+  "aria-controls=\"commandList\"",
+  "aria-activedescendant",
+  "aria-labelledby",
+  "setSettingsPanelOpen(false,{keepOverlay:true,returnFocus:false})",
+  "dom.settingsPanel.inert=true",
+  ".toggle input:focus-visible+span",
+  "closeMarkdownPreview",
+  "closeAgentDialog",
+  "closeFileSearch",
+  "closeComparePanel",
+  "closeAiBuilder",
+];
+for (const fragment of releaseAuditFragments) requireText(fragment, `release audit marker ${fragment}`);
 requireAnyText(['const compact=draft.compact?', 'compact:draft.compact||null', 'compact:{summary:compactSummary'], 'Context Inspector compact payload marker');
 requireText('includedInPayload', 'Context Inspector compact includedInPayload marker');
 requireText('buildProjectContext', 'project context builder marker');

@@ -408,11 +408,15 @@ async function runCompareRequest(chatId, settings) {
 
 ---
 
-## ⏳ Final Stage — Release Audit
+## ✅ Final Stage — Release Audit
 
-**Статус:** ЗАПЛАНИРОВАН
+**Статус:** ВЫПОЛНЕН (2026-05-12)
 
 **Бизнес-цель:** Финальная ревизия перед production-ready оценкой.
+
+**Итог:** аудит выполнен для версии интерфейса `0.13.0`; исправления по версии JSON-экспорта, доступности, фокусу, закрытию предпросмотра, автозагрузке моделей и документации внесены. Подробности зафиксированы в [FINAL_VERIFICATION.md](FINAL_VERIFICATION.md).
+
+**Ограничение локальности:** данные, история и backend остаются локальными, но Google Fonts может грузиться с внешнего домена, если шрифт не закеширован. PDF/DOCX/XLS разбор также может зависеть от CDN-библиотек.
 
 ### Проверить 40 сценариев
 
@@ -472,13 +476,13 @@ async function runCompareRequest(chatId, settings) {
 
 ### Финальный отчёт
 
-Создать `docs/FINAL_VERIFICATION.md` с результатами:
+Создан `docs/FINAL_VERIFICATION.md` с результатами:
 - Дата проверки
 - Статус каждого сценария (✅/❌)
 - Найденные баги
 - Рекомендации
 
-**Коммит:** `Finalize local chat AI UI release audit`
+**Коммит:** не создавался в рамках текущей проверки.
 
 ---
 
@@ -575,7 +579,7 @@ async function runCompareRequest(chatId, settings) {
 | 4 | Context Inspector | ✅ | Payload indicator, token meter, compact |
 | 5 | Workflows | ✅ | Continue, Retry, Edit, A/B, Compare |
 | 6 | Polish | ✅ | Export/import, favorites, command menu, mobile, a11y |
-| 7 | Advanced | ✅ | Пресеты, multi-file, templates, search, statistics |
+| 7 | Advanced | ✅ | Пресеты, multi-file, templates и statistics через командное меню, search |
 | 8 | Agents & Edit | ✅ | Агенты, Edit message, MD Preview, parallel chats, token counting, overflow fix, нормализация модулей |
 | 9 | UX Polish | ✅ | Drag-and-drop, topbar model dropdown, выравнивание метаданных сообщений |
 | 10 | Search & Navigation | 🔲 | In-chat поиск с подсветкой, keyboard shortcuts, лучшая навигация |
@@ -742,6 +746,8 @@ function bindExtendedEvents() {
 
 **Статус:** ЗАПЛАНИРОВАН
 
+**Ограничение текущего релиза:** in-chat поиск, KaTeX и расширенные улучшения code copy не являются обещаниями версии `0.13.0`; это план следующего этапа.
+
 **Бизнес-цель:** Навигация по длинным чатам становится болью при 50+ сообщениях. Добавить inline-поиск и удобные горячие клавиши.
 
 ### Планируемые функции
@@ -776,6 +782,8 @@ function bindExtendedEvents() {
 ## 🔲 Stage 12 — Multimodal / Vision Support
 
 **Статус:** ЗАПЛАНИРОВАН
+
+**Ограничение текущего релиза:** vision, paste/drag изображений и отправка `image_url` не готовы в текущем релизе.
 
 **Бизнес-цель:** Модели с поддержкой vision (GPT-4o, Claude, Gemini) активно используются. Нужна поддержка изображений в чате.
 

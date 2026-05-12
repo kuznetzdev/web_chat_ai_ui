@@ -371,6 +371,57 @@ async function assertSettingsPanelLayout(page) {
   await page.waitFor('!document.querySelector("#settingsPanel")?.classList.contains("open")');
 }
 
+async function assertReleaseAuditAccessibility(page) {
+  const initial = await page.evaluate(`(() => {
+    const panel = document.querySelector('#settingsPanel');
+    const labelledToggles = Array.from(document.querySelectorAll('.toggle input[type="checkbox"]'))
+      .every((input) => {
+        const labelId = input.getAttribute('aria-labelledby');
+        return labelId && document.getElementById(labelId)?.classList.contains('toggle-title');
+      });
+    return {
+      settingsHidden: panel?.getAttribute('aria-hidden') === 'true',
+      settingsInert: panel?.inert === true,
+      labelledToggles,
+      apiKeyAutocomplete: document.querySelector('#apiKey')?.getAttribute('autocomplete'),
+      labels: ['renameTopBtn', 'attachBtn', 'previewToggleBtn', 'sendBtn', 'closePreviewBtn', 'agentDialogCloseBtn']
+        .map((id) => [id, document.querySelector('#' + id)?.getAttribute('aria-label')]),
+    };
+  })()`);
+  assert.equal(initial.settingsHidden, true);
+  assert.equal(initial.settingsInert, true);
+  assert.equal(initial.labelledToggles, true);
+  assert.equal(initial.apiKeyAutocomplete, 'off');
+  for (const [id, label] of initial.labels) {
+    assert.equal(Boolean(label), true, `${id} must have aria-label`);
+  }
+
+  await page.click('#openSettingsBtn');
+  await page.waitFor('document.querySelector("#settingsPanel")?.inert === false');
+  await page.click('#closeSettingsBtn');
+  await page.waitFor('document.querySelector("#settingsPanel")?.inert === true');
+
+  await page.click('#commandMenuBtn');
+  await page.waitFor('document.querySelector("#commandBackdrop")?.classList.contains("visible")');
+  const commandA11y = await page.evaluate(`(() => ({
+    listActive: document.querySelector('#commandList')?.getAttribute('aria-activedescendant'),
+    inputActive: document.querySelector('#commandSearch')?.getAttribute('aria-activedescendant'),
+    activeOptionExists: Boolean(document.getElementById(document.querySelector('#commandList')?.getAttribute('aria-activedescendant') || '')),
+    focused: document.activeElement?.id,
+  }))()`);
+  assert.equal(Boolean(commandA11y.listActive), true);
+  assert.equal(commandA11y.inputActive, commandA11y.listActive);
+  assert.equal(commandA11y.activeOptionExists, true);
+  assert.equal(commandA11y.focused, 'commandSearch');
+  await page.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`);
+  await page.waitFor('!document.querySelector("#commandBackdrop")?.classList.contains("visible")');
+
+  await page.click('#previewToggleBtn');
+  await page.waitFor('!document.querySelector("#markdownPreviewContainer")?.classList.contains("hidden")');
+  await page.click('#closePreviewBtn');
+  await page.waitFor('document.querySelector("#markdownPreviewContainer")?.classList.contains("hidden")');
+}
+
 async function runAiBuilder(page) {
   await page.click('#agentBuilderBtn');
   await page.waitFor('document.querySelector("#builderBackdrop")?.classList.contains("visible")');
@@ -533,6 +584,7 @@ try {
   await inspectContext(page);
   await assertPromptAndProjectContextToggles(page);
   await assertSettingsPanelLayout(page);
+  await assertReleaseAuditAccessibility(page);
   await runAiBuilder(page);
   await assertEndpointAndAgentSafety(page, origin);
   await assertDesktopAndPayload(page);
