@@ -47,11 +47,11 @@ function mockApiInitScript() {
           choices: [{
             message: {
               content: [
-                'Готово.',
+                'Р“РѕС‚РѕРІРѕ.',
                 '<agent-config>',
                 JSON.stringify({
                   name: 'Browser Agent',
-                  systemPrompt: 'Отвечай только по проверенным данным из загруженных файлов.',
+                  systemPrompt: 'РћС‚РІРµС‡Р°Р№ С‚РѕР»СЊРєРѕ РїРѕ РїСЂРѕРІРµСЂРµРЅРЅС‹Рј РґР°РЅРЅС‹Рј РёР· Р·Р°РіСЂСѓР¶РµРЅРЅС‹С… С„Р°Р№Р»РѕРІ.',
                   temperature: 0.2,
                   modes: {
                     filesOnly: true,
@@ -66,6 +66,15 @@ function mockApiInitScript() {
                     chunkOverlap: 80,
                     threshold: 0.2,
                   },
+                  retryPolicy: {
+                    maxRetries: 2,
+                    timeoutMs: 45000,
+                  },
+                  outputStyle: {
+                    language: 'ru',
+                    verbosity: 'concise',
+                    format: 'markdown',
+                  },
                 }),
                 '</agent-config>',
               ].join('\n'),
@@ -76,9 +85,9 @@ function mockApiInitScript() {
 
       if (body.stream) {
         const chunks = [
-          'data: {"choices":[{"delta":{"reasoning_content":"Проверяю приложенные источники."}}]}',
+          'data: {"choices":[{"delta":{"reasoning_content":"РџСЂРѕРІРµСЂСЏСЋ РїСЂРёР»РѕР¶РµРЅРЅС‹Рµ РёСЃС‚РѕС‡РЅРёРєРё."}}]}',
           '',
-          'data: {"choices":[{"delta":{"content":"Ответ из mock API по файлам [F1]."}}]}',
+          'data: {"choices":[{"delta":{"content":"РћС‚РІРµС‚ РёР· mock API РїРѕ С„Р°Р№Р»Р°Рј [F1]."}}]}',
           '',
           'data: [DONE]',
           '',
@@ -93,7 +102,7 @@ function mockApiInitScript() {
       return jsonResponse({
         choices: [{
           message: {
-            content: 'Нестриминговый ответ из mock API.',
+            content: 'РќРµСЃС‚СЂРёРјРёРЅРіРѕРІС‹Р№ РѕС‚РІРµС‚ РёР· mock API.',
           },
         }],
       });
@@ -143,17 +152,17 @@ async function uploadTextFixtures(page) {
 }
 
 async function sendChatMessage(page) {
-  await page.fill('#messageInput', 'Сделай краткую сводку по загруженным файлам.');
+  await page.fill('#messageInput', 'РЎРґРµР»Р°Р№ РєСЂР°С‚РєСѓСЋ СЃРІРѕРґРєСѓ РїРѕ Р·Р°РіСЂСѓР¶РµРЅРЅС‹Рј С„Р°Р№Р»Р°Рј.');
   await page.waitFor('!document.querySelector("#sendBtn").disabled');
   await page.click('#sendBtn');
-  await page.waitFor('document.querySelector("#messageList")?.textContent.includes("Ответ из mock API")', 8_000);
+  await page.waitFor('document.querySelector("#messageList")?.textContent.includes("РћС‚РІРµС‚ РёР· mock API")', 8_000);
   await page.waitFor('document.querySelector(".thinking-block")', 5_000);
 }
 
 async function assertComposerKeyboardShortcuts(page) {
   const ctrlResult = await page.evaluate(`(() => {
     const input = document.querySelector('#messageInput');
-    input.value = 'Первая строка';
+    input.value = 'РџРµСЂРІР°СЏ СЃС‚СЂРѕРєР°';
     input.focus();
     input.setSelectionRange(input.value.length, input.value.length);
     input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -173,7 +182,7 @@ async function assertComposerKeyboardShortcuts(page) {
   })()`);
 
   assert.deepEqual(ctrlResult, {
-    value: 'Первая строка\n',
+    value: 'РџРµСЂРІР°СЏ СЃС‚СЂРѕРєР°\n',
     defaultPrevented: true,
     requestsUnchanged: true,
   });
@@ -199,7 +208,7 @@ async function assertComposerKeyboardShortcuts(page) {
     requestsUnchanged: true,
   });
 
-  await page.fill('#messageInput', 'Проверка отправки обычным Enter.');
+  await page.fill('#messageInput', 'РџСЂРѕРІРµСЂРєР° РѕС‚РїСЂР°РІРєРё РѕР±С‹С‡РЅС‹Рј Enter.');
   const beforeSend = await page.evaluate('window.__browserAcceptance.requests.length');
   await page.evaluate(`(() => {
     const input = document.querySelector('#messageInput');
@@ -365,9 +374,32 @@ async function assertSettingsPanelLayout(page) {
 async function runAiBuilder(page) {
   await page.click('#agentBuilderBtn');
   await page.waitFor('document.querySelector("#builderBackdrop")?.classList.contains("visible")');
-  await page.fill('#builderInput', 'Собери агента для анализа локальных документов.');
+  await page.fill('#builderInput', 'РЎРѕР±РµСЂРё Р°РіРµРЅС‚Р° РґР»СЏ Р°РЅР°Р»РёР·Р° Р»РѕРєР°Р»СЊРЅС‹С… РґРѕРєСѓРјРµРЅС‚РѕРІ.');
   await page.click('#builderSendBtn');
   await page.waitFor('document.querySelector("#builderMessages")?.textContent.includes("Browser Agent")', 8_000);
+  await page.click('#builderApplyBtn');
+  await page.waitFor('document.querySelector("#agentDialogBackdrop")?.classList.contains("visible")');
+  const prefill = await page.evaluate(`(() => ({
+    name: document.querySelector('#agentNameInput')?.value,
+    prompt: document.querySelector('#agentSystemPrompt')?.value,
+    temperature: document.querySelector('#agentTemperature')?.value,
+    retrieval: document.querySelector('#agentRetrievalToggle')?.checked,
+    topK: document.querySelector('#agentTopK')?.value,
+    chunkSize: document.querySelector('#agentChunkSize')?.value,
+    timeoutMs: document.querySelector('#agentTimeoutMs')?.value,
+    outputLang: document.querySelector('#agentOutputLang')?.value,
+    verbosity: document.querySelector('#agentVerbosity')?.value,
+  }))()`);
+  assert.equal(prefill.name, 'Browser Agent');
+  assert.equal(prefill.prompt.length > 20, true);
+  assert.equal(prefill.temperature, '0.2');
+  assert.equal(prefill.retrieval, true);
+  assert.equal(prefill.topK, '4');
+  assert.equal(prefill.chunkSize, '800');
+  assert.equal(prefill.timeoutMs, '45000');
+  assert.equal(prefill.outputLang, 'ru');
+  assert.equal(prefill.verbosity, 'concise');
+  await page.click('#agentDialogCancel');
 }
 
 async function assertDesktopAndPayload(page) {
@@ -399,6 +431,56 @@ async function assertDesktopAndPayload(page) {
   assert.equal(result.builderHasAgentPrompt, true);
   assert.equal(result.inputWidth > 200, true);
   assert.equal(result.sendWidth >= 30, true);
+}
+
+async function assertEndpointAndAgentSafety(page, origin) {
+  const result = await page.evaluate(`(() => {
+    const app = window.LocalChatAI?.app;
+    const before = {
+      baseUrl: document.querySelector('#baseUrl')?.value,
+      apiKey: document.querySelector('#apiKey')?.value,
+      modelId: document.querySelector('#modelInput')?.value,
+    };
+    app.state.agents = [{
+      id: 'safe-agent',
+      name: 'Safe Agent',
+      systemPrompt: 'SAFE_AGENT_PROMPT',
+      generationParams: { temperature: 0.11 },
+      modes: { stream: false, filesOnly: true, citeFiles: false, autoCompact: false },
+      retrieval: { enabled: true, topK: 2, chunkSize: 300 },
+      files: [{ id: 'af1', name: 'agent.txt', text: 'agent retrieval text', size: 20 }],
+    }];
+    app.selectAgent('safe-agent');
+    return {
+      endpoints: {
+        chat: app.buildEndpointUrl('${origin}', 'chat'),
+        images: app.buildEndpointUrl('${origin}', 'images'),
+        embeddings: app.buildEndpointUrl('${origin}', 'embeddings'),
+      },
+      before,
+      after: {
+        baseUrl: document.querySelector('#baseUrl')?.value,
+        apiKey: document.querySelector('#apiKey')?.value,
+        modelId: document.querySelector('#modelInput')?.value,
+        systemPrompt: document.querySelector('#systemPrompt')?.value,
+        stream: document.querySelector('#streamToggle')?.checked,
+        filesOnly: document.querySelector('#filesOnlyToggle')?.checked,
+        citeFiles: document.querySelector('#citeFilesToggle')?.checked,
+        autoCompact: document.querySelector('#autoCompactToggle')?.checked,
+      },
+    };
+  })()`);
+  assert.equal(result.endpoints.chat, `${origin}/chat/completions`);
+  assert.equal(result.endpoints.images, `${origin}/images/generations`);
+  assert.equal(result.endpoints.embeddings, `${origin}/embeddings`);
+  assert.equal(result.after.baseUrl, result.before.baseUrl);
+  assert.equal(result.after.apiKey, result.before.apiKey);
+  assert.equal(result.after.modelId, result.before.modelId);
+  assert.equal(result.after.systemPrompt, 'SAFE_AGENT_PROMPT');
+  assert.equal(result.after.stream, false);
+  assert.equal(result.after.filesOnly, true);
+  assert.equal(result.after.citeFiles, false);
+  assert.equal(result.after.autoCompact, false);
 }
 
 async function runViewportSmoke(page, origin, viewport) {
@@ -452,6 +534,7 @@ try {
   await assertPromptAndProjectContextToggles(page);
   await assertSettingsPanelLayout(page);
   await runAiBuilder(page);
+  await assertEndpointAndAgentSafety(page, origin);
   await assertDesktopAndPayload(page);
   await assertComposerKeyboardShortcuts(page);
   await runViewportSmoke(page, origin, { width: 390, height: 844, mobile: true, deviceScaleFactor: 2 });

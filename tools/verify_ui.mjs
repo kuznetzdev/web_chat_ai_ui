@@ -77,6 +77,7 @@ for (const id of requiredDomIds) {
 
 const requiredFunctions = [
   'readSettingsSnapshot', 'validateForSend', 'buildPayloadMessages', 'buildPayload',
+  'buildEndpointUrl',
   'runStreamRequest', 'runNonStreamRequest', 'setBusy', 'sendMessageFromComposer',
   'handleComposerKeydown', 'insertComposerNewline',
   'startAssistantRequest', 'stopGeneration', 'retryAssistant', 'continueFromAssistant',
@@ -187,6 +188,10 @@ requireText('systemPrompt:', 'Context Inspector system prompt marker');
 requireAnyText(['function formatChatListTime', 'formatDateShort(c.updatedAt)', 'formatTime('], 'chat list time marker');
 requireAnyText(['function getLastMessageAt', 'updatedAt:ts', 'String(b.updatedAt||\'\').localeCompare'], 'last message timestamp marker');
 requireAnyText(['function manualCompactContext', 'function maybeUpdateCompactMemory', 'function buildLocalCompactSummary'], 'manual/auto compact marker');
+requireText('updatePayloadIndicator();await persistChat', 'manual compact payload indicator refresh marker');
+for (const marker of ["chat:'/chat/completions'", "images:'/images/generations'", "embeddings:'/embeddings'", 'buildEndpointUrl']) {
+  requireText(marker, `endpoint compatibility marker ${marker}`);
+}
 
 const payloadFunctionStart = appScript.indexOf('function buildPayload(');
 const sendFunctionStart = appScript.indexOf('function sendMessageFromComposer(');

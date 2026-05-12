@@ -78,6 +78,7 @@ const appFunctions = [
   'validateForSend',
   'buildPayloadMessages',
   'buildPayload',
+  'buildEndpointUrl',
   'runStreamRequest',
   'runNonStreamRequest',
   'setBusy',
@@ -131,6 +132,8 @@ const moduleMarkers = [
   'parseAgentConfigBlock',
   'validateAgentConfig',
   'buildAgentEditorPrefill',
+  'retryPolicy',
+  'outputStyle',
   'stripSecretFields',
   'stripThinkTags',
   'parseFileToText',
@@ -244,6 +247,10 @@ for (const marker of compactMarkers) {
   requireText(allSource, marker, `compact marker ${marker}`);
 }
 requireAnyText(appJs, ['function manualCompactContext', 'function maybeUpdateCompactMemory'], 'manualCompactContext/current compact action marker');
+requireText(appJs, 'updatePayloadIndicator();await persistChat', 'manual compact payload indicator refresh marker');
+for (const marker of ["chat:'/chat/completions'", "images:'/images/generations'", "embeddings:'/embeddings'", 'buildEndpointUrl']) {
+  requireText(appJs, marker, `endpoint compatibility marker ${marker}`);
+}
 
 const contextInspectorCompactMarkers = [
   'systemPrompt:',

@@ -1,7 +1,317 @@
 'use strict';
-const _aiFileBlocks=new Map();let _aiFileBlockCtr=0;
-function safeUrl(url){const raw=String(url||'').trim().replace(/&amp;/g,'&');if(/^(https?:|mailto:)/i.test(raw)||/^[./#]/.test(raw))return raw;return''}
-function renderInlineMarkdown(text){const code=[];let t=escapeHtml(text).replace(/`([^`\n]+)`/g,(_,c)=>`\u0000IC${code.push(c)-1}\u0000`);t=t.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g,(m,l,u)=>{const s=safeUrl(u);return s?`<a href="${escapeHtml(s)}" target="_blank" rel="noopener noreferrer">${l}</a>`:l});t=t.replace(/\*\*\*(.+?)\*\*\*/g,'<strong><em>$1</em></strong>').replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>').replace(/__(.+?)__/g,'<strong>$1</strong>').replace(/(^|[^*])\*([^*\n]+)\*/g,'$1<em>$2</em>').replace(/(^|[^_])_([^_\n]+)_/g,'$1<em>$2</em>').replace(/~~(.+?)~~/g,'<del>$1</del>');return t.replace(/\u0000IC(\d+)\u0000/g,(_,i)=>`<code class="inline-code">${escapeHtml(code[+i])}</code>`)}
-function parseTableRow(line){return line.replace(/^\||\|$/g,'').split('|').map(c=>c.trim())}
-function isTableSep(line){return/^\|?[\s|:-]+\|[\s|:-]*$/.test(line.trim())}
-function renderMarkdown(raw){const blocks=[];let text=String(raw||'').replace(/```([^\n`]*)\n?([\s\S]*?)```/g,(_,lang,code)=>`\n\u0000CB${blocks.push({lang:String(lang||'').trim()||'code',code:code.replace(/\n$/,'')})-1}\u0000\n`);const lines=text.split(/\r?\n/);const out=[];let para=[],list=null,tableAcc=[];const fp=()=>{if(para.length){out.push(`<p>${para.join('<br>')}</p>`);para=[]}};const cl=()=>{if(list){out.push(`</${list}>`);list=null}};const ft=()=>{if(!tableAcc.length)return;const rows=tableAcc;tableAcc=[];if(rows.length<2){rows.forEach(r=>para.push(renderInlineMarkdown(r)));return}const sepIdx=rows.findIndex(r=>isTableSep(r));if(sepIdx<1){rows.forEach(r=>para.push(renderInlineMarkdown(r)));return}const sepRow=rows[sepIdx];const aligns=sepRow.replace(/^\||\|$/g,'').split('|').map(c=>{c=c.trim();if(/^:-+:$/.test(c))return'center';if(/^-+:$/.test(c))return'right';return'left'});const head=rows.slice(0,sepIdx);const body=rows.slice(sepIdx+1);let t='<div class="md-table-wrap"><table><thead>';head.forEach(r=>{const cells=parseTableRow(r);t+='<tr>'+cells.map((c,i)=>`<th style="text-align:${aligns[i]||'left'}">${renderInlineMarkdown(c)}</th>`).join('')+'</tr>'});t+='</thead><tbody>';body.forEach(r=>{if(!r.trim())return;const cells=parseTableRow(r);t+='<tr>'+cells.map((c,i)=>`<td style="text-align:${aligns[i]||'left'}">${renderInlineMarkdown(c)}</td>`).join('')+'</tr>'});t+='</tbody></table></div>';out.push(t)};for(const line of lines){const tr=line.trim();const cb=tr.match(/^\u0000CB(\d+)\u0000$/);if(cb){ft();fp();cl();out.push(tr);continue}if(tr.startsWith('|')||isTableSep(tr)){fp();cl();tableAcc.push(line);continue}else{ft()}if(!tr){fp();cl();continue}if(/^[-*_]{3,}$/.test(tr)){fp();cl();out.push('<hr>');continue}let m;if(m=line.match(/^(#{1,4})\s+(.+)$/)){fp();cl();out.push(`<h${m[1].length}>${renderInlineMarkdown(m[2])}</h${m[1].length}>`);continue}if(m=line.match(/^>\s?(.*)$/)){fp();cl();out.push(`<blockquote>${renderInlineMarkdown(m[1])}</blockquote>`);continue}if(m=line.match(/^\s*[-*+]\s+(.+)$/)){fp();if(list!=='ul'){cl();out.push('<ul>');list='ul'}out.push(`<li>${renderInlineMarkdown(m[1])}</li>`);continue}if(m=line.match(/^\s*\d+[.)]\s+(.+)$/)){fp();if(list!=='ol'){cl();out.push('<ol>');list='ol'}out.push(`<li>${renderInlineMarkdown(m[1])}</li>`);continue}cl();para.push(renderInlineMarkdown(line))}ft();fp();cl();let html=out.join('\n');return html.replace(/\u0000CB(\d+)\u0000/g,(_,i)=>{const b=blocks[+i];const fileM=b.lang.match(/^file\s+name="([^"]+)"(?:\s+type="([^"]*)")?/i);if(fileM){const fname=fileM[1];const ftype=fileM[2]||'text/plain';const fid=_aiFileBlockCtr++;_aiFileBlocks.set(fid,{name:fname,type:ftype,content:b.code});const preview=b.code.slice(0,300);const sz=b.code.length;const szStr=sz<1024?sz+'B':sz<1048576?(sz/1024).toFixed(1)+'KB':(sz/1048576).toFixed(1)+'MB';return`<div class="ai-file-card"><div class="ai-file-head"><span class="ai-file-icon">📄</span><div class="ai-file-info"><div class="ai-file-name">${escapeHtml(fname)}</div><div class="ai-file-meta">${escapeHtml(ftype)} · ${szStr}</div></div><button class="btn btn-secondary btn-sm" type="button" data-download-file="${fid}">Скачать</button></div>${preview?`<pre class="ai-file-preview">${escapeHtml(preview)}${b.code.length>300?'…':''}</pre>`:''}</div>`}return`<div class="code-block"><div class="code-bar"><span>${escapeHtml(b.lang)}</span><button class="code-copy" type="button" data-copy-code>Copy</button></div><pre><code>${escapeHtml(b.code)}</code></pre></div>`})}
+
+const _aiFileBlocks = new Map();
+let _aiFileBlockCtr = 0;
+
+function mdEscapeHtml(value) {
+  const s = String(value ?? '');
+  return typeof escapeHtml === 'function'
+    ? escapeHtml(s)
+    : s
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+}
+
+function safeUrl(url) {
+  const raw = String(url || '').trim().replace(/&amp;/g, '&');
+  if (!raw || /[\u0000-\u001f\u007f\s]/.test(raw)) return '';
+  if (/^(https?:|mailto:)/i.test(raw)) return raw;
+  if (/^\/(?!\/)/.test(raw) || /^[.#]/.test(raw)) return raw;
+  return '';
+}
+
+function splitTableRow(line) {
+  const raw = String(line || '').trim().replace(/^\||\|$/g, '');
+  const cells = [];
+  let cell = '';
+  let code = false;
+  let escaped = false;
+  for (const ch of raw) {
+    if (escaped) {
+      cell += ch;
+      escaped = false;
+      continue;
+    }
+    if (ch === '\\') {
+      escaped = true;
+      continue;
+    }
+    if (ch === '`') {
+      code = !code;
+      cell += ch;
+      continue;
+    }
+    if (ch === '|' && !code) {
+      cells.push(cell.trim());
+      cell = '';
+      continue;
+    }
+    cell += ch;
+  }
+  if (escaped) cell += '\\';
+  cells.push(cell.trim());
+  return cells;
+}
+
+function parseTableRow(line) {
+  return splitTableRow(line);
+}
+
+function hasTablePipe(line) {
+  let code = false;
+  let escaped = false;
+  for (const ch of String(line || '')) {
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (ch === '\\') {
+      escaped = true;
+      continue;
+    }
+    if (ch === '`') {
+      code = !code;
+      continue;
+    }
+    if (ch === '|' && !code) return true;
+  }
+  return false;
+}
+
+function isTableSep(line) {
+  const cells = splitTableRow(line);
+  return cells.length > 1 && cells.every((c) => /^:?-{3,}:?$/.test(c.trim()));
+}
+
+function tableAlignments(line) {
+  return splitTableRow(line).map((c) => {
+    const t = c.trim();
+    if (/^:-+:$/.test(t)) return 'center';
+    if (/^-+:$/.test(t)) return 'right';
+    return 'left';
+  });
+}
+
+function looksLikeTableLine(line) {
+  return hasTablePipe(line) || isTableSep(line);
+}
+
+function renderInlineMarkdown(text) {
+  const code = [];
+  let t = mdEscapeHtml(text).replace(/`([^`\n]+)`/g, (_, c) => `\u0000IC${code.push(c) - 1}\u0000`);
+  t = t.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_m, alt, u) => {
+    const s = safeUrl(u);
+    return s ? `<img src="${mdEscapeHtml(s)}" alt="${mdEscapeHtml(alt)}" loading="lazy">` : mdEscapeHtml(alt);
+  });
+  t = t.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_m, l, u) => {
+    const s = safeUrl(u);
+    return s ? `<a href="${mdEscapeHtml(s)}" target="_blank" rel="noopener noreferrer">${l}</a>` : l;
+  });
+  t = t
+    .replace(/\*\*\*(.+?)\*\*\*/g, '<strong><em>$1</em></strong>')
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/__(.+?)__/g, '<strong>$1</strong>')
+    .replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>')
+    .replace(/(^|[^_])_([^_\n]+)_/g, '$1<em>$2</em>')
+    .replace(/~~(.+?)~~/g, '<del>$1</del>');
+  return t.replace(/\u0000IC(\d+)\u0000/g, (_m, i) => `<code class="inline-code">${mdEscapeHtml(code[+i])}</code>`);
+}
+
+function highlightCode(code, lang = '') {
+  const raw = String(code || '');
+  const l = String(lang || '').toLowerCase();
+  const kw = {
+    js: 'await|async|break|case|catch|class|const|continue|default|else|export|finally|for|from|function|if|import|let|new|null|return|switch|throw|try|typeof|undefined|while|yield',
+    javascript: 'await|async|break|case|catch|class|const|continue|default|else|export|finally|for|from|function|if|import|let|new|null|return|switch|throw|try|typeof|undefined|while|yield',
+    ts: 'interface|type|implements|public|private|readonly|await|async|class|const|function|if|import|return|throw|try|catch|let|new|null|undefined',
+    tsx: 'interface|type|implements|public|private|readonly|await|async|class|const|function|if|import|return|throw|try|catch|let|new|null|undefined',
+    py: 'and|as|assert|async|await|break|class|continue|def|elif|else|except|False|finally|for|from|if|import|in|is|lambda|None|not|or|pass|raise|return|True|try|while|with|yield',
+    python: 'and|as|assert|async|await|break|class|continue|def|elif|else|except|False|finally|for|from|if|import|in|is|lambda|None|not|or|pass|raise|return|True|try|while|with|yield',
+    css: 'align-items|background|border|color|display|flex|font|grid|height|justify-content|margin|padding|position|width',
+    sql: 'select|from|where|insert|update|delete|join|left|right|inner|outer|group|order|by|limit|values|create|table|alter|drop',
+  };
+  if (l === 'html' || l === 'xml') {
+    return mdEscapeHtml(raw)
+      .replace(/(&lt;\/?)([a-zA-Z0-9:-]+)/g, '$1<span class="tok-tag">$2</span>')
+      .replace(/([a-zA-Z:-]+)=(&quot;[^&]*?&quot;)/g, '<span class="tok-attr">$1</span>=<span class="tok-str">$2</span>');
+  }
+  if (l === 'json') {
+    return mdEscapeHtml(raw)
+      .replace(/(&quot;[^&]*?&quot;)(\s*:)/g, '<span class="tok-key">$1</span>$2')
+      .replace(/:\s*(&quot;[^&]*?&quot;|-?\d+(?:\.\d+)?|true|false|null)/g, ': <span class="tok-lit">$1</span>');
+  }
+  const pattern = /(\/\/[^\n]*|#[^\n]*|\/\*[\s\S]*?\*\/|'(?:\\.|[^'])*'|"(?:\\.|[^"])*"|`(?:\\.|[^`])*`|\b\d+(?:\.\d+)?\b|\b[A-Za-z_][A-Za-z0-9_]*\b)/g;
+  const reKw = kw[l] ? new RegExp(`^(?:${kw[l]})$`, 'i') : null;
+  let out = '';
+  let last = 0;
+  for (const m of raw.matchAll(pattern)) {
+    out += mdEscapeHtml(raw.slice(last, m.index));
+    const token = m[0];
+    let cls = '';
+    if (/^\/\/|^#|^\/\*/.test(token)) cls = 'tok-comment';
+    else if (/^['"`]/.test(token)) cls = 'tok-str';
+    else if (/^\d/.test(token)) cls = 'tok-lit';
+    else if (reKw?.test(token)) cls = 'tok-kw';
+    out += cls ? `<span class="${cls}">${mdEscapeHtml(token)}</span>` : mdEscapeHtml(token);
+    last = m.index + token.length;
+  }
+  out += mdEscapeHtml(raw.slice(last));
+  return out;
+}
+
+function extractFencedBlocks(raw) {
+  const blocks = [];
+  const text = String(raw || '').replace(/```([^\n`]*)\n?([\s\S]*?)```/g, (_m, lang, code) => {
+    const id = blocks.push({ lang: String(lang || '').trim() || 'code', code: code.replace(/\n$/, '') }) - 1;
+    return `\n\u0000CB${id}\u0000\n`;
+  });
+  return { text, blocks };
+}
+
+function renderTable(rows) {
+  if (rows.length < 2 || !isTableSep(rows[1])) return null;
+  const header = splitTableRow(rows[0]);
+  const aligns = tableAlignments(rows[1]);
+  if (header.length < 2 || header.length !== aligns.length) return null;
+
+  let t = '<div class="md-table-wrap"><table><thead><tr>';
+  t += header.map((c, i) => `<th style="text-align:${aligns[i] || 'left'}">${renderInlineMarkdown(c)}</th>`).join('');
+  t += '</tr></thead><tbody>';
+  if (rows.slice(2).some((r) => r.trim() && splitTableRow(r).length > header.length)) return null;
+  rows.slice(2).forEach((r) => {
+    if (!r.trim()) return;
+    const cells = splitTableRow(r);
+    t += '<tr>';
+    for (let i = 0; i < header.length; i += 1) {
+      t += `<td style="text-align:${aligns[i] || 'left'}">${renderInlineMarkdown(cells[i] || '')}</td>`;
+    }
+    t += '</tr>';
+  });
+  t += '</tbody></table></div>';
+  return t;
+}
+
+function renderCodeBlock(block, opts) {
+  const fileM = opts.allowFileArtifacts ? block.lang.match(/^file\s+name="([^"]+)"(?:\s+type="([^"]*)")?/i) : null;
+  if (fileM) {
+    const fname = fileM[1];
+    const ftype = fileM[2] || 'text/plain';
+    const fid = _aiFileBlockCtr++;
+    _aiFileBlocks.set(fid, { name: fname, type: ftype, content: block.code });
+    const preview = block.code.slice(0, 300);
+    const sz = block.code.length;
+    const szStr = sz < 1024 ? `${sz}B` : sz < 1048576 ? `${(sz / 1024).toFixed(1)}KB` : `${(sz / 1048576).toFixed(1)}MB`;
+    return `<div class="ai-file-card"><div class="ai-file-head"><span class="ai-file-icon">📄</span><div class="ai-file-info"><div class="ai-file-name">${mdEscapeHtml(fname)}</div><div class="ai-file-meta">${mdEscapeHtml(ftype)} · ${szStr}</div></div><button class="btn btn-secondary btn-sm" type="button" data-download-file="${fid}">Скачать</button></div>${preview ? `<pre class="ai-file-preview">${mdEscapeHtml(preview)}${block.code.length > 300 ? '…' : ''}</pre>` : ''}</div>`;
+  }
+  return `<div class="code-block" data-code-lang="${mdEscapeHtml(block.lang)}"><div class="code-bar"><span>${mdEscapeHtml(block.lang)}</span><button class="code-copy" type="button" data-copy-code>Copy</button></div><pre><code>${highlightCode(block.code, block.lang)}</code></pre></div>`;
+}
+
+function renderMarkdown(raw, options = {}) {
+  const opts = { allowFileArtifacts: false, ...(options || {}) };
+  const { blocks, text } = extractFencedBlocks(raw);
+  const lines = text.split(/\r?\n/);
+  const out = [];
+  let para = [];
+  let list = null;
+  let tableAcc = [];
+
+  const flushPara = () => {
+    if (!para.length) return;
+    out.push(`<p>${para.join('<br>')}</p>`);
+    para = [];
+  };
+  const closeList = () => {
+    if (!list) return;
+    out.push(`</${list}>`);
+    list = null;
+  };
+  const flushTable = () => {
+    if (!tableAcc.length) return;
+    const rows = tableAcc;
+    tableAcc = [];
+    const table = renderTable(rows);
+    if (table) {
+      out.push(table);
+      return;
+    }
+    rows.forEach((r) => para.push(renderInlineMarkdown(r)));
+  };
+
+  for (const line of lines) {
+    const tr = line.trim();
+    const cb = tr.match(/^\u0000CB(\d+)\u0000$/);
+    if (cb) {
+      flushTable();
+      flushPara();
+      closeList();
+      out.push(tr);
+      continue;
+    }
+    if (looksLikeTableLine(line)) {
+      flushPara();
+      closeList();
+      tableAcc.push(line);
+      continue;
+    }
+    flushTable();
+    if (!tr) {
+      flushPara();
+      closeList();
+      continue;
+    }
+    if (/^[-*_]{3,}$/.test(tr)) {
+      flushPara();
+      closeList();
+      out.push('<hr>');
+      continue;
+    }
+    let m;
+    if ((m = line.match(/^(#{1,6})\s+(.+)$/))) {
+      flushPara();
+      closeList();
+      out.push(`<h${m[1].length}>${renderInlineMarkdown(m[2])}</h${m[1].length}>`);
+      continue;
+    }
+    if ((m = line.match(/^>\s?(.*)$/))) {
+      flushPara();
+      closeList();
+      out.push(`<blockquote>${renderInlineMarkdown(m[1])}</blockquote>`);
+      continue;
+    }
+    if ((m = line.match(/^\s*[-*+]\s+(.+)$/))) {
+      flushPara();
+      if (list !== 'ul') {
+        closeList();
+        out.push('<ul>');
+        list = 'ul';
+      }
+      out.push(`<li>${renderInlineMarkdown(m[1])}</li>`);
+      continue;
+    }
+    if ((m = line.match(/^\s*\d+[.)]\s+(.+)$/))) {
+      flushPara();
+      if (list !== 'ol') {
+        closeList();
+        out.push('<ol>');
+        list = 'ol';
+      }
+      out.push(`<li>${renderInlineMarkdown(m[1])}</li>`);
+      continue;
+    }
+    closeList();
+    para.push(renderInlineMarkdown(line));
+  }
+
+  flushTable();
+  flushPara();
+  closeList();
+  const html = out.join('\n');
+  return html.replace(/\u0000CB(\d+)\u0000/g, (_m, i) => renderCodeBlock(blocks[+i], opts));
+}
+
+(function exposeMarkdown(global) {
+  const ns = global.LocalChatAI = global.LocalChatAI || {};
+  ns.markdown = Object.freeze({ renderMarkdown, renderInlineMarkdown, parseTableRow, isTableSep, safeUrl, highlightCode });
+})(typeof window !== 'undefined' ? window : globalThis);

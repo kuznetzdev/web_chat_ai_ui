@@ -58,6 +58,15 @@ const parsed = core.parseAgentConfigBlock(`
       "chunkOverlap": 999,
       "threshold": 0.8
     },
+    "retryPolicy": {
+      "maxRetries": 3,
+      "timeoutMs": 45000
+    },
+    "outputStyle": {
+      "language": "ru",
+      "verbosity": "concise",
+      "format": "markdown"
+    },
     "apiKey": "must be ignored",
     "unknown": "ignored"
   }
@@ -72,8 +81,12 @@ assert.equal(validated.config.modes.filesOnly, true);
 assert.equal(validated.config.modes.stream, false);
 assert.equal(validated.config.retrieval.topK, 20);
 assert.ok(validated.config.retrieval.chunkOverlap < validated.config.retrieval.chunkSize);
+assert.equal(validated.config.retryPolicy.timeoutMs, 45000);
+assert.equal(validated.config.outputStyle.language, 'ru');
 assert.ok(validated.warnings.some((warning) => warning.includes('chunkOverlap')));
 assert.ok(validated.warnings.some((warning) => warning.includes('unknown') || warning.includes('apiKey')));
+assert.equal(Object.hasOwn(validated.config, 'apiKey'), false);
+assert.equal(Object.hasOwn(validated.config, 'unknown'), false);
 
 const invalid = core.validateAgentConfig({
   name: '',
@@ -97,6 +110,10 @@ assert.equal(prefill.createdAt, '');
 assert.equal(prefill.updatedAt, '');
 assert.equal(prefill.retrievalExperimental, true);
 assert.equal(prefill.name, 'Docs analyst');
+assert.equal(prefill.modes.filesOnly, true);
+assert.equal(prefill.retrieval.chunkSize, 300);
+assert.equal(prefill.retryPolicy.timeoutMs, 45000);
+assert.equal(prefill.outputStyle.verbosity, 'concise');
 
 const redacted = core.stripSecretFields({
   apiKey: 'secret',
