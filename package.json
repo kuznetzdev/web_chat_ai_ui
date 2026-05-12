@@ -1,13 +1,23 @@
 {
   "name": "local-chat-adapter-ai",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "private": false,
   "description": "Локальный OpenAI-compatible чат-адаптер для рабочих задач.",
   "type": "module",
   "scripts": {
-    "test": "node tests/smoke.test.mjs",
+    "test": "npm run test:smoke && npm run test:stage10 && npm run test:server && npm run test:file_parsers && npm run test:ai_builder && npm run test:retrieval && npm run test:storage_migration && npm run test:api_compat && npm run test:browser_acceptance",
+    "test:smoke": "node tests/smoke.test.mjs",
+    "test:stage10": "node tests/stage10.test.mjs",
+    "test:server": "node tests/server.test.mjs",
+    "test:file_parsers": "node tests/file_parsers.test.mjs",
+    "test:ai_builder": "node tests/ai_builder.test.mjs",
+    "test:retrieval": "node tests/retrieval.test.mjs",
+    "test:storage_migration": "node tests/storage_migration.test.mjs",
+    "test:api_compat": "node tests/api_compat.test.mjs",
+    "test:browser_acceptance": "node tests/browser_acceptance.test.mjs",
+    "test:browser": "npm run test:browser_acceptance",
     "verify": "node tools/verify_ui.mjs local_chat_ui.html",
-    "serve": "npx --yes serve ."
+    "serve": "node server.js"
   },
   "keywords": [
     "local",

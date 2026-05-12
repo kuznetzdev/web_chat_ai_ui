@@ -1,0 +1,120 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import vm from 'node:vm';
+
+const root = resolve(import.meta.dirname, '..');
+
+function createBrowserSandbox() {
+  const sandbox = { console };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+  return vm.createContext(sandbox);
+}
+
+function runBrowserScript(context, relativePath) {
+  const code = readFileSync(resolve(root, relativePath), 'utf8');
+  vm.runInContext(code, context, { filename: relativePath });
+}
+
+const context = createBrowserSandbox();
+runBrowserScript(context, 'src/constants.js');
+runBrowserScript(context, 'src/core.js');
+
+const { constants, core } = context.LocalChatAI;
+
+assert.equal(constants.APP_VERSION, '0.13.0');
+assert.match(constants.AGENT_BUILDER_SYSTEM_PROMPT, /<agent-config>/);
+assert.doesNotMatch(constants.AGENT_BUILDER_SYSTEM_PROMPT, /API key.*<agent-config>/i);
+assert.equal(typeof core.parseAgentConfigBlock, 'function');
+assert.equal(typeof core.validateAgentConfig, 'function');
+assert.equal(typeof core.buildAgentEditorPrefill, 'function');
+
+const parsedMissing = core.parseAgentConfigBlock('plain answer');
+assert.equal(parsedMissing.ok, false);
+assert.equal(parsedMissing.config, null);
+
+const parsedInvalid = core.parseAgentConfigBlock('<agent-config>{bad json}</agent-config>');
+assert.equal(parsedInvalid.ok, false);
+assert.match(parsedInvalid.error, /JSON/);
+
+const parsed = core.parseAgentConfigBlock(`
+  Готово.
+  <agent-config>
+  {
+    "name": "Docs analyst",
+    "systemPrompt": "Answer from uploaded files only.",
+    "temperature": 0.7,
+    "modes": {
+      "filesOnly": true,
+      "citeFiles": true,
+      "autoCompact": true,
+      "stream": false
+    },
+    "retrieval": {
+      "enabled": true,
+      "topK": 99,
+      "chunkSize": 300,
+      "chunkOverlap": 999,
+      "threshold": 0.8
+    },
+    "apiKey": "must be ignored",
+    "unknown": "ignored"
+  }
+  </agent-config>
+`);
+assert.equal(parsed.ok, true);
+
+const validated = core.validateAgentConfig(parsed.config);
+assert.equal(validated.ok, true);
+assert.equal(validated.config.name, 'Docs analyst');
+assert.equal(validated.config.modes.filesOnly, true);
+assert.equal(validated.config.modes.stream, false);
+assert.equal(validated.config.retrieval.topK, 20);
+assert.ok(validated.config.retrieval.chunkOverlap < validated.config.retrieval.chunkSize);
+assert.ok(validated.warnings.some((warning) => warning.includes('chunkOverlap')));
+assert.ok(validated.warnings.some((warning) => warning.includes('unknown') || warning.includes('apiKey')));
+
+const invalid = core.validateAgentConfig({
+  name: '',
+  systemPrompt: '',
+  temperature: 10,
+  retrieval: {
+    topK: -1,
+    chunkSize: 10,
+    threshold: 9,
+  },
+});
+assert.equal(invalid.ok, false);
+assert.equal(invalid.config.temperature, 2);
+assert.equal(invalid.config.retrieval.topK, 1);
+assert.equal(invalid.config.retrieval.chunkSize, 120);
+assert.equal(invalid.config.retrieval.threshold, 1);
+
+const prefill = core.buildAgentEditorPrefill(validated.config);
+assert.equal(prefill.id, '');
+assert.equal(prefill.createdAt, '');
+assert.equal(prefill.updatedAt, '');
+assert.equal(prefill.retrievalExperimental, true);
+assert.equal(prefill.name, 'Docs analyst');
+
+const redacted = core.stripSecretFields({
+  apiKey: 'secret',
+  nested: {
+    bearerToken: 'secret',
+    safe: 'visible',
+  },
+});
+assert.equal(JSON.stringify(redacted), JSON.stringify({ nested: { safe: 'visible' } }));
+
+console.log(JSON.stringify({
+  ok: true,
+  checks: [
+    'browser IIFE sandbox',
+    'AI Builder system prompt markers',
+    'agent-config parsing',
+    'agent config validation and clamping',
+    'agent editor prefill',
+    'secret stripping',
+  ],
+}, null, 2));

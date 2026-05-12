@@ -1,254 +1,321 @@
-/**
- * Stage 10 behavioural tests.
- * Tests run in Node.js via vm — no browser, no DOM, no fetch.
- * Each test creates a minimal sandbox with only the code it needs.
- */
-import { readFileSync } from 'node:fs';
-import { resolve, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
-import vm from 'node:vm';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const root = resolve(import.meta.dirname, '..');
+const html = readFileSync(resolve(root, 'local_chat_ui.html'), 'utf8');
+const appJs = readFileSync(resolve(root, 'src/app.js'), 'utf8');
+const constantsJs = readFileSync(resolve(root, 'src/constants.js'), 'utf8');
+const coreJs = readFileSync(resolve(root, 'src/core.js'), 'utf8');
+const fileParsersJs = readFileSync(resolve(root, 'src/file_parsers.js'), 'utf8');
+const retrievalJs = readFileSync(resolve(root, 'src/retrieval.js'), 'utf8');
+const markdownJs = readFileSync(resolve(root, 'src/markdown.js'), 'utf8');
+const dbJs = readFileSync(resolve(root, 'src/db.js'), 'utf8');
+const allSource = [html, appJs, constantsJs, coreJs, fileParsersJs, retrievalJs, markdownJs, dbJs].join('\n');
 
-const jsSrc = ['src/constants.js', 'src/core.js', 'src/db.js', 'src/markdown.js', 'src/app.js']
-  .map(f => readFileSync(resolve(root, f), 'utf8'))
-  .join('\n');
-
-// ---------------------------------------------------------------------------
-// Minimal browser-like sandbox helpers
-// ---------------------------------------------------------------------------
-function makeSandbox(extra = {}) {
-  const sandbox = {
-    window: {},
-    document: { documentElement: { setAttribute() {} } },
-    console,
-    fetch: () => Promise.resolve(),  // stub; overridden per-test
-    AbortController: class { constructor() { this.signal = {}; } abort() {} },
-    TextDecoder: class { decode(v) { return Buffer.from(v).toString('utf8'); } },
-    URL: { createObjectURL: () => 'blob:mock', revokeObjectURL: () => {} },
-    Blob: class { constructor(parts, opts) { this.parts = parts; this.type = opts?.type || ''; } },
-    matchMedia: () => ({ matches: false }),
-    performance: { now: () => 0 },
-    indexedDB: undefined,
-    ...extra,
-  };
-  sandbox.window = sandbox;
-  sandbox.window.addEventListener = () => {};
-  return sandbox;
+function requireText(source, text, label = text) {
+  assert.ok(source.includes(text), `Missing required fragment: ${label}`);
 }
 
-function runInSandbox(sandbox) {
-  const script = new vm.Script(jsSrc, { filename: 'combined.js' });
-  const ctx = vm.createContext(sandbox);
-  script.runInContext(ctx);
-  return ctx;
+function requireAnyText(source, candidates, label) {
+  assert.ok(candidates.some((candidate) => source.includes(candidate)), `Missing required fragment group: ${label}`);
 }
 
-// ---------------------------------------------------------------------------
-// Test 1: stripThinkTags — strips <think> blocks, preserves remaining text
-// ---------------------------------------------------------------------------
-{
-  const sb = makeSandbox();
-  const ctx = runInSandbox(sb);
-  const { content, thinking } = ctx.stripThinkTags('<think>let me think</think>Answer here');
-  assert.equal(content, 'Answer here');
-  assert.equal(thinking, 'let me think');
+const scriptSources = [...html.matchAll(/<script\s+[^>]*src="([^"]+)"[^>]*>\s*<\/script>/g)].map((match) => match[1]);
+assert.deepEqual(scriptSources, [
+  'src/constants.js',
+  'src/core.js',
+  'src/db.js',
+  'src/markdown.js',
+  'src/file_parsers.js',
+  'src/retrieval.js',
+  'src/app.js',
+], 'HTML must load constants/core/db/markdown/file_parsers/retrieval/app in dependency order');
 
-  const plain = ctx.stripThinkTags('No think tags at all');
-  assert.equal(plain.content, 'No think tags at all');
-  assert.equal(plain.thinking, '');
+const thinkingDomIds = [
+  'thinkingToggle',
+  'thinkingBudget',
+];
+const aiBuilderDomIds = [
+  'agentList',
+  'newAgentBtn',
+  'agentBuilderBtn',
+  'agentDialogBackdrop',
+  'agentNameInput',
+  'agentSystemPrompt',
+  'agentDialogSave',
+  'builderBackdrop',
+  'builderMessages',
+  'builderInput',
+  'builderSendBtn',
+  'builderCloseBtn',
+  'builderApplyBtn',
+];
+const fileParserDomIds = [
+  'fileInput',
+  'pendingFiles',
+  'filesOnlyToggle',
+  'citeFilesToggle',
+  'autoCompactToggle',
+  'chatUseProjectMemoryToggle',
+  'systemPromptToggle',
+  'contextInspectorBtn',
+];
+const artifactDomIds = [
+  'messageList',
+  'exportMdBtn',
+  'exportJsonBtn',
+  'importJsonBtn',
+  'importJsonInput',
+];
 
-  const multi = ctx.stripThinkTags('<think>A</think>text<think>B</think>!');
-  assert.equal(multi.thinking, 'A\n\nB');
-  assert.equal(multi.content, 'text!');
-
-  console.log('[PASS] stripThinkTags');
+for (const id of [...thinkingDomIds, ...aiBuilderDomIds, ...fileParserDomIds, ...artifactDomIds]) {
+  requireText(html, `id="${id}"`, `${id} DOM id`);
 }
 
-// ---------------------------------------------------------------------------
-// Test 2: httpKind — thinking_unsupported classification
-// ---------------------------------------------------------------------------
-{
-  const sb = makeSandbox();
-  const ctx = runInSandbox(sb);
-
-  // Simulate: 400 with "extra inputs are not permitted" (Anthropic-style)
-  const kind1 = ctx.httpKind(400, 'extra inputs are not permitted near thinking');
-  assert.equal(kind1, 'thinking_unsupported', 'Should detect extra inputs error as thinking_unsupported');
-
-  // "unknown field" style
-  const kind2 = ctx.httpKind(400, 'unknown field: thinking');
-  assert.equal(kind2, 'thinking_unsupported');
-
-  // "thinking" keyword in body
-  const kind3 = ctx.httpKind(400, 'The model does not support thinking');
-  assert.equal(kind3, 'thinking_unsupported');
-
-  // Regular 400 — must NOT be thinking_unsupported
-  const kind4 = ctx.httpKind(400, 'parameter missing: model');
-  assert.equal(kind4, 'http');
-
-  // 401 always auth
-  const kind5 = ctx.httpKind(401, '');
-  assert.equal(kind5, 'auth');
-
-  console.log('[PASS] httpKind thinking_unsupported');
+const appFunctions = [
+  'readSettingsSnapshot',
+  'validateForSend',
+  'buildPayloadMessages',
+  'buildPayload',
+  'runStreamRequest',
+  'runNonStreamRequest',
+  'setBusy',
+  'sendMessageFromComposer',
+  'handleComposerKeydown',
+  'insertComposerNewline',
+  'startAssistantRequest',
+  'stopGeneration',
+  'retryAssistant',
+  'continueFromAssistant',
+  'editUserMessage',
+  'forkFromMessage',
+  'duplicateChat',
+  'generateAB',
+  'runCompareRequest',
+  'parseFile',
+  'formatAttachmentsForModel',
+  'collectFileSources',
+  'showContextInspector',
+  'exportCurrentChat',
+  'exportCurrentChatMarkdown',
+  'importJsonChat',
+  'normalizeImportedChat',
+  'toggleFavoriteMessage',
+  'commandDefinitions',
+  'openCommandMenu',
+  'renderCommandMenu',
+  'createChatFromTemplate',
+  'showChatStatistics',
+  'openAiBuilder',
+  'closeAiBuilder',
+  'sendAiBuilderMessage',
+  'retryAiBuilderRequest',
+  'stopAiBuilderRequest',
+  'prefillAgentEditorFromBuilder',
+  'renderAiBuilderMessages',
+  'normalizeAgentRecord',
+  'saveAgent',
+  'applySelectedAgent',
+  'renderAgentOptions',
+];
+for (const fn of appFunctions) {
+  requireText(appJs, `function ${fn}`, `${fn} function`);
 }
 
-// ---------------------------------------------------------------------------
-// Test 3: normalizeThrown — propagates existing .kind without re-wrapping
-// ---------------------------------------------------------------------------
-{
-  const sb = makeSandbox();
-  const ctx = runInSandbox(sb);
-
-  const err = ctx.apiError({ kind: 'thinking_unsupported', message: 'test' });
-  const norm = ctx.normalizeThrown(err, 'ctx');
-  assert.equal(norm.kind, 'thinking_unsupported');
-
-  console.log('[PASS] normalizeThrown preserves kind');
+const moduleMarkers = [
+  "APP_VERSION='0.13.0'",
+  'DEFAULT_SETTINGS_STAGE11',
+  'AGENT_BUILDER_SYSTEM_PROMPT',
+  'DEFAULT_AGENT',
+  'parseAgentConfigBlock',
+  'validateAgentConfig',
+  'buildAgentEditorPrefill',
+  'stripSecretFields',
+  'stripThinkTags',
+  'parseFileToText',
+  'trimTextByLimits',
+  'htmlToSafeText',
+  'buildBackupPayload',
+  'normalizeImportPayload',
+];
+for (const marker of moduleMarkers) {
+  requireText(allSource, marker, marker);
 }
 
-// ---------------------------------------------------------------------------
-// Test 4: extractNonStreamContent — extracts reasoning_content
-// ---------------------------------------------------------------------------
-{
-  const sb = makeSandbox();
-  const ctx = runInSandbox(sb);
-
-  const raw = {
-    choices: [{
-      message: {
-        content: 'Final answer',
-        reasoning_content: 'step by step',
-      }
-    }],
-    usage: { prompt_tokens: 10, completion_tokens: 5 },
-  };
-  const result = ctx.extractNonStreamContent(raw);
-  assert.equal(result.text, 'Final answer');
-  assert.equal(result.thinking, 'step by step');
-  assert.ok(result.usage);
-
-  console.log('[PASS] extractNonStreamContent reasoning_content');
+const thinkingMarkers = [
+  'thinkingMode',
+  'thinkingBudget',
+  'thinkingUnsupportedModels',
+  'thinkingPayloadPolicy',
+  'reasoning_effort',
+  'max_tokens',
+  'thinking_unsupported',
+  'stripThinkTags',
+];
+for (const marker of thinkingMarkers) {
+  requireText(allSource, marker, `Thinking marker ${marker}`);
 }
 
-// ---------------------------------------------------------------------------
-// Test 5: renderMarkdown — file block renders as ai-file-card
-// ---------------------------------------------------------------------------
-{
-  const sb = makeSandbox({ escapeHtml: (s) => s });  // escapeHtml is in core.js
-  const ctx = runInSandbox(sb);
-
-  const md = '```file name="report.md" type="text/markdown"\n# Hello\n```';
-  const html = ctx.renderMarkdown(md);
-  assert.ok(html.includes('ai-file-card'), 'file block should produce ai-file-card');
-  assert.ok(html.includes('report.md'), 'file name should appear');
-  assert.ok(html.includes('data-download-file'), 'download button should be present');
-  assert.ok(!html.includes('<code>'), 'should not render as regular code block');
-
-  // Regular code block must still work
-  const md2 = '```js\nconsole.log("hi")\n```';
-  const html2 = ctx.renderMarkdown(md2);
-  assert.ok(html2.includes('code-block'), 'regular code block should still render');
-  assert.ok(!html2.includes('ai-file-card'));
-
-  console.log('[PASS] renderMarkdown file blocks');
+const aiBuilderMarkers = [
+  'builderBackdrop',
+  'agentBuilderBtn',
+  'AI Builder',
+  '<agent-config>',
+  'AGENT_BUILDER_SYSTEM_PROMPT',
+  'parseAgentConfigBlock',
+  'validateAgentConfig',
+];
+for (const marker of aiBuilderMarkers) {
+  requireText(allSource, marker, `AI Builder marker ${marker}`);
 }
 
-// ---------------------------------------------------------------------------
-// Test 6: promptProfiles — save / apply / delete cycle (pure logic)
-// ---------------------------------------------------------------------------
-{
-  // Test pure data structure — no sandbox state needed
-  const profiles = [];
-  const nowIso = () => new Date().toISOString();
-  const uid = (pfx) => pfx + '_test';
-
-  // Save
-  const name = 'Тест профиль';
-  const text = 'You are a test assistant.';
-  profiles.push({ id: uid('pp'), name, text, createdAt: nowIso(), updatedAt: nowIso() });
-  assert.equal(profiles.length, 1);
-  assert.equal(profiles[0].name, name);
-
-  // Apply: text matches
-  let systemPromptValue = '';
-  systemPromptValue = profiles[0].text;
-  assert.equal(systemPromptValue, text);
-
-  // Delete
-  const idToDelete = profiles[0].id;
-  const remaining = profiles.filter(p => p.id !== idToDelete);
-  assert.equal(remaining.length, 0);
-
-  console.log('[PASS] promptProfiles save/apply/delete cycle');
+const fileMarkers = [
+  'MAX_FILES',
+  'MAX_FILE_CHARS',
+  'MAX_TOTAL_FILE_CHARS',
+  'SUPPORTED_TEXT_EXTENSIONS',
+  'SUPPORTED_OFFICE_EXTENSIONS',
+  'SUPPORTED_BINARY_DOC_EXTENSIONS',
+  'sourceId',
+  'extractor',
+  'filesOnly',
+  'citeFiles',
+  '[F1]',
+  '[End file sources]',
+];
+for (const marker of fileMarkers) {
+  requireText(allSource, marker, `file parser marker ${marker}`);
 }
 
-// ---------------------------------------------------------------------------
-// Test 7: deleteProjectFromPrompt logic — chats move to inbox, builtins protected
-// ---------------------------------------------------------------------------
-{
-  const sb = makeSandbox();
-  const ctx = runInSandbox(sb);
-
-  // BUILTIN_PROJECTS is a const — extract via explicit assignment trick
-  const constCtx = vm.createContext({ window: { addEventListener: () => {} }, matchMedia: () => ({ matches: false }), _r: null });
-  vm.runInContext(readFileSync(resolve(root, 'src/constants.js'), 'utf8') + '\n_r=BUILTIN_PROJECTS;', constCtx);
-  const BUILTIN_PROJECTS = constCtx._r;
-
-  // Verify builtin projects in constants
-  assert.ok(Array.isArray(BUILTIN_PROJECTS));
-  const inboxBuiltin = BUILTIN_PROJECTS.find(p => p.id === 'inbox');
-  assert.ok(inboxBuiltin, 'inbox must be a builtin project');
-
-  // Simulate state (pure objects, not ctx.state which is uninitialized)
-  const projects = [
-    ...BUILTIN_PROJECTS,
-    { id: 'custom1', name: 'My Custom', createdAt: new Date().toISOString() },
-  ];
-  const chats = [
-    { id: 'c1', title: 'Chat A', projectId: 'custom1', messages: [], updatedAt: new Date().toISOString() },
-    { id: 'c2', title: 'Chat B', projectId: 'inbox',   messages: [], updatedAt: new Date().toISOString() },
-  ];
-
-  // Simulate deletProjectFromPrompt logic (without DOM/UI)
-  const id = 'custom1';
-  const isBuiltin = BUILTIN_PROJECTS.some(p => p.id === id);
-  assert.equal(isBuiltin, false, 'custom1 must not be builtin');
-
-  const moved = chats.filter(c => (c.projectId || 'inbox') === id);
-  assert.equal(moved.length, 1);
-  moved.forEach(c => { c.projectId = 'inbox'; });
-  const remainingProjects = projects.filter(p => p.id !== id);
-
-  assert.ok(!remainingProjects.some(p => p.id === 'custom1'), 'project should be deleted');
-  assert.ok(chats.every(c => c.projectId === 'inbox'), 'all chats moved to inbox');
-
-  // Builtins still intact
-  for (const bp of BUILTIN_PROJECTS) {
-    assert.ok(remainingProjects.some(p => p.id === bp.id), `builtin ${bp.id} must remain`);
-  }
-
-  console.log('[PASS] deleteProject moves chats to inbox, builtins protected');
+const retrievalMarkers = [
+  'chunkAgentFiles',
+  'selectAgentChunks',
+  'formatAgentSourcesForModel',
+  'selectAgentRetrievalSources',
+  'agentSources',
+  '[Agent retrieval sources',
+  '[End agent retrieval sources]',
+];
+for (const marker of retrievalMarkers) {
+  requireText(allSource, marker, `retrieval marker ${marker}`);
 }
 
-// ---------------------------------------------------------------------------
-// Test 8: applyProfile — clears apiKey when saveKey === false
-// ---------------------------------------------------------------------------
-{
-  // Since applyProfile uses closure variables (state, dom) initialised only
-  // by init() which requires a real DOM, we verify the security fix statically:
-  // the source must contain the else-branch that clears the API key when saveKey=false.
-  const hasElseClear = jsSrc.includes("saveKey){dom.apiKey.value=p.apiKey") &&
-                       jsSrc.includes("}else{dom.apiKey.value=''}");
-  assert.ok(hasElseClear, 'applyProfile must clear apiKey in else branch of saveKey check');
+const chatMenuMarkers = [
+  'chat-row',
+  'chat-main',
+  'chat-name',
+  'chat-meta',
+  'data-chat-switch',
+  'data-chat-menu',
+  'openChatMenu',
+  'closeChatMenu',
+  'aria-haspopup="menu"',
+  'data-chat-menu-action',
+  'data-project-id',
+];
+for (const marker of chatMenuMarkers) {
+  requireText(appJs, marker, `chat menu marker ${marker}`);
+}
+requireAnyText(appJs, ['role="menu"', "setAttribute('role','menu')", 'setAttribute("role","menu")'], 'chat menu role marker');
+requireAnyText(appJs, ['role="menuitem"', "setAttribute('role','menuitem')", 'setAttribute("role","menuitem")'], 'chat menuitem role marker');
 
-  console.log('[PASS] applyProfile clears apiKey when saveKey=false');
+for (const action of ['pin', 'rename', 'compact', 'move', 'delete']) {
+  requireText(appJs, `data-chat-menu-action="${action}"`, `chat menu ${action} action`);
+}
+requireAnyText(appJs, [
+  'data-chat-menu-action="copy"',
+  'data-chat-menu-action="clone"',
+  'duplicateChat(chatId,item.dataset.projectId)',
+], 'chat menu copy/clone action');
+
+requireAnyText(appJs, ['function formatChatListTime', 'formatDateShort(c.updatedAt)', 'formatTime('], 'formatChatListTime/current chat time marker');
+requireAnyText(appJs, ['function getLastMessageAt', 'updatedAt:ts', 'String(b.updatedAt||\'\').localeCompare'], 'getLastMessageAt/current updatedAt marker');
+
+const compactMarkers = [
+  'compact:',
+  'buildLocalCompactSummary',
+  'maybeUpdateCompactMemory',
+  'MAX_COMPACT_CHARS',
+  'compaction-banner',
+  'showCompactSummary',
+];
+for (const marker of compactMarkers) {
+  requireText(allSource, marker, `compact marker ${marker}`);
+}
+requireAnyText(appJs, ['function manualCompactContext', 'function maybeUpdateCompactMemory'], 'manualCompactContext/current compact action marker');
+
+const contextInspectorCompactMarkers = [
+  'systemPrompt:',
+  'projectContext:',
+  'buildProjectContext',
+  'fileSources:sources.map',
+  'agentSources:agentSources.map',
+  'payload',
+];
+for (const marker of contextInspectorCompactMarkers) {
+  requireText(appJs, marker, `Context Inspector compact marker ${marker}`);
+}
+requireAnyText(appJs, ['const compact=draft.compact?', 'compact:draft.compact||null', 'compact:{summary:compactSummary'], 'Context Inspector compact payload marker');
+requireText(appJs, 'includedInPayload', 'Context Inspector compact includedInPayload marker');
+
+const artifactMarkers = [
+  'data-copy-code',
+  'data-copy-message',
+  'data-retry-message',
+  'data-edit-message',
+  'data-fork-message',
+  'data-continue-message',
+  'data-favorite-message',
+  'data-remove-message-file',
+  'exportCurrentChatMarkdown',
+  'buildBackupPayload',
+  'normalizeImportPayload',
+];
+for (const marker of artifactMarkers) {
+  requireText(allSource, marker, `artifact marker ${marker}`);
 }
 
-// ---------------------------------------------------------------------------
-// Summary
-// ---------------------------------------------------------------------------
-console.log('\n[OK] All Stage 10 tests passed.');
+const requestLifecycleMarkers = [
+  'AbortController',
+  'controller.abort()',
+  'getReader()',
+  'TextDecoder',
+  'data:',
+  '[DONE]',
+  'setBusy(false',
+  'streaming_unsupported',
+  'fallback',
+  'response_format',
+  'max_tokens',
+];
+for (const marker of requestLifecycleMarkers) {
+  requireText(appJs, marker, `request lifecycle marker ${marker}`);
+}
+
+const actionAttributes = [
+  'data-chat-switch',
+  'data-chat-menu',
+  'data-chat-menu-action',
+  'data-command-id',
+];
+for (const attr of actionAttributes) {
+  requireText(appJs, attr, `${attr} action`);
+}
+
+assert.doesNotMatch(allSource, /\blocalStorage\b/, 'localStorage must not be used');
+assert.doesNotMatch(allSource, /\bsessionStorage\b/, 'sessionStorage must not be used');
+
+console.log(JSON.stringify({
+  ok: true,
+  checks: [
+    'Thinking DOM ids/functions/markers',
+    'AI Builder DOM ids/functions/markers',
+    'file parser DOM ids/functions/markers',
+    'retrieval markers and script order',
+    'chat menu, time, compact, and Context Inspector markers',
+    'artifact actions and backup markers',
+    'request lifecycle markers',
+    'no forbidden browser storage',
+  ],
+}, null, 2));

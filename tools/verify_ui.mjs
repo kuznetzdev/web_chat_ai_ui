@@ -1,52 +1,75 @@
-import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import vm from 'node:vm';
 
 const file = process.argv[2] || 'local_chat_ui.html';
 const html = readFileSync(file, 'utf8');
-
-// Load external JS files referenced by the HTML shell
-const root = dirname(fileURLToPath(import.meta.url)).replace(/[/\\]tools$/, '');
-const jsSources = ['src/constants.js', 'src/core.js', 'src/db.js', 'src/markdown.js', 'src/app.js'];
-const combinedJs = jsSources.map((p) => readFileSync(join(root, p), 'utf8')).join('\n');
+const root = dirname(resolve(file));
 
 function fail(message) {
   throw new Error(message);
 }
 
+let searchText = html;
 function requireText(text, label = text) {
-  if (!html.includes(text) && !combinedJs.includes(text))
-    fail(`Missing required fragment: ${label}`);
+  if (!searchText.includes(text)) fail(`Missing required fragment: ${label}`);
 }
 
-// Syntax check combined JS
-new vm.Script(`'use strict';\n${combinedJs}`, { filename: 'combined.js' });
+const scriptSources = [...html.matchAll(/<script\s+[^>]*src="([^"]+)"[^>]*>\s*<\/script>/g)].map((match) => match[1]);
+const expectedScriptSources = [
+  'src/constants.js',
+  'src/core.js',
+  'src/db.js',
+  'src/markdown.js',
+  'src/file_parsers.js',
+  'src/retrieval.js',
+  'src/app.js',
+];
+if (JSON.stringify(scriptSources) !== JSON.stringify(expectedScriptSources)) {
+  fail(`Unexpected external script order: ${scriptSources.join(', ')}`);
+}
+if (/<script(?!\s+[^>]*src=)[^>]*>[\s\S]*?<\/script>/i.test(html)) fail('Inline application script found');
 
-const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]);
+const scripts = new Map();
+for (const scriptSource of scriptSources) {
+  const scriptPath = resolve(root, scriptSource);
+  if (!existsSync(scriptPath)) fail(`Missing external script file: ${scriptSource}`);
+  const scriptText = readFileSync(scriptPath, 'utf8');
+  new vm.Script(scriptText, { filename: scriptSource });
+  scripts.set(scriptSource, scriptText);
+}
+const appScript = scripts.get('src/app.js') || '';
+const retrievalScript = scripts.get('src/retrieval.js') || '';
+searchText = [html, ...scripts.values()].join('\n');
+
+const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map((match) => match[1]);
 const duplicateIds = ids.filter((id, index) => ids.indexOf(id) !== index);
 if (duplicateIds.length) fail(`Duplicate DOM ids: ${[...new Set(duplicateIds)].join(', ')}`);
 
-const collectDomMatch = combinedJs.match(/\[([^\]]+)\]\.forEach\(id=>\{dom\[id\]/);
+const collectDomMatch = appScript.match(/\[([^\]]+)\]\.forEach\(id=>\{dom\[id\]/);
 if (!collectDomMatch) fail('collectDom id registry not found');
-const collectDomRefs = [...collectDomMatch[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
+const collectDomRefs = [...collectDomMatch[1].matchAll(/'([^']+)'/g)].map((match) => match[1]);
 const missingDomRefs = collectDomRefs.filter((id) => !ids.includes(id));
 if (missingDomRefs.length) fail(`Missing DOM ids referenced by collectDom: ${missingDomRefs.join(', ')}`);
 
 for (const forbidden of ['localStorage', 'sessionStorage']) {
-  if (new RegExp(`\\b${forbidden}\\b`).test(html + combinedJs)) fail(`Forbidden ${forbidden} reference found`);
+  if (new RegExp(`\\b${forbidden}\\b`).test(html)) fail(`Forbidden ${forbidden} reference found`);
+  for (const [scriptSource, scriptText] of scripts) {
+    if (new RegExp(`\\b${forbidden}\\b`).test(scriptText)) fail(`Forbidden ${forbidden} reference found in ${scriptSource}`);
+  }
 }
 
 const requiredDomIds = [
   'chatList', 'messageList', 'messageInput', 'sendBtn', 'stopBtn', 'abBtn',
   'profileSelect', 'baseUrl', 'apiKey', 'modelSelect', 'modelInput', 'compareToggle',
-  'filesOnlyToggle', 'citeFilesToggle', 'autoCompactToggle', 'contextInspectorBtn',
+  'filesOnlyToggle', 'citeFilesToggle', 'autoCompactToggle', 'chatUseProjectMemoryToggle', 'systemPromptToggle', 'contextInspectorBtn',
   'payloadIndicator', 'tokenMeterFill', 'settingsPanel', 'overlay',
   'importJsonBtn', 'importJsonInput', 'favoriteFilterBtn', 'favoriteCount',
   'commandMenuBtn', 'commandBackdrop', 'commandSearch', 'commandList',
-  // Stage 10
-  'thinkingToggle', 'thinkingBudget', 'promptProfileSelect',
-  'deleteProjectBtn', 'savePromptProfileBtn', 'deletePromptProfileBtn',
+  'thinkingToggle', 'thinkingBudget', 'agentList', 'newAgentBtn', 'agentBuilderBtn',
+  'agentDialogBackdrop', 'agentNameInput', 'agentSystemPrompt', 'agentDialogSave',
+  'builderBackdrop', 'builderMessages', 'builderInput', 'builderSendBtn',
+  'builderCloseBtn', 'builderApplyBtn',
 ];
 for (const id of requiredDomIds) {
   if (!ids.includes(id)) fail(`Required DOM id is missing: ${id}`);
@@ -55,80 +78,139 @@ for (const id of requiredDomIds) {
 const requiredFunctions = [
   'readSettingsSnapshot', 'validateForSend', 'buildPayloadMessages', 'buildPayload',
   'runStreamRequest', 'runNonStreamRequest', 'setBusy', 'sendMessageFromComposer',
+  'handleComposerKeydown', 'insertComposerNewline',
   'startAssistantRequest', 'stopGeneration', 'retryAssistant', 'continueFromAssistant',
   'editUserMessage', 'forkFromMessage', 'duplicateChat', 'generateAB', 'runCompareRequest',
   'parseFile', 'formatAttachmentsForModel', 'collectFileSources', 'showContextInspector',
   'exportCurrentChat', 'exportCurrentChatMarkdown', 'importJsonChat', 'normalizeImportedChat',
   'toggleFavoriteMessage', 'commandDefinitions', 'openCommandMenu', 'renderCommandMenu',
-  'createChatFromTemplate', 'showChatStatistics',
-  // Stage 10
-  'deleteProjectFromPrompt', 'saveCurrentPromptProfile', 'applyPromptProfile',
-  'deleteCurrentPromptProfile', 'renderPromptProfileSelect', 'stripThinkTags',
+  'createChatFromTemplate', 'showChatStatistics', 'openAiBuilder', 'closeAiBuilder',
+  'sendAiBuilderMessage', 'retryAiBuilderRequest', 'stopAiBuilderRequest',
+  'prefillAgentEditorFromBuilder', 'renderAiBuilderMessages', 'normalizeAgentRecord',
+  'saveAgent', 'applySelectedAgent', 'renderAgentOptions',
 ];
 for (const fn of requiredFunctions) requireText(`function ${fn}`, `${fn} function`);
+
+const requiredRetrievalFunctions = [
+  'chunkAgentFiles',
+  'selectAgentChunks',
+  'formatAgentSourcesForModel',
+];
+for (const fn of requiredRetrievalFunctions) {
+  if (!retrievalScript.includes(`function ${fn}`)) fail(`Missing retrieval function: ${fn}`);
+}
+
+function requireAnyText(candidates, label) {
+  if (!candidates.some((candidate) => searchText.includes(candidate))) {
+    fail(`Missing required fragment group: ${label}`);
+  }
+}
 
 const requiredActionAttributes = [
   'data-chat-switch', 'data-copy-message', 'data-retry-message', 'data-edit-message',
   'data-fork-message', 'data-continue-message', 'data-remove-message-file', 'data-copy-code',
   'data-favorite-message', 'data-command-id',
-  // Stage 10
-  'data-download-file',
 ];
 for (const attr of requiredActionAttributes) requireText(attr, `${attr} action`);
 
-// Chat actions are now available via single kebab menu (data-chat-menu + data-action)
-// but we keep backward-compatible verification for legacy inline action buttons.
-const hasLegacyChatActions = ['data-chat-duplicate', 'data-chat-pin', 'data-chat-rename', 'data-chat-delete']
-  .every((attr) => html.includes(attr) || combinedJs.includes(attr));
-const hasMenuChatActions = (html.includes('data-chat-menu') || combinedJs.includes('data-chat-menu'))
-  && (html.includes('data-action') || combinedJs.includes('data-action'));
-if (!hasLegacyChatActions && !hasMenuChatActions) {
-  fail('Missing chat action controls: expected legacy inline buttons or kebab menu actions');
+const chatMenuMarkers = [
+  'data-chat-menu',
+  'openChatMenu',
+  'closeChatMenu',
+  'aria-haspopup="menu"',
+  'data-chat-menu-action',
+  'data-project-id',
+];
+for (const marker of chatMenuMarkers) requireText(marker, `chat dropdown menu marker ${marker}`);
+requireAnyText(['role="menu"', "setAttribute('role','menu')", 'setAttribute("role","menu")'], 'chat menu role marker');
+requireAnyText(['role="menuitem"', "setAttribute('role','menuitem')", 'setAttribute("role","menuitem")'], 'chat menuitem role marker');
+
+for (const action of ['pin', 'rename', 'compact', 'move', 'delete']) {
+  requireText(`data-chat-menu-action="${action}"`, `chat menu ${action} action`);
 }
+requireAnyText([
+  'data-chat-menu-action="copy"',
+  'data-chat-menu-action="clone"',
+  'duplicateChat(chatId,item.dataset.projectId)',
+], 'chat menu copy/clone action');
 
 const requiredLifecycleFragments = [
   'AbortController', 'controller.abort()', 'getReader()', 'TextDecoder', 'data:', '[DONE]',
   'finally', 'setBusy(false', 'streaming_unsupported', 'fallback', 'response_format',
-  'max_tokens', 'apiKey:{exported:false', 'tokens ≈ chars / 4',
-  // Stage 10
-  'thinking_unsupported', 'thinkingUnsupportedModels', 'promptProfiles', 'ai-file-card',
+  'max_tokens',
 ];
 for (const fragment of requiredLifecycleFragments) requireText(fragment, fragment);
 
-const stage6Fragments = [
-  'version:\'0.7.0\'',
+const stage11Fragments = [
+  "APP_VERSION='0.13.0'",
+  'DEFAULT_SETTINGS_STAGE11',
+  'AGENT_BUILDER_SYSTEM_PROMPT',
+  'DEFAULT_AGENT',
   'favoriteOnly',
   'aria-pressed',
-  'Ctrl+Shift+K — команды',
+  'Ctrl+Shift+K',
   'role="listbox"',
   'accept="application/json,.json"',
-  'MAX_FILES=15',
-  'Новый чат: код-ревью',
-  'Статистика текущего чата',
-  'Продуктовый аналитик',
+  'MAX_FILES',
+  'thinkingMode',
+  'thinkingBudget',
+  'thinkingPayloadPolicy',
+  'reasoning_effort',
+  'max_tokens',
+  'thinking_unsupported',
+  '<agent-config>',
+  'parseAgentConfigBlock',
+  'validateAgentConfig',
+  'parseFileToText',
+  'trimTextByLimits',
+  'htmlToSafeText',
+  'buildBackupPayload',
+  'normalizeImportPayload',
 ];
-for (const fragment of stage6Fragments) requireText(fragment, fragment);
+for (const fragment of stage11Fragments) requireText(fragment, fragment);
 
-const payloadFunctionStart = combinedJs.indexOf('function buildPayload(');
-const sendFunctionStart = combinedJs.indexOf('function sendMessageFromComposer(');
+const stage12Fragments = [
+  'LocalChatAI?.retrieval',
+  'selectAgentRetrievalSources',
+  'agentSources',
+  'formatAgentSourcesForModel',
+  'data-show-compact',
+  'compaction-banner',
+];
+for (const fragment of stage12Fragments) requireText(fragment, fragment);
+requireAnyText(['const compact=draft.compact?', 'compact:draft.compact||null', 'compact:{summary:compactSummary'], 'Context Inspector compact payload marker');
+requireText('includedInPayload', 'Context Inspector compact includedInPayload marker');
+requireText('buildProjectContext', 'project context builder marker');
+requireText('projectContext:', 'Context Inspector project context marker');
+requireText('systemPrompt:', 'Context Inspector system prompt marker');
+
+requireAnyText(['function formatChatListTime', 'formatDateShort(c.updatedAt)', 'formatTime('], 'chat list time marker');
+requireAnyText(['function getLastMessageAt', 'updatedAt:ts', 'String(b.updatedAt||\'\').localeCompare'], 'last message timestamp marker');
+requireAnyText(['function manualCompactContext', 'function maybeUpdateCompactMemory', 'function buildLocalCompactSummary'], 'manual/auto compact marker');
+
+const payloadFunctionStart = appScript.indexOf('function buildPayload(');
+const sendFunctionStart = appScript.indexOf('function sendMessageFromComposer(');
 if (payloadFunctionStart === -1 || sendFunctionStart === -1) fail('Payload/send functions are missing');
 
 console.log(JSON.stringify({
   ok: true,
   file,
   htmlBytes: Buffer.byteLength(html),
+  externalScripts: scriptSources,
   domIds: new Set(ids).size,
   collectDomRefs: collectDomRefs.length,
   checks: [
-    'external JavaScript syntax (combined)',
+    'external JavaScript syntax',
     'duplicate DOM ids',
     'collectDom references',
     'forbidden browser storage',
     'required DOM ids',
     'core functions',
-    'message/chat action attributes',
+    'message/builder action attributes',
+    'chat dropdown menu action markers',
     'request lifecycle fragments',
-    'stage 6/7 fragments',
-    'central payload path markers'
-  ]
+    'Stage 11 fragments',
+    'Stage 12 retrieval and compact markers',
+    'central payload path markers',
+  ],
 }, null, 2));

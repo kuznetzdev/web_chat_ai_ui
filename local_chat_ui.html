@@ -87,7 +87,7 @@
         <div class="toggle-row"><div class="toggle-copy"><span class="toggle-title">Использовать по умолчанию в проекте</span></div><label class="toggle"><input id="projectMemoryDefaultToggle" type="checkbox"><span></span></label></div>
       </div></div>
       <div class="card"><div class="card-title">Шаблоны prompt</div><p class="mini-help">Быстрые режимы для кода, документов, тендеров и требований.</p><div class="fields"><select class="select" id="promptTemplateSelect"></select><div class="grid-2"><button class="btn btn-secondary btn-sm" id="applyTemplateBtn" type="button">System prompt</button><button class="btn btn-secondary btn-sm" id="insertTemplateBtn" type="button">Ввод</button></div></div></div>
-      <div class="card"><div class="card-title">System prompt</div><textarea class="textarea" id="systemPrompt" rows="5" placeholder="Ты полезный ассистент..."></textarea><div class="grid-3" style="margin-top:.5rem"><select class="select" id="promptProfileSelect"><option value="">— профили prompt —</option></select><button class="btn btn-secondary btn-sm" id="savePromptProfileBtn" type="button">Сохранить</button><button class="btn btn-secondary btn-sm" id="deletePromptProfileBtn" type="button">Удалить</button></div></div>
+      <div class="card"><div class="card-title">System prompt</div><div class="toggle-row"><div class="toggle-copy"><span class="toggle-title">&#1048;&#1089;&#1087;&#1086;&#1083;&#1100;&#1079;&#1086;&#1074;&#1072;&#1090;&#1100; system prompt</span><span class="toggle-desc">&#1052;&#1086;&#1078;&#1085;&#1086; &#1074;&#1088;&#1077;&#1084;&#1077;&#1085;&#1085;&#1086; &#1074;&#1099;&#1082;&#1083;&#1102;&#1095;&#1080;&#1090;&#1100; &#1073;&#1077;&#1079; &#1086;&#1095;&#1080;&#1089;&#1090;&#1082;&#1080; &#1090;&#1077;&#1082;&#1089;&#1090;&#1072;.</span></div><label class="toggle"><input id="systemPromptToggle" type="checkbox" checked><span></span></label></div><textarea class="textarea" id="systemPrompt" rows="5" placeholder="Ты полезный ассистент..."></textarea><div class="grid-3" style="margin-top:.5rem"><select class="select" id="promptProfileSelect"><option value="">— профили prompt —</option></select><button class="btn btn-secondary btn-sm" id="savePromptProfileBtn" type="button">Сохранить</button><button class="btn btn-secondary btn-sm" id="deletePromptProfileBtn" type="button">Удалить</button></div></div>
     </section>
   </aside>
 
@@ -276,6 +276,8 @@
 <script src="src/core.js"></script>
 <script src="src/db.js"></script>
 <script src="src/markdown.js"></script>
+<script src="src/file_parsers.js"></script>
+<script src="src/retrieval.js"></script>
 <script src="src/app.js"></script>
 </body>
 </html>

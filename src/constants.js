@@ -66,3 +66,15 @@ const AGENT_BUILDER_SYSTEM_PROMPT=`Ты — опытный промпт-инже
 
 
 const DEFAULT_AGENT=Object.freeze({id:'',name:'New Agent',systemPrompt:'Ты полезный ассистент.',advancedMode:false,providerOverride:null,generationParams:{temperature:0.2,maxTokens:null,topP:null,topK:null,presencePenalty:null,frequencyPenalty:null,jsonMode:false,structuredMode:false,jsonSchema:DEFAULT_SCHEMA},modes:{filesOnly:false,citeFiles:true,autoCompact:true,stream:true},retrieval:{enabled:false,topK:5,chunkSize:500,chunkOverlap:50,threshold:0.7},toolPermissions:{fileSearch:true,codeRunner:false,webSearch:false},memoryControls:{useProjectMemory:null,useChatSummary:true,memoryTokenLimit:2000},outputStyle:{language:'auto',verbosity:'normal',format:'markdown'},retryPolicy:{maxRetries:1,timeoutMs:120000},meta:{version:1,editHistory:[]},files:[],createdAt:'',updatedAt:''});
+
+
+// Stage 11/12 public constants for parser, retrieval and tests.
+const APP_VERSION='0.13.0';
+const DEFAULT_SETTINGS_STAGE11=DEFAULT_SETTINGS;
+const DEFAULT_AGENT_CONFIG=DEFAULT_AGENT;
+const SUPPORTED_TEXT_EXTENSIONS=Object.freeze(['.txt','.md','.markdown','.json','.jsonl','.csv','.tsv','.log','.html','.htm','.xml','.yaml','.yml','.toml','.ini','.env','.sql']);
+const SUPPORTED_CODE_EXTENSIONS=Object.freeze(['.py','.js','.jsx','.ts','.tsx','.css','.sh','.bat','.ps1','.java','.cs','.cpp','.c','.go','.rs','.rb','.php','.swift','.kt','.scala','.r','.lua','.dart','.dockerfile']);
+const SUPPORTED_OFFICE_EXTENSIONS=Object.freeze(['.docx','.xlsx','.xls','.xlsb','.csv','.ods']);
+const SUPPORTED_BINARY_DOC_EXTENSIONS=Object.freeze(['.pdf','.doc']);
+const STATIC_MIME_TYPES=Object.freeze({'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.md':'text/markdown; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.ico':'image/x-icon','.txt':'text/plain; charset=utf-8','.map':'application/json; charset=utf-8'});
+(function exposeConstants(global){const ns=global.LocalChatAI=global.LocalChatAI||{};ns.constants=Object.freeze({APP_VERSION,DEFAULT_SETTINGS_STAGE11,DEFAULT_SETTINGS,DEFAULT_AGENT_CONFIG,DEFAULT_AGENT,AGENT_BUILDER_SYSTEM_PROMPT,MAX_FILE_CHARS,MAX_TOTAL_FILE_CHARS,MAX_FILES,MAX_PAYLOAD_CHARS,DEFAULT_COMPACTION_SETTINGS,SUPPORTED_TEXT_EXTENSIONS,SUPPORTED_CODE_EXTENSIONS,SUPPORTED_OFFICE_EXTENSIONS,SUPPORTED_BINARY_DOC_EXTENSIONS,STATIC_MIME_TYPES});})(typeof window!=='undefined'?window:globalThis);
