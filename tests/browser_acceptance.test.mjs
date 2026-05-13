@@ -1372,6 +1372,117 @@ async function assertEndpointAndAgentSafety(page, origin) {
   assert.equal(result.after.autoCompact, false);
 }
 
+async function assertLocalPersistenceAfterReload(page, origin) {
+  await page.setViewport({ width: 1366, height: 900, mobile: false });
+  await page.navigate(`${origin}/`);
+  await page.waitFor('window.LocalChatAI?.app && document.querySelector("#messageInput")', 10_000);
+  await page.waitFor('Boolean(window.LocalChatAI.app.state.currentChatId)', 10_000);
+  await configureMockConnection(page, origin);
+
+  const before = await page.evaluate(`(async () => {
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const setValue = (selector, value) => {
+      const element = document.querySelector(selector);
+      if (!element) throw new Error('Missing element: ' + selector);
+      element.value = value;
+      element.dispatchEvent(new Event('input', { bubbles: true }));
+      element.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+
+    document.querySelector('#openSettingsBtn')?.click();
+    await sleep(50);
+    setValue('#profileName', 'Persist profile');
+    setValue('#baseUrl', location.origin);
+    setValue('#apiKey', 'persist-key');
+    setValue('#modelInput', 'browser-mock');
+    const saveKey = document.querySelector('#profileSaveKeyToggle');
+    if (!saveKey.checked) {
+      saveKey.checked = true;
+      saveKey.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    document.querySelector('#saveProfileBtn')?.click();
+    await sleep(300);
+
+    setValue('#messageInput', 'persist chat message');
+    const transfer = new DataTransfer();
+    transfer.items.add(new File(['Persistent registry text'], 'persist-registry.txt', { type: 'text/plain' }));
+    document.querySelector('#composer').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }));
+    await sleep(600);
+    document.querySelector('#sendBtn')?.click();
+    await sleep(900);
+
+    const projectToggle = document.querySelector('#chatUseProjectMemoryToggle');
+    if (projectToggle && !projectToggle.checked) projectToggle.click();
+    document.querySelector('input[name="operationMode"][value="image"]')?.click();
+    const compare = document.querySelector('#compareToggle');
+    if (!compare.checked) {
+      compare.checked = true;
+      compare.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    setValue('#compareModels', 'compare-alpha\\ncompare-beta');
+    await sleep(700);
+
+    const app = window.LocalChatAI.app;
+    return {
+      storageEnabled: app.state.storage.enabled,
+      storageReason: app.state.storage.failedReason || '',
+      baseUrl: document.querySelector('#baseUrl')?.value,
+      apiKey: document.querySelector('#apiKey')?.value,
+      modelId: document.querySelector('#modelInput')?.value,
+      mode: app.getOperationMode(),
+      projectContext: document.querySelector('#chatUseProjectMemoryToggle')?.checked,
+      chats: app.state.chats.length,
+      messages: app.state.chats.reduce((sum, chat) => sum + (chat.messages || []).length, 0),
+      files: app.state.fileRegistry.filter((file) => !file.deletedAt).map((file) => file.name),
+      compareMode: document.querySelector('#compareToggle')?.checked,
+      compareModels: document.querySelector('#compareModels')?.value,
+    };
+  })()`);
+
+  assert.equal(before.storageEnabled, true);
+  assert.equal(before.storageReason, '');
+  assert.equal(before.apiKey, 'persist-key');
+  assert.equal(before.mode, 'image');
+  assert.equal(before.projectContext, true);
+  assert.equal(before.files.includes('persist-registry.txt'), true);
+  assert.equal(before.messages >= 2, true);
+
+  await page.navigate(`${origin}/`);
+  await page.waitFor('window.LocalChatAI?.app && document.querySelector("#messageInput")', 10_000);
+  await page.evaluate('new Promise((resolve) => setTimeout(resolve, 500))');
+
+  const after = await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    return {
+      storageEnabled: app.state.storage.enabled,
+      storageReason: app.state.storage.failedReason || '',
+      baseUrl: document.querySelector('#baseUrl')?.value,
+      apiKey: document.querySelector('#apiKey')?.value,
+      modelId: document.querySelector('#modelInput')?.value,
+      mode: app.getOperationMode(),
+      projectContext: document.querySelector('#chatUseProjectMemoryToggle')?.checked,
+      chats: app.state.chats.length,
+      messages: app.state.chats.reduce((sum, chat) => sum + (chat.messages || []).length, 0),
+      files: app.state.fileRegistry.filter((file) => !file.deletedAt).map((file) => file.name),
+      compareMode: document.querySelector('#compareToggle')?.checked,
+      compareModels: document.querySelector('#compareModels')?.value,
+    };
+  })()`);
+
+  assert.equal(after.storageEnabled, true);
+  assert.equal(after.storageReason, '');
+  assert.equal(after.baseUrl, before.baseUrl);
+  assert.equal(after.apiKey, before.apiKey);
+  assert.equal(after.modelId, before.modelId);
+  assert.equal(after.mode, before.mode);
+  assert.equal(after.projectContext, before.projectContext);
+  assert.equal(after.chats, before.chats);
+  assert.equal(after.messages, before.messages);
+  assert.deepEqual(after.files, before.files);
+  assert.equal(after.compareMode, true);
+  assert.equal(after.compareModels, before.compareModels);
+}
+
 async function runViewportSmoke(page, origin, viewport) {
   await page.setViewport(viewport);
   await page.navigate(`${origin}/`);
@@ -1620,6 +1731,7 @@ try {
   await runAiBuilder(page);
   await assertEndpointAndAgentSafety(page, origin);
   await assertDesktopAndPayload(page);
+  await assertLocalPersistenceAfterReload(page, origin);
   await assertComposerKeyboardShortcuts(page);
   await assertResponsiveInteractiveLayout(page, origin);
   await runViewportSmoke(page, origin, { width: 360, height: 740, mobile: true, deviceScaleFactor: 2 });
@@ -1656,6 +1768,7 @@ try {
       'model search and compare selection',
       'chat menu without inner scroll and project action dialog',
       'smart auto title with mocked LLM request',
+      'local settings, chats, files, and compare state persist after reload',
       'responsive compare results dialog',
       'composer Enter send and Ctrl+Enter newline',
       'responsive interactive controls at 360/768/1366/1920',

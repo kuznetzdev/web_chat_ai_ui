@@ -99,9 +99,45 @@ assert.doesNotMatch(JSON.stringify(singleChatBackup), /single-key/);
   window.indexedDB = fakeIndexedDb;
   context.indexedDB = fakeIndexedDb;
   await assert.rejects(
-    db.openDb({ timeoutMs: 100 }),
+    db.openDb({ timeoutMs: 20 }),
     /upgrade is blocked by another open tab/,
   );
+}
+
+{
+  const request = {};
+  const fakeDb = { closed: false, close() { this.closed = true; } };
+  const fakeIndexedDb = {
+    open(name, version) {
+      assert.equal(name, 'web-chat-ai-ui-v4');
+      assert.equal(version, 3);
+      request.result = fakeDb;
+      setTimeout(() => request.onsuccess?.(), 0);
+      return request;
+    },
+  };
+  window.indexedDB = fakeIndexedDb;
+  context.indexedDB = fakeIndexedDb;
+  const opened = await db.openDb({ timeoutMs: 100 });
+  assert.equal(opened, fakeDb);
+  assert.equal(fakeDb.closed, false);
+}
+
+{
+  const request = {};
+  const fakeDb = { close() {} };
+  const fakeIndexedDb = {
+    open() {
+      request.result = fakeDb;
+      setTimeout(() => request.onblocked?.(), 0);
+      setTimeout(() => request.onsuccess?.(), 5);
+      return request;
+    },
+  };
+  window.indexedDB = fakeIndexedDb;
+  context.indexedDB = fakeIndexedDb;
+  const opened = await db.openDb({ timeoutMs: 100 });
+  assert.equal(opened, fakeDb);
 }
 
 {
@@ -118,4 +154,4 @@ assert.doesNotMatch(JSON.stringify(singleChatBackup), /single-key/);
   );
 }
 
-console.log(JSON.stringify({ ok: true, checks: ['schema versions', 'backup secret stripping', 'safe import migration', 'IndexedDB blocked fallback', 'IndexedDB open timeout'] }, null, 2));
+console.log(JSON.stringify({ ok: true, checks: ['schema versions', 'backup secret stripping', 'safe import migration', 'IndexedDB blocked fallback', 'IndexedDB v3 normal open', 'IndexedDB transient blocked recovery', 'IndexedDB open timeout'] }, null, 2));
