@@ -12,12 +12,26 @@
 
 - UI shell: боковая панель, настройки, чат, модальные окна, командное меню, мобильная раскладка.
 - Chat domain: сообщения, fork, дублирование, закрепление, избранное, продолжение, повтор, редактирование и A/B.
-- API adapter: `/models`, `/chat/completions`, streaming, non-streaming fallback, compare models, JSON mode, Structured Output и Thinking fallback.
+- API adapter: `/models`, `/chat/completions`, `/images/generations`, `/embeddings`, streaming, non-streaming fallback, compare models, JSON mode, Structured Output, Thinking fallback и определение возможностей провайдера.
 - Context builder: system prompt, compact summary, история, файлы, draft-сообщение, files-only режим, source ids и оценка payload.
 - File parsing layer: поддержка текстовых, кодовых, табличных и офисных форматов с лимитами на объём извлечённого текста.
 - Storage/recovery: IndexedDB как постоянное локальное хранилище и режим памяти, если IndexedDB недоступен.
 - Agent layer: сохранённые локальные агенты и AI Builder для пошаговой подготовки конфигурации агента.
 - Export/import: JSON и Markdown без API key.
+
+## Provider adapter и маршрутизация запросов
+
+`src/provider_adapter.js` публикует `window.LocalChatAI.providerAdapter` и отвечает за определение возможностей выбранного профиля. Он оценивает provider, base URL и model ID, выбирает допустимые режимы модели и хранит сведения о явно неподдерживаемых сочетаниях. Ключ кэша неподдержки: `provider|baseUrl|modelId`.
+
+`src/app.js` отвечает за пользовательский сценарий: показывает переключатели режимов Chat/Image/Embeddings рядом с вводом, предупреждает о неизвестных OpenAI-compatible сочетаниях, блокирует явно неподдерживаемые режимы и показывает toast для действий, которые не применимы к non-chat результатам. Повтор и редактирование таких результатов не должны незаметно отправлять запрос в `/chat/completions`.
+
+`src/core.js` остаётся низкоуровневым слоем API-запросов и сборки payload. Маршрутизация по режимам:
+
+- Chat: `/chat/completions`, основной путь совместимости для OpenAI-compatible API.
+- Image: `/images/generations`, payload `{model,prompt,size,n}`.
+- Embeddings: `/embeddings`, payload `{model,input}`.
+
+Fallback policy намеренно консервативная: неизвестный OpenAI-compatible endpoint может быть разрешён с предупреждением, но известные неподходящие комбинации провайдера, base URL и модели блокируются. Ошибки API используются для уточнения локального кэша возможностей. `/responses` не внедрён и не является частью текущей совместимости.
 
 ## Локальный запуск
 

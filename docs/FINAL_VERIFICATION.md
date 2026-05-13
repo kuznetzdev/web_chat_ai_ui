@@ -4,9 +4,9 @@
 
 Версия интерфейса: `0.13.0`.
 
-Final Release Audit после коммита `Complete stage 6 and 7 features` выполнен 2026-05-12. Проверены README, `docs/PROJECT_PLAN.md`, `docs/STAGE_6_PLUS_PLAN.md`, `local_chat_ui.html`, `src/app.js`, `src/styles.css`, тестовые и статические маркеры.
+Final Release Audit обновлён 2026-05-12 после добавления provider adapter и режимов Chat/Image/Embeddings. Проверены README, `docs/architecture.md`, `local_chat_ui.html`, `src/provider_adapter.js`, `src/app.js`, `src/core.js`, тестовые и статические маркеры.
 
-Вердикт: релиз готов к локальной pre-release проверке при известных ограничениях ниже.
+Вердикт: релиз готов к локальной pre-release проверке при известных ограничениях ниже. Генерация изображений и векторов зависит от поддержки `/images/generations` и `/embeddings` выбранным провайдером.
 
 ## Проверенные области
 
@@ -16,6 +16,9 @@ Final Release Audit после коммита `Complete stage 6 and 7 features` 
 - Автозагрузка моделей: сетевой запрос не выполняется без API key.
 - Командное меню: активный пункт связан через `aria-activedescendant`.
 - Верхняя панель: сжатие и перенос действий на промежуточной ширине около 900-1000 px.
+- Режимы модели: Chat отправляет запросы в `/chat/completions`, Image — в `/images/generations`, Embeddings — в `/embeddings`.
+- Provider adapter: эвристическое определение возможностей по provider, base URL и model ID, предупреждение для unknown OpenAI-compatible и блокировка известных неподдерживаемых сочетаний.
+- Non-chat поведение: retry/edit для Image и Embeddings не переводят результат в чат, а показывают понятное уведомление.
 - Документация Stage 6/7 и финального аудита.
 
 ## Исправленные несоответствия
@@ -29,12 +32,23 @@ Final Release Audit после коммита `Complete stage 6 and 7 features` 
 - Добавлен видимый фокус для `.toggle input:focus-visible + span`.
 - Command menu получил стабильные id вариантов и `aria-activedescendant`.
 - Stage 6/7 уточнены как реализованные; chat templates и статистика доступны через командное меню.
+- Добавлен `src/provider_adapter.js` с кэшем неподдерживаемых сочетаний по ключу `provider|baseUrl|modelId`.
+- UI получил режимы Chat/Image/Embeddings рядом с вводом.
+- `/responses` не внедрён: текущий OpenAI-compatible путь для чата — `/chat/completions`.
 
 ## Известные ограничения
 
 - Stage 11 in-chat search, KaTeX и расширенный code copy остаются запланированными и не входят в текущий релиз.
 - Stage 12 vision, paste/drag изображений и payload `image_url` остаются запланированными и не входят в текущий релиз.
+- Image и Embeddings работают только если выбранный провайдер реально поддерживает соответствующий endpoint.
 - Интерфейс локален по данным и backend, но Google Fonts может загружать шрифт с внешнего домена, если он не закеширован.
 - Разбор PDF/DOCX/XLS зависит от доступности CDN-библиотек и может работать в fallback-режиме.
 - `.doc` остаётся best-effort форматом.
 - Ошибки CORS и ограничения выбранного OpenAI-compatible provider не устраняются статическим клиентом.
+
+## Проверки
+
+- `npm run verify` — пройдено у code worker.
+- `npm run api_compat` — пройдено у code worker.
+- `npm run browser_acceptance` — пройдено у code worker.
+- `npm test` — пройдено у code worker.

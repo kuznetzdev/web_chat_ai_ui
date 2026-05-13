@@ -41,13 +41,21 @@ function loadApp() {
     clearTimeout,
     matchMedia() { return { matches: false }; },
   });
-  for (const file of ['src/constants.js', 'src/core.js', 'src/db.js', 'src/markdown.js', 'src/file_parsers.js', 'src/retrieval.js', 'src/app.js']) {
+  for (const file of ['src/constants.js', 'src/core.js', 'src/db.js', 'src/markdown.js', 'src/file_parsers.js', 'src/retrieval.js', 'src/provider_adapter.js', 'src/app.js']) {
     new vm.Script(readFileSync(resolve(root, file), 'utf8'), { filename: file }).runInContext(context);
   }
   return context;
 }
 
+function loadProviderAdapter() {
+  const window = { LocalChatAI: {} };
+  const context = vm.createContext({ window });
+  new vm.Script(readFileSync(resolve(root, 'src/provider_adapter.js'), 'utf8'), { filename: 'src/provider_adapter.js' }).runInContext(context);
+  return window.LocalChatAI.providerAdapter;
+}
+
 const core = loadCore();
+const providerAdapter = loadProviderAdapter();
 
 assert.equal(core.providerKind({ id: 'openrouter', baseUrl: 'https://openrouter.ai/api/v1' }), 'openrouter');
 assert.equal(core.providerKind('https://api.openai.com/v1'), 'openai');
@@ -127,4 +135,43 @@ const openAiPayload = appContext.buildPayload(chat, {
 assert.equal(openAiPayload.reasoning_effort, 'high');
 assert.equal(openAiPayload.thinking, undefined);
 
-console.log(JSON.stringify({ ok: true, checks: ['provider kind', 'thinking policy', 'API error classification', 'buildPayload wire shape'] }, null, 2));
+const imageCaps = providerAdapter.inferModelCapabilities({ baseUrl: 'https://api.openai.com/v1', modelId: 'gpt-image-1' });
+assert.equal(imageCaps.image, true);
+assert.equal(imageCaps.chat, false);
+assert.equal(providerAdapter.operationSupport('image', imageCaps).supported, true);
+assert.equal(providerAdapter.operationSupport('chat', imageCaps).supported, false);
+const compatibleUnknownImage = providerAdapter.inferModelCapabilities({ baseUrl: 'https://compatible.example/v1', modelId: 'vendor/custom-image' });
+assert.equal(compatibleUnknownImage.image, null);
+assert.equal(providerAdapter.operationSupport('image', compatibleUnknownImage).supported, true);
+assert.equal(providerAdapter.operationSupport('image', compatibleUnknownImage).reason, 'unknown_endpoint');
+const openAiChatAsImage = providerAdapter.inferModelCapabilities({ baseUrl: 'https://api.openai.com/v1', modelId: 'gpt-4o-mini' });
+assert.equal(providerAdapter.operationSupport('image', openAiChatAsImage).supported, false);
+assert.equal(providerAdapter.operationSupport('image', openAiChatAsImage).reason, 'known_non_image_model');
+const openRouterAnthropicImage = providerAdapter.inferModelCapabilities({ baseUrl: 'https://openrouter.ai/api/v1', modelId: 'anthropic/claude-3.7-sonnet' });
+assert.equal(providerAdapter.operationSupport('image', openRouterAnthropicImage).supported, false);
+assert.deepEqual(JSON.parse(JSON.stringify(providerAdapter.buildImagePayload({ modelId: 'gpt-image-1', prompt: 'logo', size: '1024x1024', n: 2 }))), {
+  model: 'gpt-image-1',
+  prompt: 'logo',
+  size: '1024x1024',
+  n: 2,
+});
+
+const embeddingCaps = providerAdapter.inferModelCapabilities({ baseUrl: 'https://api.openai.com/v1', modelId: 'text-embedding-3-small' });
+assert.equal(embeddingCaps.embeddings, true);
+assert.equal(providerAdapter.operationSupport('embeddings', embeddingCaps).supported, true);
+assert.equal(providerAdapter.operationSupport('embeddings', openAiChatAsImage).supported, false);
+assert.deepEqual(JSON.parse(JSON.stringify(providerAdapter.buildEmbeddingPayload({ modelId: 'text-embedding-3-small', input: 'hello' }))), {
+  model: 'text-embedding-3-small',
+  input: 'hello',
+});
+
+const parsedImages = providerAdapter.parseImageGenerationResponse({ data: [{ url: 'https://example.test/i.png' }, { b64_json: 'AAAA' }] });
+assert.equal(parsedImages.images.length, 2);
+assert.equal(parsedImages.images[1].src, 'data:image/png;base64,AAAA');
+
+const parsedEmbeddings = providerAdapter.parseEmbeddingResponse({ data: [{ embedding: [0.1234567, -0.5, 1] }], usage: { total_tokens: 3 } });
+assert.equal(parsedEmbeddings.count, 1);
+assert.equal(parsedEmbeddings.dimensions, 3);
+assert.deepEqual(JSON.parse(JSON.stringify(parsedEmbeddings.preview)), [0.123457, -0.5, 1]);
+
+console.log(JSON.stringify({ ok: true, checks: ['provider kind', 'thinking policy', 'API error classification', 'buildPayload wire shape', 'provider adapter image/embeddings payload and parsing'] }, null, 2));

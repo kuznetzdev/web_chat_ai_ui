@@ -18,6 +18,7 @@ function safeUrl(url) {
   const raw = String(url || '').trim().replace(/&amp;/g, '&');
   if (!raw || /[\u0000-\u001f\u007f\s]/.test(raw)) return '';
   if (/^(https?:|mailto:)/i.test(raw)) return raw;
+  if (/^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[a-z0-9+/=]+$/i.test(raw)) return raw;
   if (/^\/(?!\/)/.test(raw) || /^[.#]/.test(raw)) return raw;
   return '';
 }

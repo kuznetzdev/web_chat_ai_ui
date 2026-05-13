@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Добавлено
+
+- Документация режимов Chat/Image/Embeddings и provider adapter.
+
+### Уточнено
+
+- OpenAI-compatible чат использует `/chat/completions`; `/responses` не входит в текущую совместимость.
+- Image и Embeddings зависят от поддержки `/images/generations` и `/embeddings` выбранным провайдером.
+
 ## 0.13.0 — Stage 12-16 local pre-release
 
 Дата: 2026-05-08

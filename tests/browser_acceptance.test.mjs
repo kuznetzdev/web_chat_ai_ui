@@ -34,7 +34,7 @@ function mockApiInitScript() {
 
     if (url.pathname === '/models') {
       requests.push({ path: url.pathname, method: init.method || 'GET' });
-      return jsonResponse({ data: [{ id: 'browser-mock' }, { id: 'builder-mock' }] });
+      return jsonResponse({ data: [{ id: 'browser-mock' }, { id: 'builder-mock' }, { id: 'compare-alpha' }, { id: 'compare-beta' }, { id: 'vision-small' }] });
     }
 
     if (url.pathname === '/chat/completions') {
@@ -99,12 +99,42 @@ function mockApiInitScript() {
         });
       }
 
+      const titlePrompt = (body.messages || []).some((message) => String(message.content || '').includes('короткое русское название чата'));
+      if (titlePrompt) {
+        return jsonResponse({
+          choices: [{
+            message: {
+              content: 'Анализ загруженных файлов',
+            },
+          }],
+        });
+      }
+
       return jsonResponse({
         choices: [{
           message: {
             content: 'РќРµСЃС‚СЂРёРјРёРЅРіРѕРІС‹Р№ РѕС‚РІРµС‚ РёР· mock API.',
           },
         }],
+      });
+    }
+
+    if (url.pathname === '/images/generations') {
+      const body = JSON.parse(String(init.body || '{}'));
+      requests.push({ path: url.pathname, method: init.method || 'POST', body });
+      return jsonResponse({
+        data: [{ b64_json: 'iVBORw0KGgo=' }],
+        usage: { prompt_tokens: 4, total_tokens: 4 },
+      });
+    }
+
+    if (url.pathname === '/embeddings') {
+      const body = JSON.parse(String(init.body || '{}'));
+      requests.push({ path: url.pathname, method: init.method || 'POST', body });
+      return jsonResponse({
+        model: body.model,
+        data: [{ index: 0, embedding: [0.11, -0.22, 0.33, 0.44] }],
+        usage: { prompt_tokens: 5, total_tokens: 5 },
       });
     }
 
@@ -132,6 +162,88 @@ async function configureMockConnection(page, origin) {
   await page.setChecked('#thinkingToggle', true);
 }
 
+async function assertModelPickerSearchAndCompareSelection(page) {
+  await page.click('#openSettingsBtn');
+  await page.waitFor('document.querySelector("#settingsPanel")?.classList.contains("open")');
+  await page.fill('#modelSearchInput', 'compare');
+  const searchState = await page.evaluate(`(() => ({
+    options: Array.from(document.querySelector('#modelSelect').options).map((option) => option.value).filter(Boolean),
+    topOptions: Array.from(document.querySelector('#topModelSelect').options).map((option) => option.value).filter(Boolean),
+    count: document.querySelector('#modelSearchCount')?.textContent || '',
+    currentVisible: Array.from(document.querySelector('#modelSelect').options).some((option) => option.value === 'browser-mock'),
+  }))()`);
+  assert.equal(searchState.options.includes('compare-alpha'), true);
+  assert.equal(searchState.options.includes('compare-beta'), true);
+  assert.equal(searchState.topOptions.includes('compare-alpha'), true);
+  assert.equal(searchState.currentVisible, true);
+  assert.equal(searchState.count.includes('из'), true);
+
+  await page.fill('#compareModelSearchInput', 'compare');
+  await page.evaluate(`(() => {
+    for (const model of ['compare-alpha', 'compare-beta']) {
+      const input = Array.from(document.querySelectorAll('[data-compare-choice]')).find((item) => item.dataset.compareChoice === model);
+      if (input && !input.checked) input.click();
+    }
+  })()`);
+  let compareState = await page.evaluate(`(() => ({
+    manual: document.querySelector('#compareModels')?.value || '',
+    chips: Array.from(document.querySelectorAll('#compareModelChips .model-chip')).map((chip) => chip.textContent.trim()),
+    baseLocked: Boolean(document.querySelector('#compareModelChips .model-chip-locked')),
+    removable: Array.from(document.querySelectorAll('[data-compare-remove]')).map((button) => button.dataset.compareRemove),
+  }))()`);
+  assert.equal(compareState.manual.includes('compare-alpha'), true);
+  assert.equal(compareState.manual.includes('browser-mock'), false);
+  assert.equal(compareState.baseLocked, true);
+  assert.deepEqual(compareState.removable.sort(), ['compare-alpha', 'compare-beta']);
+
+  await page.click('[data-compare-remove="compare-alpha"]');
+  compareState = await page.evaluate(`(() => ({
+    manual: document.querySelector('#compareModels')?.value || '',
+    checkedAlpha: Array.from(document.querySelectorAll('[data-compare-choice]')).find((item) => item.dataset.compareChoice === 'compare-alpha')?.checked,
+  }))()`);
+  assert.equal(compareState.manual.includes('compare-alpha'), false);
+  assert.equal(compareState.manual.includes('compare-beta'), true);
+  assert.equal(compareState.checkedAlpha, false);
+  await page.click('#closeSettingsBtn');
+  await page.waitFor('!document.querySelector("#settingsPanel")?.classList.contains("open")');
+
+  const beforeCompare = await page.evaluate('window.__browserAcceptance.requests.length');
+  await page.evaluate(`(() => {
+    document.querySelector('#compareToggle').checked = true;
+    document.querySelector('#compareToggle').dispatchEvent(new Event('change', { bubbles: true }));
+    document.querySelector('#streamToggle').checked = false;
+    document.querySelector('#streamToggle').dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  await page.fill('#messageInput', 'Compare payload check');
+  await page.waitFor('!document.querySelector("#sendBtn").disabled');
+  await page.click('#sendBtn');
+  await page.waitFor('document.querySelector("#compareBackdrop")?.classList.contains("visible")', 8_000);
+  const comparePayload = await page.evaluate(`((beforeCompare) => {
+    const requests = window.__browserAcceptance.requests.slice(beforeCompare);
+    const compareRequests = requests
+      .filter((request) => request.path === '/chat/completions')
+      .filter((request) => JSON.stringify(request.body?.messages || []).includes('Compare payload check'))
+      .filter((request) => !JSON.stringify(request.body?.messages || []).includes('короткое русское название чата'));
+    return {
+      models: compareRequests.map((request) => request.body.model).sort(),
+      visible: document.querySelector('#compareBackdrop')?.classList.contains('visible'),
+    };
+  })(${beforeCompare})`);
+  assert.deepEqual(comparePayload.models, ['browser-mock', 'compare-beta']);
+  assert.equal(comparePayload.visible, true);
+  await page.waitFor('!document.querySelector("#stopBtn") || document.querySelector("#stopBtn").classList.contains("hidden")', 8_000);
+  await page.click('#compareCloseBtn');
+  await page.waitFor('!document.querySelector("#compareBackdrop")?.classList.contains("visible")');
+  await page.evaluate(`(() => {
+    document.querySelector('#compareToggle').checked = false;
+    document.querySelector('#compareToggle').dispatchEvent(new Event('change', { bubbles: true }));
+    document.querySelector('#streamToggle').checked = true;
+    document.querySelector('#streamToggle').dispatchEvent(new Event('change', { bubbles: true }));
+    document.querySelector('#compareModels').value = '';
+    document.querySelector('#compareModels').dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+}
+
 async function uploadTextFixtures(page) {
   const uploaded = await page.evaluate(`(() => {
     const composer = document.querySelector('#composer');
@@ -157,6 +269,31 @@ async function sendChatMessage(page) {
   await page.click('#sendBtn');
   await page.waitFor('document.querySelector("#messageList")?.textContent.includes("РћС‚РІРµС‚ РёР· mock API")', 8_000);
   await page.waitFor('document.querySelector(".thinking-block")', 5_000);
+}
+
+async function assertSmartAutoTitleWithoutRealLlm(page) {
+  await page.click('#newChatBtn');
+  await page.waitFor('document.querySelector("#currentChatTitle")?.textContent.includes("Новый чат")');
+  await page.fill('#messageInput', 'Пожалуйста, проанализируй загруженные файлы и сделай краткую сводку');
+  await page.waitFor('!document.querySelector("#sendBtn").disabled');
+  const before = await page.evaluate('window.__browserAcceptance.requests.length');
+  await page.click('#sendBtn');
+  await page.waitFor('document.querySelector("#currentChatTitle")?.textContent === "Анализ загруженных файлов"', 8_000);
+  await page.waitFor('!document.querySelector("#stopBtn") || document.querySelector("#stopBtn").classList.contains("hidden")', 8_000);
+  const result = await page.evaluate(`((before) => {
+    const titleRequests = window.__browserAcceptance.requests.slice(before)
+      .filter((request) => request.path === '/chat/completions')
+      .filter((request) => JSON.stringify(request.body?.messages || []).includes('короткое русское название чата'));
+    const chat = window.LocalChatAI.app.state.chats.find((item) => item.id === window.LocalChatAI.app.state.currentChatId);
+    return {
+      titleRequests: titleRequests.length,
+      title: chat?.title,
+      manualTitle: Boolean(chat?.manualTitle),
+    };
+  })(${before})`);
+  assert.equal(result.titleRequests, 1);
+  assert.equal(result.title, 'Анализ загруженных файлов');
+  assert.equal(result.manualTitle, false);
 }
 
 async function assertComposerKeyboardShortcuts(page) {
@@ -371,6 +508,167 @@ async function assertSettingsPanelLayout(page) {
   await page.waitFor('!document.querySelector("#settingsPanel")?.classList.contains("open")');
 }
 
+async function assertChatMenuAndProjectActionDialog(page) {
+  await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    app.state.projects = [
+      { id: 'inbox', name: 'Общее' },
+      ...Array.from({ length: 10 }, (_, index) => ({ id: 'project-' + index, name: 'Проект ' + (index + 1) })),
+    ];
+    app.state.chats.forEach((chat) => { chat.projectId = 'inbox'; });
+    app.state.projectFilterId = 'all';
+    document.querySelector('#chatSearch').value = '';
+    app.state.favoriteOnly = false;
+    app.state.currentChatId = app.state.chats[0]?.id;
+    document.querySelector('#projectFilter').value = 'all';
+    app.state.chats.sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+    app.state.chats[0].updatedAt = new Date().toISOString();
+    app.state.chats[0].pinned = true;
+    app.dom.chatList.innerHTML = '';
+  })()`);
+  await page.evaluate('window.LocalChatAI.app.state.projectFilterId = "all"; window.LocalChatAI.app.state.favoriteOnly = false;');
+  await page.evaluate('window.LocalChatAI.app.state.chats[0] && (window.LocalChatAI.app.state.currentChatId = window.LocalChatAI.app.state.chats[0].id);');
+  await page.evaluate('window.LocalChatAI.app.state.chats.length && window.LocalChatAI.app.state.chats.unshift(window.LocalChatAI.app.state.chats.splice(window.LocalChatAI.app.state.chats.findIndex((c) => c.id === window.LocalChatAI.app.state.currentChatId), 1)[0]);');
+  await page.evaluate('window.LocalChatAI.app.state.chats.length && document.querySelector("#chatSearch").dispatchEvent(new Event("input", { bubbles: true }));');
+  await page.waitFor('document.querySelector("[data-chat-menu]")');
+  await page.click('[data-chat-menu]');
+  await page.waitFor('!document.querySelector("#chatMenuDropdown")?.classList.contains("hidden")');
+  const menuState = await page.evaluate(`(() => {
+    const menu = document.querySelector('#chatMenuDropdown');
+    const rect = menu.getBoundingClientRect();
+    const style = getComputedStyle(menu);
+    return {
+      visible: rect.width > 0 && rect.height > 0,
+      noInnerScroll: style.overflowY !== 'auto' && style.overflowY !== 'scroll',
+      fitsViewport: rect.top >= 0 && rect.left >= 0 && rect.right <= window.innerWidth + 1 && rect.bottom <= window.innerHeight + 1,
+      hasMove: Boolean(menu.querySelector('[data-chat-menu-action="move"]')),
+      hasCopy: Boolean(menu.querySelector('[data-chat-menu-action="copy"]')),
+    };
+  })()`);
+  assert.deepEqual(menuState, {
+    visible: true,
+    noInnerScroll: true,
+    fitsViewport: true,
+    hasMove: true,
+    hasCopy: true,
+  });
+  await page.click('[data-chat-menu-action="move"]');
+  await page.waitFor('document.querySelector("#projectActionBackdrop")?.classList.contains("visible")');
+  const dialogState = await page.evaluate(`(() => ({
+    visible: document.querySelector('#projectActionBackdrop')?.classList.contains('visible'),
+    items: document.querySelectorAll('#projectActionList [data-project-action-target]').length,
+    title: document.querySelector('#projectActionTitle')?.textContent || '',
+  }))()`);
+  assert.equal(dialogState.visible, true);
+  assert.equal(dialogState.items >= 10, true);
+  assert.equal(dialogState.title.includes('Переместить'), true);
+  await page.click('#projectActionCancelBtn');
+  await page.waitFor('!document.querySelector("#projectActionBackdrop")?.classList.contains("visible")');
+}
+
+async function assertOperationRouting(page) {
+  await page.evaluate(`(() => {
+    document.querySelector('#modelInput').value = 'vendor/custom-image';
+    document.querySelector('#modelInput').dispatchEvent(new Event('input', { bubbles: true }));
+    document.querySelector('#operationImageRadio').click();
+  })()`);
+  await page.fill('#messageInput', 'Try compatible unknown image endpoint.');
+  await page.waitFor('!document.querySelector("#sendBtn").disabled');
+  const beforeCompatibleImage = await page.evaluate('window.__browserAcceptance.requests.length');
+  await page.click('#sendBtn');
+  await page.waitFor(`window.__browserAcceptance.requests.length > ${beforeCompatibleImage}`, 8_000);
+
+  await page.evaluate(`(() => {
+    document.querySelector('#modelInput').value = 'gpt-image-1';
+    document.querySelector('#modelInput').dispatchEvent(new Event('input', { bubbles: true }));
+    document.querySelector('#operationImageRadio').click();
+  })()`);
+  await page.fill('#messageInput', 'Generate a clean square icon.');
+  await page.waitFor('!document.querySelector("#sendBtn").disabled');
+  const beforeImage = await page.evaluate('window.__browserAcceptance.requests.length');
+  await page.click('#sendBtn');
+  await page.waitFor(`window.__browserAcceptance.requests.length > ${beforeImage}`, 8_000);
+  await page.waitFor('document.querySelector("#messageList")?.textContent.includes("Результат генерации изображений")', 8_000);
+
+  await page.evaluate(`(() => {
+    document.querySelector('#modelInput').value = 'text-embedding-3-small';
+    document.querySelector('#modelInput').dispatchEvent(new Event('input', { bubbles: true }));
+    document.querySelector('#operationEmbeddingsRadio').click();
+  })()`);
+  await page.fill('#messageInput', 'Embedding input for route check.');
+  await page.waitFor('!document.querySelector("#sendBtn").disabled');
+  const beforeEmbeddings = await page.evaluate('window.__browserAcceptance.requests.length');
+  await page.click('#sendBtn');
+  await page.waitFor(`window.__browserAcceptance.requests.length > ${beforeEmbeddings}`, 8_000);
+  await page.waitFor('document.querySelector("#messageList")?.textContent.includes("Embeddings ready")', 8_000);
+
+  const result = await page.evaluate(`(() => {
+    const app = window.LocalChatAI?.app;
+    const requests = window.__browserAcceptance.requests;
+    const compatibleImage = requests.find((request) => request.path === '/images/generations' && request.body?.model === 'vendor/custom-image');
+    const image = requests.find((request) => request.path === '/images/generations' && request.body?.model === 'gpt-image-1');
+    const embeddings = requests.find((request) => request.path === '/embeddings');
+    app.state.capabilityUnsupportedModels = {
+      ['compatible|' + location.origin + '|shared-model']: ['image'],
+    };
+    const blockedHere = app.getOperationSupport('image', { baseUrl: location.origin, modelId: 'shared-model' });
+    const allowedElsewhere = app.getOperationSupport('image', { baseUrl: 'https://other.example/v1', modelId: 'shared-model' });
+    document.querySelector('#modelInput').value = 'browser-mock';
+    document.querySelector('#modelInput').dispatchEvent(new Event('input', { bubbles: true }));
+    document.querySelector('#operationChatRadio').click();
+    return {
+      compatibleImagePayload: compatibleImage?.body,
+      imagePayload: image?.body,
+      embeddingsPayload: embeddings?.body,
+      blockedHere,
+      allowedElsewhere,
+      badge: document.querySelector('#modelCapabilityBadge')?.textContent || '',
+      hasUnsupportedNotice: Boolean(document.querySelector('#unsupportedNotice')),
+    };
+  })()`);
+
+  assert.equal(result.compatibleImagePayload.model, 'vendor/custom-image');
+  assert.equal(result.compatibleImagePayload.prompt, 'Try compatible unknown image endpoint.');
+  assert.equal(result.imagePayload.model, 'gpt-image-1');
+  assert.equal(result.imagePayload.prompt, 'Generate a clean square icon.');
+  assert.equal(result.imagePayload.size, '1024x1024');
+  assert.equal(result.embeddingsPayload.model, 'text-embedding-3-small');
+  assert.equal(result.embeddingsPayload.input.includes('Embedding input for route check.'), true);
+  assert.equal(result.blockedHere.supported, false);
+  assert.equal(result.allowedElsewhere.supported, true);
+  assert.equal(result.hasUnsupportedNotice, true);
+}
+
+async function assertNonChatRetryAndEditSafety(page) {
+  const beforeRetry = await page.evaluate('window.__browserAcceptance.requests.length');
+  const retryClicked = await page.evaluate(`(() => {
+    const buttons = Array.from(document.querySelectorAll('[data-retry-message]'));
+    const btn = buttons.at(-1);
+    if (!btn) return false;
+    btn.click();
+    return true;
+  })()`);
+  assert.equal(retryClicked, true);
+  await page.waitFor('document.querySelector("#toastBox")?.textContent.includes("обычную кнопку выбранного режима")', 5_000);
+  const afterRetry = await page.evaluate('window.__browserAcceptance.requests.length');
+  assert.equal(afterRetry, beforeRetry);
+
+  const editBlocked = await page.evaluate(`(() => {
+    const before = window.__browserAcceptance.requests.length;
+    const userMessages = Array.from(document.querySelectorAll('.msg-user'));
+    const lastUser = userMessages.at(-1);
+    lastUser?.querySelector('[data-edit-message]')?.click();
+    return {
+      requestsUnchanged: window.__browserAcceptance.requests.length === before,
+      editBannerHidden: document.querySelector('#editBanner')?.classList.contains('hidden'),
+    };
+  })()`);
+  assert.deepEqual(editBlocked, {
+    requestsUnchanged: true,
+    editBannerHidden: true,
+  });
+}
+
 async function assertReleaseAuditAccessibility(page) {
   const initial = await page.evaluate(`(() => {
     const panel = document.querySelector('#settingsPanel');
@@ -457,8 +755,8 @@ async function assertDesktopAndPayload(page) {
   const result = await page.evaluate(`(() => {
     const requests = window.__browserAcceptance.requests;
     const chatRequests = requests.filter((request) => request.path === '/chat/completions');
-    const normalChat = chatRequests.find((request) => request.body.stream === true);
-    const builderChat = chatRequests.find((request) => request.body.stream === false);
+    const normalChat = chatRequests.find((request) => request.body.stream === true && JSON.stringify(request.body?.messages || []).includes('notes.txt'));
+    const builderChat = chatRequests.find((request) => (request.body?.messages || []).some((message) => String(message.content || '').includes('<agent-config>')));
     const userPayload = JSON.stringify(normalChat?.body?.messages || []);
     return {
       title: document.title,
@@ -560,6 +858,42 @@ async function runViewportSmoke(page, origin, viewport) {
   assert.equal(result.viewportHeight, viewport.height);
 }
 
+async function assertResponsiveCompareDialog(page) {
+  await page.setViewport({ width: 390, height: 844, mobile: true, deviceScaleFactor: 2 });
+  await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    app.state.compareUi.lastPrompt = 'Проверка адаптивного окна сравнения';
+    app.state.compareUi.results = [
+      { modelId: 'browser-mock', status: 'complete', content: 'Ответ основной модели', meta: { durationMs: 120 }, collapsed: false },
+      { modelId: 'compare-beta', status: 'complete', content: 'Ответ дополнительной модели', meta: { durationMs: 140 }, collapsed: false },
+      { modelId: 'compare-alpha', status: 'incomplete', content: 'Ошибка модели', meta: { durationMs: 80 }, collapsed: false },
+    ];
+    app.renderComparePanel();
+  })()`);
+  await page.waitFor('document.querySelector("#compareBackdrop")?.classList.contains("visible")');
+  const layout = await page.evaluate(`(() => {
+    const columns = document.querySelector('#compareColumns');
+    const cards = Array.from(document.querySelectorAll('#compareColumns .compare-col')).map((card) => card.getBoundingClientRect());
+    const first = cards[0];
+    const second = cards[1];
+    return {
+      noPageOverflow: document.documentElement.scrollWidth <= window.innerWidth + 1,
+      noColumnsOverflow: columns.scrollWidth <= columns.clientWidth + 1,
+      oneColumn: Boolean(first && second && Math.abs(first.left - second.left) < 2 && second.top > first.top),
+      cardFits: cards.every((rect) => rect.width <= columns.clientWidth + 1),
+    };
+  })()`);
+  assert.deepEqual(layout, {
+    noPageOverflow: true,
+    noColumnsOverflow: true,
+    oneColumn: true,
+    cardFits: true,
+  });
+  await page.click('#compareCloseBtn');
+  await page.waitFor('!document.querySelector("#compareBackdrop")?.classList.contains("visible")');
+  await page.setViewport({ width: 1366, height: 900, mobile: false });
+}
+
 const executablePath = findBrowserExecutable();
 if (!executablePath) {
   console.log(JSON.stringify({
@@ -579,17 +913,23 @@ try {
 
   await openApp(page, origin, { width: 1366, height: 900, mobile: false });
   await configureMockConnection(page, origin);
+  await assertModelPickerSearchAndCompareSelection(page);
+  await assertSmartAutoTitleWithoutRealLlm(page);
   await uploadTextFixtures(page);
   await sendChatMessage(page);
+  await assertOperationRouting(page);
+  await assertNonChatRetryAndEditSafety(page);
   await inspectContext(page);
   await assertPromptAndProjectContextToggles(page);
   await assertSettingsPanelLayout(page);
   await assertReleaseAuditAccessibility(page);
+  await assertChatMenuAndProjectActionDialog(page);
   await runAiBuilder(page);
   await assertEndpointAndAgentSafety(page, origin);
   await assertDesktopAndPayload(page);
   await assertComposerKeyboardShortcuts(page);
   await runViewportSmoke(page, origin, { width: 390, height: 844, mobile: true, deviceScaleFactor: 2 });
+  await assertResponsiveCompareDialog(page);
   await runViewportSmoke(page, origin, { width: 1280, height: 720, mobile: false });
 
   page.assertNoBrowserErrors();
@@ -602,6 +942,8 @@ try {
       'local server.js static app load',
       'mocked /models without external API',
       'mocked /chat/completions without external API',
+      'mocked /images/generations and /embeddings routing',
+      'non-chat retry/edit is blocked from chat route',
       'message send with streaming response',
       'AI Builder modal and preview',
       'Thinking toggle request does not require legacy body.thinking',
@@ -610,6 +952,10 @@ try {
       'Context Inspector payload and compact markers',
       'system prompt and project context toggles',
       'settings panel control layout',
+      'model search and compare selection',
+      'chat menu without inner scroll and project action dialog',
+      'smart auto title with mocked LLM request',
+      'responsive compare results dialog',
       'composer Enter send and Ctrl+Enter newline',
       'desktop viewport smoke',
       'mobile viewport smoke',

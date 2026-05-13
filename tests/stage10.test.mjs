@@ -9,9 +9,10 @@ const constantsJs = readFileSync(resolve(root, 'src/constants.js'), 'utf8');
 const coreJs = readFileSync(resolve(root, 'src/core.js'), 'utf8');
 const fileParsersJs = readFileSync(resolve(root, 'src/file_parsers.js'), 'utf8');
 const retrievalJs = readFileSync(resolve(root, 'src/retrieval.js'), 'utf8');
+const providerAdapterJs = readFileSync(resolve(root, 'src/provider_adapter.js'), 'utf8');
 const markdownJs = readFileSync(resolve(root, 'src/markdown.js'), 'utf8');
 const dbJs = readFileSync(resolve(root, 'src/db.js'), 'utf8');
-const allSource = [html, appJs, constantsJs, coreJs, fileParsersJs, retrievalJs, markdownJs, dbJs].join('\n');
+const allSource = [html, appJs, constantsJs, coreJs, fileParsersJs, retrievalJs, providerAdapterJs, markdownJs, dbJs].join('\n');
 
 function requireText(source, text, label = text) {
   assert.ok(source.includes(text), `Missing required fragment: ${label}`);
@@ -29,6 +30,7 @@ assert.deepEqual(scriptSources, [
   'src/markdown.js',
   'src/file_parsers.js',
   'src/retrieval.js',
+  'src/provider_adapter.js',
   'src/app.js',
 ], 'HTML must load constants/core/db/markdown/file_parsers/retrieval/app in dependency order');
 
@@ -60,6 +62,21 @@ const fileParserDomIds = [
   'chatUseProjectMemoryToggle',
   'systemPromptToggle',
   'contextInspectorBtn',
+  'operationChatRadio',
+  'operationImageRadio',
+  'operationEmbeddingsRadio',
+  'modelCapabilityBadge',
+  'capabilityHelp',
+  'capabilityGrid',
+  'imageSizeSelect',
+  'imageCountInput',
+  'embeddingsIncludeFilesToggle',
+  'unsupportedNotice',
+  'modelSearchInput',
+  'modelSearchCount',
+  'compareModelSearchInput',
+  'projectActionBackdrop',
+  'projectActionList',
 ];
 const artifactDomIds = [
   'messageList',
@@ -79,6 +96,11 @@ const appFunctions = [
   'buildPayloadMessages',
   'buildPayload',
   'buildEndpointUrl',
+  'getOperationMode',
+  'setOperationMode',
+  'updateCapabilityUi',
+  'runImageGenerationRequest',
+  'runEmbeddingRequest',
   'runStreamRequest',
   'runNonStreamRequest',
   'setBusy',
@@ -119,6 +141,9 @@ const appFunctions = [
   'saveAgent',
   'applySelectedAgent',
   'renderAgentOptions',
+  'renderComparePanel',
+  'openProjectActionDialog',
+  'autoTitleFromText',
 ];
 for (const fn of appFunctions) {
   requireText(appJs, `function ${fn}`, `${fn} function`);
@@ -202,6 +227,19 @@ const retrievalMarkers = [
 ];
 for (const marker of retrievalMarkers) {
   requireText(allSource, marker, `retrieval marker ${marker}`);
+}
+
+const providerAdapterMarkers = [
+  'inferModelCapabilities',
+  'operationSupport',
+  'buildImagePayload',
+  'buildEmbeddingPayload',
+  'parseImageGenerationResponse',
+  'parseEmbeddingResponse',
+  'providerAdapter',
+];
+for (const marker of providerAdapterMarkers) {
+  requireText(allSource, marker, `provider adapter marker ${marker}`);
 }
 
 const chatMenuMarkers = [

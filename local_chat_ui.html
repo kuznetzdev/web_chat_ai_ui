@@ -58,12 +58,14 @@
         <div class="grid-2"><button class="btn btn-secondary btn-sm" id="checkBtn" type="button">Проверить</button><button class="btn btn-secondary btn-sm" id="loadModelsBtn" type="button">Загрузить модели</button></div>
       </div></div>
       <div class="card"><div class="card-title">Модель</div><p class="mini-help">Модель из списка подставляется в ручное поле. Ручное поле имеет приоритет.</p><div class="fields">
+        <div class="field"><label for="modelSearchInput">Поиск модели</label><div class="model-search-row"><input class="input" id="modelSearchInput" type="search" placeholder="Фильтр по названию модели" autocomplete="off" spellcheck="false"><span class="model-search-count" id="modelSearchCount" aria-live="polite">0 моделей</span></div></div>
         <div class="field"><label for="modelSelect">Model select</label><select class="select" id="modelSelect"><option value="">— загрузите или введите вручную —</option></select></div>
         <div class="field"><label for="modelInput">Model ID</label><input class="input" id="modelInput" placeholder="gpt-4o-mini"></div>
         <div class="toggle-row"><div class="toggle-copy"><span class="toggle-title">Compare models</span><span class="toggle-desc">Отправит один запрос в несколько моделей без streaming.</span></div><label class="toggle"><input id="compareToggle" type="checkbox"><span></span></label></div>
-        <div class="field"><label>Удобный выбор моделей</label><div class="model-picker" id="modelChecklist"></div><div class="chip-row" id="compareModelChips"></div></div>
+        <div class="field"><label for="compareModelSearchInput">Удобный выбор моделей</label><input class="input" id="compareModelSearchInput" type="search" placeholder="Фильтр моделей для сравнения" autocomplete="off" spellcheck="false"><div class="model-picker" id="modelChecklist"></div><div class="chip-row" id="compareModelChips"></div></div>
         <div class="field"><label for="compareModels">Дополнительные модели вручную</label><textarea class="textarea" id="compareModels" rows="3" placeholder="model-a&#10;model-b"></textarea></div>
       </div></div>
+      <div class="card capability-card"><div class="card-title"><span>Совместимость модели</span><span id="capabilityHelp" class="card-note" aria-live="polite">auto</span></div><div class="capability-grid" id="capabilityGrid" aria-live="polite"></div><p class="mini-help">Режимы определяются по Base URL и Model ID. Для неизвестного провайдера расширенные поля не добавляются без уверенности.</p></div>
       <div class="card"><div class="card-title"><span>Параметры ответа</span><span class="card-note">следующий запрос</span></div><p class="mini-help">Max tokens можно оставить пустым.</p><div class="fields">
         <div class="field"><div class="label-row"><label for="temperature">Temperature <span id="temperatureValue" class="value-chip">0.20</span></label><span class="help-wrap"><button class="help-btn" type="button" aria-describedby="temperatureHelp">?</button><span class="help-tooltip" id="temperatureHelp" role="tooltip">0–0.3 — точные и стабильные ответы. 0.5–0.8 — баланс. 1.0+ — креативнее, но выше риск ошибок.</span></span></div><input id="temperature" class="input" type="range" min="0" max="2" step="0.05" value="0.2"><div class="grid-2"><button class="btn btn-secondary btn-sm" data-temp="0.2" type="button">Точно</button><button class="btn btn-secondary btn-sm" data-temp="0.7" type="button">Баланс</button></div><button class="btn btn-secondary btn-sm" data-temp="1.1" type="button">Креативно</button></div>
         <div class="field"><div class="label-row"><label for="maxTokens">Max tokens <span class="optional-chip">необязательно</span></label><span class="help-wrap"><button class="help-btn" type="button" aria-describedby="maxTokensHelp">?</button><span class="help-tooltip" id="maxTokensHelp" role="tooltip">Максимальная длина ответа. Пустое поле — клиент не ограничивает.</span></span></div><input id="maxTokens" class="input" type="number" min="1" step="256" placeholder="Пусто = без ограничения клиента"></div>
@@ -95,7 +97,7 @@
     <header class="topbar">
       <button class="icon-btn hamburger" id="openSidebarBtn" aria-label="Открыть список чатов"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
       <div class="top-main">
-        <div class="title-line"><span class="chat-title" id="currentChatTitle">Новый чат</span><button class="icon-btn" id="renameTopBtn" title="Переименовать чат" aria-label="Переименовать чат"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg></button><select id="topModelSelect" class="top-model-select" aria-label="Выбор модели"><option value="">— модель —</option></select></div>
+        <div class="title-line"><span class="chat-title" id="currentChatTitle">Новый чат</span><span class="model-capability-badge" id="modelCapabilityBadge" aria-live="polite">chat</span><button class="icon-btn" id="renameTopBtn" title="Переименовать чат" aria-label="Переименовать чат"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg></button><select id="topModelSelect" class="top-model-select" aria-label="Выбор модели"><option value="">— модель —</option></select></div>
         <div class="subline" id="topMeta">Выберите модель и отправьте сообщение</div>
       </div>
       <div class="top-actions">
@@ -131,6 +133,23 @@
     <footer class="composer" id="composer">
       <div class="composer-inner">
         <div class="toggle-row" style="padding:0 .2rem"><div class="toggle-copy"><span class="toggle-title">Контекст проекта</span></div><label class="toggle"><input id="chatUseProjectMemoryToggle" type="checkbox"><span></span></label><button class="btn btn-secondary btn-sm" id="fileSearchBtn" type="button" style="margin-left:auto">Поиск по файлам</button></div>
+        <div class="operation-panel">
+          <fieldset class="operation-modes" aria-label="Режим запроса">
+            <label class="operation-choice"><input id="operationChatRadio" name="operationMode" type="radio" value="chat" checked><span>Chat</span></label>
+            <label class="operation-choice"><input id="operationImageRadio" name="operationMode" type="radio" value="image"><span>Image</span></label>
+            <label class="operation-choice"><input id="operationEmbeddingsRadio" name="operationMode" type="radio" value="embeddings"><span>Embeddings</span></label>
+          </fieldset>
+          <div class="operation-options">
+            <div class="image-options" id="imageOptions" hidden>
+              <label class="sr-only" for="imageSizeSelect">Размер изображения</label>
+              <select class="select mini-select" id="imageSizeSelect" aria-label="Размер изображения"><option value="1024x1024">1024x1024</option><option value="1024x1536">1024x1536</option><option value="1536x1024">1536x1024</option><option value="512x512">512x512</option></select>
+              <label class="sr-only" for="imageCountInput">Количество изображений</label>
+              <input class="input mini-number" id="imageCountInput" type="number" min="1" max="4" step="1" value="1" aria-label="Количество изображений">
+            </div>
+            <label class="embeddings-files-toggle" id="embeddingsFilesToggleRow" hidden><input id="embeddingsIncludeFilesToggle" type="checkbox"><span>Добавить текст файлов</span></label>
+          </div>
+        </div>
+        <div class="unsupported-notice hidden" id="unsupportedNotice" role="alert"></div>
         <div class="pending-files" id="pendingFiles"></div>
         <div class="composer-box" id="composerBox">
           <button class="round-btn" id="attachBtn" type="button" title="Добавить файлы" aria-label="Добавить файлы"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.44 11.05 12.25 20.24a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66L9.64 17.2a2 2 0 0 1-2.83-2.83l8.49-8.49"/></svg></button>
@@ -238,13 +257,32 @@
   </div>
 </div>
 
+<div class="dialog-backdrop" id="projectActionBackdrop">
+  <div class="dialog project-action-dialog" id="projectActionBox" role="dialog" aria-modal="true" aria-labelledby="projectActionTitle">
+    <div class="project-action-head">
+      <div>
+        <h2 id="projectActionTitle">Выбор проекта</h2>
+        <p id="projectActionText">Выберите проект.</p>
+      </div>
+      <button class="icon-btn" id="projectActionCloseBtn" type="button" aria-label="Закрыть выбор проекта">×</button>
+    </div>
+    <div class="project-action-list" id="projectActionList"></div>
+    <div class="dialog-actions">
+      <button class="btn btn-secondary" id="projectActionCancelBtn" type="button">Отмена</button>
+    </div>
+  </div>
+</div>
+
 <div class="dialog-backdrop" id="compareBackdrop">
   <div class="dialog large" id="compareBox" role="dialog" aria-modal="true" aria-labelledby="compareTitle">
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:.7rem">
-      <h2 id="compareTitle">Compare Models</h2>
-      <div style="display:flex;gap:.4rem;align-items:center"><label style="font-size:.78rem;color:var(--muted);display:flex;align-items:center;gap:.35rem"><input id="compareSyncScrollToggle" type="checkbox">Sync scroll</label><button class="btn btn-secondary btn-sm" id="compareCloseBtn" type="button">Закрыть</button></div>
+    <div class="compare-dialog-head">
+      <div>
+        <h2 id="compareTitle">Compare Models</h2>
+        <div class="compare-dialog-subtitle">Сводка по ответам моделей</div>
+      </div>
+      <div class="compare-dialog-actions"><label class="compare-sync-toggle"><input id="compareSyncScrollToggle" type="checkbox">Синхронная прокрутка</label><button class="btn btn-secondary btn-sm" id="compareCloseBtn" type="button">Закрыть</button></div>
     </div>
-    <div class="compare-prompt-wrap"><button class="btn btn-secondary btn-sm" id="comparePromptToggleBtn" type="button">Свернуть запрос</button><pre id="comparePromptBlock" class="compare-prompt"></pre></div>
+    <div class="compare-prompt-wrap"><div class="compare-prompt-head"><span>Запрос</span><button class="btn btn-secondary btn-sm" id="comparePromptToggleBtn" type="button">Свернуть запрос</button></div><pre id="comparePromptBlock" class="compare-prompt"></pre></div>
     <div id="compareColumns" class="compare-columns"></div>
   </div>
 </div>
@@ -278,6 +316,7 @@
 <script src="src/markdown.js"></script>
 <script src="src/file_parsers.js"></script>
 <script src="src/retrieval.js"></script>
+<script src="src/provider_adapter.js"></script>
 <script src="src/app.js"></script>
 </body>
 </html>

@@ -23,6 +23,7 @@ const expectedScriptSources = [
   'src/markdown.js',
   'src/file_parsers.js',
   'src/retrieval.js',
+  'src/provider_adapter.js',
   'src/app.js',
 ];
 if (JSON.stringify(scriptSources) !== JSON.stringify(expectedScriptSources)) {
@@ -39,6 +40,7 @@ for (const scriptSource of scriptSources) {
   scripts.set(scriptSource, scriptText);
 }
 const appScript = scripts.get('src/app.js') || '';
+const providerAdapterScript = scripts.get('src/provider_adapter.js') || '';
 const retrievalScript = scripts.get('src/retrieval.js') || '';
 const stylesheetSources = [...html.matchAll(/<link\s+[^>]*rel="stylesheet"[^>]*href="([^"]+)"[^>]*>/g)].map((match) => match[1]);
 const stylesheets = new Map();
@@ -68,6 +70,7 @@ for (const forbidden of ['localStorage', 'sessionStorage']) {
 const requiredDomIds = [
   'chatList', 'messageList', 'messageInput', 'sendBtn', 'stopBtn', 'abBtn',
   'profileSelect', 'baseUrl', 'apiKey', 'modelSelect', 'modelInput', 'compareToggle',
+  'modelSearchInput', 'modelSearchCount', 'compareModelSearchInput',
   'filesOnlyToggle', 'citeFilesToggle', 'autoCompactToggle', 'chatUseProjectMemoryToggle', 'systemPromptToggle', 'contextInspectorBtn',
   'payloadIndicator', 'tokenMeterFill', 'settingsPanel', 'overlay',
   'importJsonBtn', 'importJsonInput', 'favoriteFilterBtn', 'favoriteCount',
@@ -75,8 +78,12 @@ const requiredDomIds = [
   'thinkingToggle', 'thinkingBudget', 'agentList', 'newAgentBtn', 'agentBuilderBtn',
   'agentDialogBackdrop', 'agentNameInput', 'agentSystemPrompt', 'agentDialogSave',
   'closePreviewBtn',
+  'operationChatRadio', 'operationImageRadio', 'operationEmbeddingsRadio',
+  'modelCapabilityBadge', 'capabilityHelp', 'capabilityGrid',
+  'imageSizeSelect', 'imageCountInput', 'embeddingsIncludeFilesToggle', 'unsupportedNotice',
   'builderBackdrop', 'builderMessages', 'builderInput', 'builderSendBtn',
   'builderCloseBtn', 'builderApplyBtn',
+  'projectActionBackdrop', 'projectActionList',
 ];
 for (const id of requiredDomIds) {
   if (!ids.includes(id)) fail(`Required DOM id is missing: ${id}`);
@@ -85,6 +92,8 @@ for (const id of requiredDomIds) {
 const requiredFunctions = [
   'readSettingsSnapshot', 'validateForSend', 'buildPayloadMessages', 'buildPayload',
   'buildEndpointUrl',
+  'getOperationMode', 'setOperationMode', 'updateCapabilityUi',
+  'runImageGenerationRequest', 'runEmbeddingRequest',
   'runStreamRequest', 'runNonStreamRequest', 'setBusy', 'sendMessageFromComposer',
   'handleComposerKeydown', 'insertComposerNewline',
   'startAssistantRequest', 'stopGeneration', 'retryAssistant', 'continueFromAssistant',
@@ -96,6 +105,7 @@ const requiredFunctions = [
   'sendAiBuilderMessage', 'retryAiBuilderRequest', 'stopAiBuilderRequest',
   'prefillAgentEditorFromBuilder', 'renderAiBuilderMessages', 'normalizeAgentRecord',
   'saveAgent', 'applySelectedAgent', 'renderAgentOptions',
+  'renderComparePanel', 'openProjectActionDialog', 'autoTitleFromText',
 ];
 for (const fn of requiredFunctions) requireText(`function ${fn}`, `${fn} function`);
 
@@ -106,6 +116,9 @@ const requiredRetrievalFunctions = [
 ];
 for (const fn of requiredRetrievalFunctions) {
   if (!retrievalScript.includes(`function ${fn}`)) fail(`Missing retrieval function: ${fn}`);
+}
+for (const fn of ['inferModelCapabilities','operationSupport','buildImagePayload','buildEmbeddingPayload','parseImageGenerationResponse','parseEmbeddingResponse','describeCapabilities']) {
+  if (!providerAdapterScript.includes(`function ${fn}`)) fail(`Missing provider adapter function: ${fn}`);
 }
 
 function requireAnyText(candidates, label) {
