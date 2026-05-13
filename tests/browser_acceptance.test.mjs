@@ -13,6 +13,19 @@ import {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 const root = resolve(__dirname, '..');
+const MOCK_MODELS = [
+  'browser-mock',
+  'builder-mock',
+  'compare-alpha',
+  'compare-beta',
+  'deepseek-chat',
+  'vision-small',
+  'openrouter/anthropic-claude-3.5-sonnet',
+  'local/llama-3.1-70b-instruct',
+  'mistral-large-latest',
+  'qwen/qwen2.5-coder-32b-instruct',
+  'very-long-provider-name/model-with-extremely-long-name-for-layout-testing',
+];
 
 function mockApiInitScript() {
   return String.raw`
@@ -34,7 +47,7 @@ function mockApiInitScript() {
 
     if (url.pathname === '/models') {
       requests.push({ path: url.pathname, method: init.method || 'GET' });
-      return jsonResponse({ data: [{ id: 'browser-mock' }, { id: 'builder-mock' }, { id: 'compare-alpha' }, { id: 'compare-beta' }, { id: 'deepseek-chat' }, { id: 'vision-small' }] });
+      return jsonResponse({ data: ${JSON.stringify(MOCK_MODELS.map((id) => ({ id })))} });
     }
 
     if (url.pathname === '/chat/completions') {
@@ -194,6 +207,7 @@ async function assertComposerIsCleanByDefault(page) {
 async function assertComposerToolbarLayout(page) {
   async function inspect(viewport) {
     await page.setViewport(viewport);
+    await page.evaluate('new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
     return page.evaluate(`(() => {
       const composer = document.querySelector('#composer');
       const toolbar = composer?.querySelector('.composer-toolbar');
@@ -202,15 +216,27 @@ async function assertComposerToolbarLayout(page) {
       const toggle = project?.querySelector('.toggle');
       const modeSwitch = toolbar?.querySelector('.composer-mode-switch');
       const fileBtn = toolbar?.querySelector('#fileSearchBtn');
+      const registryBtn = toolbar?.querySelector('#fileRegistryBtn');
+      const fileActions = toolbar?.querySelector('.composer-file-actions');
       const rect = (node) => {
         const box = node?.getBoundingClientRect();
         return box ? { left: box.left, right: box.right, top: box.top, bottom: box.bottom, width: box.width, height: box.height } : null;
+      };
+      const overlaps = (a, b) => Boolean(a && b && !(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top));
+      const receivesPointer = (node) => {
+        const box = rect(node);
+        if (!box) return false;
+        const x = Math.max(0, Math.min(window.innerWidth - 1, Math.floor((box.left + box.right) / 2)));
+        const y = Math.max(0, Math.min(window.innerHeight - 1, Math.floor((box.top + box.bottom) / 2)));
+        const top = document.elementFromPoint(x, y);
+        return Boolean(top && (top === node || node.contains(top)));
       };
       const titleRect = rect(title);
       const toggleRect = rect(toggle);
       const projectRect = rect(project);
       const modeRect = rect(modeSwitch);
       const fileRect = rect(fileBtn);
+      const registryRect = rect(registryBtn);
       const toolbarRect = rect(toolbar);
       const choices = Array.from(toolbar?.querySelectorAll('.operation-choice') || []);
       return {
@@ -220,6 +246,7 @@ async function assertComposerToolbarLayout(page) {
         contextText: title?.textContent?.trim() || '',
         contextInputInToolbar: Boolean(toolbar?.querySelector('#chatUseProjectMemoryToggle')),
         fileInToolbar: Boolean(toolbar?.querySelector('#fileSearchBtn')),
+        fileActionsInToolbar: Boolean(fileActions && fileActions.contains(fileBtn) && fileActions.contains(registryBtn)),
         modeInputsInComposer: Array.from(toolbar?.querySelectorAll('input[name="operationMode"]') || []).map((input) => input.id),
         modeTexts: choices.map((choice) => choice.textContent.trim()),
         operationModesInSettings: document.querySelectorAll('#settingsPanel .operation-modes').length,
@@ -229,7 +256,9 @@ async function assertComposerToolbarLayout(page) {
         unsupportedNoticeInComposer: Boolean(composer?.querySelector('#unsupportedNotice')),
         projectToggleNearText: Boolean(titleRect && toggleRect && toggleRect.left >= titleRect.right && toggleRect.left - titleRect.right <= 14),
         projectToggleAligned: Boolean(titleRect && toggleRect && Math.abs(((titleRect.top + titleRect.bottom) / 2) - ((toggleRect.top + toggleRect.bottom) / 2)) <= 5),
-        hitTargetsOk: Boolean(projectRect && fileRect && choices.every((choice) => choice.getBoundingClientRect().height >= 40) && projectRect.height >= 40 && fileRect.height >= 40),
+        hitTargetsOk: Boolean(projectRect && fileRect && registryRect && choices.every((choice) => choice.getBoundingClientRect().height >= 40) && projectRect.height >= 40 && fileRect.height >= 40 && registryRect.height >= 40),
+        fileButtonsSeparate: Boolean(fileRect && registryRect && !overlaps(fileRect, registryRect)),
+        fileButtonsClickable: Boolean(receivesPointer(fileBtn) && receivesPointer(registryBtn)),
         noPageOverflow: document.documentElement.scrollWidth <= window.innerWidth + 1,
         noToolbarOverflow: Boolean(toolbar && toolbar.scrollWidth <= toolbar.clientWidth + 1 && toolbarRect.left >= 0 && toolbarRect.right <= window.innerWidth + 1),
         modeBelowContext: Boolean(projectRect && modeRect && modeRect.top > projectRect.bottom - 2),
@@ -250,6 +279,7 @@ async function assertComposerToolbarLayout(page) {
   assert.equal(desktop.contextText, 'Контекст проекта');
   assert.equal(desktop.contextInputInToolbar, true);
   assert.equal(desktop.fileInToolbar, true);
+  assert.equal(desktop.fileActionsInToolbar, true);
   assert.deepEqual(desktop.modeInputsInComposer, ['operationChatRadio', 'operationImageRadio', 'operationEmbeddingsRadio']);
   assert.deepEqual(desktop.modeTexts, ['Чат', 'Изображение', 'Векторы']);
   assert.equal(desktop.operationModesInSettings, 0);
@@ -260,12 +290,16 @@ async function assertComposerToolbarLayout(page) {
   assert.equal(desktop.projectToggleNearText, true);
   assert.equal(desktop.projectToggleAligned, true);
   assert.equal(desktop.hitTargetsOk, true);
+  assert.equal(desktop.fileButtonsSeparate, true);
+  assert.equal(desktop.fileButtonsClickable, true);
   assert.equal(desktop.noPageOverflow, true);
   assert.equal(desktop.noToolbarOverflow, true);
   assert.equal(desktop.modeSameRow, true);
 
   const mobile = await inspect({ width: 390, height: 844, mobile: true, deviceScaleFactor: 2 });
   assert.equal(mobile.hitTargetsOk, true);
+  assert.equal(mobile.fileButtonsSeparate, true);
+  assert.equal(mobile.fileButtonsClickable, true);
   assert.equal(mobile.noPageOverflow, true);
   assert.equal(mobile.noToolbarOverflow, true);
   assert.equal(mobile.projectToggleNearText, true);
@@ -310,9 +344,10 @@ async function assertNoHorizontalOverflowAtViewports(page) {
     await page.waitFor('!document.querySelector("#settingsPanel")?.classList.contains("open")');
   }
   for (const viewport of [
-    { width: 390, height: 844, mobile: true, deviceScaleFactor: 2 },
+    { width: 360, height: 740, mobile: true, deviceScaleFactor: 2 },
     { width: 768, height: 1024, mobile: true, deviceScaleFactor: 2 },
-    { width: 1280, height: 720, mobile: false },
+    { width: 1366, height: 768, mobile: false },
+    { width: 1920, height: 1080, mobile: false },
   ]) {
     await page.setViewport(viewport);
     const overflow = await page.evaluate(`(() => ({
@@ -413,9 +448,9 @@ async function assertModelPickerSearchAndCompareSelection(page) {
     count: document.querySelector('#modelSearchCount')?.textContent || '',
     resultsScrollable: document.querySelector('#modelSearchResults')?.scrollHeight >= document.querySelector('#modelSearchResults')?.clientHeight,
   }))()`);
-  assert.deepEqual(fullModelState.options.sort(), ['browser-mock', 'builder-mock', 'compare-alpha', 'compare-beta', 'deepseek-chat', 'vision-small'].sort());
-  assert.deepEqual(fullModelState.results.sort(), ['browser-mock', 'builder-mock', 'compare-alpha', 'compare-beta', 'deepseek-chat', 'vision-small'].sort());
-  assert.equal(fullModelState.count.includes('6'), true);
+  assert.deepEqual(fullModelState.options.sort(), [...MOCK_MODELS].sort());
+  assert.deepEqual(fullModelState.results.sort(), [...MOCK_MODELS].sort());
+  assert.equal(fullModelState.count.includes(String(MOCK_MODELS.length)), true);
 
   await page.fill('#modelSearchInput', 'deepseek');
   const searchState = await page.evaluate(`(() => ({
@@ -462,7 +497,7 @@ async function assertModelPickerSearchAndCompareSelection(page) {
   assert.equal(topFullState.controls, 'topModelSearchResults');
   assert.equal(Boolean(topFullState.activeDescendant), true);
   assert.equal(topFullState.activeExists, true);
-  assert.deepEqual(topFullState.results.sort(), ['browser-mock', 'builder-mock', 'compare-alpha', 'compare-beta', 'deepseek-chat', 'vision-small'].sort());
+  assert.deepEqual(topFullState.results.sort(), [...MOCK_MODELS].sort());
   assert.equal(topFullState.listFitsPicker, true);
 
   await page.fill('#topModelSearchInput', 'browser');
@@ -625,6 +660,49 @@ async function assertFileRegistryFlow(page) {
   await page.waitFor('!document.querySelector("#fileRegistryBackdrop")?.classList.contains("visible")');
   await page.click('#pendingFiles [data-remove-file]');
   await page.waitFor('document.querySelectorAll("#pendingFiles .pending-chip").length === 0');
+}
+
+async function assertDropOverlayRecovery(page) {
+  const afterEscape = await page.evaluate(`(async () => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File(['drag only'], 'drag-only.txt', { type: 'text/plain' }));
+    document.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: transfer }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const visibleBefore = !document.querySelector('#dropOverlay')?.classList.contains('hidden');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const top = document.elementFromPoint(Math.floor(window.innerWidth / 2), Math.floor(window.innerHeight / 2));
+    return {
+      visibleBefore,
+      hiddenAfter: document.querySelector('#dropOverlay')?.classList.contains('hidden'),
+      topId: top?.id || '',
+      pendingCount: window.LocalChatAI.app.state.pendingFiles.length,
+    };
+  })()`);
+  assert.equal(afterEscape.visibleBefore, true);
+  assert.equal(afterEscape.hiddenAfter, true);
+  assert.notEqual(afterEscape.topId, 'dropOverlay');
+
+  const afterBlur = await page.evaluate(`(async () => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File(['drag only blur'], 'drag-only-blur.txt', { type: 'text/plain' }));
+    document.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: transfer }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const visibleBefore = !document.querySelector('#dropOverlay')?.classList.contains('hidden');
+    window.dispatchEvent(new Event('blur'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const top = document.elementFromPoint(Math.floor(window.innerWidth / 2), Math.floor(window.innerHeight / 2));
+    return {
+      visibleBefore,
+      hiddenAfter: document.querySelector('#dropOverlay')?.classList.contains('hidden'),
+      topId: top?.id || '',
+      pendingCount: window.LocalChatAI.app.state.pendingFiles.length,
+    };
+  })()`);
+  assert.equal(afterBlur.visibleBefore, true);
+  assert.equal(afterBlur.hiddenAfter, true);
+  assert.notEqual(afterBlur.topId, 'dropOverlay');
+  assert.equal(afterBlur.pendingCount, afterEscape.pendingCount);
 }
 
 async function sendChatMessage(page) {
@@ -1320,6 +1398,138 @@ async function runViewportSmoke(page, origin, viewport) {
   assert.equal(result.viewportHeight, viewport.height);
 }
 
+async function assertResponsiveInteractiveLayout(page, origin) {
+  const viewports = [
+    { width: 360, height: 740, mobile: true, deviceScaleFactor: 2 },
+    { width: 768, height: 1024, mobile: true, deviceScaleFactor: 2 },
+    { width: 1366, height: 768, mobile: false },
+    { width: 1920, height: 1080, mobile: false },
+  ];
+
+  for (const viewport of viewports) {
+    await page.setViewport(viewport);
+    await page.navigate(`${origin}/`);
+    await page.waitFor('window.LocalChatAI?.app && document.querySelector("#messageInput")', 10_000);
+    const layout = await page.evaluate(`(async () => {
+      const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const app = window.LocalChatAI.app;
+      app.state.models = ${JSON.stringify(MOCK_MODELS)};
+      document.querySelector('#modelInput').value = 'browser-mock';
+      document.querySelector('#modelInput').dispatchEvent(new Event('input', { bubbles: true }));
+      document.querySelector('#messageInput').value = 'responsive hit target check';
+      document.querySelector('#messageInput').dispatchEvent(new Event('input', { bubbles: true }));
+      await sleep(50);
+
+      const rect = (selector) => {
+        const node = document.querySelector(selector);
+        if (!node) return null;
+        const box = node.getBoundingClientRect();
+        return { left: box.left, right: box.right, top: box.top, bottom: box.bottom, width: box.width, height: box.height };
+      };
+      const fits = (box) => Boolean(box && box.left >= 0 && box.top >= 0 && box.right <= window.innerWidth + 1 && box.bottom <= window.innerHeight + 1);
+      const overlaps = (a, b) => Boolean(a && b && !(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top));
+      const visible = (selector) => {
+        const node = document.querySelector(selector);
+        if (!node) return false;
+        const box = node.getBoundingClientRect();
+        const style = getComputedStyle(node);
+        return box.width > 0 && box.height > 0 && style.display !== 'none' && style.visibility !== 'hidden';
+      };
+      const receivesPointer = (selector) => {
+        if (!visible(selector)) return true;
+        const box = rect(selector);
+        const x = Math.max(0, Math.min(window.innerWidth - 1, Math.floor((box.left + box.right) / 2)));
+        const y = Math.max(0, Math.min(window.innerHeight - 1, Math.floor((box.top + box.bottom) / 2)));
+        const top = document.elementFromPoint(x, y);
+        const node = document.querySelector(selector);
+        return Boolean(top && node && (top === node || node.contains(top) || top.closest(selector)));
+      };
+
+      document.querySelector('#topModelSearchInput').focus();
+      await sleep(50);
+      const modelResults = rect('#topModelSearchResults');
+      const modelResultCount = document.querySelectorAll('#topModelSearchResults [data-model-pick]').length;
+      document.querySelector('#topModelSearchResults').hidden = true;
+
+      const fileSearch = rect('#fileSearchBtn');
+      const fileRegistry = rect('#fileRegistryBtn');
+      const modeChoices = Array.from(document.querySelectorAll('.composer-mode-switch .operation-choice')).map((node) => {
+        const box = node.getBoundingClientRect();
+        return { width: box.width, height: box.height };
+      });
+
+      document.querySelector('[data-chat-menu]')?.click();
+      await sleep(50);
+      const chatMenu = rect('#chatMenuDropdown');
+      const chatMenuVisible = !document.querySelector('#chatMenuDropdown')?.classList.contains('hidden');
+      document.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+
+      document.querySelector('#fileRegistryBtn')?.click();
+      await sleep(50);
+      const registryDialog = rect('#fileRegistryBox');
+      const registryVisible = document.querySelector('#fileRegistryBackdrop')?.classList.contains('visible');
+      document.querySelector('#fileRegistryCloseBtn')?.click();
+      await sleep(50);
+
+      app.state.compareUi.lastPrompt = 'Responsive compare prompt';
+      app.state.compareUi.results = ${JSON.stringify(MOCK_MODELS.slice(0, 3))}.map((modelId, index) => ({
+        modelId,
+        status: index === 2 ? 'incomplete' : 'complete',
+        content: ('Answer ' + modelId + '\\n\\n').repeat(14),
+        meta: { durationMs: 90 + index },
+        collapsed: false,
+      }));
+      app.renderComparePanel();
+      await sleep(50);
+      const compareBox = rect('#compareBox');
+      const compareColumns = rect('#compareColumns');
+      const compareCards = Array.from(document.querySelectorAll('#compareColumns .compare-col')).map((node) => {
+        const box = node.getBoundingClientRect();
+        return { width: box.width, left: box.left, right: box.right, top: box.top, bottom: box.bottom };
+      });
+      document.querySelector('#compareCloseBtn')?.click();
+      await sleep(50);
+
+      return {
+        width: window.innerWidth,
+        height: window.innerHeight,
+        noPageOverflow: document.documentElement.scrollWidth <= window.innerWidth + 1 && document.body.scrollWidth <= window.innerWidth + 1,
+        topModelResults: modelResultCount,
+        topModelResultsFit: fits(modelResults),
+        composerToolbarFit: document.querySelector('.composer-toolbar').scrollWidth <= document.querySelector('.composer-toolbar').clientWidth + 1,
+        fileButtonsSeparate: !overlaps(fileSearch, fileRegistry),
+        fileButtonsClickable: receivesPointer('#fileSearchBtn') && receivesPointer('#fileRegistryBtn'),
+        modeChoicesSized: modeChoices.length === 3 && modeChoices.every((box) => box.width > 0 && box.height >= 40),
+        mainControlsClickable: ['#openSettingsBtn', '#commandMenuBtn', '#messageInput', '#sendBtn', '#fileSearchBtn', '#fileRegistryBtn']
+          .every(receivesPointer),
+        mobileSidebarClickable: window.innerWidth > 860 ? true : receivesPointer('#openSidebarBtn'),
+        chatMenuVisible,
+        chatMenuFits: fits(chatMenu),
+        registryVisible,
+        registryFits: fits(registryDialog),
+        compareFits: fits(compareBox),
+        compareColumnsFit: Boolean(compareColumns && compareCards.every((card) => card.width <= compareColumns.width + 1 && card.left >= compareColumns.left - 1 && card.right <= compareColumns.right + 1)),
+      };
+    })()`);
+
+    assert.equal(layout.noPageOverflow, true, `page overflow at ${viewport.width}x${viewport.height}`);
+    assert.equal(layout.topModelResults, MOCK_MODELS.length, `top model list at ${viewport.width}x${viewport.height}`);
+    assert.equal(layout.topModelResultsFit, true, `top model popup fit at ${viewport.width}x${viewport.height}`);
+    assert.equal(layout.composerToolbarFit, true, `composer toolbar fit at ${viewport.width}x${viewport.height}`);
+    assert.equal(layout.fileButtonsSeparate, true, `file buttons overlap at ${viewport.width}x${viewport.height}`);
+    assert.equal(layout.fileButtonsClickable, true, `file buttons blocked at ${viewport.width}x${viewport.height}`);
+    assert.equal(layout.modeChoicesSized, true, `operation modes size at ${viewport.width}x${viewport.height}`);
+    assert.equal(layout.mainControlsClickable, true, `main controls blocked at ${viewport.width}x${viewport.height}`);
+    assert.equal(layout.mobileSidebarClickable, true, `sidebar button blocked at ${viewport.width}x${viewport.height}`);
+    assert.equal(layout.chatMenuVisible, true, `chat menu hidden at ${viewport.width}x${viewport.height}`);
+    assert.equal(layout.chatMenuFits, true, `chat menu overflow at ${viewport.width}x${viewport.height}`);
+    assert.equal(layout.registryVisible, true, `file registry hidden at ${viewport.width}x${viewport.height}`);
+    assert.equal(layout.registryFits, true, `file registry overflow at ${viewport.width}x${viewport.height}`);
+    assert.equal(layout.compareFits, true, `compare dialog overflow at ${viewport.width}x${viewport.height}`);
+    assert.equal(layout.compareColumnsFit, true, `compare columns overflow at ${viewport.width}x${viewport.height}`);
+  }
+}
+
 async function assertResponsiveCompareDialog(page) {
   for (const viewport of [
     { width: 390, height: 844, mobile: true, deviceScaleFactor: 2 },
@@ -1396,6 +1606,7 @@ try {
   await assertModelPickerSearchAndCompareSelection(page);
   await assertSmartAutoTitleWithoutRealLlm(page);
   await assertFileRegistryFlow(page);
+  await assertDropOverlayRecovery(page);
   await uploadTextFixtures(page);
   await sendChatMessage(page);
   await assertOperationRouting(page);
@@ -1410,9 +1621,12 @@ try {
   await assertEndpointAndAgentSafety(page, origin);
   await assertDesktopAndPayload(page);
   await assertComposerKeyboardShortcuts(page);
-  await runViewportSmoke(page, origin, { width: 390, height: 844, mobile: true, deviceScaleFactor: 2 });
+  await assertResponsiveInteractiveLayout(page, origin);
+  await runViewportSmoke(page, origin, { width: 360, height: 740, mobile: true, deviceScaleFactor: 2 });
+  await runViewportSmoke(page, origin, { width: 768, height: 1024, mobile: true, deviceScaleFactor: 2 });
+  await runViewportSmoke(page, origin, { width: 1366, height: 768, mobile: false });
+  await runViewportSmoke(page, origin, { width: 1920, height: 1080, mobile: false });
   await assertResponsiveCompareDialog(page);
-  await runViewportSmoke(page, origin, { width: 1280, height: 720, mobile: false });
 
   page.assertNoBrowserErrors();
 
@@ -1433,6 +1647,7 @@ try {
       'rendered reasoning block',
       'txt/json/html file upload',
       'file registry reuse and soft delete flow',
+      'stuck file drag overlay recovery on Escape and window blur',
       'Context Inspector payload and compact markers',
       'system prompt and project context toggles',
       'settings panel control layout',
@@ -1443,6 +1658,7 @@ try {
       'smart auto title with mocked LLM request',
       'responsive compare results dialog',
       'composer Enter send and Ctrl+Enter newline',
+      'responsive interactive controls at 360/768/1366/1920',
       'desktop viewport smoke',
       'mobile viewport smoke',
     ],

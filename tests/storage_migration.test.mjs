@@ -19,14 +19,14 @@ function loadStorageHelpers() {
       },
     },
   };
-  const context = vm.createContext({ window });
+  const context = vm.createContext({ window, setTimeout, clearTimeout });
   new vm.Script(readFileSync(resolve(root, 'src/constants.js'), 'utf8'), { filename: 'src/constants.js' }).runInContext(context);
   new vm.Script(readFileSync(resolve(root, 'src/core.js'), 'utf8'), { filename: 'src/core.js' }).runInContext(context);
   new vm.Script(readFileSync(resolve(root, 'src/db.js'), 'utf8'), { filename: 'src/db.js' }).runInContext(context);
-  return window.LocalChatAI.db;
+  return { db: window.LocalChatAI.db, context, window };
 }
 
-const db = loadStorageHelpers();
+const { db, context, window } = loadStorageHelpers();
 
 assert.equal(db.WORKSPACE_SCHEMA_VERSION, 3);
 assert.equal(db.DB_SCHEMA_VERSION, 3);
@@ -86,4 +86,36 @@ assert.equal(singleChatBackup.chats[0].title, 'single');
 assert.equal(singleChatBackup.settings.apiKeyConfigured, false);
 assert.doesNotMatch(JSON.stringify(singleChatBackup), /single-key/);
 
-console.log(JSON.stringify({ ok: true, checks: ['schema versions', 'backup secret stripping', 'safe import migration'] }, null, 2));
+{
+  const request = {};
+  const fakeIndexedDb = {
+    open(name, version) {
+      assert.equal(name, 'web-chat-ai-ui-v4');
+      assert.equal(version, 3);
+      setTimeout(() => request.onblocked?.(), 0);
+      return request;
+    },
+  };
+  window.indexedDB = fakeIndexedDb;
+  context.indexedDB = fakeIndexedDb;
+  await assert.rejects(
+    db.openDb({ timeoutMs: 100 }),
+    /upgrade is blocked by another open tab/,
+  );
+}
+
+{
+  const fakeIndexedDb = {
+    open() {
+      return {};
+    },
+  };
+  window.indexedDB = fakeIndexedDb;
+  context.indexedDB = fakeIndexedDb;
+  await assert.rejects(
+    db.openDb({ timeoutMs: 5 }),
+    /open timed out after 5ms/,
+  );
+}
+
+console.log(JSON.stringify({ ok: true, checks: ['schema versions', 'backup secret stripping', 'safe import migration', 'IndexedDB blocked fallback', 'IndexedDB open timeout'] }, null, 2));
