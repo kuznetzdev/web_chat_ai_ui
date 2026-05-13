@@ -154,7 +154,7 @@ for (const fn of appFunctions) {
 }
 
 const moduleMarkers = [
-  "APP_VERSION='0.13.0'",
+  "APP_VERSION='0.13.1'",
   'DEFAULT_SETTINGS_STAGE11',
   'AGENT_BUILDER_SYSTEM_PROMPT',
   'DEFAULT_AGENT',
@@ -173,6 +173,21 @@ const moduleMarkers = [
 ];
 for (const marker of moduleMarkers) {
   requireText(allSource, marker, marker);
+}
+
+const uiAlignmentMarkers = [
+  'data-ui-align="project-context-toolbar"',
+  'data-ui-align="operation-mode-switcher"',
+  'composer-toolbar',
+  'project-context-toggle',
+  'composer-mode-switch',
+  'operation-choice',
+  'closeSidebarBtn',
+  'modelSearchResults',
+  'topModelSearchResults',
+];
+for (const marker of uiAlignmentMarkers) {
+  requireText(allSource, marker, `UI alignment marker ${marker}`);
 }
 
 const thinkingMarkers = [
@@ -361,6 +376,7 @@ console.log(JSON.stringify({
     'Thinking DOM ids/functions/markers',
     'AI Builder DOM ids/functions/markers',
     'file parser DOM ids/functions/markers',
+    'composer toolbar and model picker UI markers',
     'retrieval markers and script order',
     'chat menu, time, compact, and Context Inspector markers',
     'artifact actions and backup markers',

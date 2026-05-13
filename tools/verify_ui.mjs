@@ -163,7 +163,7 @@ const requiredLifecycleFragments = [
 for (const fragment of requiredLifecycleFragments) requireText(fragment, fragment);
 
 const stage11Fragments = [
-  "APP_VERSION='0.13.0'",
+  "APP_VERSION='0.13.1'",
   'DEFAULT_SETTINGS_STAGE11',
   'AGENT_BUILDER_SYSTEM_PROMPT',
   'DEFAULT_AGENT',
@@ -189,6 +189,20 @@ const stage11Fragments = [
   'normalizeImportPayload',
 ];
 for (const fragment of stage11Fragments) requireText(fragment, fragment);
+
+const uiAlignmentFragments = [
+  'data-ui-align="project-context-toolbar"',
+  'data-ui-align="operation-mode-switcher"',
+  'composer-toolbar',
+  'project-context-toggle',
+  'composer-mode-switch',
+  'operation-choice',
+  'closeSidebarBtn',
+  'modelSearchResults',
+  'topModelSearchResults',
+  'topList=filteredModels(state.models,current,q)',
+];
+for (const fragment of uiAlignmentFragments) requireText(fragment, `UI alignment marker ${fragment}`);
 
 const stage12Fragments = [
   'LocalChatAI?.retrieval',
@@ -258,6 +272,7 @@ console.log(JSON.stringify({
     'chat dropdown menu action markers',
     'request lifecycle fragments',
     'Stage 11 fragments',
+    'composer toolbar, model picker, and sidebar close markers',
     'Stage 12 retrieval and compact markers',
     'central payload path markers',
   ],

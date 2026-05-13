@@ -14,7 +14,7 @@
   <aside class="sidebar" id="sidebar" aria-label="Список чатов и проектов">
     <div class="sidebar-head">
       <div class="brand"><span class="brand-mark" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 10h.01M12 10h.01M16 10h.01"/></svg></span><span><span class="brand-title">Local Chat AI UI</span><span class="brand-sub">OpenAI-compatible</span></span></div>
-      <button class="icon-btn" id="closeSidebarBtn" aria-label="Закрыть боковую панель"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+      <button class="icon-btn" id="closeSidebarBtn" type="button" aria-label="Закрыть список чатов и проектов"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
     </div>
     <div class="sidebar-actions">
       <button class="btn btn-primary" id="newChatBtn" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>Новый чат</button>
@@ -66,14 +66,7 @@
         <div class="field"><label for="compareModels">Дополнительные модели вручную</label><textarea class="textarea" id="compareModels" rows="3" placeholder="model-a&#10;model-b"></textarea></div>
       </div></div>
       <div class="card capability-card"><div class="card-title"><span>Совместимость модели</span><span id="capabilityHelp" class="card-note" aria-live="polite">auto</span></div><div class="capability-grid" id="capabilityGrid" aria-live="polite"></div><p class="mini-help">Режимы определяются по Base URL и Model ID. Для неизвестного провайдера расширенные поля не добавляются без уверенности.</p></div>
-      <div class="card operation-settings-card"><div class="card-title"><span>Режим запроса</span><span class="card-note">по умолчанию Чат</span></div><p class="mini-help">Выберите маршрут запроса. Параметры изображений и векторов показываются только внутри этой настройки.</p><div class="fields">
-        <div class="operation-panel">
-          <fieldset class="operation-modes" aria-label="Режим запроса">
-            <label class="operation-choice"><input id="operationChatRadio" name="operationMode" type="radio" value="chat" checked><span>Чат</span></label>
-            <label class="operation-choice"><input id="operationImageRadio" name="operationMode" type="radio" value="image"><span>Изображение</span></label>
-            <label class="operation-choice"><input id="operationEmbeddingsRadio" name="operationMode" type="radio" value="embeddings"><span>Векторы</span></label>
-          </fieldset>
-        </div>
+      <div class="card operation-settings-card"><div class="card-title"><span>Режим запроса</span><span class="card-note">расширенные параметры</span></div><p class="mini-help">Быстрое переключение находится рядом с полем ввода. Здесь остаются пояснение и параметры для изображений и векторов.</p><div class="fields">
         <div class="operation-mode-help" id="operationModeHelp">Обычный ответ модели в текущий чат.</div>
         <div class="operation-options">
           <div class="image-options" id="imageOptions" hidden>
@@ -150,7 +143,22 @@
 
     <footer class="composer" id="composer">
       <div class="composer-inner">
-        <div class="toggle-row composer-toolbar"><div class="toggle-copy"><span class="toggle-title">Контекст проекта</span></div><label class="toggle"><input id="chatUseProjectMemoryToggle" type="checkbox"><span></span></label><button class="btn btn-secondary btn-sm" id="fileSearchBtn" type="button">Файлы</button></div>
+        <div class="toggle-row composer-toolbar">
+          <div class="composer-toolbar-left">
+            <label class="project-context-toggle" data-ui-align="project-context-toolbar">
+              <span class="toggle-title">Контекст проекта</span>
+              <span class="toggle"><input id="chatUseProjectMemoryToggle" type="checkbox"><span></span></span>
+            </label>
+          </div>
+          <div class="composer-toolbar-right">
+            <fieldset class="operation-modes composer-mode-switch" data-ui-align="operation-mode-switcher" aria-label="Режим запроса">
+              <label class="operation-choice"><input id="operationChatRadio" name="operationMode" type="radio" value="chat" checked><span>Чат</span></label>
+              <label class="operation-choice"><input id="operationImageRadio" name="operationMode" type="radio" value="image"><span>Изображение</span></label>
+              <label class="operation-choice"><input id="operationEmbeddingsRadio" name="operationMode" type="radio" value="embeddings"><span>Векторы</span></label>
+            </fieldset>
+            <button class="btn btn-secondary btn-sm" id="fileSearchBtn" type="button">Файлы</button>
+          </div>
+        </div>
         <div class="pending-files" id="pendingFiles"></div>
         <div class="composer-box" id="composerBox">
           <button class="round-btn" id="attachBtn" type="button" title="Добавить файлы" aria-label="Добавить файлы"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.44 11.05 12.25 20.24a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66L9.64 17.2a2 2 0 0 1-2.83-2.83l8.49-8.49"/></svg></button>

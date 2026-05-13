@@ -191,9 +191,177 @@ async function assertComposerIsCleanByDefault(page) {
   assert.equal(state.composerText.includes('1024x1024'), false);
 }
 
+async function assertComposerToolbarLayout(page) {
+  async function inspect(viewport) {
+    await page.setViewport(viewport);
+    return page.evaluate(`(() => {
+      const composer = document.querySelector('#composer');
+      const toolbar = composer?.querySelector('.composer-toolbar');
+      const project = toolbar?.querySelector('.project-context-toggle');
+      const title = project?.querySelector('.toggle-title');
+      const toggle = project?.querySelector('.toggle');
+      const modeSwitch = toolbar?.querySelector('.composer-mode-switch');
+      const fileBtn = toolbar?.querySelector('#fileSearchBtn');
+      const rect = (node) => {
+        const box = node?.getBoundingClientRect();
+        return box ? { left: box.left, right: box.right, top: box.top, bottom: box.bottom, width: box.width, height: box.height } : null;
+      };
+      const titleRect = rect(title);
+      const toggleRect = rect(toggle);
+      const projectRect = rect(project);
+      const modeRect = rect(modeSwitch);
+      const fileRect = rect(fileBtn);
+      const toolbarRect = rect(toolbar);
+      const choices = Array.from(toolbar?.querySelectorAll('.operation-choice') || []);
+      return {
+        hasToolbar: Boolean(toolbar),
+        contextMarker: project?.getAttribute('data-ui-align'),
+        modeMarker: modeSwitch?.getAttribute('data-ui-align'),
+        contextText: title?.textContent?.trim() || '',
+        contextInputInToolbar: Boolean(toolbar?.querySelector('#chatUseProjectMemoryToggle')),
+        fileInToolbar: Boolean(toolbar?.querySelector('#fileSearchBtn')),
+        modeInputsInComposer: Array.from(toolbar?.querySelectorAll('input[name="operationMode"]') || []).map((input) => input.id),
+        modeTexts: choices.map((choice) => choice.textContent.trim()),
+        operationModesInSettings: document.querySelectorAll('#settingsPanel .operation-modes').length,
+        modeHelpInComposer: Boolean(composer?.querySelector('#operationModeHelp')),
+        imageOptionsInComposer: Boolean(composer?.querySelector('#imageOptions')),
+        embeddingsOptionsInComposer: Boolean(composer?.querySelector('#embeddingsFilesToggleRow')),
+        unsupportedNoticeInComposer: Boolean(composer?.querySelector('#unsupportedNotice')),
+        projectToggleNearText: Boolean(titleRect && toggleRect && toggleRect.left >= titleRect.right && toggleRect.left - titleRect.right <= 14),
+        projectToggleAligned: Boolean(titleRect && toggleRect && Math.abs(((titleRect.top + titleRect.bottom) / 2) - ((toggleRect.top + toggleRect.bottom) / 2)) <= 5),
+        hitTargetsOk: Boolean(projectRect && fileRect && choices.every((choice) => choice.getBoundingClientRect().height >= 28) && projectRect.height >= 30 && fileRect.height >= 30),
+        noPageOverflow: document.documentElement.scrollWidth <= window.innerWidth + 1,
+        noToolbarOverflow: Boolean(toolbar && toolbar.scrollWidth <= toolbar.clientWidth + 1 && toolbarRect.left >= 0 && toolbarRect.right <= window.innerWidth + 1),
+        modeBelowContext: Boolean(projectRect && modeRect && modeRect.top > projectRect.bottom - 2),
+        modeSameRow: Boolean(projectRect && modeRect && Math.abs(modeRect.top - projectRect.top) < 8),
+      };
+    })()`);
+  }
+
+  if (await page.evaluate('document.querySelector("#settingsPanel")?.classList.contains("open")')) {
+    await page.click('#closeSettingsBtn');
+    await page.waitFor('!document.querySelector("#settingsPanel")?.classList.contains("open")');
+  }
+
+  const desktop = await inspect({ width: 1366, height: 900, mobile: false });
+  assert.equal(desktop.hasToolbar, true);
+  assert.equal(desktop.contextMarker, 'project-context-toolbar');
+  assert.equal(desktop.modeMarker, 'operation-mode-switcher');
+  assert.equal(desktop.contextText, 'Контекст проекта');
+  assert.equal(desktop.contextInputInToolbar, true);
+  assert.equal(desktop.fileInToolbar, true);
+  assert.deepEqual(desktop.modeInputsInComposer, ['operationChatRadio', 'operationImageRadio', 'operationEmbeddingsRadio']);
+  assert.deepEqual(desktop.modeTexts, ['Чат', 'Изображение', 'Векторы']);
+  assert.equal(desktop.operationModesInSettings, 0);
+  assert.equal(desktop.modeHelpInComposer, false);
+  assert.equal(desktop.imageOptionsInComposer, false);
+  assert.equal(desktop.embeddingsOptionsInComposer, false);
+  assert.equal(desktop.unsupportedNoticeInComposer, false);
+  assert.equal(desktop.projectToggleNearText, true);
+  assert.equal(desktop.projectToggleAligned, true);
+  assert.equal(desktop.hitTargetsOk, true);
+  assert.equal(desktop.noPageOverflow, true);
+  assert.equal(desktop.noToolbarOverflow, true);
+  assert.equal(desktop.modeSameRow, true);
+
+  const mobile = await inspect({ width: 390, height: 844, mobile: true, deviceScaleFactor: 2 });
+  assert.equal(mobile.noPageOverflow, true);
+  assert.equal(mobile.noToolbarOverflow, true);
+  assert.equal(mobile.projectToggleNearText, true);
+  assert.equal(mobile.projectToggleAligned, true);
+  assert.equal(mobile.modeBelowContext, true);
+
+  await page.setViewport({ width: 1366, height: 900, mobile: false });
+  await page.click('#operationImageRadio');
+  const imageMode = await page.evaluate(`(() => ({
+    settingsOpen: document.querySelector('#settingsPanel')?.classList.contains('open'),
+    mode: window.LocalChatAI?.app?.state?.operationMode,
+    checked: document.querySelector('#operationImageRadio')?.checked,
+    placeholder: document.querySelector('#messageInput')?.getAttribute('placeholder'),
+  }))()`);
+  assert.deepEqual(imageMode, {
+    settingsOpen: false,
+    mode: 'image',
+    checked: true,
+    placeholder: 'Опишите изображение...',
+  });
+
+  await page.click('#operationEmbeddingsRadio');
+  const embeddingsMode = await page.evaluate(`(() => ({
+    settingsOpen: document.querySelector('#settingsPanel')?.classList.contains('open'),
+    mode: window.LocalChatAI?.app?.state?.operationMode,
+    checked: document.querySelector('#operationEmbeddingsRadio')?.checked,
+    placeholder: document.querySelector('#messageInput')?.getAttribute('placeholder'),
+  }))()`);
+  assert.deepEqual(embeddingsMode, {
+    settingsOpen: false,
+    mode: 'embeddings',
+    checked: true,
+    placeholder: 'Текст для векторов...',
+  });
+
+  await page.click('#operationChatRadio');
+}
+
+async function assertSidebarCloseButtonResponsive(page) {
+  await page.setViewport({ width: 1366, height: 900, mobile: false });
+  const desktop = await page.evaluate(`(() => {
+    const button = document.querySelector('#closeSidebarBtn');
+    const rect = button?.getBoundingClientRect();
+    const style = button ? getComputedStyle(button) : null;
+    return {
+      exists: Boolean(button),
+      hidden: Boolean(button && style?.display === 'none' && rect.width === 0 && rect.height === 0),
+      label: button?.getAttribute('aria-label') || '',
+      sidebarFixed: getComputedStyle(document.querySelector('#sidebar')).position === 'fixed',
+    };
+  })()`);
+  assert.deepEqual(desktop, {
+    exists: true,
+    hidden: true,
+    label: 'Закрыть список чатов и проектов',
+    sidebarFixed: false,
+  });
+
+  await page.setViewport({ width: 390, height: 844, mobile: true, deviceScaleFactor: 2 });
+  await page.click('#openSidebarBtn');
+  await page.waitFor('document.querySelector("#sidebar")?.classList.contains("open")');
+  const mobileOpen = await page.evaluate(`(() => {
+    const button = document.querySelector('#closeSidebarBtn');
+    const rect = button?.getBoundingClientRect();
+    const style = button ? getComputedStyle(button) : null;
+    return {
+      visible: Boolean(button && style?.display !== 'none' && rect.width >= 30 && rect.height >= 30),
+      label: button?.getAttribute('aria-label') || '',
+      sidebarOpen: document.querySelector('#sidebar')?.classList.contains('open'),
+      sidebarFixed: getComputedStyle(document.querySelector('#sidebar')).position === 'fixed',
+    };
+  })()`);
+  assert.deepEqual(mobileOpen, {
+    visible: true,
+    label: 'Закрыть список чатов и проектов',
+    sidebarOpen: true,
+    sidebarFixed: true,
+  });
+  await page.click('#closeSidebarBtn');
+  await page.waitFor('!document.querySelector("#sidebar")?.classList.contains("open")');
+  await page.setViewport({ width: 1366, height: 900, mobile: false });
+}
+
 async function assertModelPickerSearchAndCompareSelection(page) {
   await page.click('#openSettingsBtn');
   await page.waitFor('document.querySelector("#settingsPanel")?.classList.contains("open")');
+  await page.fill('#modelSearchInput', '');
+  const fullModelState = await page.evaluate(`(() => ({
+    options: Array.from(document.querySelector('#modelSelect').options).map((option) => option.value).filter(Boolean),
+    results: Array.from(document.querySelectorAll('#modelSearchResults [data-model-pick]')).map((button) => button.dataset.modelPick),
+    count: document.querySelector('#modelSearchCount')?.textContent || '',
+    resultsScrollable: document.querySelector('#modelSearchResults')?.scrollHeight >= document.querySelector('#modelSearchResults')?.clientHeight,
+  }))()`);
+  assert.deepEqual(fullModelState.options.sort(), ['browser-mock', 'builder-mock', 'compare-alpha', 'compare-beta', 'deepseek-chat', 'vision-small'].sort());
+  assert.deepEqual(fullModelState.results.sort(), ['browser-mock', 'builder-mock', 'compare-alpha', 'compare-beta', 'deepseek-chat', 'vision-small'].sort());
+  assert.equal(fullModelState.count.includes('6'), true);
+
   await page.fill('#modelSearchInput', 'deepseek');
   const searchState = await page.evaluate(`(() => ({
     options: Array.from(document.querySelector('#modelSelect').options).map((option) => option.value).filter(Boolean),
@@ -219,6 +387,18 @@ async function assertModelPickerSearchAndCompareSelection(page) {
     topSelect: 'deepseek-chat',
     topInput: 'deepseek-chat',
   });
+
+  await page.fill('#topModelSearchInput', '');
+  await page.evaluate(`document.querySelector('#topModelSearchInput')?.focus()`);
+  await page.waitFor('!document.querySelector("#topModelSearchResults")?.hidden');
+  const topFullState = await page.evaluate(`(() => ({
+    expanded: document.querySelector('#topModelSearchInput')?.getAttribute('aria-expanded'),
+    results: Array.from(document.querySelectorAll('#topModelSearchResults [data-model-pick]')).map((button) => button.dataset.modelPick),
+    listFitsPicker: document.querySelector('#topModelSearchResults')?.getBoundingClientRect().right <= window.innerWidth + 1,
+  }))()`);
+  assert.equal(topFullState.expanded, 'true');
+  assert.deepEqual(topFullState.results.sort(), ['browser-mock', 'builder-mock', 'compare-alpha', 'compare-beta', 'deepseek-chat', 'vision-small'].sort());
+  assert.equal(topFullState.listFitsPicker, true);
 
   await page.fill('#topModelSearchInput', 'browser');
   await page.waitFor('!document.querySelector("#topModelSearchResults")?.hidden');
@@ -623,14 +803,30 @@ async function assertChatMenuAndProjectActionDialog(page) {
 }
 
 async function assertOperationRouting(page) {
+  await page.click('#operationImageRadio');
+  const quickSwitch = await page.evaluate(`(() => ({
+    settingsOpen: document.querySelector('#settingsPanel')?.classList.contains('open'),
+    mode: window.LocalChatAI?.app?.state?.operationMode,
+    checked: document.querySelector('#operationImageRadio')?.checked,
+    placeholder: document.querySelector('#messageInput')?.getAttribute('placeholder'),
+  }))()`);
+  assert.deepEqual(quickSwitch, {
+    settingsOpen: false,
+    mode: 'image',
+    checked: true,
+    placeholder: 'Опишите изображение...',
+  });
+
   await page.click('#openSettingsBtn');
   await page.waitFor('document.querySelector("#settingsPanel")?.classList.contains("open")');
-  await page.click('#operationImageRadio');
   const operationLayout = await page.evaluate(`(() => {
     const composer = document.querySelector('#composer');
     const imageOptions = document.querySelector('#imageOptions');
+    const modeSwitch = composer?.querySelector('.composer-mode-switch');
     const rect = imageOptions?.getBoundingClientRect();
     return {
+      modeSwitchInComposer: Boolean(modeSwitch),
+      modeSwitchInSettings: Boolean(document.querySelector('#settingsPanel .operation-modes')),
       imageOptionsVisible: Boolean(rect && rect.width > 0 && rect.height > 0 && !imageOptions.hidden),
       imageOptionsInComposer: Boolean(composer?.querySelector('#imageOptions')),
       imageSizeInComposer: Boolean(composer?.querySelector('#imageSizeSelect')),
@@ -638,6 +834,8 @@ async function assertOperationRouting(page) {
     };
   })()`);
   assert.deepEqual(operationLayout, {
+    modeSwitchInComposer: true,
+    modeSwitchInSettings: false,
     imageOptionsVisible: true,
     imageOptionsInComposer: false,
     imageSizeInComposer: false,
@@ -994,6 +1192,8 @@ try {
   await openApp(page, origin, { width: 1366, height: 900, mobile: false });
   await configureMockConnection(page, origin);
   await assertComposerIsCleanByDefault(page);
+  await assertComposerToolbarLayout(page);
+  await assertSidebarCloseButtonResponsive(page);
   await assertModelPickerSearchAndCompareSelection(page);
   await assertSmartAutoTitleWithoutRealLlm(page);
   await uploadTextFixtures(page);
@@ -1022,6 +1222,7 @@ try {
     checks: [
       'local server.js static app load',
       'mocked /models without external API',
+      'model picker shows full list on empty search',
       'mocked /chat/completions without external API',
       'mocked /images/generations and /embeddings routing',
       'non-chat retry/edit is blocked from chat route',
@@ -1033,6 +1234,8 @@ try {
       'Context Inspector payload and compact markers',
       'system prompt and project context toggles',
       'settings panel control layout',
+      'composer toolbar mode switch layout',
+      'responsive sidebar close button',
       'model search and compare selection',
       'chat menu without inner scroll and project action dialog',
       'smart auto title with mocked LLM request',
