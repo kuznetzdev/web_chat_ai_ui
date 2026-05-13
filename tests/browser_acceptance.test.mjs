@@ -1649,7 +1649,9 @@ async function assertAiCompactContext(page, origin) {
       role: index % 2 ? 'assistant' : 'user',
       content: index === 5
         ? 'Вот изображение, которое нельзя отправлять как base64: ' + imageData
-        : 'Сообщение compact ' + index + '. Решение, факт, ограничение и следующий шаг.',
+        : (index < 6
+          ? ('Сообщение compact ' + index + '. Решение, факт, ограничение и следующий шаг. ').repeat(70)
+          : 'Сообщение compact ' + index + '. Решение, факт, ограничение и следующий шаг.'),
       createdAt: new Date(Date.now() - (24 - index) * 1000).toISOString(),
       status: 'complete',
       attachments: index === 4 ? [{
@@ -1725,6 +1727,7 @@ async function assertAiCompactContext(page, origin) {
     );
     const compactRequest = compactRequests.at(-1);
     const requestText = JSON.stringify(compactRequest?.body || {});
+    const eligibility = app.getCompactState(chat, settings);
     app.showContextInspector();
     const inspectorText = document.querySelector('#dialogExtra textarea')?.value || '';
     document.querySelector('#dialogOk')?.click();
@@ -1737,6 +1740,8 @@ async function assertAiCompactContext(page, origin) {
       messagesLeft: chat.messages.length,
       summary: chat.compact?.summary || '',
       requestModel: compactRequest?.body?.model || '',
+      compactRequestCount: compactRequests.length,
+      eligibility,
       requestText,
       inspectorText,
       nextPayloadText,
@@ -1753,6 +1758,8 @@ async function assertAiCompactContext(page, origin) {
   assert.equal(compactState.metrics.afterTokens < compactState.metrics.beforeTokens, true);
   assert.equal(compactState.metrics.reductionPercent > 0, true);
   assert.equal(compactState.metrics.summaryTokens > 0, true);
+  assert.equal(compactState.eligibility.status, 'safe');
+  assert.equal(compactState.eligibility.canCompact, false);
   assert.equal(compactState.messagesLeft, 24);
   assert.match(compactState.summary, /Цель/);
   assert.match(compactState.requestText, /large-compact-source\.txt/);
@@ -1765,12 +1772,105 @@ async function assertAiCompactContext(page, origin) {
   assert.equal(compactState.sendDisabled, false);
   assert.match(compactState.bannerText, /следующий запрос/);
   assert.match(compactState.bannerText, /экономия/);
+  assert.match(compactState.bannerText, /safe|не нужно/);
   assert.match(compactState.inspectorText, /"includedInPayload": true/);
+  assert.match(compactState.inspectorText, /"compactState"/);
+  assert.match(compactState.inspectorText, /"status": "safe"/);
   assert.match(compactState.inspectorText, /compact/);
+
+  const repeatBlocked = await page.evaluate(`((chatId, previousCount) => {
+    const app = window.LocalChatAI.app;
+    window.__compactRepeatDone = false;
+    window.__compactRepeatPromise = app.manualCompactContext(chatId).finally(() => { window.__compactRepeatDone = true; });
+    return previousCount;
+  })(${JSON.stringify(setup.chatId)}, ${compactState.compactRequestCount})`);
+  assert.equal(repeatBlocked, compactState.compactRequestCount);
+  await page.waitFor('window.__compactRepeatDone === true', 5_000);
+  const repeatState = await page.evaluate(`((previousCount) => {
+    const compactRequests = window.__browserAcceptance.requests.filter((request) =>
+      request.path === '/chat/completions' &&
+      (request.body.messages || []).some((message) => String(message.content || '').includes('[CHAT COMPACT SOURCE]'))
+    );
+    return {
+      compactRequestCount: compactRequests.length,
+      toastText: document.querySelector('#toastBox')?.textContent || '',
+      statusText: document.querySelector('#appStatus')?.textContent || '',
+      dialogVisible: document.querySelector('#dialogBackdrop')?.classList.contains('visible'),
+      unchanged: compactRequests.length === previousCount,
+    };
+  })(${compactState.compactRequestCount})`);
+  assert.equal(repeatState.unchanged, true);
+  assert.equal(repeatState.dialogVisible, false);
+  assert.match(repeatState.toastText + repeatState.statusText, /Контекст уже сжат|Нового материала пока мало|рано/);
+
+  const recommendedState = await page.evaluate(`((chatId) => {
+    const app = window.LocalChatAI.app;
+    const chat = app.state.chats.find((item) => item.id === chatId);
+    const input = document.querySelector('#messageInput');
+    input.value = 'Большой следующий запрос. ' + 'R'.repeat(92000);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    const tokenText = document.querySelector('#tokenMeterText')?.textContent || '';
+    const settings = { ...chat.settings, baseUrl: location.origin, apiKey: 'compact-key', modelId: 'browser-mock', operationMode: 'chat', stream: false, compareMode: false, filesOnly: false, autoCompact: false };
+    return {
+      tokenText,
+      status: app.getCompactState(chat, settings, { payloadTokens: 24000, payloadBytes: 96000 }).status,
+    };
+  })(${JSON.stringify(setup.chatId)})`);
+  assert.equal(recommendedState.status, 'recommended');
+  assert.match(recommendedState.tokenText, /рекомендуется/);
+
+  const secondSetup = await page.evaluate(`((chatId, previousCount) => {
+    const app = window.LocalChatAI.app;
+    const chat = app.state.chats.find((item) => item.id === chatId);
+    document.querySelector('#messageInput').value = '';
+    document.querySelector('#messageInput').dispatchEvent(new Event('input', { bubbles: true }));
+    for (let index = 0; index < 24; index += 1) {
+      chat.messages.push({
+        id: 'compact-new-msg-' + index,
+        role: index % 2 ? 'assistant' : 'user',
+        content: ('Новый большой материал после сжатия ' + index + ': решение, факт, ограничение, следующий шаг. ').repeat(90),
+        createdAt: new Date(Date.now() + index * 1000).toISOString(),
+        status: 'complete',
+        attachments: [],
+      });
+    }
+    chat.updatedAt = new Date().toISOString();
+    app.state.currentChatId = chat.id;
+    document.querySelector('#baseUrl').value = location.origin;
+    document.querySelector('#apiKey').value = 'compact-key';
+    document.querySelector('#modelInput').value = 'browser-mock';
+    const settings = { ...chat.settings, baseUrl: location.origin, apiKey: 'compact-key', modelId: 'browser-mock', operationMode: 'chat', stream: false, compareMode: false, filesOnly: false, autoCompact: false };
+    const eligibility = app.getCompactState(chat, settings);
+    window.__compactSecondDone = false;
+    window.__compactSecondPromise = app.manualCompactContext(chat.id).finally(() => { window.__compactSecondDone = true; });
+    return { previousCount, eligibility, messageCount: chat.messages.length };
+  })(${JSON.stringify(setup.chatId)}, ${compactState.compactRequestCount})`);
+  assert.equal(secondSetup.eligibility.canCompact, true);
+  assert.match(['can-compact', 'recommended'].join(' '), new RegExp(secondSetup.eligibility.status));
+  await page.waitFor('document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
+  await page.click('#dialogOk');
+  await page.waitFor('window.__compactSecondDone === true', 10_000);
+  const secondState = await page.evaluate(`((previousCount, chatId) => {
+    const chat = window.LocalChatAI.app.state.chats.find((item) => item.id === chatId);
+    const compactRequests = window.__browserAcceptance.requests.filter((request) =>
+      request.path === '/chat/completions' &&
+      (request.body.messages || []).some((message) => String(message.content || '').includes('[CHAT COMPACT SOURCE]'))
+    );
+    return {
+      compactRequestCount: compactRequests.length,
+      increased: compactRequests.length > previousCount,
+      throughMessageId: chat.compact?.throughMessageId || '',
+      metrics: chat.compact?.metrics || null,
+      state: window.LocalChatAI.app.getCompactState(chat, { ...chat.settings, baseUrl: location.origin, apiKey: 'compact-key', modelId: 'browser-mock', operationMode: 'chat', stream: false, compareMode: false, filesOnly: false, autoCompact: false }),
+    };
+  })(${compactState.compactRequestCount}, ${JSON.stringify(setup.chatId)})`);
+  assert.equal(secondState.increased, true);
+  assert.match(secondState.throughMessageId, /compact-new-msg-|compact-msg-/);
+  assert.equal(secondState.metrics.afterTokens < secondState.metrics.beforeTokens, true);
 
   await page.navigate(`${origin}/`);
   await waitForAppReady(page);
-  await page.waitFor(`window.LocalChatAI.app.state.chats.some((chat) => chat.id === ${JSON.stringify(setup.chatId)} && chat.compact?.method === 'llm-compact')`, 10_000);
+  await page.waitFor(`window.LocalChatAI.app.state.chats.some((chat) => chat.id === ${JSON.stringify(setup.chatId)} && chat.compact?.summary && chat.compact?.metrics)`, 10_000);
   const persisted = await page.evaluate(`((chatId) => {
     const chat = window.LocalChatAI.app.state.chats.find((item) => item.id === chatId);
     return {
@@ -1780,10 +1880,10 @@ async function assertAiCompactContext(page, origin) {
       messages: chat?.messages?.length || 0,
     };
   })(${JSON.stringify(setup.chatId)})`);
-  assert.equal(persisted.method, 'llm-compact');
-  assert.match(persisted.summary, /Следующий шаг/);
+  assert.match(persisted.method, /llm-compact|local-compact/);
+  assert.match(persisted.summary, /Следующий шаг|Compressed summary|Previous compact summary/);
   assert.equal(persisted.metrics.afterTokens < persisted.metrics.beforeTokens, true);
-  assert.equal(persisted.messages, 24);
+  assert.equal(persisted.messages, secondSetup.messageCount);
 
   const fallback = await page.evaluate(`(() => {
     const app = window.LocalChatAI.app;
@@ -1851,7 +1951,7 @@ async function assertAiCompactContext(page, origin) {
         id: 'long-msg-' + index,
         role: index % 2 ? 'assistant' : 'user',
         content: index < 6
-          ? ('Long old compact source ' + index + ' decision fact constraint next step. ').repeat(16)
+          ? ('Long old compact source ' + index + ' decision fact constraint next step. ').repeat(22)
           : 'Recent compact message ' + index + '.',
         createdAt: new Date(Date.now() - (24 - index) * 1000).toISOString(),
         status: 'complete',

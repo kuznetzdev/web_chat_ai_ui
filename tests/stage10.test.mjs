@@ -167,7 +167,7 @@ for (const fn of appFunctions) {
 }
 
 const moduleMarkers = [
-  "APP_VERSION='0.13.9'",
+  "APP_VERSION='0.13.10'",
   'FILE_STORE',
   'DEFAULT_SETTINGS_STAGE11',
   'AGENT_BUILDER_SYSTEM_PROMPT',
@@ -321,6 +321,11 @@ const compactMarkers = [
   'beforeTokens',
   'afterTokens',
   'reductionPercent',
+  'getCompactState',
+  'COMPACT_CAN_NEW_TOKENS',
+  'COMPACT_RECOMMENDED_NEW_TOKENS',
+  'can-compact',
+  'recommended',
   'setCompactStatus',
   'isCompacting',
 ];

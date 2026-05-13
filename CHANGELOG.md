@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.13.10 - Compact repeat policy and thresholds
+
+- Ручное сжатие больше не пересжимает уже обработанный диапазон: после `throughMessageId` берётся только новая сжимаемая часть, а слишком ранний повтор останавливается до вызова `/chat/completions`.
+- Добавлен расчёт `safe`, `can-compact`, `recommended` по текущему estimated payload: 32k токенов по умолчанию или окно модели из метаданных, если оно доступно.
+- Пороги: `can-compact` при >= 35% бюджета или >= 1200 новых сжимаемых токенов, `recommended` при >= 70% бюджета или >= 4000 новых сжимаемых токенов.
+- Compact banner, индикатор payload, summary и Context Inspector показывают текущие estimated tokens, новые сжимаемые токены и статус рекомендации.
+- Browser mock-тесты проверяют, что повторный manual compact без нового материала не вызывает API, а после длинного нового контекста снова разрешён.
+
 ## 0.13.9 - Compact context metrics and status
 
 Дата: 2026-05-13

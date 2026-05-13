@@ -165,7 +165,7 @@ const requiredLifecycleFragments = [
 for (const fragment of requiredLifecycleFragments) requireText(fragment, fragment);
 
 const stage11Fragments = [
-  "APP_VERSION='0.13.9'",
+  "APP_VERSION='0.13.10'",
   'FILE_STORE',
   'DEFAULT_SETTINGS_STAGE11',
   'AGENT_BUILDER_SYSTEM_PROMPT',
@@ -251,7 +251,7 @@ requireAnyText(['function manualCompactContext', 'function maybeUpdateCompactMem
 for (const marker of ['buildCompactSource', 'buildLlmCompactPayload', 'runLlmCompactRequest', 'applyCompactSummary']) {
   requireText(marker, `LLM compact marker ${marker}`);
 }
-for (const marker of ['compact.metrics', 'beforeTokens', 'afterTokens', 'reductionPercent', 'setCompactStatus', 'isCompacting']) {
+for (const marker of ['compact.metrics', 'beforeTokens', 'afterTokens', 'reductionPercent', 'getCompactState', 'COMPACT_CAN_NEW_TOKENS', 'COMPACT_RECOMMENDED_NEW_TOKENS', 'can-compact', 'recommended', 'setCompactStatus', 'isCompacting']) {
   requireText(marker, `compact metrics/status marker ${marker}`);
 }
 requireText('updatePayloadIndicator();await persistChat', 'manual compact payload indicator refresh marker');
