@@ -165,7 +165,7 @@ const requiredLifecycleFragments = [
 for (const fragment of requiredLifecycleFragments) requireText(fragment, fragment);
 
 const stage11Fragments = [
-  "APP_VERSION='0.13.7'",
+  "APP_VERSION='0.13.8'",
   'FILE_STORE',
   'DEFAULT_SETTINGS_STAGE11',
   'AGENT_BUILDER_SYSTEM_PROMPT',
@@ -248,6 +248,9 @@ requireText('systemPrompt:', 'Context Inspector system prompt marker');
 requireAnyText(['function formatChatListTime', 'formatDateShort(c.updatedAt)', 'formatTime('], 'chat list time marker');
 requireAnyText(['function getLastMessageAt', 'updatedAt:ts', 'String(b.updatedAt||\'\').localeCompare'], 'last message timestamp marker');
 requireAnyText(['function manualCompactContext', 'function maybeUpdateCompactMemory', 'function buildLocalCompactSummary'], 'manual/auto compact marker');
+for (const marker of ['buildCompactSource', 'buildLlmCompactPayload', 'runLlmCompactRequest', 'applyCompactSummary']) {
+  requireText(marker, `LLM compact marker ${marker}`);
+}
 requireText('updatePayloadIndicator();await persistChat', 'manual compact payload indicator refresh marker');
 for (const marker of ["chat:'/chat/completions'", "images:'/images/generations'", "embeddings:'/embeddings'", 'buildEndpointUrl']) {
   requireText(marker, `endpoint compatibility marker ${marker}`);

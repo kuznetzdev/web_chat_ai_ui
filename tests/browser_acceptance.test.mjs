@@ -54,6 +54,38 @@ function mockApiInitScript() {
       const body = JSON.parse(String(init.body || '{}'));
       requests.push({ path: url.pathname, method: init.method || 'POST', body });
 
+      const isCompact = (body.messages || []).some((message) => String(message.content || '').includes('[CHAT COMPACT SOURCE]'));
+      if (isCompact) {
+        if (body.model === 'compact-fail') {
+          return jsonResponse({ error: { message: 'compact model failed' } }, 500);
+        }
+        return jsonResponse({
+          choices: [{
+            message: {
+              content: [
+                '## Цель',
+                '- Сохранить смысл старой части чата для следующих запросов.',
+                '## Решения',
+                '- Использовать compact summary вместо старой истории.',
+                '## Факты',
+                '- Вложения переданы только как метаданные.',
+                '## Ограничения',
+                '- Не выдумывать отсутствующие сведения.',
+                '## Файлы и ссылки',
+                '- Учесть имена файлов и sourceId.',
+                '## Открытые вопросы',
+                '- Не указано.',
+                '## Текущий статус',
+                '- Контекст готов к использованию.',
+                '## Следующий шаг',
+                '- Продолжить работу с кратким контекстом.',
+              ].join('\\n'),
+            },
+          }],
+          usage: { prompt_tokens: 120, completion_tokens: 80, total_tokens: 200 },
+        });
+      }
+
       const isBuilder = (body.messages || []).some((message) => String(message.content || '').includes('<agent-config>'));
       if (isBuilder) {
         return jsonResponse({
@@ -1562,6 +1594,160 @@ async function assertEndpointAndAgentSafety(page, origin) {
   assert.equal(result.after.autoCompact, false);
 }
 
+async function assertAiCompactContext(page, origin) {
+  await page.navigate(`${origin}/`);
+  await page.waitFor('window.LocalChatAI?.app && document.querySelector("#messageInput")', 10_000);
+  await configureMockConnection(page, origin);
+
+  const setup = await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    const chat = app.state.chats.find((item) => item.id === app.state.currentChatId) || app.state.chats[0];
+    app.state.currentChatId = chat.id;
+    chat.title = 'Compact browser test';
+    chat.projectId = 'inbox';
+    chat.compact = { summary: '', throughMessageId: null, updatedAt: null, sourceCount: 0 };
+    const hugeFileText = 'FULL_FILE_CONTENT_SHOULD_NOT_LEAVE_BROWSER_' + 'x'.repeat(9000);
+    const imageData = 'data:image/png;base64,' + 'A'.repeat(700);
+    chat.messages = Array.from({ length: 24 }, (_item, index) => ({
+      id: 'compact-msg-' + index,
+      role: index % 2 ? 'assistant' : 'user',
+      content: index === 5
+        ? 'Вот изображение, которое нельзя отправлять как base64: ' + imageData
+        : 'Сообщение compact ' + index + '. Решение, факт, ограничение и следующий шаг.',
+      createdAt: new Date(Date.now() - (24 - index) * 1000).toISOString(),
+      status: 'complete',
+      attachments: index === 4 ? [{
+        id: 'att-compact',
+        sourceId: 'F7',
+        name: 'large-compact-source.txt',
+        type: 'text/plain',
+        size: hugeFileText.length,
+        text: hugeFileText,
+        extractor: 'text',
+        warning: 'test warning',
+      }] : [],
+    }));
+    document.querySelector('#baseUrl').value = location.origin;
+    document.querySelector('#apiKey').value = 'compact-key';
+    document.querySelector('#modelInput').value = 'browser-mock';
+    document.querySelector('#operationChatRadio')?.click();
+    app.state.models = ${JSON.stringify(MOCK_MODELS)};
+    window.__compactPromiseDone = false;
+    window.__compactPromise = app.manualCompactContext(chat.id).finally(() => { window.__compactPromiseDone = true; });
+    return { chatId: chat.id };
+  })()`);
+  await page.waitFor('document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
+  await page.click('#dialogOk');
+  await page.waitFor('window.__compactPromiseDone === true', 10_000);
+
+  const compactState = await page.evaluate(`((chatId) => {
+    const app = window.LocalChatAI.app;
+    const chat = app.state.chats.find((item) => item.id === chatId);
+    const compactRequests = window.__browserAcceptance.requests.filter((request) =>
+      request.path === '/chat/completions' &&
+      (request.body.messages || []).some((message) => String(message.content || '').includes('[CHAT COMPACT SOURCE]'))
+    );
+    const compactRequest = compactRequests.at(-1);
+    const requestText = JSON.stringify(compactRequest?.body || {});
+    app.showContextInspector();
+    const inspectorText = document.querySelector('#dialogExtra textarea')?.value || '';
+    document.querySelector('#dialogOk')?.click();
+    return {
+      method: chat.compact?.method,
+      model: chat.compact?.model,
+      sourceCount: chat.compact?.sourceCount,
+      throughMessageId: chat.compact?.throughMessageId,
+      messagesLeft: chat.messages.length,
+      summary: chat.compact?.summary || '',
+      requestModel: compactRequest?.body?.model || '',
+      requestText,
+      inspectorText,
+    };
+  })(${JSON.stringify(setup.chatId)})`);
+  assert.equal(compactState.method, 'llm-compact');
+  assert.equal(compactState.model, 'browser-mock');
+  assert.equal(compactState.requestModel, 'browser-mock');
+  assert.equal(compactState.sourceCount, 6);
+  assert.equal(compactState.throughMessageId, 'compact-msg-5');
+  assert.equal(compactState.messagesLeft, 24);
+  assert.match(compactState.summary, /Цель/);
+  assert.match(compactState.requestText, /large-compact-source\.txt/);
+  assert.doesNotMatch(compactState.requestText, /FULL_FILE_CONTENT_SHOULD_NOT_LEAVE_BROWSER/);
+  assert.doesNotMatch(compactState.requestText, /data:image/);
+  assert.doesNotMatch(compactState.requestText, /A{160,}/);
+  assert.match(compactState.inspectorText, /"includedInPayload": true/);
+  assert.match(compactState.inspectorText, /compact/);
+
+  await page.navigate(`${origin}/`);
+  await page.waitFor('window.LocalChatAI?.app && document.querySelector("#messageInput")', 10_000);
+  await page.waitFor(`window.LocalChatAI.app.state.chats.some((chat) => chat.id === ${JSON.stringify(setup.chatId)} && chat.compact?.method === 'llm-compact')`, 10_000);
+  const persisted = await page.evaluate(`((chatId) => {
+    const chat = window.LocalChatAI.app.state.chats.find((item) => item.id === chatId);
+    return {
+      method: chat?.compact?.method || '',
+      summary: chat?.compact?.summary || '',
+      messages: chat?.messages?.length || 0,
+    };
+  })(${JSON.stringify(setup.chatId)})`);
+  assert.equal(persisted.method, 'llm-compact');
+  assert.match(persisted.summary, /Следующий шаг/);
+  assert.equal(persisted.messages, 24);
+
+  const fallback = await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    const chat = {
+      id: 'compact-fallback-chat',
+      title: 'Fallback compact',
+      projectId: 'inbox',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      compact: { summary: '', throughMessageId: null, updatedAt: null, sourceCount: 0 },
+      messages: Array.from({ length: 22 }, (_item, index) => ({
+        id: 'fallback-msg-' + index,
+        role: index % 2 ? 'assistant' : 'user',
+        content: 'Fallback compact message ' + index + ' with decision and open question.',
+        createdAt: new Date(Date.now() - (22 - index) * 1000).toISOString(),
+        status: 'complete',
+        attachments: [],
+      })),
+    };
+    app.state.chats.unshift(chat);
+    app.state.currentChatId = chat.id;
+    document.querySelector('#baseUrl').value = location.origin;
+    document.querySelector('#apiKey').value = 'compact-key';
+    document.querySelector('#modelInput').value = 'compact-fail';
+    window.__compactFallbackDone = false;
+    window.__compactFallbackPromise = app.manualCompactContext(chat.id).finally(() => { window.__compactFallbackDone = true; });
+    return chat.id;
+  })()`);
+  await page.waitFor('document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
+  await page.click('#dialogOk');
+  await page.waitFor('window.__compactFallbackDone === true', 10_000);
+  const fallbackState = await page.evaluate(`((chatId) => {
+    const chat = window.LocalChatAI.app.state.chats.find((item) => item.id === chatId);
+    return {
+      method: chat.compact?.method,
+      model: chat.compact?.model,
+      sourceCount: chat.compact?.sourceCount,
+      fallbackReason: chat.compact?.fallbackReason || '',
+      messages: chat.messages.length,
+      summary: chat.compact?.summary || '',
+    };
+  })(${JSON.stringify(fallback)})`);
+  assert.equal(fallbackState.method, 'local-compact');
+  assert.equal(fallbackState.model, 'local-compact');
+  assert.equal(fallbackState.sourceCount, 4);
+  assert.match(fallbackState.fallbackReason, /HTTP 500|compact model failed/i);
+  assert.equal(fallbackState.messages, 22);
+  assert.match(fallbackState.summary, /Compressed summary/);
+
+  await page.evaluate(`(() => {
+    document.querySelector('#modelInput').value = 'browser-mock';
+    document.querySelector('#modelInput').dispatchEvent(new Event('input', { bubbles: true }));
+    document.querySelector('#operationChatRadio')?.click();
+  })()`);
+}
+
 async function assertLocalPersistenceAfterReload(page, origin) {
   await page.setViewport({ width: 1366, height: 900, mobile: false });
   await page.navigate(`${origin}/`);
@@ -1925,6 +2111,7 @@ try {
   await runAiBuilder(page);
   await assertEndpointAndAgentSafety(page, origin);
   await assertDesktopAndPayload(page);
+  await assertAiCompactContext(page, origin);
   await assertLocalPersistenceAfterReload(page, origin);
   await assertComposerKeyboardShortcuts(page);
   await assertResponsiveInteractiveLayout(page, origin);
@@ -1949,6 +2136,7 @@ try {
       'non-chat retry/edit is blocked from chat route',
       'message send with streaming response',
       'AI Builder modal and preview',
+      'AI compact context with safe payload, fallback, and persistence',
       'Thinking toggle request does not require legacy body.thinking',
       'rendered reasoning block',
       'txt/json/html file upload',

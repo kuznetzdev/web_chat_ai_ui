@@ -167,7 +167,7 @@ for (const fn of appFunctions) {
 }
 
 const moduleMarkers = [
-  "APP_VERSION='0.13.7'",
+  "APP_VERSION='0.13.8'",
   'FILE_STORE',
   'DEFAULT_SETTINGS_STAGE11',
   'AGENT_BUILDER_SYSTEM_PROMPT',
@@ -310,6 +310,11 @@ const compactMarkers = [
   'compact:',
   'buildLocalCompactSummary',
   'maybeUpdateCompactMemory',
+  'buildCompactSource',
+  'buildLlmCompactPayload',
+  'runLlmCompactRequest',
+  'applyCompactSummary',
+  'llm-compact',
   'MAX_COMPACT_CHARS',
   'compaction-banner',
   'showCompactSummary',

@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+## 0.13.8 - AI compact context
+
+Дата: 2026-05-13
+
+### Добавлено
+
+- Действие «Сжать контекст» теперь сначала пробует создать compact summary через текущую chat-capable OpenAI-compatible модель, а при недоступности модели или ошибке использует локальный extractive fallback.
+- Compact-запрос отправляет в модель только безопасный текстовый источник: роли, короткие сообщения, даты и метаданные файлов без полного содержимого вложений, base64 и `data:image`.
+
+### Уточнено
+
+- Исходная история чата не удаляется. Сжатие обновляет существующее `chat.compact`, которое уже используется `buildPayloadMessages()` для исключения старой истории из будущего payload.
+- В `chat.compact` сохраняются `method`, `model`, `sourceCount`, `throughMessageId`, `updatedAt` и `fallbackReason`, а просмотр summary показывает метод и модель.
+
 ## 0.13.7 - Documentation and license release
 
 Дата: 2026-05-13
