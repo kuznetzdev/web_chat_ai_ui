@@ -1,21 +1,57 @@
-MIT License
+Local Chat Adapter AI Non-Commercial License
 
-Copyright (c) 2026
+Copyright (c) 2026, правообладатели проекта.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+Это пользовательская лицензия с ограничением на коммерческое использование.
+Она не является OSI-approved open-source license и не должна описываться как
+open-source лицензия в смысле Open Source Definition.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+1. Разрешённое бесплатное использование
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+Правообладатель бесплатно разрешает использовать, копировать, изменять,
+объединять, публиковать и распространять это программное обеспечение и
+связанную документацию только для следующих целей:
+
+- личное некоммерческое использование;
+- образовательное использование;
+- исследовательское использование;
+- внутреннее некоммерческое использование в организации.
+
+2. Запрещённое без отдельного разрешения использование
+
+Без отдельного предварительного письменного разрешения правообладателя
+запрещены:
+
+- коммерческое использование;
+- продажа копий, доступа, доработок или производных продуктов;
+- предоставление как SaaS, hosted service, managed service или иной платной
+  услуги;
+- включение в платный продукт, платный пакет, коммерческую платформу или
+  коммерческий комплект поставки;
+- использование для оказания платных услуг клиентам;
+- сублицензирование в рамках коммерческой деятельности.
+
+3. Производные работы и распространение
+
+При любом разрешённом распространении копий или изменённых версий необходимо
+сохранять этот текст лицензии и уведомление об авторских правах. Изменённые
+версии должны быть явно обозначены как изменённые.
+
+4. Коммерческое разрешение
+
+Для коммерческого использования нужно получить отдельное письменное разрешение
+правообладателя. Такое разрешение может содержать дополнительные условия,
+ограничения, оплату, срок действия и территорию использования.
+
+5. Отсутствие гарантий
+
+Программное обеспечение предоставляется "как есть", без каких-либо гарантий,
+явных или подразумеваемых, включая гарантии пригодности для конкретной цели,
+коммерческой пригодности, отсутствия ошибок и ненарушения прав третьих лиц.
+
+6. Ограничение ответственности
+
+В максимальной степени, разрешённой применимым правом, правообладатель и
+участники проекта не несут ответственности за любые претензии, убытки, потерю
+данных, упущенную выгоду, простой, последствия использования или невозможности
+использования программного обеспечения.

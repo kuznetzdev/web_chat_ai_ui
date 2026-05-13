@@ -1,8 +1,8 @@
 {
   "name": "local-chat-adapter-ai",
-  "version": "0.13.6",
+  "version": "0.13.7",
   "private": false,
-  "description": "Локальный OpenAI-compatible чат-адаптер для рабочих задач.",
+  "description": "Локальный OpenAI-compatible чат-адаптер для некоммерческих рабочих задач.",
   "type": "module",
   "scripts": {
     "test": "npm run test:smoke && npm run test:stage10 && npm run test:markdown && npm run test:server && npm run test:file_parsers && npm run test:ai_builder && npm run test:retrieval && npm run test:storage_migration && npm run test:api_compat && npm run test:browser_acceptance",
@@ -27,5 +27,5 @@
     "llm",
     "json-schema"
   ],
-  "license": "MIT"
+  "license": "SEE LICENSE IN LICENSE"
 }
