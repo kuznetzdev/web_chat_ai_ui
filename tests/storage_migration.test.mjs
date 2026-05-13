@@ -28,9 +28,9 @@ function loadStorageHelpers() {
 
 const db = loadStorageHelpers();
 
-assert.equal(db.WORKSPACE_SCHEMA_VERSION, 2);
-assert.equal(db.DB_SCHEMA_VERSION, 2);
-assert.equal(db.storageHealth().dbSchemaVersion, 2);
+assert.equal(db.WORKSPACE_SCHEMA_VERSION, 3);
+assert.equal(db.DB_SCHEMA_VERSION, 3);
+assert.equal(db.storageHealth().dbSchemaVersion, 3);
 
 const backup = db.buildBackupPayload(
   {
@@ -38,6 +38,7 @@ const backup = db.buildBackupPayload(
     projects: [{ id: 'p1', name: 'Project', secret: 'project-secret' }],
     promptProfiles: [{ id: 'pp1', token: 'prompt-token' }],
     agents: [{ id: 'a1', name: 'Agent', apiKey: 'agent-key' }],
+    files: [{ id: 'file_1', name: 'legacy.txt', text: 'kept text', deletedAt: null }],
     profiles: [{ id: 'pr1', name: 'Profile', baseUrl: 'https://api.openai.com/v1', modelId: 'gpt-4o-mini', saveKey: true, apiKey: 'profile-key' }],
   },
   { baseUrl: 'https://api.openai.com/v1', modelId: 'gpt-4o-mini', apiKey: 'settings-key' },
@@ -50,14 +51,17 @@ assert.equal(backup.apiKey.configured, true);
 assert.equal(backup.settings.apiKeyConfigured, true);
 assert.equal(backup.profiles[0].saveKey, false);
 assert.equal(backup.profiles[0].apiKey, '');
+assert.equal(backup.files[0].name, 'legacy.txt');
+assert.equal(backup.files[0].text, 'kept text');
 assert.doesNotMatch(JSON.stringify(backup), /settings-key|profile-key|agent-key|chat-token|project-secret|prompt-token/);
 
 const imported = db.normalizeImportPayload({
   schemaVersion: 1,
   settings: { baseUrl: 'https://openrouter.ai/api/v1', modelId: 'anthropic/claude', apiKey: 'imported-key', apiKeyConfigured: true },
-  chats: [{ title: 'legacy', messages: [{ role: 'user', content: 'hello', authorization: 'Bearer hidden' }] }],
+  chats: [{ title: 'legacy', messages: [{ role: 'user', content: 'hello', authorization: 'Bearer hidden', attachments: [{ id: 'old-file', name: 'old.txt', text: 'legacy attachment text' }] }] }],
   profiles: [{ id: 'legacy', name: 'Legacy', baseUrl: 'https://openrouter.ai/api/v1', modelId: 'x', saveKey: true, apiKey: 'profile-import-key' }],
   agents: [{ id: 'agent', name: 'Agent', password: 'agent-password' }],
+  files: [{ id: 'file_2', name: 'registry.txt', text: 'registry text' }],
 });
 
 assert.equal(imported.schemaVersion, db.WORKSPACE_SCHEMA_VERSION);
@@ -66,6 +70,8 @@ assert.equal(imported.settings.apiKeyConfigured, false);
 assert.equal(imported.profiles[0].saveKey, false);
 assert.equal(imported.profiles[0].apiKey, '');
 assert.equal(imported.chats[0].messages[0].content, 'hello');
+assert.equal(imported.chats[0].messages[0].attachments[0].text, 'legacy attachment text');
+assert.equal(imported.files[0].name, 'registry.txt');
 assert.doesNotMatch(JSON.stringify(imported), /imported-key|profile-import-key|agent-password|Bearer hidden/);
 
 const singleChatBackup = db.normalizeWorkspaceBackup({

@@ -55,6 +55,12 @@ const aiBuilderDomIds = [
 ];
 const fileParserDomIds = [
   'fileInput',
+  'fileRegistryBtn',
+  'fileRegistryBackdrop',
+  'fileRegistrySearchInput',
+  'fileRegistryList',
+  'fileRegistryCount',
+  'fileRegistryEmpty',
   'pendingFiles',
   'filesOnlyToggle',
   'citeFilesToggle',
@@ -121,6 +127,13 @@ const appFunctions = [
   'generateAB',
   'runCompareRequest',
   'parseFile',
+  'normalizeFileRecord',
+  'addFilesToRegistry',
+  'renderFileRegistry',
+  'searchFileRegistry',
+  'addRegistryFileToPending',
+  'deleteRegistryFile',
+  'migrateLegacyAttachments',
   'formatAttachmentsForModel',
   'collectFileSources',
   'showContextInspector',
@@ -154,7 +167,8 @@ for (const fn of appFunctions) {
 }
 
 const moduleMarkers = [
-  "APP_VERSION='0.13.1'",
+  "APP_VERSION='0.13.2'",
+  'FILE_STORE',
   'DEFAULT_SETTINGS_STAGE11',
   'AGENT_BUILDER_SYSTEM_PROMPT',
   'DEFAULT_AGENT',

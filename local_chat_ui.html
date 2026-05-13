@@ -157,6 +157,7 @@
               <label class="operation-choice"><input id="operationEmbeddingsRadio" name="operationMode" type="radio" value="embeddings"><span>Векторы</span></label>
             </fieldset>
             <button class="btn btn-secondary btn-sm" id="fileSearchBtn" type="button">Файлы</button>
+            <button class="btn btn-secondary btn-sm" id="fileRegistryBtn" type="button">Библиотека</button>
           </div>
         </div>
         <div class="pending-files" id="pendingFiles"></div>
@@ -263,6 +264,23 @@
       <div id="fileSearchResults" style="max-height:52vh;overflow:auto;display:grid;gap:.4rem"></div>
     </div>
     <div class="dialog-actions"><button class="btn btn-secondary" id="fileSearchCloseBtn" type="button">Закрыть</button></div>
+  </div>
+</div>
+
+<div class="dialog-backdrop" id="fileRegistryBackdrop">
+  <div class="dialog large file-registry-dialog" id="fileRegistryBox" role="dialog" aria-modal="true" aria-labelledby="fileRegistryTitle">
+    <div class="file-registry-head">
+      <div>
+        <h2 id="fileRegistryTitle">Библиотека файлов</h2>
+        <div class="file-registry-sub"><span id="fileRegistryCount">0</span> активных файлов</div>
+      </div>
+      <button class="icon-btn" id="fileRegistryCloseBtn" type="button" aria-label="Закрыть библиотеку файлов">x</button>
+    </div>
+    <div class="fields">
+      <input class="input" id="fileRegistrySearchInput" type="search" placeholder="Поиск по названию или содержимому" autocomplete="off" aria-controls="fileRegistryList">
+      <div class="file-registry-empty hidden" id="fileRegistryEmpty">В библиотеке нет файлов</div>
+      <div class="file-registry-list" id="fileRegistryList"></div>
+    </div>
   </div>
 </div>
 

@@ -1,6 +1,6 @@
 'use strict';
 // ─── DB ───────────────────────────────────────────────────────────────────────
-const DB_NAME='web-chat-ai-ui-v4';const DB_VERSION=2;const CHAT_STORE='chats';const META_STORE='meta';const AGENT_STORE='agents';const AGENTFILE_STORE='agentfiles';const AGENTCHUNK_STORE='agentchunks';
+const DB_NAME='web-chat-ai-ui-v4';const DB_VERSION=3;const CHAT_STORE='chats';const META_STORE='meta';const AGENT_STORE='agents';const AGENTFILE_STORE='agentfiles';const AGENTCHUNK_STORE='agentchunks';const FILE_STORE='files';
 
 // ─── Limits ───────────────────────────────────────────────────────────────────
 // Token estimation: tokens ≈ chars / 4
@@ -69,7 +69,7 @@ const DEFAULT_AGENT=Object.freeze({id:'',name:'New Agent',systemPrompt:'Ты п�
 
 
 // Stage 11/12 public constants for parser, retrieval and tests.
-const APP_VERSION='0.13.1';
+const APP_VERSION='0.13.2';
 const DEFAULT_SETTINGS_STAGE11=DEFAULT_SETTINGS;
 const DEFAULT_AGENT_CONFIG=DEFAULT_AGENT;
 const SUPPORTED_TEXT_EXTENSIONS=Object.freeze(['.txt','.md','.markdown','.json','.jsonl','.csv','.tsv','.log','.html','.htm','.xml','.yaml','.yml','.toml','.ini','.env','.sql']);
@@ -77,4 +77,4 @@ const SUPPORTED_CODE_EXTENSIONS=Object.freeze(['.py','.js','.jsx','.ts','.tsx','
 const SUPPORTED_OFFICE_EXTENSIONS=Object.freeze(['.docx','.xlsx','.xls','.xlsb','.csv','.ods']);
 const SUPPORTED_BINARY_DOC_EXTENSIONS=Object.freeze(['.pdf','.doc']);
 const STATIC_MIME_TYPES=Object.freeze({'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.md':'text/markdown; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.ico':'image/x-icon','.txt':'text/plain; charset=utf-8','.map':'application/json; charset=utf-8'});
-(function exposeConstants(global){const ns=global.LocalChatAI=global.LocalChatAI||{};ns.constants=Object.freeze({APP_VERSION,DEFAULT_SETTINGS_STAGE11,DEFAULT_SETTINGS,DEFAULT_AGENT_CONFIG,DEFAULT_AGENT,AGENT_BUILDER_SYSTEM_PROMPT,MAX_FILE_CHARS,MAX_TOTAL_FILE_CHARS,MAX_FILES,MAX_PAYLOAD_CHARS,DEFAULT_COMPACTION_SETTINGS,SUPPORTED_TEXT_EXTENSIONS,SUPPORTED_CODE_EXTENSIONS,SUPPORTED_OFFICE_EXTENSIONS,SUPPORTED_BINARY_DOC_EXTENSIONS,STATIC_MIME_TYPES});})(typeof window!=='undefined'?window:globalThis);
+(function exposeConstants(global){const ns=global.LocalChatAI=global.LocalChatAI||{};ns.constants=Object.freeze({APP_VERSION,DEFAULT_SETTINGS_STAGE11,DEFAULT_SETTINGS,DEFAULT_AGENT_CONFIG,DEFAULT_AGENT,AGENT_BUILDER_SYSTEM_PROMPT,MAX_FILE_CHARS,MAX_TOTAL_FILE_CHARS,MAX_FILES,MAX_PAYLOAD_CHARS,DEFAULT_COMPACTION_SETTINGS,SUPPORTED_TEXT_EXTENSIONS,SUPPORTED_CODE_EXTENSIONS,SUPPORTED_OFFICE_EXTENSIONS,SUPPORTED_BINARY_DOC_EXTENSIONS,STATIC_MIME_TYPES,FILE_STORE});})(typeof window!=='undefined'?window:globalThis);

@@ -564,6 +564,69 @@ async function uploadTextFixtures(page) {
   await page.waitFor('document.querySelectorAll("#pendingFiles .pending-chip").length === 3', 5_000);
 }
 
+async function assertFileRegistryFlow(page) {
+  const uploaded = await page.evaluate(`(() => {
+    const composer = document.querySelector('#composer');
+    const transfer = new DataTransfer();
+    transfer.items.add(new File(['Registry unique phrase for soft delete search.'], 'registry-flow.txt', { type: 'text/plain' }));
+    composer.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }));
+    return transfer.files.length;
+  })()`);
+  assert.equal(uploaded, 1);
+  await page.waitFor('document.querySelectorAll("#pendingFiles .pending-chip").length === 1', 5_000);
+  const registered = await page.evaluate(`(() => {
+    const file = window.LocalChatAI.app.state.fileRegistry.find((item) => item.name === 'registry-flow.txt');
+    const pending = window.LocalChatAI.app.state.pendingFiles[0];
+    return {
+      hasRecord: Boolean(file && !file.deletedAt),
+      pendingHasFileId: Boolean(pending?.fileId),
+      sameFile: pending?.fileId === file?.id,
+    };
+  })()`);
+  assert.deepEqual(registered, { hasRecord: true, pendingHasFileId: true, sameFile: true });
+
+  await page.click('#fileRegistryBtn');
+  await page.waitFor('document.querySelector("#fileRegistryBackdrop")?.classList.contains("visible")');
+  await page.waitFor('document.querySelector("#fileRegistryList")?.textContent.includes("registry-flow.txt")');
+  await page.click('#pendingFiles [data-remove-file]');
+  await page.waitFor('document.querySelectorAll("#pendingFiles .pending-chip").length === 0');
+  const stillInRegistry = await page.evaluate(`(() => ({
+    count: Number(document.querySelector('#fileRegistryCount')?.textContent || 0),
+    active: window.LocalChatAI.app.state.fileRegistry.filter((item) => !item.deletedAt && item.name === 'registry-flow.txt').length,
+  }))()`);
+  assert.equal(stillInRegistry.active, 1);
+  assert.ok(stillInRegistry.count >= 1);
+
+  await page.click('#fileRegistryList [data-registry-add]');
+  await page.waitFor('document.querySelectorAll("#pendingFiles .pending-chip").length === 1');
+  const noDuplicate = await page.evaluate(`(() => {
+    const before = window.LocalChatAI.app.state.pendingFiles.length;
+    document.querySelector('#fileRegistryList [data-registry-add]')?.click();
+    return { before, after: window.LocalChatAI.app.state.pendingFiles.length };
+  })()`);
+  assert.deepEqual(noDuplicate, { before: 1, after: 1 });
+
+  await page.click('#fileRegistryList [data-registry-delete]');
+  await page.waitFor('document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
+  await page.click('#dialogOk');
+  await page.waitFor('!document.querySelector("#fileRegistryList")?.textContent.includes("registry-flow.txt")');
+  const afterDelete = await page.evaluate(`(() => {
+    const pending = window.LocalChatAI.app.state.pendingFiles[0];
+    document.querySelector('#fileRegistrySearchInput').value = 'Registry unique phrase';
+    document.querySelector('#fileRegistrySearchInput').dispatchEvent(new Event('input', { bubbles: true }));
+    return {
+      pendingKeptSnapshot: Boolean(pending?.fileId && String(pending?.text || pending?.snapshot?.text || '').includes('Registry unique phrase')),
+      activeRecords: window.LocalChatAI.app.state.fileRegistry.filter((item) => !item.deletedAt && item.name === 'registry-flow.txt').length,
+      visibleInSearch: document.querySelector('#fileRegistryList')?.textContent.includes('registry-flow.txt') || false,
+    };
+  })()`);
+  assert.deepEqual(afterDelete, { pendingKeptSnapshot: true, activeRecords: 0, visibleInSearch: false });
+  await page.click('#fileRegistryCloseBtn');
+  await page.waitFor('!document.querySelector("#fileRegistryBackdrop")?.classList.contains("visible")');
+  await page.click('#pendingFiles [data-remove-file]');
+  await page.waitFor('document.querySelectorAll("#pendingFiles .pending-chip").length === 0');
+}
+
 async function sendChatMessage(page) {
   await page.fill('#messageInput', 'РЎРґРµР»Р°Р№ РєСЂР°С‚РєСѓСЋ СЃРІРѕРґРєСѓ РїРѕ Р·Р°РіСЂСѓР¶РµРЅРЅС‹Рј С„Р°Р№Р»Р°Рј.');
   await page.waitFor('!document.querySelector("#sendBtn").disabled');
@@ -1332,6 +1395,7 @@ try {
   await assertSidebarCloseButtonResponsive(page);
   await assertModelPickerSearchAndCompareSelection(page);
   await assertSmartAutoTitleWithoutRealLlm(page);
+  await assertFileRegistryFlow(page);
   await uploadTextFixtures(page);
   await sendChatMessage(page);
   await assertOperationRouting(page);
@@ -1368,6 +1432,7 @@ try {
       'Thinking toggle request does not require legacy body.thinking',
       'rendered reasoning block',
       'txt/json/html file upload',
+      'file registry reuse and soft delete flow',
       'Context Inspector payload and compact markers',
       'system prompt and project context toggles',
       'settings panel control layout',

@@ -72,6 +72,7 @@ const requiredDomIds = [
   'profileSelect', 'baseUrl', 'apiKey', 'modelSelect', 'modelInput', 'compareToggle',
   'modelSearchInput', 'modelSearchCount', 'modelSearchResults', 'topModelSearchInput', 'topModelSearchResults', 'compareModelSearchInput',
   'filesOnlyToggle', 'citeFilesToggle', 'autoCompactToggle', 'chatUseProjectMemoryToggle', 'systemPromptToggle', 'contextInspectorBtn',
+  'fileRegistryBtn', 'fileRegistryBackdrop', 'fileRegistrySearchInput', 'fileRegistryList', 'fileRegistryCount', 'fileRegistryEmpty',
   'payloadIndicator', 'tokenMeterFill', 'settingsPanel', 'overlay',
   'importJsonBtn', 'importJsonInput', 'favoriteFilterBtn', 'favoriteCount',
   'commandMenuBtn', 'commandBackdrop', 'commandSearch', 'commandList',
@@ -99,6 +100,7 @@ const requiredFunctions = [
   'startAssistantRequest', 'stopGeneration', 'retryAssistant', 'continueFromAssistant',
   'editUserMessage', 'forkFromMessage', 'duplicateChat', 'generateAB', 'runCompareRequest',
   'parseFile', 'formatAttachmentsForModel', 'collectFileSources', 'showContextInspector',
+  'normalizeFileRecord', 'addFilesToRegistry', 'renderFileRegistry', 'searchFileRegistry', 'addRegistryFileToPending', 'deleteRegistryFile', 'migrateLegacyAttachments',
   'exportCurrentChat', 'exportCurrentChatMarkdown', 'importJsonChat', 'normalizeImportedChat',
   'toggleFavoriteMessage', 'commandDefinitions', 'openCommandMenu', 'renderCommandMenu',
   'createChatFromTemplate', 'showChatStatistics', 'openAiBuilder', 'closeAiBuilder',
@@ -163,7 +165,8 @@ const requiredLifecycleFragments = [
 for (const fragment of requiredLifecycleFragments) requireText(fragment, fragment);
 
 const stage11Fragments = [
-  "APP_VERSION='0.13.1'",
+  "APP_VERSION='0.13.2'",
+  'FILE_STORE',
   'DEFAULT_SETTINGS_STAGE11',
   'AGENT_BUILDER_SYSTEM_PROMPT',
   'DEFAULT_AGENT',
