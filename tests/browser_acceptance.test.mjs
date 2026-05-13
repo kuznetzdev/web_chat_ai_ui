@@ -229,7 +229,7 @@ async function assertComposerToolbarLayout(page) {
         unsupportedNoticeInComposer: Boolean(composer?.querySelector('#unsupportedNotice')),
         projectToggleNearText: Boolean(titleRect && toggleRect && toggleRect.left >= titleRect.right && toggleRect.left - titleRect.right <= 14),
         projectToggleAligned: Boolean(titleRect && toggleRect && Math.abs(((titleRect.top + titleRect.bottom) / 2) - ((toggleRect.top + toggleRect.bottom) / 2)) <= 5),
-        hitTargetsOk: Boolean(projectRect && fileRect && choices.every((choice) => choice.getBoundingClientRect().height >= 28) && projectRect.height >= 30 && fileRect.height >= 30),
+        hitTargetsOk: Boolean(projectRect && fileRect && choices.every((choice) => choice.getBoundingClientRect().height >= 40) && projectRect.height >= 40 && fileRect.height >= 40),
         noPageOverflow: document.documentElement.scrollWidth <= window.innerWidth + 1,
         noToolbarOverflow: Boolean(toolbar && toolbar.scrollWidth <= toolbar.clientWidth + 1 && toolbarRect.left >= 0 && toolbarRect.right <= window.innerWidth + 1),
         modeBelowContext: Boolean(projectRect && modeRect && modeRect.top > projectRect.bottom - 2),
@@ -265,6 +265,7 @@ async function assertComposerToolbarLayout(page) {
   assert.equal(desktop.modeSameRow, true);
 
   const mobile = await inspect({ width: 390, height: 844, mobile: true, deviceScaleFactor: 2 });
+  assert.equal(mobile.hitTargetsOk, true);
   assert.equal(mobile.noPageOverflow, true);
   assert.equal(mobile.noToolbarOverflow, true);
   assert.equal(mobile.projectToggleNearText, true);
@@ -301,6 +302,60 @@ async function assertComposerToolbarLayout(page) {
   });
 
   await page.click('#operationChatRadio');
+}
+
+async function assertNoHorizontalOverflowAtViewports(page) {
+  if (await page.evaluate('document.querySelector("#settingsPanel")?.classList.contains("open")')) {
+    await page.click('#closeSettingsBtn');
+    await page.waitFor('!document.querySelector("#settingsPanel")?.classList.contains("open")');
+  }
+  for (const viewport of [
+    { width: 390, height: 844, mobile: true, deviceScaleFactor: 2 },
+    { width: 768, height: 1024, mobile: true, deviceScaleFactor: 2 },
+    { width: 1280, height: 720, mobile: false },
+  ]) {
+    await page.setViewport(viewport);
+    const overflow = await page.evaluate(`(() => ({
+      width: window.innerWidth,
+      documentOk: document.documentElement.scrollWidth <= window.innerWidth + 1,
+      bodyOk: document.body.scrollWidth <= window.innerWidth + 1,
+      mainOk: document.querySelector('.main')?.scrollWidth <= document.querySelector('.main')?.clientWidth + 1,
+    }))()`);
+    assert.equal(overflow.documentOk, true, `document overflow at ${viewport.width}`);
+    assert.equal(overflow.bodyOk, true, `body overflow at ${viewport.width}`);
+    assert.equal(overflow.mainOk, true, `main overflow at ${viewport.width}`);
+  }
+  await page.setViewport({ width: 1366, height: 900, mobile: false });
+}
+
+async function assertMobileTopbarCompact(page) {
+  if (await page.evaluate('document.querySelector("#settingsPanel")?.classList.contains("open")')) {
+    await page.click('#closeSettingsBtn');
+    await page.waitFor('!document.querySelector("#settingsPanel")?.classList.contains("open")');
+  }
+  await page.setViewport({ width: 320, height: 740, mobile: true, deviceScaleFactor: 2 });
+  const state = await page.evaluate(`(() => {
+    const topbar = document.querySelector('.topbar');
+    const modelPicker = document.querySelector('#topModelPicker');
+    const subline = document.querySelector('#topMeta');
+    const actions = document.querySelector('.top-actions');
+    const rect = topbar?.getBoundingClientRect();
+    return {
+      noPageOverflow: document.documentElement.scrollWidth <= window.innerWidth + 1,
+      heightOk: Boolean(rect && rect.height <= 118),
+      modelVisible: Boolean(modelPicker && modelPicker.getBoundingClientRect().height <= 30 && getComputedStyle(modelPicker).display !== 'none'),
+      sublineHidden: Boolean(subline && getComputedStyle(subline).display === 'none'),
+      actionsSingleRow: Boolean(actions && actions.getBoundingClientRect().height <= 38),
+    };
+  })()`);
+  assert.deepEqual(state, {
+    noPageOverflow: true,
+    heightOk: true,
+    modelVisible: true,
+    sublineHidden: true,
+    actionsSingleRow: true,
+  });
+  await page.setViewport({ width: 1366, height: 900, mobile: false });
 }
 
 async function assertSidebarCloseButtonResponsive(page) {
@@ -392,11 +447,21 @@ async function assertModelPickerSearchAndCompareSelection(page) {
   await page.evaluate(`document.querySelector('#topModelSearchInput')?.focus()`);
   await page.waitFor('!document.querySelector("#topModelSearchResults")?.hidden');
   const topFullState = await page.evaluate(`(() => ({
+    role: document.querySelector('#topModelSearchInput')?.getAttribute('role'),
+    autocomplete: document.querySelector('#topModelSearchInput')?.getAttribute('aria-autocomplete'),
     expanded: document.querySelector('#topModelSearchInput')?.getAttribute('aria-expanded'),
+    controls: document.querySelector('#topModelSearchInput')?.getAttribute('aria-controls'),
+    activeDescendant: document.querySelector('#topModelSearchInput')?.getAttribute('aria-activedescendant'),
+    activeExists: Boolean(document.getElementById(document.querySelector('#topModelSearchInput')?.getAttribute('aria-activedescendant') || '')),
     results: Array.from(document.querySelectorAll('#topModelSearchResults [data-model-pick]')).map((button) => button.dataset.modelPick),
     listFitsPicker: document.querySelector('#topModelSearchResults')?.getBoundingClientRect().right <= window.innerWidth + 1,
   }))()`);
+  assert.equal(topFullState.role, 'combobox');
+  assert.equal(topFullState.autocomplete, 'list');
   assert.equal(topFullState.expanded, 'true');
+  assert.equal(topFullState.controls, 'topModelSearchResults');
+  assert.equal(Boolean(topFullState.activeDescendant), true);
+  assert.equal(topFullState.activeExists, true);
   assert.deepEqual(topFullState.results.sort(), ['browser-mock', 'builder-mock', 'compare-alpha', 'compare-beta', 'deepseek-chat', 'vision-small'].sort());
   assert.equal(topFullState.listFitsPicker, true);
 
@@ -744,6 +809,40 @@ async function assertSettingsPanelLayout(page) {
   await page.waitFor('!document.querySelector("#settingsPanel")?.classList.contains("open")');
 }
 
+async function assertSettingsFocusTrap(page) {
+  await page.click('#openSettingsBtn');
+  await page.waitFor('document.querySelector("#settingsPanel")?.classList.contains("open")');
+  const focusState = await page.evaluate(`(async () => {
+    const panel = document.querySelector('#settingsPanel');
+    const focusables = () => Array.from(panel.querySelectorAll('button:not([disabled]),[href],input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])'))
+      .filter((node) => node instanceof HTMLElement && node.getClientRects().length > 0 && !node.closest('[inert]'));
+    const first = focusables()[0];
+    const last = focusables().at(-1);
+    last.focus();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const wrappedForward = document.activeElement === first;
+    first.focus();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const wrappedBackward = document.activeElement === last;
+    document.querySelector('#closeSettingsBtn')?.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    return {
+      wrappedForward,
+      wrappedBackward,
+      focusReturned: document.activeElement?.id === 'openSettingsBtn',
+      closed: !panel.classList.contains('open'),
+    };
+  })()`);
+  assert.deepEqual(focusState, {
+    wrappedForward: true,
+    wrappedBackward: true,
+    focusReturned: true,
+    closed: true,
+  });
+}
+
 async function assertChatMenuAndProjectActionDialog(page) {
   await page.evaluate(`(() => {
     const app = window.LocalChatAI.app;
@@ -779,6 +878,7 @@ async function assertChatMenuAndProjectActionDialog(page) {
       fitsViewport: rect.top >= 0 && rect.left >= 0 && rect.right <= window.innerWidth + 1 && rect.bottom <= window.innerHeight + 1,
       hasMove: Boolean(menu.querySelector('[data-chat-menu-action="move"]')),
       hasCopy: Boolean(menu.querySelector('[data-chat-menu-action="copy"]')),
+      focusedFirst: document.activeElement === menu.querySelector('[role="menuitem"]'),
     };
   })()`);
   assert.deepEqual(menuState, {
@@ -787,7 +887,28 @@ async function assertChatMenuAndProjectActionDialog(page) {
     fitsViewport: true,
     hasMove: true,
     hasCopy: true,
+    focusedFirst: true,
   });
+  const keyboardState = await page.evaluate(`(() => {
+    const menu = document.querySelector('#chatMenuDropdown');
+    document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+    const afterDown = document.activeElement?.dataset?.chatMenuAction;
+    document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }));
+    const afterUp = document.activeElement?.dataset?.chatMenuAction;
+    document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    return {
+      afterDown,
+      afterUp,
+      closed: menu.classList.contains('hidden'),
+      openerFocused: document.activeElement?.hasAttribute('data-chat-menu'),
+    };
+  })()`);
+  assert.equal(keyboardState.afterDown, 'pin');
+  assert.equal(keyboardState.afterUp, 'rename');
+  assert.equal(keyboardState.closed, true);
+  assert.equal(keyboardState.openerFocused, true);
+  await page.click('[data-chat-menu]');
+  await page.waitFor('!document.querySelector("#chatMenuDropdown")?.classList.contains("hidden")');
   await page.click('[data-chat-menu-action="move"]');
   await page.waitFor('document.querySelector("#projectActionBackdrop")?.classList.contains("visible")');
   const dialogState = await page.evaluate(`(() => ({
@@ -1137,38 +1258,51 @@ async function runViewportSmoke(page, origin, viewport) {
 }
 
 async function assertResponsiveCompareDialog(page) {
-  await page.setViewport({ width: 390, height: 844, mobile: true, deviceScaleFactor: 2 });
-  await page.evaluate(`(() => {
-    const app = window.LocalChatAI.app;
-    app.state.compareUi.lastPrompt = 'Проверка адаптивного окна сравнения';
-    app.state.compareUi.results = [
-      { modelId: 'browser-mock', status: 'complete', content: 'Ответ основной модели', meta: { durationMs: 120 }, collapsed: false },
-      { modelId: 'compare-beta', status: 'complete', content: 'Ответ дополнительной модели', meta: { durationMs: 140 }, collapsed: false },
-      { modelId: 'compare-alpha', status: 'incomplete', content: 'Ошибка модели', meta: { durationMs: 80 }, collapsed: false },
-    ];
-    app.renderComparePanel();
-  })()`);
-  await page.waitFor('document.querySelector("#compareBackdrop")?.classList.contains("visible")');
-  const layout = await page.evaluate(`(() => {
-    const columns = document.querySelector('#compareColumns');
-    const cards = Array.from(document.querySelectorAll('#compareColumns .compare-col')).map((card) => card.getBoundingClientRect());
-    const first = cards[0];
-    const second = cards[1];
-    return {
-      noPageOverflow: document.documentElement.scrollWidth <= window.innerWidth + 1,
-      noColumnsOverflow: columns.scrollWidth <= columns.clientWidth + 1,
-      oneColumn: Boolean(first && second && Math.abs(first.left - second.left) < 2 && second.top > first.top),
-      cardFits: cards.every((rect) => rect.width <= columns.clientWidth + 1),
-    };
-  })()`);
-  assert.deepEqual(layout, {
-    noPageOverflow: true,
-    noColumnsOverflow: true,
-    oneColumn: true,
-    cardFits: true,
-  });
-  await page.click('#compareCloseBtn');
-  await page.waitFor('!document.querySelector("#compareBackdrop")?.classList.contains("visible")');
+  for (const viewport of [
+    { width: 390, height: 844, mobile: true, deviceScaleFactor: 2 },
+    { width: 768, height: 1024, mobile: true, deviceScaleFactor: 2 },
+    { width: 1280, height: 720, mobile: false },
+  ]) {
+    await page.setViewport(viewport);
+    await page.evaluate(`(() => {
+      const app = window.LocalChatAI.app;
+      app.state.compareUi.lastPrompt = 'Проверка адаптивного окна сравнения';
+      app.state.compareUi.syncScroll = true;
+      document.querySelector('#compareSyncScrollToggle').checked = true;
+      app.state.compareUi.results = [
+        { modelId: 'browser-mock', status: 'complete', content: 'Ответ основной модели\\n\\n'.repeat(30), meta: { durationMs: 120 }, collapsed: false },
+        { modelId: 'compare-beta', status: 'complete', content: 'Ответ дополнительной модели\\n\\n'.repeat(30), meta: { durationMs: 140 }, collapsed: false },
+        { modelId: 'compare-alpha', status: 'incomplete', content: 'Ошибка модели\\n\\n'.repeat(30), meta: { durationMs: 80 }, collapsed: false },
+      ];
+      app.renderComparePanel();
+    })()`);
+    await page.waitFor('document.querySelector("#compareBackdrop")?.classList.contains("visible")');
+    const layout = await page.evaluate(`(() => {
+      const columns = document.querySelector('#compareColumns');
+      const cards = Array.from(document.querySelectorAll('#compareColumns .compare-col')).map((card) => card.getBoundingClientRect());
+      const first = cards[0];
+      const second = cards[1];
+      const bodies = Array.from(document.querySelectorAll('#compareColumns .compare-col-body'));
+      bodies[0].scrollTop = 80;
+      bodies[0].dispatchEvent(new Event('scroll', { bubbles: true }));
+      return {
+        noPageOverflow: document.documentElement.scrollWidth <= window.innerWidth + 1,
+        noColumnsOverflow: columns.scrollWidth <= columns.clientWidth + 1,
+        oneColumn: window.innerWidth <= 760 ? Boolean(first && second && Math.abs(first.left - second.left) < 2 && second.top > first.top) : true,
+        cardFits: cards.every((rect) => rect.width <= columns.clientWidth + 1),
+        syncWorked: bodies.slice(1).every((body) => body.scrollTop > 0),
+      };
+    })()`);
+    assert.deepEqual(layout, {
+      noPageOverflow: true,
+      noColumnsOverflow: true,
+      oneColumn: true,
+      cardFits: true,
+      syncWorked: true,
+    });
+    await page.click('#compareCloseBtn');
+    await page.waitFor('!document.querySelector("#compareBackdrop")?.classList.contains("visible")');
+  }
   await page.setViewport({ width: 1366, height: 900, mobile: false });
 }
 
@@ -1191,6 +1325,8 @@ try {
 
   await openApp(page, origin, { width: 1366, height: 900, mobile: false });
   await configureMockConnection(page, origin);
+  await assertNoHorizontalOverflowAtViewports(page);
+  await assertMobileTopbarCompact(page);
   await assertComposerIsCleanByDefault(page);
   await assertComposerToolbarLayout(page);
   await assertSidebarCloseButtonResponsive(page);
@@ -1203,6 +1339,7 @@ try {
   await inspectContext(page);
   await assertPromptAndProjectContextToggles(page);
   await assertSettingsPanelLayout(page);
+  await assertSettingsFocusTrap(page);
   await assertReleaseAuditAccessibility(page);
   await assertChatMenuAndProjectActionDialog(page);
   await runAiBuilder(page);

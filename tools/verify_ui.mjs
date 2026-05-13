@@ -219,7 +219,7 @@ const releaseAuditFragments = [
   "autocomplete=\"off\"",
   "id=\"renameTopBtn\" title=\"Переименовать чат\" aria-label=\"Переименовать чат\"",
   "id=\"attachBtn\" type=\"button\" title=\"Добавить файлы\" aria-label=\"Добавить файлы\"",
-  "id=\"previewToggleBtn\" type=\"button\" title=\"MD Preview\" aria-label=\"Показать предпросмотр Markdown\"",
+  "id=\"previewToggleBtn\" type=\"button\" title=\"Предпросмотр\" aria-label=\"Показать предпросмотр Markdown\"",
   "id=\"sendBtn\" type=\"button\" title=\"Отправить\" aria-label=\"Отправить сообщение\"",
   "id=\"closePreviewBtn\" type=\"button\" aria-label=\"Закрыть предпросмотр Markdown\"",
   "id=\"agentDialogCloseBtn\" type=\"button\" aria-label=\"Закрыть диалог агента\"",
