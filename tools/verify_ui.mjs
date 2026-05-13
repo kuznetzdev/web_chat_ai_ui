@@ -70,7 +70,7 @@ for (const forbidden of ['localStorage', 'sessionStorage']) {
 const requiredDomIds = [
   'chatList', 'messageList', 'messageInput', 'sendBtn', 'stopBtn', 'abBtn',
   'profileSelect', 'baseUrl', 'apiKey', 'modelSelect', 'modelInput', 'compareToggle',
-  'modelSearchInput', 'modelSearchCount', 'compareModelSearchInput',
+  'modelSearchInput', 'modelSearchCount', 'modelSearchResults', 'topModelSearchInput', 'topModelSearchResults', 'compareModelSearchInput',
   'filesOnlyToggle', 'citeFilesToggle', 'autoCompactToggle', 'chatUseProjectMemoryToggle', 'systemPromptToggle', 'contextInspectorBtn',
   'payloadIndicator', 'tokenMeterFill', 'settingsPanel', 'overlay',
   'importJsonBtn', 'importJsonInput', 'favoriteFilterBtn', 'favoriteCount',
@@ -78,7 +78,7 @@ const requiredDomIds = [
   'thinkingToggle', 'thinkingBudget', 'agentList', 'newAgentBtn', 'agentBuilderBtn',
   'agentDialogBackdrop', 'agentNameInput', 'agentSystemPrompt', 'agentDialogSave',
   'closePreviewBtn',
-  'operationChatRadio', 'operationImageRadio', 'operationEmbeddingsRadio',
+  'operationChatRadio', 'operationImageRadio', 'operationEmbeddingsRadio', 'operationModeHelp',
   'modelCapabilityBadge', 'capabilityHelp', 'capabilityGrid',
   'imageSizeSelect', 'imageCountInput', 'embeddingsIncludeFilesToggle', 'unsupportedNotice',
   'builderBackdrop', 'builderMessages', 'builderInput', 'builderSendBtn',

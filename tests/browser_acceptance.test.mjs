@@ -34,7 +34,7 @@ function mockApiInitScript() {
 
     if (url.pathname === '/models') {
       requests.push({ path: url.pathname, method: init.method || 'GET' });
-      return jsonResponse({ data: [{ id: 'browser-mock' }, { id: 'builder-mock' }, { id: 'compare-alpha' }, { id: 'compare-beta' }, { id: 'vision-small' }] });
+      return jsonResponse({ data: [{ id: 'browser-mock' }, { id: 'builder-mock' }, { id: 'compare-alpha' }, { id: 'compare-beta' }, { id: 'deepseek-chat' }, { id: 'vision-small' }] });
     }
 
     if (url.pathname === '/chat/completions') {
@@ -162,21 +162,77 @@ async function configureMockConnection(page, origin) {
   await page.setChecked('#thinkingToggle', true);
 }
 
+async function assertComposerIsCleanByDefault(page) {
+  const state = await page.evaluate(`(() => {
+    const composer = document.querySelector('#composer');
+    const visible = (selector) => {
+      const node = document.querySelector(selector);
+      if (!node) return false;
+      const rect = node.getBoundingClientRect();
+      const style = getComputedStyle(node);
+      return rect.width > 0 && rect.height > 0 && style.visibility !== 'hidden' && style.display !== 'none';
+    };
+    return {
+      imageSizeInComposer: Boolean(composer?.querySelector('#imageSizeSelect')),
+      imageCountInComposer: Boolean(composer?.querySelector('#imageCountInput')),
+      embeddingsToggleInComposer: Boolean(composer?.querySelector('#embeddingsIncludeFilesToggle')),
+      imageSizeVisible: visible('#imageSizeSelect'),
+      imageCountVisible: visible('#imageCountInput'),
+      embeddingsToggleVisible: visible('#embeddingsIncludeFilesToggle'),
+      composerText: composer?.textContent || '',
+    };
+  })()`);
+  assert.equal(state.imageSizeInComposer, false);
+  assert.equal(state.imageCountInComposer, false);
+  assert.equal(state.embeddingsToggleInComposer, false);
+  assert.equal(state.imageSizeVisible, false);
+  assert.equal(state.imageCountVisible, false);
+  assert.equal(state.embeddingsToggleVisible, false);
+  assert.equal(state.composerText.includes('1024x1024'), false);
+}
+
 async function assertModelPickerSearchAndCompareSelection(page) {
   await page.click('#openSettingsBtn');
   await page.waitFor('document.querySelector("#settingsPanel")?.classList.contains("open")');
-  await page.fill('#modelSearchInput', 'compare');
+  await page.fill('#modelSearchInput', 'deepseek');
   const searchState = await page.evaluate(`(() => ({
     options: Array.from(document.querySelector('#modelSelect').options).map((option) => option.value).filter(Boolean),
     topOptions: Array.from(document.querySelector('#topModelSelect').options).map((option) => option.value).filter(Boolean),
+    results: Array.from(document.querySelectorAll('#modelSearchResults [data-model-pick]')).map((button) => button.dataset.modelPick),
     count: document.querySelector('#modelSearchCount')?.textContent || '',
     currentVisible: Array.from(document.querySelector('#modelSelect').options).some((option) => option.value === 'browser-mock'),
   }))()`);
-  assert.equal(searchState.options.includes('compare-alpha'), true);
-  assert.equal(searchState.options.includes('compare-beta'), true);
-  assert.equal(searchState.topOptions.includes('compare-alpha'), true);
+  assert.equal(searchState.options.includes('deepseek-chat'), true);
+  assert.equal(searchState.results.includes('deepseek-chat'), true);
+  assert.equal(searchState.topOptions.includes('deepseek-chat'), true);
   assert.equal(searchState.currentVisible, true);
   assert.equal(searchState.count.includes('из'), true);
+
+  await page.click('#modelSearchResults [data-model-pick="deepseek-chat"]');
+  let picked = await page.evaluate(`(() => ({
+    modelInput: document.querySelector('#modelInput')?.value,
+    topSelect: document.querySelector('#topModelSelect')?.value,
+    topInput: document.querySelector('#topModelSearchInput')?.value,
+  }))()`);
+  assert.deepEqual(picked, {
+    modelInput: 'deepseek-chat',
+    topSelect: 'deepseek-chat',
+    topInput: 'deepseek-chat',
+  });
+
+  await page.fill('#topModelSearchInput', 'browser');
+  await page.waitFor('!document.querySelector("#topModelSearchResults")?.hidden');
+  await page.click('#topModelSearchResults [data-model-pick="browser-mock"]');
+  picked = await page.evaluate(`(() => ({
+    modelInput: document.querySelector('#modelInput')?.value,
+    topSelect: document.querySelector('#topModelSelect')?.value,
+    topInput: document.querySelector('#topModelSearchInput')?.value,
+  }))()`);
+  assert.deepEqual(picked, {
+    modelInput: 'browser-mock',
+    topSelect: 'browser-mock',
+    topInput: 'browser-mock',
+  });
 
   await page.fill('#compareModelSearchInput', 'compare');
   await page.evaluate(`(() => {
@@ -567,6 +623,30 @@ async function assertChatMenuAndProjectActionDialog(page) {
 }
 
 async function assertOperationRouting(page) {
+  await page.click('#openSettingsBtn');
+  await page.waitFor('document.querySelector("#settingsPanel")?.classList.contains("open")');
+  await page.click('#operationImageRadio');
+  const operationLayout = await page.evaluate(`(() => {
+    const composer = document.querySelector('#composer');
+    const imageOptions = document.querySelector('#imageOptions');
+    const rect = imageOptions?.getBoundingClientRect();
+    return {
+      imageOptionsVisible: Boolean(rect && rect.width > 0 && rect.height > 0 && !imageOptions.hidden),
+      imageOptionsInComposer: Boolean(composer?.querySelector('#imageOptions')),
+      imageSizeInComposer: Boolean(composer?.querySelector('#imageSizeSelect')),
+      embeddingsToggleInComposer: Boolean(composer?.querySelector('#embeddingsIncludeFilesToggle')),
+    };
+  })()`);
+  assert.deepEqual(operationLayout, {
+    imageOptionsVisible: true,
+    imageOptionsInComposer: false,
+    imageSizeInComposer: false,
+    embeddingsToggleInComposer: false,
+  });
+  await page.click('#operationChatRadio');
+  await page.click('#closeSettingsBtn');
+  await page.waitFor('!document.querySelector("#settingsPanel")?.classList.contains("open")');
+
   await page.evaluate(`(() => {
     document.querySelector('#modelInput').value = 'vendor/custom-image';
     document.querySelector('#modelInput').dispatchEvent(new Event('input', { bubbles: true }));
@@ -913,6 +993,7 @@ try {
 
   await openApp(page, origin, { width: 1366, height: 900, mobile: false });
   await configureMockConnection(page, origin);
+  await assertComposerIsCleanByDefault(page);
   await assertModelPickerSearchAndCompareSelection(page);
   await assertSmartAutoTitleWithoutRealLlm(page);
   await uploadTextFixtures(page);
