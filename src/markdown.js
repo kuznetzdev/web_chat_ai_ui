@@ -23,6 +23,11 @@ function safeUrl(url) {
   return '';
 }
 
+function renderImagePreview(src, alt) {
+  const label = String(alt || 'Изображение').trim() || 'Изображение';
+  return `<button class="message-image-preview" type="button" role="listitem" data-image-preview-src="${mdEscapeHtml(src)}" data-image-preview-alt="${mdEscapeHtml(label)}" aria-label="Открыть изображение: ${mdEscapeHtml(label)}"><img src="${mdEscapeHtml(src)}" alt="${mdEscapeHtml(label)}" loading="lazy" decoding="async"></button>`;
+}
+
 function splitTableRow(line) {
   const raw = String(line || '').trim().replace(/^\||\|$/g, '');
   const cells = [];
@@ -104,7 +109,7 @@ function renderInlineMarkdown(text) {
   let t = mdEscapeHtml(text).replace(/`([^`\n]+)`/g, (_, c) => `\u0000IC${code.push(c) - 1}\u0000`);
   t = t.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_m, alt, u) => {
     const s = safeUrl(u);
-    return s ? `<img src="${mdEscapeHtml(s)}" alt="${mdEscapeHtml(alt)}" loading="lazy">` : mdEscapeHtml(alt);
+    return s ? renderImagePreview(s, alt) : mdEscapeHtml(alt);
   });
   t = t.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_m, l, u) => {
     const s = safeUrl(u);
@@ -220,7 +225,8 @@ function renderMarkdown(raw, options = {}) {
 
   const flushPara = () => {
     if (!para.length) return;
-    out.push(`<p>${para.join('<br>')}</p>`);
+    const html = para.join('<br>');
+    out.push(html.includes('message-image-preview') ? `<p class="message-image-grid" role="list">${html}</p>` : `<p>${html}</p>`);
     para = [];
   };
   const closeList = () => {

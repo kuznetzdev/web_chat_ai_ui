@@ -157,8 +157,8 @@
               <label class="operation-choice"><input id="operationEmbeddingsRadio" name="operationMode" type="radio" value="embeddings"><span>Векторы</span></label>
             </fieldset>
             <div class="composer-file-actions">
-              <button class="btn btn-secondary btn-sm" id="fileSearchBtn" type="button">Файлы</button>
-              <button class="btn btn-secondary btn-sm" id="fileRegistryBtn" type="button">Библиотека</button>
+              <button class="btn btn-secondary btn-sm" id="fileSearchBtn" type="button" title="Файлы в текущих чатах и вложениях" aria-label="Файлы: поиск по вложениям текущих чатов">Файлы</button>
+              <button class="btn btn-secondary btn-sm" id="fileRegistryBtn" type="button" title="Библиотека: сохранённый реестр для повторного прикрепления" aria-label="Библиотека: сохранённые файлы для повторного прикрепления">Библиотека</button>
             </div>
           </div>
         </div>
@@ -176,12 +176,12 @@
         <div class="edit-banner hidden" id="editBanner">
           <span>Редактирование сообщения</span>
           <div style="display:flex;gap:.35rem">
-            <button class="btn btn-primary btn-sm" id="editSaveBtn" type="button">Save &amp; Resend</button>
-            <button class="btn btn-ghost btn-sm" id="editCancelBtn" type="button">Cancel</button>
+            <button class="btn btn-primary btn-sm" id="editSaveBtn" type="button">Сохранить и отправить</button>
+            <button class="btn btn-ghost btn-sm" id="editCancelBtn" type="button">Отмена</button>
           </div>
         </div>
         <div class="preview-container hidden" id="markdownPreviewContainer">
-          <div class="preview-head"><span>Markdown Preview</span><button class="icon-btn" id="closePreviewBtn" type="button" aria-label="Закрыть предпросмотр Markdown" style="width:26px;height:26px">x</button></div>
+          <div class="preview-head"><span>Предпросмотр Markdown</span><button class="icon-btn" id="closePreviewBtn" type="button" aria-label="Закрыть предпросмотр Markdown" style="width:26px;height:26px">x</button></div>
           <div class="preview-body md" id="markdownPreviewBody"></div>
         </div>
         <div class="hint-line">Enter — отправить · Shift+Enter — новая строка · Ctrl+K — контекст · Ctrl+Shift+K — команды</div>
@@ -259,7 +259,8 @@
 
 <div class="dialog-backdrop" id="fileSearchBackdrop">
   <div class="dialog large" id="fileSearchBox" role="dialog" aria-modal="true" aria-labelledby="fileSearchTitle">
-    <h2 id="fileSearchTitle">Поиск по вложенным файлам</h2>
+    <h2 id="fileSearchTitle">Файлы в чатах</h2>
+    <p class="mini-help" id="fileSearchHelp">Поиск по вложениям сообщений, снимкам старых вложений и сохранённой библиотеке.</p>
     <div class="fields">
       <input class="input" id="fileSearchInput" placeholder="Введите запрос по имени или содержимому файла">
       <div class="grid-3"><select class="select" id="fileSearchProjectFilter"></select><input class="input" id="fileSearchTypeFilter" placeholder="тип: pdf/docx/txt"><label style="display:flex;align-items:center;gap:.4rem"><input id="fileSearchCurrentChatOnly" type="checkbox">только текущий чат</label></div>
@@ -274,14 +275,26 @@
     <div class="file-registry-head">
       <div>
         <h2 id="fileRegistryTitle">Библиотека файлов</h2>
-        <div class="file-registry-sub"><span id="fileRegistryCount">0</span> активных файлов</div>
+        <div class="file-registry-sub" id="fileRegistrySub">Сохранённый реестр для повторного прикрепления · <span id="fileRegistryCount">0</span> активных файлов</div>
       </div>
       <button class="icon-btn" id="fileRegistryCloseBtn" type="button" aria-label="Закрыть библиотеку файлов">x</button>
     </div>
     <div class="fields">
       <input class="input" id="fileRegistrySearchInput" type="search" placeholder="Поиск по названию или содержимому" autocomplete="off" aria-controls="fileRegistryList">
-      <div class="file-registry-empty hidden" id="fileRegistryEmpty">В библиотеке нет файлов</div>
+      <div class="file-registry-empty hidden" id="fileRegistryEmpty">Библиотека пуста. Добавьте файл в сообщение, и он сохранится здесь для повторного прикрепления.</div>
       <div class="file-registry-list" id="fileRegistryList"></div>
+    </div>
+  </div>
+</div>
+
+<div class="dialog-backdrop image-lightbox-backdrop" id="imageLightboxBackdrop" role="dialog" aria-modal="true" aria-labelledby="imageLightboxTitle">
+  <div class="image-lightbox" id="imageLightboxBox">
+    <div class="image-lightbox-head">
+      <span id="imageLightboxTitle">Изображение</span>
+      <button class="icon-btn" id="imageLightboxCloseBtn" type="button" aria-label="Закрыть просмотр изображения">×</button>
+    </div>
+    <div class="image-lightbox-body">
+      <img id="imageLightboxImage" alt="">
     </div>
   </div>
 </div>
