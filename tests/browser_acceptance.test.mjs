@@ -16,6 +16,7 @@ const root = resolve(__dirname, '..');
 const MOCK_MODELS = [
   'browser-mock',
   'builder-mock',
+  'compact-long',
   'compare-alpha',
   'compare-beta',
   'deepseek-chat',
@@ -56,8 +57,18 @@ function mockApiInitScript() {
 
       const isCompact = (body.messages || []).some((message) => String(message.content || '').includes('[CHAT COMPACT SOURCE]'));
       if (isCompact) {
+        await new Promise((resolve) => setTimeout(resolve, body.model === 'browser-mock' ? 800 : 80));
         if (body.model === 'compact-fail') {
           return jsonResponse({ error: { message: 'compact model failed' } }, 500);
+        }
+        if (body.model === 'compact-long') {
+          return jsonResponse({
+            choices: [{
+              message: {
+                content: '## Слишком длинное summary\\n' + 'LONG_SUMMARY_SHOULD_NOT_BE_APPLIED '.repeat(2600),
+              },
+            }],
+          });
         }
         return jsonResponse({
           choices: [{
@@ -197,12 +208,37 @@ async function openApp(page, origin, viewport) {
   await page.setViewport(viewport);
   await page.addInitScript(mockApiInitScript());
   await page.navigate(`${origin}/`);
+  await waitForAppReady(page);
+}
+
+async function waitForAppReady(page) {
   await page.waitFor('window.LocalChatAI?.app && document.querySelector("#messageInput")', 10_000);
+  await page.waitFor('Boolean(window.LocalChatAI.app.state.currentChatId) && document.querySelector("#appStatus")?.textContent.trim().length > 0', 10_000);
+}
+
+async function closeTransientUi(page) {
+  await page.evaluate(`(() => {
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    document.querySelector('#chatMenuDropdown')?.classList.add('hidden');
+    document.querySelectorAll('[data-chat-menu]').forEach((button) => button.setAttribute('aria-expanded', 'false'));
+    return true;
+  })()`);
+}
+
+async function openSettingsPanel(page) {
+  await waitForAppReady(page);
+  await closeTransientUi(page);
+  await page.evaluate(`(() => {
+    const panel = document.querySelector('#settingsPanel');
+    if (!panel) throw new Error('Missing settings panel');
+    if (!panel.classList.contains('open')) document.querySelector('#openSettingsBtn')?.click();
+    return panel.classList.contains('open');
+  })()`);
+  await page.waitFor('document.querySelector("#settingsPanel")?.classList.contains("open") && document.querySelector("#settingsPanel")?.inert === false', 5_000);
 }
 
 async function configureMockConnection(page, origin) {
-  await page.click('#openSettingsBtn');
-  await page.waitFor('document.querySelector("#settingsPanel")?.classList.contains("open")');
+  await openSettingsPanel(page);
   await page.fill('#baseUrl', origin);
   await page.fill('#apiKey', 'test-key');
   await page.fill('#modelInput', 'browser-mock');
@@ -1596,7 +1632,7 @@ async function assertEndpointAndAgentSafety(page, origin) {
 
 async function assertAiCompactContext(page, origin) {
   await page.navigate(`${origin}/`);
-  await page.waitFor('window.LocalChatAI?.app && document.querySelector("#messageInput")', 10_000);
+  await waitForAppReady(page);
   await configureMockConnection(page, origin);
 
   const setup = await page.evaluate(`(() => {
@@ -1631,6 +1667,9 @@ async function assertAiCompactContext(page, origin) {
     document.querySelector('#apiKey').value = 'compact-key';
     document.querySelector('#modelInput').value = 'browser-mock';
     document.querySelector('#operationChatRadio')?.click();
+    const input = document.querySelector('#messageInput');
+    input.value = 'Сообщение после сжатия';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
     app.state.models = ${JSON.stringify(MOCK_MODELS)};
     window.__compactPromiseDone = false;
     window.__compactPromise = app.manualCompactContext(chat.id).finally(() => { window.__compactPromiseDone = true; });
@@ -1638,11 +1677,48 @@ async function assertAiCompactContext(page, origin) {
   })()`);
   await page.waitFor('document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
   await page.click('#dialogOk');
+  await page.waitFor('document.querySelector(".compact-running") && document.querySelector("#messageInput")?.disabled === true', 5_000);
+  const runningState = await page.evaluate(`((chatId) => {
+    const menuButton = document.querySelector('[data-chat-menu="' + CSS.escape(chatId) + '"]');
+    menuButton?.click();
+    const compactMenu = document.querySelector('[data-chat-menu-action="compact"]');
+    const result = {
+      banner: document.querySelector('.compact-running')?.textContent || '',
+      inputDisabled: document.querySelector('#messageInput')?.disabled,
+      sendDisabled: document.querySelector('#sendBtn')?.disabled,
+      menuDisabled: compactMenu?.disabled,
+      menuText: compactMenu?.textContent || '',
+    };
+    document.querySelector('#chatMenuDropdown')?.classList.add('hidden');
+    return result;
+  })(${JSON.stringify(setup.chatId)})`);
+  assert.match(runningState.banner, /Сжимается контекст/);
+  assert.match(runningState.banner, /browser-mock/);
+  assert.equal(runningState.inputDisabled, true);
+  assert.equal(runningState.sendDisabled, true);
+  assert.equal(runningState.menuDisabled, true);
+  assert.match(runningState.menuText, /Сжимается/);
+  await openSettingsPanel(page);
+  const settingsDuringCompact = await page.evaluate(`(() => ({
+    settingsOpen: document.querySelector('#settingsPanel')?.classList.contains('open'),
+    inputDisabled: document.querySelector('#messageInput')?.disabled,
+    runningVisible: Boolean(document.querySelector('.compact-running')),
+  }))()`);
+  assert.deepEqual(settingsDuringCompact, {
+    settingsOpen: true,
+    inputDisabled: true,
+    runningVisible: true,
+  });
+  await page.click('#closeSettingsBtn');
+  await page.waitFor('!document.querySelector("#settingsPanel")?.classList.contains("open")');
   await page.waitFor('window.__compactPromiseDone === true', 10_000);
+  await page.waitFor('!document.querySelector(".compact-running") && document.querySelector("#messageInput")?.disabled === false', 5_000);
 
   const compactState = await page.evaluate(`((chatId) => {
     const app = window.LocalChatAI.app;
     const chat = app.state.chats.find((item) => item.id === chatId);
+    const settings = { ...chat.settings, baseUrl: location.origin, apiKey: 'compact-key', modelId: 'browser-mock', operationMode: 'chat', stream: false, compareMode: false, filesOnly: false, autoCompact: false };
+    const nextPayloadText = JSON.stringify(app.buildPayload(chat, settings, false));
     const compactRequests = window.__browserAcceptance.requests.filter((request) =>
       request.path === '/chat/completions' &&
       (request.body.messages || []).some((message) => String(message.content || '').includes('[CHAT COMPACT SOURCE]'))
@@ -1657,11 +1733,16 @@ async function assertAiCompactContext(page, origin) {
       model: chat.compact?.model,
       sourceCount: chat.compact?.sourceCount,
       throughMessageId: chat.compact?.throughMessageId,
+      metrics: chat.compact?.metrics,
       messagesLeft: chat.messages.length,
       summary: chat.compact?.summary || '',
       requestModel: compactRequest?.body?.model || '',
       requestText,
       inspectorText,
+      nextPayloadText,
+      inputDisabled: document.querySelector('#messageInput')?.disabled,
+      sendDisabled: document.querySelector('#sendBtn')?.disabled,
+      bannerText: document.querySelector('.compact-complete')?.textContent || '',
     };
   })(${JSON.stringify(setup.chatId)})`);
   assert.equal(compactState.method, 'llm-compact');
@@ -1669,28 +1750,39 @@ async function assertAiCompactContext(page, origin) {
   assert.equal(compactState.requestModel, 'browser-mock');
   assert.equal(compactState.sourceCount, 6);
   assert.equal(compactState.throughMessageId, 'compact-msg-5');
+  assert.equal(compactState.metrics.afterTokens < compactState.metrics.beforeTokens, true);
+  assert.equal(compactState.metrics.reductionPercent > 0, true);
+  assert.equal(compactState.metrics.summaryTokens > 0, true);
   assert.equal(compactState.messagesLeft, 24);
   assert.match(compactState.summary, /Цель/);
   assert.match(compactState.requestText, /large-compact-source\.txt/);
   assert.doesNotMatch(compactState.requestText, /FULL_FILE_CONTENT_SHOULD_NOT_LEAVE_BROWSER/);
   assert.doesNotMatch(compactState.requestText, /data:image/);
   assert.doesNotMatch(compactState.requestText, /A{160,}/);
+  assert.doesNotMatch(compactState.nextPayloadText, /Сообщение compact 0/);
+  assert.doesNotMatch(compactState.nextPayloadText, /compact-msg-0/);
+  assert.equal(compactState.inputDisabled, false);
+  assert.equal(compactState.sendDisabled, false);
+  assert.match(compactState.bannerText, /следующий запрос/);
+  assert.match(compactState.bannerText, /экономия/);
   assert.match(compactState.inspectorText, /"includedInPayload": true/);
   assert.match(compactState.inspectorText, /compact/);
 
   await page.navigate(`${origin}/`);
-  await page.waitFor('window.LocalChatAI?.app && document.querySelector("#messageInput")', 10_000);
+  await waitForAppReady(page);
   await page.waitFor(`window.LocalChatAI.app.state.chats.some((chat) => chat.id === ${JSON.stringify(setup.chatId)} && chat.compact?.method === 'llm-compact')`, 10_000);
   const persisted = await page.evaluate(`((chatId) => {
     const chat = window.LocalChatAI.app.state.chats.find((item) => item.id === chatId);
     return {
       method: chat?.compact?.method || '',
       summary: chat?.compact?.summary || '',
+      metrics: chat?.compact?.metrics || null,
       messages: chat?.messages?.length || 0,
     };
   })(${JSON.stringify(setup.chatId)})`);
   assert.equal(persisted.method, 'llm-compact');
   assert.match(persisted.summary, /Следующий шаг/);
+  assert.equal(persisted.metrics.afterTokens < persisted.metrics.beforeTokens, true);
   assert.equal(persisted.messages, 24);
 
   const fallback = await page.evaluate(`(() => {
@@ -1705,7 +1797,9 @@ async function assertAiCompactContext(page, origin) {
       messages: Array.from({ length: 22 }, (_item, index) => ({
         id: 'fallback-msg-' + index,
         role: index % 2 ? 'assistant' : 'user',
-        content: 'Fallback compact message ' + index + ' with decision and open question.',
+        content: index < 4
+          ? ('Fallback compact message ' + index + ' with decision, fact, limitation and open question. ').repeat(120)
+          : 'Fallback compact message ' + index + ' with decision and open question.',
         createdAt: new Date(Date.now() - (22 - index) * 1000).toISOString(),
         status: 'complete',
         attachments: [],
@@ -1730,6 +1824,7 @@ async function assertAiCompactContext(page, origin) {
       model: chat.compact?.model,
       sourceCount: chat.compact?.sourceCount,
       fallbackReason: chat.compact?.fallbackReason || '',
+      metrics: chat.compact?.metrics || null,
       messages: chat.messages.length,
       summary: chat.compact?.summary || '',
     };
@@ -1738,8 +1833,66 @@ async function assertAiCompactContext(page, origin) {
   assert.equal(fallbackState.model, 'local-compact');
   assert.equal(fallbackState.sourceCount, 4);
   assert.match(fallbackState.fallbackReason, /HTTP 500|compact model failed/i);
+  assert.equal(fallbackState.metrics.afterTokens < fallbackState.metrics.beforeTokens, true);
+  assert.equal(fallbackState.metrics.reductionPercent > 0, true);
   assert.equal(fallbackState.messages, 22);
   assert.match(fallbackState.summary, /Compressed summary/);
+
+  const longSummary = await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    const chat = {
+      id: 'compact-long-summary-chat',
+      title: 'Long compact fallback',
+      projectId: 'inbox',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      compact: { summary: '', throughMessageId: null, updatedAt: null, sourceCount: 0 },
+      messages: Array.from({ length: 24 }, (_item, index) => ({
+        id: 'long-msg-' + index,
+        role: index % 2 ? 'assistant' : 'user',
+        content: index < 6
+          ? ('Long old compact source ' + index + ' decision fact constraint next step. ').repeat(16)
+          : 'Recent compact message ' + index + '.',
+        createdAt: new Date(Date.now() - (24 - index) * 1000).toISOString(),
+        status: 'complete',
+        attachments: [],
+      })),
+    };
+    app.state.chats.unshift(chat);
+    app.state.currentChatId = chat.id;
+    document.querySelector('#baseUrl').value = location.origin;
+    document.querySelector('#apiKey').value = 'compact-key';
+    document.querySelector('#modelInput').value = 'compact-long';
+    window.__compactLongDone = false;
+    window.__compactLongPromise = app.manualCompactContext(chat.id).finally(() => { window.__compactLongDone = true; });
+    return chat.id;
+  })()`);
+  await page.waitFor('document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
+  await page.click('#dialogOk');
+  await page.waitFor('window.__compactLongDone === true', 10_000);
+  const longState = await page.evaluate(`((chatId) => {
+    const chat = window.LocalChatAI.app.state.chats.find((item) => item.id === chatId);
+    const request = window.__browserAcceptance.requests
+      .filter((item) => item.path === '/chat/completions' && item.body?.model === 'compact-long')
+      .at(-1);
+    return {
+      method: chat.compact?.method || '',
+      model: chat.compact?.model || '',
+      fallbackReason: chat.compact?.fallbackReason || '',
+      warning: chat.compact?.warning || '',
+      summary: chat.compact?.summary || '',
+      metrics: chat.compact?.metrics || null,
+      requestText: JSON.stringify(request?.body || {}),
+      messages: chat.messages.length,
+    };
+  })(${JSON.stringify(longSummary)})`);
+  assert.equal(longState.method, 'local-compact');
+  assert.equal(longState.model, 'local-compact');
+  assert.match(longState.fallbackReason, /LLM summary/i);
+  assert.doesNotMatch(longState.summary, /LONG_SUMMARY_SHOULD_NOT_BE_APPLIED/);
+  assert.equal(longState.metrics.afterTokens < longState.metrics.beforeTokens, true);
+  assert.equal(longState.messages, 24);
+  assert.doesNotMatch(longState.requestText, /data:image/);
 
   await page.evaluate(`(() => {
     document.querySelector('#modelInput').value = 'browser-mock';

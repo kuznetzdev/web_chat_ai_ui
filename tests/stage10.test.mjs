@@ -167,7 +167,7 @@ for (const fn of appFunctions) {
 }
 
 const moduleMarkers = [
-  "APP_VERSION='0.13.8'",
+  "APP_VERSION='0.13.9'",
   'FILE_STORE',
   'DEFAULT_SETTINGS_STAGE11',
   'AGENT_BUILDER_SYSTEM_PROMPT',
@@ -318,6 +318,11 @@ const compactMarkers = [
   'MAX_COMPACT_CHARS',
   'compaction-banner',
   'showCompactSummary',
+  'beforeTokens',
+  'afterTokens',
+  'reductionPercent',
+  'setCompactStatus',
+  'isCompacting',
 ];
 for (const marker of compactMarkers) {
   requireText(allSource, marker, `compact marker ${marker}`);

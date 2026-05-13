@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## 0.13.9 - Compact context metrics and status
+
+Дата: 2026-05-13
+
+### Добавлено
+
+- Во время ручного сжатия текущий чат показывает заметную плашку «Сжимается контекст…» с фазой и моделью, поле ввода и кнопка отправки блокируются только для этого чата.
+- В меню чата действие «Сжать контекст» получает disabled/loading-состояние, чтобы нельзя было запустить повторное сжатие того же чата.
+- `chat.compact.metrics` сохраняет `beforeTokens`, `afterTokens`, `beforeBytes`, `afterBytes`, `reductionPercent` и `summaryTokens`; `afterTokens` считается по реальному следующему chat payload после применения compact summary.
+
+### Исправлено
+
+- Ручное сжатие больше не применяет молча summary, если оно увеличивает следующий запрос: приложение показывает предупреждение и переходит на локальный fallback/trim.
+- Browser mock-тесты проверяют delayed compact, блокировку ввода, сохранение метрик после reload, fallback-метрики, отсутствие base64/full file contents в compact-запросе и инвариант `afterTokens < beforeTokens`.
+
 ## 0.13.8 - AI compact context
 
 Дата: 2026-05-13

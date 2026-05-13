@@ -58,6 +58,21 @@ function sleep(ms) {
   });
 }
 
+async function removeBrowserUserDataDir(path) {
+  let lastError = null;
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    try {
+      await rm(path, { recursive: true, force: true });
+      return;
+    } catch (error) {
+      lastError = error;
+      if (!['EBUSY', 'EPERM', 'ENOTEMPTY'].includes(error?.code)) throw error;
+      await sleep(200 + attempt * 150);
+    }
+  }
+  if (lastError) throw lastError;
+}
+
 async function readDevToolsPort(userDataDir, browserProcess) {
   const activePortPath = join(userDataDir, 'DevToolsActivePort');
   const deadline = Date.now() + 10_000;
@@ -215,7 +230,7 @@ export class BrowserPage {
 
   async navigate(url) {
     await this.connection.send('Page.navigate', { url }, this.sessionId);
-    await this.waitFor('document.readyState === "complete"', 10_000);
+    await this.waitFor('document.readyState === "interactive" || document.readyState === "complete"', 10_000);
   }
 
   async evaluate(expression) {
@@ -331,7 +346,7 @@ export class BrowserController {
       return new BrowserController(browserProcess, userDataDir, connection);
     } catch (error) {
       browserProcess.kill();
-      await rm(userDataDir, { recursive: true, force: true });
+      await removeBrowserUserDataDir(userDataDir);
       throw new Error(`${error.message}${stderr ? `\nBrowser stderr:\n${stderr}` : ''}`);
     }
   }
@@ -363,6 +378,6 @@ export class BrowserController {
 
     if (!exited) this.browserProcess.kill();
     this.connection.close();
-    await rm(this.userDataDir, { recursive: true, force: true });
+    await removeBrowserUserDataDir(this.userDataDir);
   }
 }

@@ -2,7 +2,7 @@
 
 Техническая документация для разработчика Local Chat Adapter AI.
 
-Текущая версия интерфейса: `0.13.8`.
+Текущая версия интерфейса: `0.13.9`.
 
 ## Архитектурная модель
 
@@ -180,6 +180,8 @@ Compare mode читает базовую модель из `modelInput` и до�
 
 Context Inspector использует тот же путь, поэтому его вывод можно применять для проверки фактического payload перед отправкой.
 
+Ручное `manualCompactContext` не удаляет `chat.messages`: оно обновляет `chat.compact`, а старые сообщения исключаются из следующего payload через `throughMessageId`. `buildCompactSource` отправляет модели только очищенный текст, роли, даты и метаданные файлов без полного текста вложений, base64 и `data:image`. Перед записью summary код считает `chat.compact.metrics.beforeTokens/beforeBytes` и `afterTokens/afterBytes` через реальный `buildPayload`; если `afterTokens >= beforeTokens`, LLM-summary не применяется молча и включается локальный fallback/trim либо предупреждение.
+
 ## AI Builder и агенты
 
 Агент - локальная конфигурация: имя, system prompt, generation params, режимы, retrieval, retry policy, output style и файлы. Конфиг хранится в IndexedDB и не должен содержать API key.
@@ -221,7 +223,7 @@ npm.cmd test
 - проверочные маркеры в `tools/verify_ui.mjs` и `tests/stage10.test.mjs`;
 - явные assert версии в тестах.
 
-Для документационного релиза `0.13.7` код поведения не менялся, но patch оправдан: лицензия, README, technical README и changelog меняют публичный контракт использования. Версия `0.13.8` добавляет ИИ-сжатие текущего compact context без удаления истории.
+Для документационного релиза `0.13.7` код поведения не менялся, но patch оправдан: лицензия, README, technical README и changelog меняют публичный контракт использования. Версия `0.13.8` добавляет ИИ-сжатие текущего compact context без удаления истории. Версия `0.13.9` добавляет метрики реального сжатия, статус выполнения и защиту от summary, которое увеличивает следующий payload.
 
 ## Лицензирование
 
