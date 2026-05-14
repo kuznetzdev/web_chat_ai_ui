@@ -40,7 +40,7 @@ const requiredSnippets = [
   'function forkFromMessage',
   'function duplicateChat',
   'function continueFromAssistant',
-  'function generateAB',
+  'generateAB=async function',
   'function exportCurrentChatMarkdown',
   'function importJsonChat',
   'function normalizeImportedChat',
@@ -50,7 +50,7 @@ const requiredSnippets = [
   'function createChatFromTemplate',
   'function showChatStatistics',
   'function buildJsonSchemaResponseFormat',
-  'function runCompareRequest',
+  'runCompareRequest=async function',
   'function runStreamRequest',
   'function runNonStreamRequest',
   'function parseFile',
@@ -108,6 +108,29 @@ const centralPayloadOnly = [
 ];
 for (const snippet of centralPayloadOnly) {
   assert.ok(combinedJs.includes(snippet), `Central payload path is missing: ${snippet}`);
+}
+
+const buildPayloadMessagesSource = combinedJs.match(/function buildPayloadMessages\(chat,settings\)\{[\s\S]*?\nfunction buildJsonSchemaResponseFormat/)?.[0] || '';
+assert.ok(buildPayloadMessagesSource.includes('formatProjectSourcesForModel'), 'Project file sources must be included in payload messages');
+assert.ok(
+  buildPayloadMessagesSource.indexOf('Project Memory') < buildPayloadMessagesSource.indexOf('formatProjectSourcesForModel') &&
+  buildPayloadMessagesSource.indexOf('formatProjectSourcesForModel') < buildPayloadMessagesSource.indexOf('let history='),
+  'Project file sources must be inserted after project memory and before chat history'
+);
+
+const legacyRequestPaths = [
+  'const controller=new AbortController();activeRequests.set(chatId,{controller})',
+  'const controller=new AbortController();activeRequests.set(c.id,{controller})',
+  'async function runImageGenerationRequest(',
+  'async function runEmbeddingRequest(',
+  'async function runCompareRequest(',
+  'async function generateAB(',
+];
+for (const snippet of legacyRequestPaths) {
+  assert.ok(!combinedJs.includes(snippet), `Legacy request path must be removed: ${snippet}`);
+}
+for (const snippet of ['beginAssistantRequest', 'isActiveRequest', 'finishAssistantRequest']) {
+  assert.ok(combinedJs.includes(snippet), `Request lifecycle helper is missing: ${snippet}`);
 }
 
 console.log(JSON.stringify({

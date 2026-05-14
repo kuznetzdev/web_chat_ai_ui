@@ -87,6 +87,15 @@ const fileParserDomIds = [
   'compareModelSearchInput',
   'projectActionBackdrop',
   'projectActionList',
+  'projectFilesPanel',
+  'projectFilesStatus',
+  'projectFilesRefreshRootsBtn',
+  'projectPathInput',
+  'projectRootOptions',
+  'projectIndexBtn',
+  'projectSearchInput',
+  'projectSearchBtn',
+  'projectSourcesList',
 ];
 const artifactDomIds = [
   'messageList',
@@ -163,11 +172,11 @@ const appFunctions = [
   'autoTitleFromText',
 ];
 for (const fn of appFunctions) {
-  requireText(appJs, `function ${fn}`, `${fn} function`);
+  requireAnyText(appJs, [`function ${fn}`, `${fn}=async function`, `${fn}=function`], `${fn} function`);
 }
 
 const moduleMarkers = [
-  "APP_VERSION='0.13.10'",
+  "APP_VERSION='0.13.11'",
   'FILE_STORE',
   'DEFAULT_SETTINGS_STAGE11',
   'AGENT_BUILDER_SYSTEM_PROMPT',
@@ -262,6 +271,23 @@ for (const marker of retrievalMarkers) {
   requireText(allSource, marker, `retrieval marker ${marker}`);
 }
 
+const projectFileMarkers = [
+  '/api/project-roots',
+  '/api/project-index',
+  '/api/project-search',
+  'projectIndex',
+  'selectedProjectSources',
+  'formatProjectSourcesForModel',
+  '[Project file sources',
+  '[End project file sources]',
+  '[P1]',
+  'data-project-files-panel',
+  'data-project-source-toggle',
+];
+for (const marker of projectFileMarkers) {
+  requireText(allSource, marker, `project files marker ${marker}`);
+}
+
 const providerAdapterMarkers = [
   'inferModelCapabilities',
   'operationSupport',
@@ -343,6 +369,7 @@ const contextInspectorCompactMarkers = [
   'projectContext:',
   'buildProjectContext',
   'fileSources:sources.map',
+  'projectSources:projectSources.map',
   'agentSources:agentSources.map',
   'payload',
 ];

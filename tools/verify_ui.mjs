@@ -85,6 +85,8 @@ const requiredDomIds = [
   'builderBackdrop', 'builderMessages', 'builderInput', 'builderSendBtn',
   'builderCloseBtn', 'builderApplyBtn',
   'projectActionBackdrop', 'projectActionList',
+  'projectFilesPanel', 'projectFilesStatus', 'projectFilesRefreshRootsBtn', 'projectPathInput',
+  'projectRootOptions', 'projectIndexBtn', 'projectSearchInput', 'projectSearchBtn', 'projectSourcesList',
 ];
 for (const id of requiredDomIds) {
   if (!ids.includes(id)) fail(`Required DOM id is missing: ${id}`);
@@ -165,7 +167,7 @@ const requiredLifecycleFragments = [
 for (const fragment of requiredLifecycleFragments) requireText(fragment, fragment);
 
 const stage11Fragments = [
-  "APP_VERSION='0.13.10'",
+  "APP_VERSION='0.13.11'",
   'FILE_STORE',
   'DEFAULT_SETTINGS_STAGE11',
   'AGENT_BUILDER_SYSTEM_PROMPT',
@@ -244,6 +246,9 @@ requireText('includedInPayload', 'Context Inspector compact includedInPayload ma
 requireText('buildProjectContext', 'project context builder marker');
 requireText('projectContext:', 'Context Inspector project context marker');
 requireText('systemPrompt:', 'Context Inspector system prompt marker');
+for (const marker of ['/api/project-roots', '/api/project-index', '/api/project-search', 'projectIndex', 'selectedProjectSources', 'formatProjectSourcesForModel', '[Project file sources', '[End project file sources]', 'projectSources:projectSources.map', 'data-project-source-toggle']) {
+  requireText(marker, `project files marker ${marker}`);
+}
 
 requireAnyText(['function formatChatListTime', 'formatDateShort(c.updatedAt)', 'formatTime('], 'chat list time marker');
 requireAnyText(['function getLastMessageAt', 'updatedAt:ts', 'String(b.updatedAt||\'\').localeCompare'], 'last message timestamp marker');

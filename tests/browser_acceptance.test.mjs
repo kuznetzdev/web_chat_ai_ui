@@ -42,6 +42,41 @@ function mockApiInitScript() {
     });
   }
 
+  function abortableDelay(ms, signal) {
+    if (!ms) {
+      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+      return Promise.resolve();
+    }
+    return new Promise((resolve, reject) => {
+      if (signal?.aborted) {
+        reject(new DOMException('Aborted', 'AbortError'));
+        return;
+      }
+      const timer = setTimeout(resolve, ms);
+      signal?.addEventListener('abort', () => {
+        clearTimeout(timer);
+        reject(new DOMException('Aborted', 'AbortError'));
+      }, { once: true });
+    });
+  }
+
+  function lastUserText(body) {
+    const messages = Array.isArray(body.messages) ? body.messages : [];
+    const last = [...messages].reverse().find((message) => message.role === 'user');
+    return String(last?.content || '');
+  }
+
+  function delayedStreamPlan(text) {
+    if (text.includes('parallel-A')) return { delay: 650, content: 'parallel-answer-A' };
+    if (text.includes('parallel-B')) return { delay: 250, content: 'parallel-answer-B' };
+    if (text.includes('stop-A')) return { delay: 650, content: 'stop-answer-A' };
+    if (text.includes('stop-B')) return { delay: 900, content: 'stop-answer-B' };
+    if (text.includes('race-old')) return { delay: 500, content: 'race-old-answer' };
+    if (text.includes('race-new')) return { delay: 650, content: 'race-new-answer' };
+    if (text.includes('delete-active')) return { delay: 500, content: 'deleted-answer' };
+    return null;
+  }
+
   window.fetch = async (input, init = {}) => {
     const rawUrl = typeof input === 'string' ? input : input?.url;
     const url = new URL(rawUrl, location.href);
@@ -49,6 +84,37 @@ function mockApiInitScript() {
     if (url.pathname === '/models') {
       requests.push({ path: url.pathname, method: init.method || 'GET' });
       return jsonResponse({ data: ${JSON.stringify(MOCK_MODELS.map((id) => ({ id })))} });
+    }
+
+    if (url.pathname === '/api/project-roots') {
+      requests.push({ path: url.pathname, method: init.method || 'GET' });
+      return jsonResponse({ ok: true, roots: [{ id: 'R1', path: 'C:/mock/project', label: 'Mock Project' }] });
+    }
+
+    if (url.pathname === '/api/project-index') {
+      const body = JSON.parse(String(init.body || '{}'));
+      requests.push({ path: url.pathname, method: init.method || 'POST', body });
+      return jsonResponse({
+        ok: true,
+        root: { id: body.rootId || 'R1', path: 'C:/mock/project', label: 'Mock Project' },
+        meta: { filesIndexed: 2 },
+        chunks: [
+          { sourceId: 'P1', path: 'src/alpha.js', text: 'alpha project source text', score: 3, startLine: 1, endLine: 8 },
+          { sourceId: 'P2', path: 'src/beta.js', text: 'beta project source text', score: 2, startLine: 10, endLine: 18 },
+        ],
+      });
+    }
+
+    if (url.pathname === '/api/project-search') {
+      const body = JSON.parse(String(init.body || '{}'));
+      requests.push({ path: url.pathname, method: init.method || 'POST', body });
+      return jsonResponse({
+        ok: true,
+        root: { id: body.rootId || 'R1', path: 'C:/mock/project', label: 'Mock Project' },
+        chunks: [
+          { sourceId: 'P2', path: 'src/beta.js', text: 'beta project source text ' + (body.query || ''), score: 9, startLine: 10, endLine: 18 },
+        ],
+      });
     }
 
     if (url.pathname === '/chat/completions') {
@@ -140,6 +206,21 @@ function mockApiInitScript() {
       }
 
       if (body.stream) {
+        const plan = delayedStreamPlan(lastUserText(body));
+        if (plan) {
+          await abortableDelay(plan.delay, init.signal);
+          const chunks = [
+            'data: ' + JSON.stringify({ choices: [{ delta: { content: plan.content } }] }),
+            '',
+            'data: [DONE]',
+            '',
+          ].join('\n');
+          return new Response(chunks, {
+            status: 200,
+            headers: { 'Content-Type': 'text/event-stream; charset=utf-8' },
+          });
+        }
+
         const chunks = [
           'data: {"choices":[{"delta":{"reasoning_content":"РџСЂРѕРІРµСЂСЏСЋ РїСЂРёР»РѕР¶РµРЅРЅС‹Рµ РёСЃС‚РѕС‡РЅРёРєРё."}}]}',
           '',
@@ -245,6 +326,207 @@ async function configureMockConnection(page, origin) {
   await page.click('#loadModelsBtn');
   await page.waitFor('Array.from(document.querySelector("#modelSelect").options).some((option) => option.value === "browser-mock")');
   await page.setChecked('#thinkingToggle', true);
+}
+
+async function assertParallelChatRuntime(page, origin) {
+  await page.navigate(`${origin}/`);
+  await waitForAppReady(page);
+  await configureMockConnection(page, origin);
+
+  const result = await page.evaluate(`(async () => {
+    const app = window.LocalChatAI.app;
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const waitUntil = async (fn, timeout = 5000) => {
+      const deadline = Date.now() + timeout;
+      while (Date.now() < deadline) {
+        if (fn()) return true;
+        await sleep(25);
+      }
+      throw new Error('Timed out in parallel runtime assertion');
+    };
+    const settings = () => ({
+      ...(app.state.chats[0]?.settings || {}),
+      baseUrl: location.origin,
+      apiKey: 'parallel-key',
+      modelId: 'browser-mock',
+      operationMode: 'chat',
+      stream: true,
+      compareMode: false,
+      filesOnly: false,
+      thinkingMode: false,
+      autoCompact: false,
+      systemPromptEnabled: false,
+      systemPrompt: '',
+      temperature: 0.2,
+      maxTokens: 0,
+    });
+    const makeChat = async (title, prompt, switchTo = true) => {
+      const chat = await app.createChat({ switchTo });
+      chat.title = title;
+      chat.projectId = 'inbox';
+      chat.settings = settings();
+      chat.compact = { summary: '', throughMessageId: null, updatedAt: null, sourceCount: 0 };
+      chat.messages = [{
+        id: 'user-' + prompt,
+        role: 'user',
+        content: prompt,
+        attachments: [],
+        createdAt: new Date().toISOString(),
+        status: 'complete',
+      }];
+      app.renderAll();
+      return chat;
+    };
+    const chatText = (id) => (app.state.chats.find((chat) => chat.id === id)?.messages || []).map((message) => message.content || '').join('\\n');
+    const chatStatuses = () => Array.from(document.querySelectorAll('.chat-status')).map((node) => ({
+      text: node.textContent,
+      classes: Array.from(node.classList),
+    }));
+
+    const a = await makeChat('Parallel A', 'parallel-A', true);
+    const promiseA = app.startAssistantRequest(a.id, settings());
+    await waitUntil(() => app._activeRequests.has(a.id));
+    const b = await makeChat('Parallel B', 'parallel-B', true);
+    const composerUnlockedWhileA = document.querySelector('#messageInput')?.disabled === false;
+    const generatingStatusVisible = Boolean(document.querySelector('.chat-status-generating'));
+    const promiseB = app.startAssistantRequest(b.id, settings());
+    await waitUntil(() => chatText(b.id).includes('parallel-answer-B') && app._activeRequests.has(a.id));
+    const inactiveDidNotOverwriteActiveMessages = app.state.currentChatId === b.id && !document.querySelector('#messageList')?.textContent.includes('parallel-answer-A');
+    await Promise.allSettled([promiseA, promiseB]);
+    await waitUntil(() => chatText(a.id).includes('parallel-answer-A') && chatText(b.id).includes('parallel-answer-B'));
+    const parallelScoped = chatText(a.id).includes('parallel-answer-A') &&
+      !chatText(a.id).includes('parallel-answer-B') &&
+      chatText(b.id).includes('parallel-answer-B') &&
+      !chatText(b.id).includes('parallel-answer-A');
+
+    const stopA = await makeChat('Stop A', 'stop-A', true);
+    const promiseStopA = app.startAssistantRequest(stopA.id, settings());
+    await waitUntil(() => app._activeRequests.has(stopA.id));
+    const stopB = await makeChat('Stop B', 'stop-B', true);
+    const promiseStopB = app.startAssistantRequest(stopB.id, settings());
+    await waitUntil(() => app._activeRequests.has(stopA.id) && app._activeRequests.has(stopB.id));
+    app.stopAssistantRequest(stopB.id);
+    await Promise.allSettled([promiseStopA, promiseStopB]);
+    const stopScoped = chatText(stopA.id).includes('stop-answer-A') &&
+      !chatText(stopB.id).includes('stop-answer-B') &&
+      (app.state.chats.find((chat) => chat.id === stopB.id)?.messages || []).some((message) => message.status === 'stopped');
+
+    const race = await makeChat('Race A', 'race-old', true);
+    const promiseOld = app.startAssistantRequest(race.id, settings());
+    await waitUntil(() => app._activeRequests.has(race.id));
+    const oldRequestId = app._activeRequests.get(race.id)?.requestId;
+    app.stopAssistantRequest(race.id);
+    race.messages.push({
+      id: 'user-race-new',
+      role: 'user',
+      content: 'race-new',
+      attachments: [],
+      createdAt: new Date().toISOString(),
+      status: 'complete',
+    });
+    const promiseNew = app.startAssistantRequest(race.id, settings());
+    await sleep(180);
+    const activeDuringNew = app._activeRequests.get(race.id)?.requestId || '';
+    await Promise.allSettled([promiseOld, promiseNew]);
+    const raceSafe = activeDuringNew && activeDuringNew !== oldRequestId && chatText(race.id).includes('race-new-answer');
+
+    const deleted = await makeChat('Delete Active', 'delete-active', true);
+    const deletePromise = app.startAssistantRequest(deleted.id, settings());
+    await waitUntil(() => app._activeRequests.has(deleted.id));
+    await app.deleteChat(deleted.id);
+    await Promise.allSettled([deletePromise]);
+    const deleteSafe = !app.state.chats.some((chat) => chat.id === deleted.id) &&
+      !app._activeRequests.has(deleted.id) &&
+      !app.state.chats.some((chat) => chatText(chat.id).includes('deleted-answer'));
+
+    const errorChat = await makeChat('Error marker', 'error-marker', false);
+    errorChat.messages.push({
+      id: 'error-message',
+      role: 'error',
+      content: 'Synthetic parallel error',
+      createdAt: new Date().toISOString(),
+      status: 'error',
+    });
+    app.renderAll();
+    const errorStatusVisible = Boolean(document.querySelector('.chat-status-error'));
+
+    return {
+      ids: { a: a.id, b: b.id },
+      composerUnlockedWhileA,
+      generatingStatusVisible,
+      inactiveDidNotOverwriteActiveMessages,
+      parallelScoped,
+      stopScoped,
+      raceSafe,
+      deleteSafe,
+      errorStatusVisible,
+      statusesAfterError: chatStatuses(),
+    };
+  })()`);
+
+  assert.equal(result.composerUnlockedWhileA, true);
+  assert.equal(result.generatingStatusVisible, true);
+  assert.equal(result.inactiveDidNotOverwriteActiveMessages, true);
+  assert.equal(result.parallelScoped, true);
+  assert.equal(result.stopScoped, true);
+  assert.equal(result.raceSafe, true);
+  assert.equal(result.deleteSafe, true);
+  assert.equal(result.errorStatusVisible, true);
+
+  const compactChatId = await page.evaluate(`(async () => {
+    const app = window.LocalChatAI.app;
+    const chat = await app.createChat({ switchTo: false });
+    chat.title = 'Compact Parallel A';
+    chat.compact = { summary: '', throughMessageId: null, updatedAt: null, sourceCount: 0 };
+    chat.messages = Array.from({ length: 24 }, (_item, index) => ({
+      id: 'compact-parallel-' + index,
+      role: index % 2 ? 'assistant' : 'user',
+      content: index < 8 ? ('parallel compact source ' + index + ' fact decision limitation. ').repeat(90) : 'recent message ' + index,
+      attachments: [],
+      createdAt: new Date(Date.now() - (24 - index) * 1000).toISOString(),
+      status: 'complete',
+    }));
+    window.__parallelCompactDone = false;
+    window.__parallelCompactPromise = app.manualCompactContext(chat.id).finally(() => { window.__parallelCompactDone = true; });
+    app.renderAll();
+    return chat.id;
+  })()`);
+  await page.waitFor('document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
+  await page.click('#dialogOk');
+  await page.waitFor(`window.LocalChatAI.app.state.compactingChats.has(${JSON.stringify(compactChatId)})`, 5_000);
+  const compactRuntime = await page.evaluate(`(async (compactChatId) => {
+    const app = window.LocalChatAI.app;
+    const chat = await app.createChat({ switchTo: true });
+    chat.title = 'Compact Parallel B';
+    app.renderAll();
+    return {
+      composerUnlocked: document.querySelector('#messageInput')?.disabled === false,
+      compactStatusVisible: Boolean(document.querySelector('.chat-status-compacting')),
+      currentChatId: app.state.currentChatId,
+      compactStillRunning: app.state.compactingChats.has(compactChatId),
+    };
+  })(${JSON.stringify(compactChatId)})`);
+  assert.deepEqual(compactRuntime, {
+    composerUnlocked: true,
+    compactStatusVisible: true,
+    currentChatId: compactRuntime.currentChatId,
+    compactStillRunning: true,
+  });
+  await page.waitFor('window.__parallelCompactDone === true', 10_000);
+
+  await page.navigate(`${origin}/`);
+  await waitForAppReady(page);
+  const persisted = await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    const a = app.state.chats.find((chat) => chat.title === 'Parallel A');
+    const b = app.state.chats.find((chat) => chat.title === 'Parallel B');
+    const text = (chat) => (chat?.messages || []).map((message) => message.content || '').join('\\n');
+    return {
+      a: Boolean(a && text(a).includes('parallel-answer-A') && !text(a).includes('parallel-answer-B')),
+      b: Boolean(b && text(b).includes('parallel-answer-B') && !text(b).includes('parallel-answer-A')),
+    };
+  })()`);
+  assert.deepEqual(persisted, { a: true, b: true });
 }
 
 async function assertComposerIsCleanByDefault(page) {
@@ -2319,6 +2601,79 @@ async function assertResponsiveCompareDialog(page) {
   await page.setViewport({ width: 1366, height: 900, mobile: false });
 }
 
+async function assertIndependentDraftFilesModesAndProjectSources(page) {
+  const result = await page.evaluate(`(async () => {
+    const app = window.LocalChatAI.app;
+    const makeFile = (name, text) => new File([text], name, { type: 'text/plain' });
+    const a = await app.createChat({ switchTo: true });
+    a.title = 'Draft Project A';
+    document.querySelector('#messageInput').value = 'draft text A';
+    document.querySelector('#messageInput').dispatchEvent(new Event('input', { bubbles: true }));
+    await app.addFilesToRegistry([{ id: 'draft-file-a', name: 'draft-a.txt', type: 'text/plain', size: 12, text: 'draft file A' }]).then(([record]) => app.addRegistryFileToPending(record.id));
+    document.querySelector('#operationImageRadio').click();
+    document.querySelector('#projectPathInput').value = 'C:/mock/project';
+    await app.indexProjectFiles();
+    document.querySelector('[data-project-source-toggle="P1"]').checked = false;
+    document.querySelector('[data-project-source-toggle="P1"]').dispatchEvent(new Event('change', { bubbles: true }));
+    const aId = a.id;
+
+    const b = await app.createChat({ switchTo: true });
+    b.title = 'Draft Project B';
+    document.querySelector('#messageInput').value = 'draft text B';
+    document.querySelector('#messageInput').dispatchEvent(new Event('input', { bubbles: true }));
+    await app.addFilesToRegistry([{ id: 'draft-file-b', name: 'draft-b.txt', type: 'text/plain', size: 12, text: 'draft file B' }]).then(([record]) => app.addRegistryFileToPending(record.id));
+    document.querySelector('#operationEmbeddingsRadio').click();
+    b.projectIndex = {
+      projectId: b.projectId,
+      rootId: 'R1',
+      rootPath: 'C:/mock/project',
+      query: 'beta',
+      status: 'ready',
+      message: 'Найдено: 1',
+      chunks: [],
+      results: [{ sourceId: 'P2', path: 'src/beta.js', text: 'beta project source text', score: 9, startLine: 10, endLine: 18 }],
+      selectedSourceIds: ['P2'],
+      updatedAt: new Date().toISOString(),
+    };
+    app.renderProjectFilesPanel();
+    const bId = b.id;
+
+    app.setCurrentChat(aId, { applyStoredSettings: true });
+    const aState = {
+      text: document.querySelector('#messageInput').value,
+      mode: app.getOperationMode(),
+      files: app.state.pendingFiles.map((file) => file.name),
+      selected: app.selectedProjectSources(app.state.chats.find((chat) => chat.id === aId)).map((item) => item.sourceId),
+      payload: JSON.stringify(app.buildPayload(app.state.chats.find((chat) => chat.id === aId), { ...app.state.chats.find((chat) => chat.id === aId).settings, baseUrl: location.origin, apiKey: 'x', modelId: 'browser-mock', operationMode: 'chat', stream: false, filesOnly: false }, false)),
+    };
+
+    app.setCurrentChat(bId, { applyStoredSettings: true });
+    const bState = {
+      text: document.querySelector('#messageInput').value,
+      mode: app.getOperationMode(),
+      files: app.state.pendingFiles.map((file) => file.name),
+      selected: app.selectedProjectSources(app.state.chats.find((chat) => chat.id === bId)).map((item) => item.sourceId),
+      payload: JSON.stringify(app.buildPayload(app.state.chats.find((chat) => chat.id === bId), { ...app.state.chats.find((chat) => chat.id === bId).settings, baseUrl: location.origin, apiKey: 'x', modelId: 'browser-mock', operationMode: 'chat', stream: false, filesOnly: false }, false)),
+    };
+
+    return { aState, bState, hasMarkers: Boolean(document.querySelector('[data-project-files-panel]') && document.querySelector('[data-project-sources-list]')) };
+  })()`);
+
+  assert.equal(result.hasMarkers, true);
+  assert.equal(result.aState.text, 'draft text A');
+  assert.equal(result.bState.text, 'draft text B');
+  assert.deepEqual(result.aState.files, ['draft-a.txt']);
+  assert.deepEqual(result.bState.files, ['draft-b.txt']);
+  assert.equal(result.aState.mode, 'image');
+  assert.equal(result.bState.mode, 'embeddings');
+  assert.deepEqual(result.aState.selected, ['P2']);
+  assert.deepEqual(result.bState.selected, ['P2']);
+  assert.match(result.aState.payload, /\[Project file sources/);
+  assert.match(result.bState.payload, /\[P2\]/);
+  assert.doesNotMatch(result.aState.payload, /draft-b\\.txt/);
+  assert.doesNotMatch(result.bState.payload, /draft-a\\.txt/);
+}
+
 const executablePath = findBrowserExecutable();
 if (!executablePath) {
   console.log(JSON.stringify({
@@ -2337,6 +2692,8 @@ try {
   const page = await browser.newPage();
 
   await openApp(page, origin, { width: 1366, height: 900, mobile: false });
+  await configureMockConnection(page, origin);
+  await assertParallelChatRuntime(page, origin);
   await configureMockConnection(page, origin);
   await assertNoHorizontalOverflowAtViewports(page);
   await assertMobileTopbarCompact(page);
@@ -2366,6 +2723,7 @@ try {
   await assertDesktopAndPayload(page);
   await assertAiCompactContext(page, origin);
   await assertLocalPersistenceAfterReload(page, origin);
+  await assertIndependentDraftFilesModesAndProjectSources(page);
   await assertComposerKeyboardShortcuts(page);
   await assertResponsiveInteractiveLayout(page, origin);
   await runViewportSmoke(page, origin, { width: 360, height: 740, mobile: true, deviceScaleFactor: 2 });
@@ -2385,6 +2743,7 @@ try {
       'mocked /models without external API',
       'model picker shows full list on empty search',
       'mocked /chat/completions without external API',
+      'parallel per-chat requests, stop, delete, compact, status indicators, and reload persistence',
       'mocked /images/generations and /embeddings routing',
       'non-chat retry/edit is blocked from chat route',
       'message send with streaming response',
@@ -2405,6 +2764,7 @@ try {
       'smart auto title with mocked LLM request',
       'safe title fallback and title prompt contract',
       'local settings, chats, files, and compare state persist after reload',
+      'independent drafts, files, modes, and project sources per chat',
       'files versus library labels and empty states',
       'compact image previews and lightbox',
       'safe markdown image previews',

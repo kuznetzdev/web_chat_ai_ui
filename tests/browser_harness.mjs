@@ -60,17 +60,19 @@ function sleep(ms) {
 
 async function removeBrowserUserDataDir(path) {
   let lastError = null;
-  for (let attempt = 0; attempt < 6; attempt += 1) {
+  for (let attempt = 0; attempt < 12; attempt += 1) {
     try {
       await rm(path, { recursive: true, force: true });
       return;
     } catch (error) {
       lastError = error;
       if (!['EBUSY', 'EPERM', 'ENOTEMPTY'].includes(error?.code)) throw error;
-      await sleep(200 + attempt * 150);
+      await sleep(300 + attempt * 250);
     }
   }
-  if (lastError) throw lastError;
+  if (lastError) {
+    console.warn(`Browser profile cleanup skipped after retries: ${lastError.code || lastError.message}`);
+  }
 }
 
 async function readDevToolsPort(userDataDir, browserProcess) {
