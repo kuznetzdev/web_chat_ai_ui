@@ -3,6 +3,13 @@ import { stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import {
+  buildProjectRoots,
+  createProjectIndex,
+  ProjectFileError,
+  publicRoots,
+  searchProject,
+} from './src/project_files.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -39,6 +46,8 @@ const BLOCKED_ROOT_FILES = new Set([
   'yarn.lock',
   'server.js',
 ]);
+
+const MAX_JSON_BODY_BYTES = 64 * 1024;
 
 export function safeResolve(root, reqPath) {
   const normalizedRoot = resolve(root);
@@ -86,12 +95,100 @@ export function contentType(filePath) {
   return MIME_TYPES.get(extname(filePath).toLowerCase()) ?? 'application/octet-stream';
 }
 
+function isLoopbackRequest(req) {
+  const address = req.socket?.remoteAddress || '';
+  return address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1';
+}
+
 export function sendHeaders(res, status, type) {
   res.statusCode = status;
   for (const [name, value] of Object.entries(NO_CACHE_HEADERS)) {
     res.setHeader(name, value);
   }
   res.setHeader('Content-Type', type);
+}
+
+function sendJson(res, status, payload, method = 'GET') {
+  const body = JSON.stringify(payload);
+  sendHeaders(res, status, 'application/json; charset=utf-8');
+  res.setHeader('Content-Length', String(Buffer.byteLength(body)));
+  res.end(method === 'HEAD' ? undefined : body);
+}
+
+function sendMethodNotAllowed(res, allow, method = 'GET') {
+  sendHeaders(res, 405, 'text/plain; charset=utf-8');
+  res.setHeader('Allow', allow);
+  res.end(method === 'HEAD' ? undefined : 'Method Not Allowed');
+}
+
+async function readJsonBody(req) {
+  const chunks = [];
+  let size = 0;
+
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > MAX_JSON_BODY_BYTES) {
+      throw new ProjectFileError(413, 'payload_too_large', 'JSON body is too large');
+    }
+    chunks.push(chunk);
+  }
+
+  if (chunks.length === 0) {
+    return {};
+  }
+
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  } catch {
+    throw new ProjectFileError(400, 'invalid_json', 'request body must be valid JSON');
+  }
+}
+
+async function handleProjectApi(req, res, rootsPromise) {
+  const rawTarget = req.url ?? '/';
+  const routePath = rawTarget.split(/[?#]/, 1)[0] || '/';
+
+  try {
+    if (routePath === '/api/project-roots') {
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        sendMethodNotAllowed(res, 'GET, HEAD', req.method);
+        return;
+      }
+
+      const roots = await rootsPromise;
+      sendJson(res, 200, { ok: true, roots: publicRoots(roots) }, req.method);
+      return;
+    }
+
+    if (routePath === '/api/project-index' || routePath === '/api/project-search') {
+      if (req.method !== 'POST') {
+        sendMethodNotAllowed(res, 'POST', req.method);
+        return;
+      }
+
+      const body = await readJsonBody(req);
+      if (!body || typeof body !== 'object' || Array.isArray(body)) {
+        throw new ProjectFileError(400, 'invalid_json', 'request body must be a JSON object');
+      }
+
+      const roots = await rootsPromise;
+      const payload = routePath === '/api/project-index'
+        ? await createProjectIndex(roots, body)
+        : await searchProject(roots, body);
+      sendJson(res, 200, payload, req.method);
+      return;
+    }
+
+    sendJson(res, 404, { ok: false, error: { code: 'not_found', message: 'API route was not found' } }, req.method);
+  } catch (error) {
+    if (error instanceof ProjectFileError) {
+      sendJson(res, error.status, { ok: false, error: { code: error.code, message: error.message } }, req.method);
+      return;
+    }
+
+    console.error('Project API failed', error);
+    sendJson(res, 500, { ok: false, error: { code: 'internal_error', message: 'Internal Server Error' } }, req.method);
+  }
 }
 
 async function sendStaticFile(req, res, root) {
@@ -155,7 +252,20 @@ async function sendStaticFile(req, res, root) {
 
 export function createStaticServer(root = __dirname) {
   const resolvedRoot = resolve(root);
+  const projectRootsPromise = buildProjectRoots();
+
   return createServer((req, res) => {
+    const rawTarget = req.url ?? '/';
+    const rawPath = rawTarget.split(/[?#]/, 1)[0] || '/';
+    if (rawPath.startsWith('/api/project-')) {
+      if (!isLoopbackRequest(req)) {
+        sendJson(res, 403, { ok: false, error: { code: 'loopback_required', message: 'Project API is available only from loopback.' } }, req.method);
+        return;
+      }
+      void handleProjectApi(req, res, projectRootsPromise);
+      return;
+    }
+
     void sendStaticFile(req, res, resolvedRoot);
   });
 }
