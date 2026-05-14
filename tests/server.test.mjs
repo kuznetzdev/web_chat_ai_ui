@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,6 +12,11 @@ import { MAX_VISITED_ENTRIES } from '../src/project_files.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 const root = resolve(__dirname, '..');
+
+const projectFilesSource = await readFile(resolve(root, 'src', 'project_files.js'), 'utf8');
+assert.match(projectFilesSource, /\bopendir\b/, 'project file walk must use stepwise directory reads');
+assert.doesNotMatch(projectFilesSource, /\breaddir\b/, 'project file walk must not fully materialize directories');
+assert.doesNotMatch(projectFilesSource, /entries\.sort\s*\(/, 'project file walk must not sort a fully materialized directory');
 
 function assertTraversalBlocked(reqPath) {
   assert.equal(safeResolve(root, reqPath), null, `${reqPath} must be blocked`);
@@ -85,12 +90,26 @@ await writeFile(join(projectRoot, 'openai.txt'), 'OPENAI_API_KEY=needle-secret',
 await writeFile(join(projectRoot, 'aws.txt'), 'AWS_ACCESS_KEY_ID=needle-secret', 'utf8');
 await writeFile(join(projectRoot, 'auth.txt'), 'Authorization: Bearer needle-secret', 'utf8');
 await writeFile(join(projectRoot, 'private.pem'), '-----BEGIN PRIVATE KEY-----\nneedle\n-----END PRIVATE KEY-----', 'utf8');
+const bareTokenFixtures = new Map([
+  ['bare-openai-project.txt', `sk-proj-${'A'.repeat(48)}`],
+  ['bare-openai-legacy.txt', `sk-${'B'.repeat(48)}`],
+  ['github-pat.txt', `github_pat_${'C'.repeat(64)}`],
+  ['npm-bare.txt', `npm_${'D'.repeat(36)}`],
+  ['aws-bare.txt', `AKIA${'E'.repeat(16)}`],
+  ['google-bare.txt', `AIza${'F'.repeat(35)}`],
+  ['huggingface-bare.txt', `hf_${'G'.repeat(40)}`],
+  ['slack-bare.txt', `xoxb-${'H'.repeat(20)}`],
+  ['stripe-bare.txt', `sk_live_${'I'.repeat(24)}`],
+]);
+for (const [fileName, value] of bareTokenFixtures) {
+  await writeFile(join(projectRoot, fileName), `${value}\nneedle from bare provider key`, 'utf8');
+}
 await writeFile(join(projectRoot, 'node_modules', 'hidden', 'module.js'), 'needle from dependency', 'utf8');
 await writeFile(join(projectRoot, 'binary.bin'), Buffer.from([0x00, 0x01, 0x02, 0x6e, 0x65, 0x65, 0x64, 0x6c, 0x65]));
 await writeFile(join(projectRoot, 'large.txt'), `${'needle '.repeat(120000)}`, 'utf8');
 await writeFile(join(outsideRoot, 'outside.txt'), 'needle outside allowlist', 'utf8');
 
-const entryLimitRoot = join(projectRoot, 'z-entry-limit');
+const entryLimitRoot = join(cliProjectRoot, 'entry-limit');
 await mkdir(entryLimitRoot, { recursive: true });
 for (let start = 0; start < MAX_VISITED_ENTRIES + 20; start += 100) {
   const batchSize = Math.min(100, MAX_VISITED_ENTRIES + 20 - start);
@@ -231,6 +250,10 @@ try {
   assert.ok(indexPayload.chunks.every((chunk) => !chunk.path.includes('aws.txt')));
   assert.ok(indexPayload.chunks.every((chunk) => !chunk.path.includes('auth.txt')));
   assert.ok(indexPayload.chunks.every((chunk) => !chunk.path.includes('private.pem')));
+  for (const [fileName, value] of bareTokenFixtures) {
+    assert.ok(indexPayload.chunks.every((chunk) => chunk.path !== fileName), `${fileName} must not be indexed`);
+    assert.ok(indexPayload.chunks.every((chunk) => !chunk.text.includes(value)), `${fileName} token must not leak`);
+  }
   assert.ok(indexPayload.chunks.every((chunk) => !chunk.text.includes('SHOULD_NOT_LEAK')));
   assert.ok(indexPayload.chunks.every((chunk) => !chunk.text.includes('needle-secret')));
   assert.ok(indexPayload.chunks.every((chunk) => !chunk.text.includes('PRIVATE KEY')));
@@ -238,7 +261,7 @@ try {
   const entryLimitResponse = await fetch(`http://127.0.0.1:${port}/api/project-index`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ rootId: envRoot.id, path: 'z-entry-limit' }),
+    body: JSON.stringify({ rootId: cliRoot.id, path: 'entry-limit' }),
   });
   assert.equal(entryLimitResponse.status, 200);
   const entryLimitPayload = await entryLimitResponse.json();
@@ -260,6 +283,9 @@ try {
   assert.ok(searchPayload.chunks.every((chunk) => chunk.text.toLowerCase().includes('needle') || chunk.path.toLowerCase().includes('needle')));
   assert.ok(searchPayload.chunks.every((chunk) => !chunk.path.includes('node_modules')));
   assert.ok(searchPayload.chunks.every((chunk) => !chunk.text.includes('needle-secret')));
+  for (const value of bareTokenFixtures.values()) {
+    assert.ok(searchPayload.chunks.every((chunk) => !chunk.text.includes(value)));
+  }
 
   const emptyQueryResponse = await fetch(`http://127.0.0.1:${port}/api/project-search`, {
     method: 'POST',
@@ -326,6 +352,8 @@ console.log(JSON.stringify({
     'project API traversal block',
     'project API symlink escape block',
     'project API secret, binary and large file exclusions',
+    'project API bare popular token exclusions',
     'project API visited entries limit',
+    'project API stepwise directory walk marker',
   ],
 }, null, 2));

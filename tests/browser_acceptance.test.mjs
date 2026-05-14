@@ -951,6 +951,16 @@ async function uploadTextFixtures(page) {
 
   assert.equal(uploaded, 3);
   await page.waitFor('document.querySelectorAll("#pendingFiles .pending-chip").length === 3', 5_000);
+  const pendingRemoveLabels = await page.evaluate(`(() => Array.from(document.querySelectorAll('#pendingFiles [data-remove-file]'))
+    .map((button) => button.getAttribute('aria-label') || ''))()`);
+  assert.equal(pendingRemoveLabels.length, 3);
+  for (const fileName of ['notes.txt', 'payload.json', 'page.html']) {
+    assert.equal(
+      pendingRemoveLabels.some((label) => label.includes(fileName) && /(Удалить|РЈРґР°Р»РёС‚СЊ|Remove)/.test(label)),
+      true,
+      `pending remove button must name ${fileName}`,
+    );
+  }
 }
 
 async function assertFileRegistryFlow(page) {
@@ -963,6 +973,9 @@ async function assertFileRegistryFlow(page) {
   })()`);
   assert.equal(uploaded, 1);
   await page.waitFor('document.querySelectorAll("#pendingFiles .pending-chip").length === 1', 5_000);
+  const pendingRemoveLabel = await page.evaluate(`document.querySelector('#pendingFiles [data-remove-file]')?.getAttribute('aria-label') || ''`);
+  assert.match(pendingRemoveLabel, /registry-flow\.txt/);
+  assert.match(pendingRemoveLabel, /(Удалить|РЈРґР°Р»РёС‚СЊ|Remove)/);
   const registered = await page.evaluate(`(() => {
     const file = window.LocalChatAI.app.state.fileRegistry.find((item) => item.name === 'registry-flow.txt');
     const pending = window.LocalChatAI.app.state.pendingFiles[0];
@@ -1251,6 +1264,15 @@ async function sendChatMessage(page) {
   await page.click('#sendBtn');
   await page.waitFor('document.querySelector("#messageList")?.textContent.includes("РћС‚РІРµС‚ РёР· mock API")', 8_000);
   await page.waitFor('document.querySelector(".thinking-block")', 5_000);
+  const attachmentRemoveLabels = await page.evaluate(`(() => Array.from(document.querySelectorAll('#messageList [data-remove-message-file]'))
+    .map((button) => button.getAttribute('aria-label') || ''))()`);
+  for (const fileName of ['notes.txt', 'payload.json', 'page.html']) {
+    assert.equal(
+      attachmentRemoveLabels.some((label) => label.includes(fileName) && /(Удалить|РЈРґР°Р»РёС‚СЊ|Remove)/.test(label)),
+      true,
+      `message attachment remove button must name ${fileName}`,
+    );
+  }
 }
 
 async function assertSmartAutoTitleWithoutRealLlm(page) {
@@ -1817,6 +1839,28 @@ async function assertReleaseAuditAccessibility(page) {
   await page.waitFor('!document.querySelector("#markdownPreviewContainer")?.classList.contains("hidden")');
   await page.click('#closePreviewBtn');
   await page.waitFor('document.querySelector("#markdownPreviewContainer")?.classList.contains("hidden")');
+}
+
+async function assertDialogsReturnFocusToOpeners(page) {
+  await closeTransientUi(page);
+
+  await page.click('#contextInspectorBtn');
+  await page.waitFor('document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
+  await page.click('#dialogOk');
+  await page.waitFor('!document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
+  const alertFocus = await page.evaluate(`(() => new Promise((resolve) => {
+    setTimeout(() => resolve(document.activeElement?.id || ''), 25);
+  }))()`);
+  assert.equal(alertFocus, 'contextInspectorBtn');
+
+  await page.click('#clearChatBtn');
+  await page.waitFor('document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
+  await page.click('#dialogCancel');
+  await page.waitFor('!document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
+  const confirmFocus = await page.evaluate(`(() => new Promise((resolve) => {
+    setTimeout(() => resolve(document.activeElement?.id || ''), 25);
+  }))()`);
+  assert.equal(confirmFocus, 'clearChatBtn');
 }
 
 async function runAiBuilder(page) {
@@ -2760,6 +2804,66 @@ async function assertIndependentDraftFilesModesAndProjectSources(page) {
   assert.doesNotMatch(result.bState.payload, /draft-a\\.txt/);
 }
 
+async function assertProjectPathChangeClearsProjectFileSelections(page) {
+  const result = await page.evaluate(`(async () => {
+    const app = window.LocalChatAI.app;
+    const chat = await app.createChat({ switchTo: true });
+    chat.title = 'Project Path Reset';
+    const settings = {
+      ...(chat.settings || {}),
+      baseUrl: location.origin,
+      apiKey: 'x',
+      modelId: 'browser-mock',
+      operationMode: 'chat',
+      stream: false,
+      filesOnly: false,
+      citeFiles: false,
+      systemPromptEnabled: false,
+      systemPrompt: '',
+      autoCompact: false,
+    };
+    const pathInput = document.querySelector('#projectPathInput');
+    pathInput.value = 'C:/mock/project';
+    pathInput.dispatchEvent(new Event('input', { bubbles: true }));
+    await app.indexProjectFiles();
+    const beforePayload = JSON.stringify(app.buildPayload(chat, settings, false));
+    const beforeSelected = app.selectedProjectSources(chat).map((item) => item.sourceId);
+
+    pathInput.value = 'D:/other/project';
+    pathInput.dispatchEvent(new Event('input', { bubbles: true }));
+    const idx = chat.projectIndex || {};
+    const afterPayload = JSON.stringify(app.buildPayload(chat, settings, false));
+
+    return {
+      beforeSelected,
+      beforePayloadHasSources: beforePayload.includes('alpha project source text') && beforePayload.includes('beta project source text'),
+      rootPath: idx.rootPath,
+      rootId: idx.rootId,
+      chunks: Array.isArray(idx.chunks) ? idx.chunks.length : -1,
+      results: Array.isArray(idx.results) ? idx.results.length : -1,
+      selected: Array.isArray(idx.selectedSourceIds) ? idx.selectedSourceIds : null,
+      status: idx.status,
+      renderedSourceToggles: document.querySelectorAll('[data-project-source-toggle]').length,
+      payloadHasOldAlpha: afterPayload.includes('alpha project source text'),
+      payloadHasOldBeta: afterPayload.includes('beta project source text'),
+      payloadHasProjectBlock: afterPayload.includes('[Project file sources'),
+    };
+  })()`);
+
+  assert.deepEqual(result.beforeSelected, ['P1', 'P2']);
+  assert.equal(result.beforePayloadHasSources, true);
+  assert.equal(result.rootPath, 'D:/other/project');
+  assert.equal(result.rootId, '');
+  assert.equal(result.chunks, 0);
+  assert.equal(result.results, 0);
+  assert.deepEqual(result.selected, []);
+  assert.equal(result.status, 'idle');
+  assert.equal(result.renderedSourceToggles, 0);
+  assert.equal(result.payloadHasOldAlpha, false);
+  assert.equal(result.payloadHasOldBeta, false);
+  assert.equal(result.payloadHasProjectBlock, false);
+}
+
 const executablePath = findBrowserExecutable();
 if (!executablePath) {
   console.log(JSON.stringify({
@@ -2805,11 +2909,13 @@ try {
   await assertReleaseAuditAccessibility(page);
   await assertChatMenuAndProjectActionDialog(page);
   await runAiBuilder(page);
+  await assertDialogsReturnFocusToOpeners(page);
   await assertEndpointAndAgentSafety(page, origin);
   await assertDesktopAndPayload(page);
   await assertAiCompactContext(page, origin);
   await assertLocalPersistenceAfterReload(page, origin);
   await assertIndependentDraftFilesModesAndProjectSources(page);
+  await assertProjectPathChangeClearsProjectFileSelections(page);
   await assertComposerKeyboardShortcuts(page);
   await assertResponsiveInteractiveLayout(page, origin);
   await runViewportSmoke(page, origin, { width: 360, height: 740, mobile: true, deviceScaleFactor: 2 });

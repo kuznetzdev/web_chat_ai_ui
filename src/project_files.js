@@ -1,4 +1,4 @@
-import { readFile, readdir, realpath, stat } from 'node:fs/promises';
+import { opendir, readFile, realpath, stat } from 'node:fs/promises';
 import { basename, delimiter, isAbsolute, relative, resolve, sep } from 'node:path';
 
 const EXCLUDED_DIR_NAMES = new Set([
@@ -25,7 +25,8 @@ const MAX_CHUNK_LINES = 80;
 const MAX_CHUNK_CHARS = 6000;
 const DEFAULT_SEARCH_LIMIT = 20;
 const MAX_SEARCH_LIMIT = 100;
-const SECRET_PATTERN = /(?:api[_\-\s]*key|apikey|openai[_\-\s]*api[_\-\s]*key|aws[_\-\s]*access[_\-\s]*key[_\-\s]*id|aws[_\-\s]*secret[_\-\s]*access[_\-\s]*key|authorization\s*:\s*bearer|bearer\s+[a-z0-9._~+/-]+=*|token|password|secret|private\s+key)/i;
+const MARKED_SECRET_PATTERN = /(?:api[_\-\s]*key|apikey|openai[_\-\s]*api[_\-\s]*key|aws[_\-\s]*access[_\-\s]*key[_\-\s]*id|aws[_\-\s]*secret[_\-\s]*access[_\-\s]*key|authorization\s*:\s*bearer|bearer\s+[a-z0-9._~+/-]+=*|token|password|secret|private\s+key)/i;
+const BARE_SECRET_TOKEN_PATTERN = /(?:\bsk-proj-[a-z0-9_-]{20,}\b|\bsk-ant-api03-[a-z0-9_-]{20,}\b|\bsk-[a-z0-9_-]{20,}\b|\bgithub_pat_[a-z0-9_]{20,}\b|\bgh[opusr]_[a-z0-9_]{20,}\b|\bnpm_[a-z0-9_-]{20,}\b|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|\bAIza[a-z0-9_-]{30,}\b|\bhf_[a-z0-9]{20,}\b|\bxox[baprs]-[a-z0-9-]{10,}\b|\b(?:sk|rk)_live_[a-z0-9]{20,}\b|\bxai-[a-z0-9_-]{20,}\b)/i;
 
 export class ProjectFileError extends Error {
   constructor(status, code, message) {
@@ -295,50 +296,52 @@ async function walkDirectory(root, dirPath, scan) {
     return;
   }
 
-  let entries;
+  let directory;
   try {
-    entries = await readdir(dirPath, { withFileTypes: true });
+    directory = await opendir(dirPath);
   } catch {
     scan.filesSkipped += 1;
     return;
   }
 
-  entries.sort((left, right) => left.name.localeCompare(right.name));
+  try {
+    for await (const entry of directory) {
+      if (isScanLimitReached(scan) || !visitScanEntry(scan)) {
+        return;
+      }
 
-  for (const entry of entries) {
-    if (isScanLimitReached(scan) || !visitScanEntry(scan)) {
-      return;
-    }
-
-    if (entry.isSymbolicLink()) {
-      scan.filesSkipped += 1;
-      continue;
-    }
-
-    const entryPath = resolve(dirPath, entry.name);
-
-    if (entry.isDirectory()) {
-      if (EXCLUDED_DIR_NAMES.has(entry.name.toLowerCase())) {
+      if (entry.isSymbolicLink()) {
         scan.filesSkipped += 1;
         continue;
       }
 
-      const childRealPath = await safeRealPath(entryPath);
-      if (!childRealPath || !isInside(root.realPath, childRealPath)) {
+      const entryPath = resolve(dirPath, entry.name);
+
+      if (entry.isDirectory()) {
+        if (EXCLUDED_DIR_NAMES.has(entry.name.toLowerCase())) {
+          scan.filesSkipped += 1;
+          continue;
+        }
+
+        const childRealPath = await safeRealPath(entryPath);
+        if (!childRealPath || !isInside(root.realPath, childRealPath)) {
+          scan.filesSkipped += 1;
+          continue;
+        }
+
+        await walkDirectory(root, childRealPath, scan);
+        continue;
+      }
+
+      if (!entry.isFile()) {
         scan.filesSkipped += 1;
         continue;
       }
 
-      await walkDirectory(root, childRealPath, scan);
-      continue;
+      await readProjectFile(root, entryPath, scan);
     }
-
-    if (!entry.isFile()) {
-      scan.filesSkipped += 1;
-      continue;
-    }
-
-    await readProjectFile(root, entryPath, scan);
+  } catch {
+    scan.filesSkipped += 1;
   }
 }
 
@@ -380,7 +383,7 @@ async function readProjectFile(root, filePath, scan) {
   }
 
   const text = buffer.toString('utf8');
-  if (SECRET_PATTERN.test(text)) {
+  if (containsSecret(text)) {
     scan.filesSkipped += 1;
     return;
   }
@@ -509,6 +512,10 @@ function isExcludedFileName(filePath) {
     || name.endsWith('.p12')
     || name.endsWith('.pfx')
   );
+}
+
+function containsSecret(text) {
+  return MARKED_SECRET_PATTERN.test(text) || BARE_SECRET_TOKEN_PATTERN.test(text);
 }
 
 function isBinaryBuffer(buffer) {
