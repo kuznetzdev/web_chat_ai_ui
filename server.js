@@ -1,5 +1,5 @@
 import { createReadStream } from 'node:fs';
-import { stat } from 'node:fs/promises';
+import { realpath, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -46,6 +46,17 @@ const BLOCKED_ROOT_FILES = new Set([
   'yarn.lock',
   'server.js',
 ]);
+const BLOCKED_STATIC_DIR_NAMES = new Set(['.git']);
+const BLOCKED_STATIC_FILE_NAMES = new Set([
+  '.npmrc',
+  '.pypirc',
+  '.netrc',
+  'id_rsa',
+  'id_dsa',
+  'id_ecdsa',
+  'id_ed25519',
+]);
+const BLOCKED_STATIC_FILE_EXTENSIONS = new Set(['.key', '.pem', '.p12', '.pfx', '.ppk']);
 
 const MAX_JSON_BODY_BYTES = 64 * 1024;
 
@@ -69,7 +80,7 @@ export function safeResolve(root, reqPath) {
   const routePath = absoluteUrlPath === '/' ? '/local_chat_ui.html' : absoluteUrlPath;
   const segments = routePath.split('/');
 
-  if (segments.includes('..')) {
+  if (segments.includes('..') || isBlockedStaticRoute(segments)) {
     return null;
   }
 
@@ -89,6 +100,29 @@ export function safeResolve(root, reqPath) {
   }
 
   return filePath;
+}
+
+function isBlockedStaticRoute(segments) {
+  return segments.some((segment, index) => {
+    if (!segment) {
+      return false;
+    }
+
+    const lowerSegment = segment.toLowerCase();
+    if (BLOCKED_STATIC_DIR_NAMES.has(lowerSegment)) {
+      return true;
+    }
+
+    if (index !== segments.length - 1) {
+      return false;
+    }
+
+    return (
+      lowerSegment.startsWith('.env')
+      || BLOCKED_STATIC_FILE_NAMES.has(lowerSegment)
+      || BLOCKED_STATIC_FILE_EXTENSIONS.has(extname(lowerSegment))
+    );
+  });
 }
 
 export function contentType(filePath) {
@@ -210,8 +244,10 @@ async function sendStaticFile(req, res, root) {
   }
 
   let fileStat;
+  let realFilePath;
   try {
     fileStat = await stat(filePath);
+    realFilePath = await realpath(filePath);
   } catch (error) {
     if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') {
       sendHeaders(res, 404, 'text/plain; charset=utf-8');
@@ -231,6 +267,22 @@ async function sendStaticFile(req, res, root) {
     return;
   }
 
+  let realRoot;
+  try {
+    realRoot = await realpath(root);
+  } catch (error) {
+    console.error('Failed to resolve static root', error);
+    sendHeaders(res, 500, 'text/plain; charset=utf-8');
+    res.end(req.method === 'HEAD' ? undefined : 'Internal Server Error');
+    return;
+  }
+
+  if (!isPathInside(realRoot, realFilePath)) {
+    sendHeaders(res, 403, 'text/plain; charset=utf-8');
+    res.end(req.method === 'HEAD' ? undefined : 'Forbidden');
+    return;
+  }
+
   sendHeaders(res, 200, contentType(filePath));
   res.setHeader('Content-Length', String(fileStat.size));
 
@@ -239,7 +291,7 @@ async function sendStaticFile(req, res, root) {
     return;
   }
 
-  createReadStream(filePath)
+  createReadStream(realFilePath)
     .on('error', (error) => {
       console.error('Failed to read static file', error);
       if (!res.headersSent) {
@@ -248,6 +300,11 @@ async function sendStaticFile(req, res, root) {
       res.end('Internal Server Error');
     })
     .pipe(res);
+}
+
+function isPathInside(rootPath, targetPath) {
+  const pathFromRoot = relative(rootPath, targetPath);
+  return pathFromRoot === '' || (!pathFromRoot.startsWith('..') && !isAbsolute(pathFromRoot));
 }
 
 export function createStaticServer(root = __dirname) {

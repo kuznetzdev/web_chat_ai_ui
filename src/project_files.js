@@ -20,11 +20,12 @@ const PRIVATE_KEY_FILE_NAMES = new Set([
 const MAX_FILE_BYTES = 512 * 1024;
 const MAX_FILES = 1000;
 const MAX_CHUNKS = 2000;
+export const MAX_VISITED_ENTRIES = 5000;
 const MAX_CHUNK_LINES = 80;
 const MAX_CHUNK_CHARS = 6000;
 const DEFAULT_SEARCH_LIMIT = 20;
 const MAX_SEARCH_LIMIT = 100;
-const SECRET_PATTERN = /(?:api\s*key|apikey|token|password|secret|private\s+key)/i;
+const SECRET_PATTERN = /(?:api[_\-\s]*key|apikey|openai[_\-\s]*api[_\-\s]*key|aws[_\-\s]*access[_\-\s]*key[_\-\s]*id|aws[_\-\s]*secret[_\-\s]*access[_\-\s]*key|authorization\s*:\s*bearer|bearer\s+[a-z0-9._~+/-]+=*|token|password|secret|private\s+key)/i;
 
 export class ProjectFileError extends Error {
   constructor(status, code, message) {
@@ -149,6 +150,8 @@ export async function createProjectIndex(roots, request = {}) {
       filesIndexed: scan.filesIndexed,
       filesSkipped: scan.filesSkipped,
       bytesIndexed: scan.bytesIndexed,
+      entriesVisited: scan.entriesVisited,
+      entryLimitReached: scan.entryLimitReached,
       chunks: chunks.length,
     },
     chunks,
@@ -181,6 +184,8 @@ export async function searchProject(roots, request = {}) {
       filesIndexed: scan.filesIndexed,
       filesSkipped: scan.filesSkipped,
       bytesIndexed: scan.bytesIndexed,
+      entriesVisited: scan.entriesVisited,
+      entryLimitReached: scan.entryLimitReached,
       chunks: rankedChunks.length,
     },
     chunks: assignSourceIds(rankedChunks),
@@ -262,8 +267,14 @@ async function scanTarget(root, targetRealPath) {
     filesIndexed: 0,
     filesSkipped: 0,
     bytesIndexed: 0,
+    entriesVisited: 0,
+    entryLimitReached: false,
     chunks: [],
   };
+
+  if (!visitScanEntry(scan)) {
+    return scan;
+  }
 
   if (targetStat.isFile()) {
     await readProjectFile(root, targetRealPath, scan);
@@ -280,6 +291,10 @@ async function scanTarget(root, targetRealPath) {
 }
 
 async function walkDirectory(root, dirPath, scan) {
+  if (isScanLimitReached(scan)) {
+    return;
+  }
+
   let entries;
   try {
     entries = await readdir(dirPath, { withFileTypes: true });
@@ -291,7 +306,7 @@ async function walkDirectory(root, dirPath, scan) {
   entries.sort((left, right) => left.name.localeCompare(right.name));
 
   for (const entry of entries) {
-    if (scan.filesIndexed >= MAX_FILES || scan.chunks.length >= MAX_CHUNKS) {
+    if (isScanLimitReached(scan) || !visitScanEntry(scan)) {
       return;
     }
 
@@ -328,7 +343,7 @@ async function walkDirectory(root, dirPath, scan) {
 }
 
 async function readProjectFile(root, filePath, scan) {
-  if (scan.filesIndexed >= MAX_FILES || scan.chunks.length >= MAX_CHUNKS) {
+  if (isScanLimitReached(scan)) {
     return;
   }
 
@@ -385,6 +400,20 @@ async function readProjectFile(root, filePath, scan) {
     }
     scan.chunks.push(chunk);
   }
+}
+
+function isScanLimitReached(scan) {
+  return scan.entryLimitReached || scan.filesIndexed >= MAX_FILES || scan.chunks.length >= MAX_CHUNKS;
+}
+
+function visitScanEntry(scan) {
+  if (scan.entriesVisited >= MAX_VISITED_ENTRIES) {
+    scan.entryLimitReached = true;
+    return false;
+  }
+
+  scan.entriesVisited += 1;
+  return true;
 }
 
 function chunkText(projectPath, text) {

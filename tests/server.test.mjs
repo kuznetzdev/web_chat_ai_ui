@@ -6,7 +6,8 @@ import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 
-import { contentType, safeResolve } from '../server.js';
+import { contentType, createStaticServer, safeResolve } from '../server.js';
+import { MAX_VISITED_ENTRIES } from '../src/project_files.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -28,6 +29,14 @@ assertTraversalBlocked('/%2E%2E/package.json');
 assertTraversalBlocked('/docs/%2e%2e/%2e%2e/package.json');
 assertTraversalBlocked('/%2e%2e%2fpackage.json');
 assertTraversalBlocked('/%2e%2e%5cpackage.json');
+assertTraversalBlocked('/.env');
+assertTraversalBlocked('/.env.local');
+assertTraversalBlocked('/.envproduction');
+assertTraversalBlocked('/.npmrc');
+assertTraversalBlocked('/.git/config');
+assertTraversalBlocked('/id_rsa');
+assertTraversalBlocked('/private.key');
+assertTraversalBlocked('/cert.pem');
 
 const expectedMimeTypes = new Map([
   ['index.html', 'text/html; charset=utf-8'],
@@ -51,7 +60,15 @@ for (const [fileName, expectedType] of expectedMimeTypes) {
 }
 
 const tempRoot = await mkdtemp(join(tmpdir(), 'web-chat-static-'));
+const externalStaticRoot = await mkdtemp(join(tmpdir(), 'web-chat-static-outside-'));
 await writeFile(join(tempRoot, 'local_chat_ui.html'), '<!doctype html><title>ok</title>', 'utf8');
+await mkdir(join(tempRoot, '.git'), { recursive: true });
+await writeFile(join(tempRoot, '.env'), 'STATIC_SECRET=1', 'utf8');
+await writeFile(join(tempRoot, '.envproduction'), 'STATIC_ENV_PREFIX=1', 'utf8');
+await writeFile(join(tempRoot, '.npmrc'), '//registry.example/:_authToken=static-token', 'utf8');
+await writeFile(join(tempRoot, '.git', 'config'), '[remote "origin"]\nurl = secret', 'utf8');
+await writeFile(join(tempRoot, 'private.key'), 'STATIC_PRIVATE_KEY=1', 'utf8');
+await writeFile(join(externalStaticRoot, 'outside-static.txt'), 'needle outside static root', 'utf8');
 const projectRoot = join(tempRoot, 'project-a');
 const cliProjectRoot = join(tempRoot, 'project-cli');
 const outsideRoot = join(tempRoot, 'outside-project');
@@ -64,11 +81,24 @@ await writeFile(join(projectRoot, 'docs', 'readme.md'), 'Alpha needle\nsecond li
 await writeFile(join(projectRoot, 'src', 'app.js'), 'export function run() {\n  return "needle from source";\n}\n', 'utf8');
 await writeFile(join(projectRoot, '.env.local'), 'SHOULD_NOT_LEAK=needle', 'utf8');
 await writeFile(join(projectRoot, 'secret.txt'), 'apiKey = "needle-secret"', 'utf8');
+await writeFile(join(projectRoot, 'openai.txt'), 'OPENAI_API_KEY=needle-secret', 'utf8');
+await writeFile(join(projectRoot, 'aws.txt'), 'AWS_ACCESS_KEY_ID=needle-secret', 'utf8');
+await writeFile(join(projectRoot, 'auth.txt'), 'Authorization: Bearer needle-secret', 'utf8');
 await writeFile(join(projectRoot, 'private.pem'), '-----BEGIN PRIVATE KEY-----\nneedle\n-----END PRIVATE KEY-----', 'utf8');
 await writeFile(join(projectRoot, 'node_modules', 'hidden', 'module.js'), 'needle from dependency', 'utf8');
 await writeFile(join(projectRoot, 'binary.bin'), Buffer.from([0x00, 0x01, 0x02, 0x6e, 0x65, 0x65, 0x64, 0x6c, 0x65]));
 await writeFile(join(projectRoot, 'large.txt'), `${'needle '.repeat(120000)}`, 'utf8');
 await writeFile(join(outsideRoot, 'outside.txt'), 'needle outside allowlist', 'utf8');
+
+const entryLimitRoot = join(projectRoot, 'z-entry-limit');
+await mkdir(entryLimitRoot, { recursive: true });
+for (let start = 0; start < MAX_VISITED_ENTRIES + 20; start += 100) {
+  const batchSize = Math.min(100, MAX_VISITED_ENTRIES + 20 - start);
+  await Promise.all(Array.from({ length: batchSize }, (_item, offset) => {
+    const fileNumber = String(start + offset).padStart(5, '0');
+    return writeFile(join(entryLimitRoot, `empty-${fileNumber}.txt`), '', 'utf8');
+  }));
+}
 
 let linkedOutside = false;
 try {
@@ -76,6 +106,14 @@ try {
   linkedOutside = true;
 } catch {
   linkedOutside = false;
+}
+
+let linkedStaticOutside = false;
+try {
+  await symlink(externalStaticRoot, join(tempRoot, 'linked-static-out'), 'junction');
+  linkedStaticOutside = true;
+} catch {
+  linkedStaticOutside = false;
 }
 
 const port = 43000 + Math.floor(Math.random() * 1000);
@@ -93,6 +131,7 @@ const serverProcess = spawn(process.execPath, [resolve(root, 'server.js'), '--pr
 
 let serverOutput = '';
 let serverErrorOutput = '';
+let tempStaticServer;
 serverProcess.stdout.setEncoding('utf8');
 serverProcess.stderr.setEncoding('utf8');
 serverProcess.stdout.on('data', (chunk) => {
@@ -122,6 +161,10 @@ async function waitForServer() {
 
 try {
   await waitForServer();
+  tempStaticServer = createStaticServer(tempRoot);
+  tempStaticServer.listen(0, '127.0.0.1');
+  await once(tempStaticServer, 'listening');
+  const tempStaticPort = tempStaticServer.address().port;
 
   const headResponse = await fetch(`http://127.0.0.1:${port}/`, { method: 'HEAD' });
   assert.equal(headResponse.status, 200);
@@ -140,6 +183,18 @@ try {
   assert.equal(encodedTraversalResponse.status, 403);
   assert.equal(encodedTraversalBody, 'Forbidden');
   assert.equal(encodedTraversalBody.includes('"scripts"'), false);
+
+  for (const blockedStaticPath of ['/.env', '/.envproduction', '/.npmrc', '/.git/config', '/private.key', '/project-a/.env.local']) {
+    const blockedStaticResponse = await fetch(`http://127.0.0.1:${tempStaticPort}${blockedStaticPath}`);
+    assert.equal(blockedStaticResponse.status, 403, `${blockedStaticPath} must not be served`);
+    assert.equal((await blockedStaticResponse.text()).toLowerCase().includes('secret'), false);
+  }
+
+  if (linkedStaticOutside) {
+    const linkedStaticResponse = await fetch(`http://127.0.0.1:${tempStaticPort}/linked-static-out/outside-static.txt`);
+    assert.equal(linkedStaticResponse.status, 403);
+    assert.equal((await linkedStaticResponse.text()).includes('outside static root'), false);
+  }
 
   const rootsResponse = await fetch(`http://127.0.0.1:${port}/api/project-roots`);
   assert.equal(rootsResponse.status, 200);
@@ -172,10 +227,25 @@ try {
   assert.ok(indexPayload.chunks.every((chunk) => !chunk.path.includes('node_modules')));
   assert.ok(indexPayload.chunks.every((chunk) => !chunk.path.includes('.env')));
   assert.ok(indexPayload.chunks.every((chunk) => !chunk.path.includes('secret')));
+  assert.ok(indexPayload.chunks.every((chunk) => !chunk.path.includes('openai.txt')));
+  assert.ok(indexPayload.chunks.every((chunk) => !chunk.path.includes('aws.txt')));
+  assert.ok(indexPayload.chunks.every((chunk) => !chunk.path.includes('auth.txt')));
   assert.ok(indexPayload.chunks.every((chunk) => !chunk.path.includes('private.pem')));
   assert.ok(indexPayload.chunks.every((chunk) => !chunk.text.includes('SHOULD_NOT_LEAK')));
   assert.ok(indexPayload.chunks.every((chunk) => !chunk.text.includes('needle-secret')));
   assert.ok(indexPayload.chunks.every((chunk) => !chunk.text.includes('PRIVATE KEY')));
+
+  const entryLimitResponse = await fetch(`http://127.0.0.1:${port}/api/project-index`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ rootId: envRoot.id, path: 'z-entry-limit' }),
+  });
+  assert.equal(entryLimitResponse.status, 200);
+  const entryLimitPayload = await entryLimitResponse.json();
+  assert.equal(entryLimitPayload.ok, true);
+  assert.equal(entryLimitPayload.meta.entriesVisited, MAX_VISITED_ENTRIES);
+  assert.equal(entryLimitPayload.meta.entryLimitReached, true);
+  assert.equal(entryLimitPayload.meta.filesIndexed, 0);
 
   const searchResponse = await fetch(`http://127.0.0.1:${port}/api/project-search`, {
     method: 'POST',
@@ -221,6 +291,11 @@ try {
     assert.equal(symlinkResponse.status, 403);
   }
 } finally {
+  if (tempStaticServer) {
+    await new Promise((resolveClose) => {
+      tempStaticServer.close(resolveClose);
+    });
+  }
   serverProcess.kill();
   await Promise.race([
     once(serverProcess, 'exit'),
@@ -229,6 +304,7 @@ try {
     }),
   ]);
   await rm(tempRoot, { recursive: true, force: true });
+  await rm(externalStaticRoot, { recursive: true, force: true });
 }
 
 console.log(JSON.stringify({
@@ -241,6 +317,8 @@ console.log(JSON.stringify({
     'MIME',
     'HEAD without body',
     '405 through child process and fetch',
+    'static secret file block',
+    'static symlink escape block',
     `project roots from WEB_CHAT_PROJECT_ROOTS split by ${JSON.stringify(delimiter)}`,
     'project roots from CLI --project-root',
     'project index metadata and P* chunks',
@@ -248,5 +326,6 @@ console.log(JSON.stringify({
     'project API traversal block',
     'project API symlink escape block',
     'project API secret, binary and large file exclusions',
+    'project API visited entries limit',
   ],
 }, null, 2));

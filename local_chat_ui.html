@@ -19,7 +19,7 @@
     <div class="sidebar-actions">
       <button class="btn btn-primary" id="newChatBtn" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>Новый чат</button>
       <div class="search-wrap"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><label class="sr-only" for="chatSearch">Поиск по чатам</label><input id="chatSearch" class="search-input" type="search" placeholder="Поиск по всем чатам и файлам" autocomplete="off"></div>
-      <div class="grid-3"><select class="select" id="projectFilter" aria-label="Фильтр проекта"></select><button class="btn btn-secondary btn-sm" id="newProjectBtn" type="button" title="Создать проект">+</button><button class="icon-btn" id="deleteProjectBtn" type="button" title="Удалить текущий проект">×</button></div>
+      <div class="grid-3"><select class="select" id="projectFilter" aria-label="Фильтр проекта"></select><button class="btn btn-secondary btn-sm" id="newProjectBtn" type="button" title="Создать проект" aria-label="Создать проект">+</button><button class="icon-btn" id="deleteProjectBtn" type="button" title="Удалить текущий проект" aria-label="Удалить текущий проект">×</button></div>
       <button class="btn btn-secondary btn-sm favorite-filter" id="favoriteFilterBtn" type="button" aria-pressed="false"><span>Избранное</span><span class="count-pill" id="favoriteCount">0</span></button>
     </div>
     <div class="sidebar-scroll">
@@ -118,7 +118,7 @@
         <button class="settings-open-btn" id="commandMenuBtn" type="button" aria-controls="commandBackdrop"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h10M4 17h7"/></svg><span>Команды</span></button>
         <button class="settings-open-btn" id="openSettingsBtn" type="button" aria-controls="settingsPanel" aria-expanded="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4"/></svg><span>Настройки</span></button>
         <div class="status-pill"><span class="dot" id="appDot"></span><span id="appStatus">Готово</span></div>
-        <button class="icon-btn" id="themeBtn" title="Тема"><svg id="themeIcon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg></button>
+        <button class="icon-btn" id="themeBtn" type="button" title="Тема" aria-label="Переключить тему"><svg id="themeIcon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg></button>
       </div>
     </header>
 
@@ -168,16 +168,18 @@
               <div class="project-files-title">Проектные файлы</div>
               <div class="project-files-status" id="projectFilesStatus" role="status" aria-live="polite">Индекс не загружен</div>
             </div>
-            <button class="btn btn-secondary btn-sm" id="projectFilesRefreshRootsBtn" type="button" data-project-files-roots>Корни</button>
+            <button class="btn btn-secondary btn-sm" id="projectFilesRefreshRootsBtn" type="button" data-project-files-roots aria-label="Обновить список корней проекта">Корни</button>
           </div>
           <div class="project-files-controls">
-            <input class="input" id="projectPathInput" list="projectRootOptions" placeholder="Локальный путь проекта" autocomplete="off" data-project-path-input>
+            <label class="sr-only" for="projectPathInput">Локальный путь проекта или разрешённый корень</label>
+            <input class="input" id="projectPathInput" list="projectRootOptions" placeholder="Локальный путь проекта" autocomplete="off" aria-label="Локальный путь проекта или разрешённый корень" data-project-path-input>
             <datalist id="projectRootOptions"></datalist>
-            <button class="btn btn-primary btn-sm" id="projectIndexBtn" type="button" data-project-index-btn>Индексировать</button>
+            <button class="btn btn-primary btn-sm" id="projectIndexBtn" type="button" data-project-index-btn aria-label="Индексировать проектные файлы">Индексировать</button>
           </div>
           <div class="project-files-controls project-files-search">
-            <input class="input" id="projectSearchInput" placeholder="Поиск по проектным файлам" autocomplete="off" data-project-search-input>
-            <button class="btn btn-secondary btn-sm" id="projectSearchBtn" type="button" data-project-search-btn>Поиск</button>
+            <label class="sr-only" for="projectSearchInput">Поиск по проектным файлам</label>
+            <input class="input" id="projectSearchInput" placeholder="Поиск по проектным файлам" autocomplete="off" aria-label="Поиск по проектным файлам" data-project-search-input>
+            <button class="btn btn-secondary btn-sm" id="projectSearchBtn" type="button" data-project-search-btn aria-label="Искать по проектным файлам">Поиск</button>
           </div>
           <div class="project-source-list" id="projectSourcesList" data-project-sources-list></div>
         </section>
@@ -188,7 +190,7 @@
           <textarea id="messageInput" rows="1" placeholder="Сообщение…" aria-label="Введите сообщение"></textarea>
           <div class="composer-actions">
             <button class="round-btn preview-toggle-btn" id="previewToggleBtn" type="button" title="Предпросмотр" aria-label="Показать предпросмотр Markdown"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>
-            <button class="round-btn stop-btn hidden" id="stopBtn" type="button" title="Остановить"><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2"/></svg></button>
+            <button class="round-btn stop-btn hidden" id="stopBtn" type="button" title="Остановить" aria-label="Остановить текущий запрос"><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2"/></svg></button>
             <button class="round-btn send-btn" id="sendBtn" type="button" title="Отправить" aria-label="Отправить сообщение" disabled><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25"><path d="m22 2-7 20-4-9-9-4 20-7Z"/><path d="M22 2 11 13"/></svg></button>
           </div>
         </div>

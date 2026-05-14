@@ -1764,6 +1764,8 @@ async function assertReleaseAuditAccessibility(page) {
       apiKeyAutocomplete: document.querySelector('#apiKey')?.getAttribute('autocomplete'),
       labels: ['renameTopBtn', 'attachBtn', 'previewToggleBtn', 'sendBtn', 'closePreviewBtn', 'agentDialogCloseBtn']
         .map((id) => [id, document.querySelector('#' + id)?.getAttribute('aria-label')]),
+      projectFileLabels: ['projectFilesRefreshRootsBtn', 'projectPathInput', 'projectIndexBtn', 'projectSearchInput', 'projectSearchBtn']
+        .map((id) => [id, document.querySelector('#' + id)?.getAttribute('aria-label')]),
     };
   })()`);
   assert.equal(initial.settingsHidden, true);
@@ -1771,6 +1773,9 @@ async function assertReleaseAuditAccessibility(page) {
   assert.equal(initial.labelledToggles, true);
   assert.equal(initial.apiKeyAutocomplete, 'off');
   for (const [id, label] of initial.labels) {
+    assert.equal(Boolean(label), true, `${id} must have aria-label`);
+  }
+  for (const [id, label] of initial.projectFileLabels) {
     assert.equal(Boolean(label), true, `${id} must have aria-label`);
   }
 
@@ -1791,6 +1796,20 @@ async function assertReleaseAuditAccessibility(page) {
   assert.equal(commandA11y.inputActive, commandA11y.listActive);
   assert.equal(commandA11y.activeOptionExists, true);
   assert.equal(commandA11y.focused, 'commandSearch');
+  const commandTrap = await page.evaluate(`(() => {
+    const root = document.querySelector('#commandBackdrop');
+    const items = Array.from(root.querySelectorAll('button:not([disabled]),[href],input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])'))
+      .filter((item) => item.getClientRects().length > 0);
+    const first = items[0];
+    const last = items.at(-1);
+    first.focus();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }));
+    const wrappedToLast = document.activeElement === last;
+    last.focus();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+    return { wrappedToLast, wrappedToFirst: document.activeElement === first };
+  })()`);
+  assert.deepEqual(commandTrap, { wrappedToLast: true, wrappedToFirst: true });
   await page.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`);
   await page.waitFor('!document.querySelector("#commandBackdrop")?.classList.contains("visible")');
 
@@ -2275,6 +2294,73 @@ async function assertAiCompactContext(page, origin) {
   assert.equal(longState.metrics.afterTokens < longState.metrics.beforeTokens, true);
   assert.equal(longState.messages, 24);
   assert.doesNotMatch(longState.requestText, /data:image/);
+
+  const targetSettingsCompact = await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    const current = {
+      id: 'compact-current-ui-chat',
+      title: 'Current UI settings chat',
+      projectId: 'inbox',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      compact: { summary: '', throughMessageId: null, updatedAt: null, sourceCount: 0 },
+      settings: { baseUrl: location.origin, modelId: 'browser-mock', operationMode: 'chat', stream: false, compareMode: false, filesOnly: false, autoCompact: false },
+      messages: [],
+    };
+    const target = {
+      id: 'compact-target-settings-chat',
+      title: 'Target settings compact',
+      projectId: 'inbox',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      compact: { summary: '', throughMessageId: null, updatedAt: null, sourceCount: 0 },
+      settings: { baseUrl: location.origin, modelId: 'compact-fail', operationMode: 'chat', stream: false, compareMode: false, filesOnly: false, autoCompact: false },
+      messages: Array.from({ length: 22 }, (_item, index) => ({
+        id: 'target-settings-msg-' + index,
+        role: index % 2 ? 'assistant' : 'user',
+        content: index < 4
+          ? ('Target settings compact source ' + index + ' decision fact limitation. ').repeat(120)
+          : 'Target settings recent message ' + index + '.',
+        createdAt: new Date(Date.now() - (22 - index) * 1000).toISOString(),
+        status: 'complete',
+        attachments: [],
+      })),
+    };
+    app.state.chats.unshift(target, current);
+    app.state.currentChatId = current.id;
+    document.querySelector('#baseUrl').value = location.origin;
+    document.querySelector('#apiKey').value = 'compact-key';
+    document.querySelector('#modelInput').value = 'browser-mock';
+    window.__targetSettingsCompactDone = false;
+    window.__targetSettingsCompactPromise = app.manualCompactContext(target.id).finally(() => { window.__targetSettingsCompactDone = true; });
+    return { targetId: target.id, currentId: current.id };
+  })()`);
+  await page.waitFor('document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
+  await page.click('#dialogOk');
+  await page.waitFor('window.__targetSettingsCompactDone === true', 10_000);
+  const targetSettingsState = await page.evaluate(`((ids) => {
+    const app = window.LocalChatAI.app;
+    const target = app.state.chats.find((item) => item.id === ids.targetId);
+    const request = window.__browserAcceptance.requests
+      .filter((item) =>
+        item.path === '/chat/completions' &&
+        item.body?.model === 'compact-fail' &&
+        (item.body.messages || []).some((message) => String(message.content || '').includes('[CHAT COMPACT SOURCE]'))
+      )
+      .at(-1);
+    return {
+      currentChatId: app.state.currentChatId,
+      requestModel: request?.body?.model || '',
+      method: target?.compact?.method || '',
+      model: target?.compact?.model || '',
+      fallbackReason: target?.compact?.fallbackReason || '',
+    };
+  })(${JSON.stringify(targetSettingsCompact)})`);
+  assert.equal(targetSettingsState.currentChatId, targetSettingsCompact.currentId);
+  assert.equal(targetSettingsState.requestModel, 'compact-fail');
+  assert.equal(targetSettingsState.method, 'local-compact');
+  assert.equal(targetSettingsState.model, 'local-compact');
+  assert.match(targetSettingsState.fallbackReason, /HTTP 500|compact model failed/i);
 
   await page.evaluate(`(() => {
     document.querySelector('#modelInput').value = 'browser-mock';
