@@ -837,6 +837,40 @@ async function assertProjectFilesPanelToggleUx(page) {
   await page.waitFor('document.querySelector("#projectFilesToggleBtn")?.getAttribute("aria-expanded") === "false"');
 }
 
+async function assertProjectApiUnavailableMessage(page) {
+  const result = await page.evaluate(`(async () => {
+    const app = window.LocalChatAI.app;
+    const realFetch = window.fetch;
+    const chat = app.state.chats.find((item) => item.id === app.state.currentChatId);
+    window.fetch = async (input, init = {}) => {
+      const rawUrl = typeof input === 'string' ? input : input?.url;
+      const url = new URL(rawUrl, location.href);
+      if (url.pathname === '/api/project-index') {
+        throw new TypeError('Failed to fetch');
+      }
+      return realFetch(input, init);
+    };
+    try {
+      const pathInput = document.querySelector('#projectPathInput');
+      pathInput.value = 'C:/mock/project';
+      pathInput.dispatchEvent(new Event('input', { bubbles: true }));
+      await app.indexProjectFiles();
+      return {
+        status: chat.projectIndex?.status || '',
+        message: chat.projectIndex?.message || '',
+      };
+    } finally {
+      window.fetch = realFetch;
+    }
+  })()`);
+
+  assert.equal(result.status, 'error');
+  assert.match(result.message, /локальный сервер проектных файлов недоступен/);
+  assert.match(result.message, /WEB_CHAT_PROJECT_ROOTS/);
+  assert.match(result.message, /npm\.cmd run serve/);
+  assert.doesNotMatch(result.message, /^\/api\/project-index: сетевой запрос не выполнен/);
+}
+
 async function assertNoHorizontalOverflowAtViewports(page) {
   if (await page.evaluate('document.querySelector("#settingsPanel")?.classList.contains("open")')) {
     await page.click('#closeSettingsBtn');
@@ -3035,6 +3069,7 @@ try {
   await assertComposerIsCleanByDefault(page);
   await assertComposerToolbarLayout(page);
   await assertProjectFilesPanelToggleUx(page);
+  await assertProjectApiUnavailableMessage(page);
   await assertSidebarCloseButtonResponsive(page);
   await assertModelPickerSearchAndCompareSelection(page);
   await assertSmartAutoTitleWithoutRealLlm(page);
@@ -3097,6 +3132,7 @@ try {
       'settings panel control layout',
       'composer toolbar mode switch layout',
       'project files panel toggle, aria state, selected [P*], and path reset',
+      'project file server unavailable diagnostic',
       'responsive sidebar close button',
       'model search and compare selection',
       'chat menu without inner scroll and project action dialog',
