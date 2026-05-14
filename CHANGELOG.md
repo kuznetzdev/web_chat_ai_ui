@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.14.5 - Windows launcher
+
+- Добавлен запуск без терминала на Windows: `Start Web Chat.vbs` скрыто вызывает PowerShell с `-NoProfile -ExecutionPolicy Bypass -STA -File tools\start-web-chat.ps1`.
+- `tools/start-web-chat.ps1` проверяет `node.exe`, предлагает выбрать папку проекта через `FolderBrowserDialog`, выбирает свободный `PORT` от `4173`, запускает `node server.js` скрыто, пишет pid/url/log files в `.local` и открывает `http://127.0.0.1:<порт>/`.
+- `Stop Web Chat.vbs` и `tools/stop-web-chat.ps1` останавливают только сохранённый pid Web Chat и не завершают чужие процессы `node.exe`.
+- Добавлен `tests/windows_launcher.test.mjs`, подключённый к `npm test`, а также npm-скрипты `serve:windows` и `stop:windows`.
+- Релизные маркеры `package.json`, `APP_VERSION`, статические проверки и документация синхронизированы на `0.14.5`.
+
 ## 0.14.4 - Project API diagnostics
 
 - Ошибка `/api/project-index` теперь явно объясняет, что проектные файлы требуют запуска через `server.js` с `WEB_CHAT_PROJECT_ROOTS`, а не `file://` или чужой статический сервер.

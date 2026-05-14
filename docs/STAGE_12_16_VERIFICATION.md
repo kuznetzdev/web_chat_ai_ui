@@ -6,7 +6,7 @@
 
 Дата подготовки документа: 2026-05-08
 
-Версия интерфейса: `0.13.0`
+Версия интерфейса: `0.14.5`
 
 ## Что покрывают Stage 12-16
 
@@ -22,7 +22,10 @@
 npm test
 npm run verify
 npm run serve
+npm run test:windows_launcher
 ```
+
+Windows launcher check: `Start Web Chat.vbs` must choose a free port, offer a project folder, open `http://127.0.0.1:<port>/` without a terminal window, and `Stop Web Chat.vbs` must stop only the recorded pid.
 
 Ручную проверку выполнять через HTTP-адрес из `npm run serve`. Прямое открытие `local_chat_ui.html` допустимо только как дополнительная быстрая проверка.
 
@@ -44,6 +47,7 @@ npm run serve
 - [ ] `APP_VERSION` и версия в README/architecture совпадают.
 - [ ] `npm test` прошёл локально.
 - [ ] `npm run verify` прошёл локально.
+- [ ] Windows launcher check через `Start Web Chat.vbs` и `Stop Web Chat.vbs` выполнен.
 - [ ] Ручная проверка через `npm run serve` выполнена в Chromium-based браузере.
 - [ ] Проверены светлая и тёмная темы.
 - [ ] Проверены desktop viewport, 860 px breakpoint и мобильный viewport 360-430 px.

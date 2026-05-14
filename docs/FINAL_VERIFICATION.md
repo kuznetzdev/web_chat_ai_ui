@@ -1,8 +1,14 @@
 # Final Release Audit — 2026-05-12
 
+## Дополнение 0.14.5 — Windows launcher
+
+- Добавлен пользовательский запуск без терминала: `Start Web Chat.vbs` скрыто запускает PowerShell, предлагает выбрать папку проекта и открывает локальный адрес `http://127.0.0.1:<порт>/`.
+- Добавлена остановка через `Stop Web Chat.vbs`: используется только pid из `.local`, массовое завершение `node.exe` запрещено.
+- Проверка релиза дополняется командой `npm run test:windows_launcher`; проектные файлы по-прежнему доступны только через локальный `server.js`, а не через `file://`.
+
 ## Итог
 
-Версия интерфейса: `0.13.0`.
+Версия интерфейса: `0.14.5`.
 
 Final Release Audit обновлён 2026-05-12 после добавления provider adapter и режимов Chat/Image/Embeddings. Проверены README, `docs/architecture.md`, `local_chat_ui.html`, `src/provider_adapter.js`, `src/app.js`, `src/core.js`, тестовые и статические маркеры.
 

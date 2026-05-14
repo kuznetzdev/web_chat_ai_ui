@@ -1,0 +1,412 @@
+﻿Set-StrictMode -Version 2.0
+$ErrorActionPreference = 'Stop'
+
+$scriptRoot = $PSScriptRoot
+$appRoot = Split-Path -Parent $scriptRoot
+$localDir = Join-Path $appRoot '.local'
+$pidFile = Join-Path $localDir 'web-chat.pid'
+$urlFile = Join-Path $localDir 'web-chat.url'
+$metaFile = Join-Path $localDir 'web-chat.json'
+$stdoutLog = Join-Path $localDir 'web-chat.log'
+$stderrLog = Join-Path $localDir 'web-chat.error.log'
+$serverScript = Join-Path $appRoot 'server.js'
+$hostName = '127.0.0.1'
+$startPort = 4173
+
+function Normalize-WebChatPath {
+  param([string]$Path)
+
+  if ([string]::IsNullOrWhiteSpace($Path)) {
+    return ''
+  }
+
+  return [System.IO.Path]::GetFullPath($Path).TrimEnd([System.IO.Path]::DirectorySeparatorChar, [System.IO.Path]::AltDirectorySeparatorChar)
+}
+
+function Test-WebChatPathEqual {
+  param(
+    [string]$Left,
+    [string]$Right
+  )
+
+  $normalizedLeft = Normalize-WebChatPath -Path $Left
+  $normalizedRight = Normalize-WebChatPath -Path $Right
+  return [string]::Equals($normalizedLeft, $normalizedRight, [System.StringComparison]::OrdinalIgnoreCase)
+}
+
+function Get-WebChatMetadataValue {
+  param(
+    $Metadata,
+    [Parameter(Mandatory = $true)][string]$Name
+  )
+
+  if ($null -eq $Metadata) {
+    return ''
+  }
+
+  $property = $Metadata.PSObject.Properties[$Name]
+  if ($null -eq $property -or $null -eq $property.Value) {
+    return ''
+  }
+
+  return [string]$property.Value
+}
+
+function Show-WebChatPopup {
+  param(
+    [Parameter(Mandatory = $true)][string]$Message,
+    [string]$Title = 'Web Chat',
+    [int]$Seconds = 0,
+    [int]$Icon = 64
+  )
+
+  try {
+    $shell = New-Object -ComObject WScript.Shell
+    [void]$shell.Popup($Message, $Seconds, $Title, $Icon)
+    return
+  } catch {
+    try {
+      Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop
+      $messageIcon = [System.Windows.Forms.MessageBoxIcon]::Information
+      if ($Icon -eq 16) {
+        $messageIcon = [System.Windows.Forms.MessageBoxIcon]::Error
+      } elseif ($Icon -eq 48) {
+        $messageIcon = [System.Windows.Forms.MessageBoxIcon]::Warning
+      }
+      [void][System.Windows.Forms.MessageBox]::Show(
+        $Message,
+        $Title,
+        [System.Windows.Forms.MessageBoxButtons]::OK,
+        $messageIcon
+      )
+    } catch {
+      # No UI channel is available; the launcher is intentionally silent here.
+    }
+  }
+}
+
+function Read-WebChatPid {
+  if (-not (Test-Path -LiteralPath $pidFile)) {
+    return $null
+  }
+
+  $rawPid = (Get-Content -LiteralPath $pidFile -Raw -ErrorAction SilentlyContinue).Trim()
+  $parsedPid = 0
+  if ([int]::TryParse($rawPid, [ref]$parsedPid) -and $parsedPid -gt 0) {
+    return $parsedPid
+  }
+
+  Remove-Item -LiteralPath $pidFile -Force -ErrorAction SilentlyContinue
+  return $null
+}
+
+function Read-WebChatMetadata {
+  if (-not (Test-Path -LiteralPath $metaFile)) {
+    return $null
+  }
+
+  try {
+    return Get-Content -LiteralPath $metaFile -Raw | ConvertFrom-Json
+  } catch {
+    return $null
+  }
+}
+
+function Test-WebChatMetadata {
+  param($Metadata)
+
+  if ($null -eq $Metadata) {
+    return $false
+  }
+
+  $metadataAppRoot = Get-WebChatMetadataValue -Metadata $Metadata -Name 'appRoot'
+  $metadataServerScript = Get-WebChatMetadataValue -Metadata $Metadata -Name 'serverScript'
+  $metadataNodePath = Get-WebChatMetadataValue -Metadata $Metadata -Name 'nodePath'
+  $metadataProcessStartedAt = Get-WebChatMetadataValue -Metadata $Metadata -Name 'processStartedAt'
+
+  if (
+    [string]::IsNullOrWhiteSpace($metadataAppRoot) `
+    -or [string]::IsNullOrWhiteSpace($metadataServerScript) `
+    -or [string]::IsNullOrWhiteSpace($metadataNodePath) `
+    -or [string]::IsNullOrWhiteSpace($metadataProcessStartedAt)
+  ) {
+    return $false
+  }
+
+  if (-not (Test-WebChatPathEqual -Left $metadataAppRoot -Right $appRoot)) {
+    return $false
+  }
+
+  if (-not (Test-WebChatPathEqual -Left $metadataServerScript -Right $serverScript)) {
+    return $false
+  }
+
+  return $true
+}
+
+function Test-WebChatProcessStart {
+  param(
+    [Parameter(Mandatory = $true)]$Process,
+    $Metadata
+  )
+
+  try {
+    $metadataProcessStartedAt = Get-WebChatMetadataValue -Metadata $Metadata -Name 'processStartedAt'
+    if ([string]::IsNullOrWhiteSpace($metadataProcessStartedAt)) {
+      return $false
+    }
+
+    $expectedStart = [datetime]::Parse(
+      $metadataProcessStartedAt,
+      [System.Globalization.CultureInfo]::InvariantCulture,
+      [System.Globalization.DateTimeStyles]::RoundtripKind
+    )
+    $actualStart = $Process.StartTime
+    return ([Math]::Abs(($actualStart - $expectedStart).TotalSeconds) -le 2)
+  } catch {
+    return $false
+  }
+}
+
+function Test-WebChatCommandLine {
+  param(
+    [Parameter(Mandatory = $true)][string]$CommandLine,
+    [Parameter(Mandatory = $true)]$CimProcess,
+    $Metadata
+  )
+
+  if ([string]::IsNullOrWhiteSpace($CommandLine)) {
+    return $false
+  }
+
+  $metadataNodePath = Get-WebChatMetadataValue -Metadata $Metadata -Name 'nodePath'
+  if ([string]::IsNullOrWhiteSpace($metadataNodePath)) {
+    return $false
+  }
+
+  if (-not (Test-WebChatPathEqual -Left ([string]$CimProcess.ExecutablePath) -Right $metadataNodePath)) {
+    return $false
+  }
+
+  $normalizedCommandLine = $CommandLine.Replace('/', '\')
+  $normalizedServerScript = (Normalize-WebChatPath -Path $serverScript).Replace('/', '\')
+  if ($normalizedCommandLine.IndexOf($normalizedServerScript, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) {
+    return $true
+  }
+
+  return [regex]::IsMatch($CommandLine, '(^|\s)"?server\.js"?(\s|$)', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+}
+
+function Test-WebChatProcess {
+  param(
+    [Parameter(Mandatory = $true)][int]$ProcessId,
+    $Metadata
+  )
+
+  if (-not (Test-WebChatMetadata -Metadata $Metadata)) {
+    return $false
+  }
+
+  try {
+    $process = Get-Process -Id $ProcessId -ErrorAction Stop
+  } catch {
+    return $false
+  }
+
+  if ($process.ProcessName -notmatch '^node') {
+    return $false
+  }
+
+  if (-not (Test-WebChatProcessStart -Process $process -Metadata $Metadata)) {
+    return $false
+  }
+
+  try {
+    $cimProcess = Get-CimInstance -ClassName Win32_Process -Filter "ProcessId = $ProcessId" -ErrorAction Stop
+    if ($null -eq $cimProcess) {
+      return $false
+    }
+
+    return Test-WebChatCommandLine -CommandLine ([string]$cimProcess.CommandLine) -CimProcess $cimProcess -Metadata $Metadata
+  } catch {
+    return $false
+  }
+}
+
+function Clear-WebChatRunState {
+  Remove-Item -LiteralPath $pidFile -Force -ErrorAction SilentlyContinue
+  Remove-Item -LiteralPath $urlFile -Force -ErrorAction SilentlyContinue
+  Remove-Item -LiteralPath $metaFile -Force -ErrorAction SilentlyContinue
+}
+
+function Open-WebChatUrl {
+  param([Parameter(Mandatory = $true)][string]$Url)
+
+  try {
+    Start-Process -FilePath $Url
+  } catch {
+    Show-WebChatPopup -Message $Url -Seconds 0 -Icon 48
+  }
+}
+
+function Test-LocalPortFree {
+  param([Parameter(Mandatory = $true)][int]$Port)
+
+  $listener = $null
+  try {
+    $address = [System.Net.IPAddress]::Parse($hostName)
+    $listener = [System.Net.Sockets.TcpListener]::new($address, $Port)
+    $listener.Start()
+    return $true
+  } catch [System.Net.Sockets.SocketException] {
+    return $false
+  } finally {
+    if ($null -ne $listener) {
+      $listener.Stop()
+    }
+  }
+}
+
+function Get-FreeLocalPort {
+  for ($port = $startPort; $port -le 65535; $port += 1) {
+    if (Test-LocalPortFree -Port $port) {
+      return $port
+    }
+  }
+
+  throw 'No free local port was found.'
+}
+
+function Select-ProjectRoot {
+  Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop
+  [System.Windows.Forms.Application]::EnableVisualStyles()
+
+  $dialog = New-Object System.Windows.Forms.FolderBrowserDialog
+  $dialog.Description = 'Выберите папку проекта для панели "Проект". Нажмите "Отмена", чтобы открыть обычный чат без проектных файлов.'
+  $dialog.ShowNewFolderButton = $false
+
+  if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK -and $dialog.SelectedPath) {
+    return $dialog.SelectedPath
+  }
+
+  return $null
+}
+
+function Wait-WebChatServer {
+  param([Parameter(Mandatory = $true)][string]$Url)
+
+  $deadline = (Get-Date).AddSeconds(10)
+  while ((Get-Date) -lt $deadline) {
+    try {
+      $response = Invoke-WebRequest -Uri $Url -Method Head -UseBasicParsing -TimeoutSec 1
+      if ($response.StatusCode -ge 200 -and $response.StatusCode -lt 500) {
+        return $true
+      }
+    } catch {
+      Start-Sleep -Milliseconds 150
+    }
+  }
+
+  return $false
+}
+
+New-Item -ItemType Directory -Force -Path $localDir | Out-Null
+
+$existingPid = Read-WebChatPid
+if ($null -ne $existingPid) {
+  $existingMetadata = Read-WebChatMetadata
+  if (Test-WebChatProcess -ProcessId $existingPid -Metadata $existingMetadata) {
+    $savedUrl = $null
+    if (Test-Path -LiteralPath $urlFile) {
+      $savedUrl = (Get-Content -LiteralPath $urlFile -Raw -ErrorAction SilentlyContinue).Trim()
+    }
+    if (-not $savedUrl) {
+      $savedUrl = "http://$hostName`:$startPort/"
+    }
+
+    Open-WebChatUrl -Url $savedUrl
+    Show-WebChatPopup -Message 'Web Chat уже запущен. Открываю сохранённый адрес. Чтобы выбрать другую папку проекта, сначала запустите Stop Web Chat, затем Start Web Chat снова.' -Seconds 8 -Icon 64
+    exit 0
+  }
+
+  Clear-WebChatRunState
+}
+
+$nodeCommand = Get-Command node.exe -ErrorAction SilentlyContinue
+if ($null -eq $nodeCommand) {
+  Show-WebChatPopup -Message 'Node.js не найден. Установите Node.js LTS с сайта nodejs.org и запустите Web Chat снова.' -Seconds 0 -Icon 16
+  exit 1
+}
+
+if (-not (Test-Path -LiteralPath $serverScript)) {
+  Show-WebChatPopup -Message 'Не найден server.js рядом с приложением. Проверьте, что запускатель лежит в корне Web Chat.' -Seconds 0 -Icon 16
+  exit 1
+}
+
+$projectRoot = Select-ProjectRoot
+
+try {
+  $port = Get-FreeLocalPort
+} catch {
+  Show-WebChatPopup -Message 'Не удалось найти свободный локальный порт для Web Chat.' -Seconds 0 -Icon 16
+  exit 1
+}
+
+$url = "http://$hostName`:$port/"
+$oldPort = [System.Environment]::GetEnvironmentVariable('PORT', 'Process')
+$oldProjectRoots = [System.Environment]::GetEnvironmentVariable('WEB_CHAT_PROJECT_ROOTS', 'Process')
+
+try {
+  [System.Environment]::SetEnvironmentVariable('PORT', [string]$port, 'Process')
+  if ($projectRoot) {
+    [System.Environment]::SetEnvironmentVariable('WEB_CHAT_PROJECT_ROOTS', $projectRoot, 'Process')
+  } else {
+    [System.Environment]::SetEnvironmentVariable('WEB_CHAT_PROJECT_ROOTS', $null, 'Process')
+  }
+
+  $serverProcess = Start-Process `
+    -FilePath $nodeCommand.Source `
+    -ArgumentList @('server.js') `
+    -WorkingDirectory $appRoot `
+    -WindowStyle Hidden `
+    -RedirectStandardOutput $stdoutLog `
+    -RedirectStandardError $stderrLog `
+    -PassThru
+} catch {
+  Show-WebChatPopup -Message 'Не удалось запустить Web Chat. Подробности смотрите в .local\web-chat.error.log.' -Seconds 0 -Icon 16
+  exit 1
+} finally {
+  [System.Environment]::SetEnvironmentVariable('PORT', $oldPort, 'Process')
+  [System.Environment]::SetEnvironmentVariable('WEB_CHAT_PROJECT_ROOTS', $oldProjectRoots, 'Process')
+}
+
+Set-Content -LiteralPath $pidFile -Value ([string]$serverProcess.Id) -Encoding ASCII
+Set-Content -LiteralPath $urlFile -Value $url -Encoding ASCII
+
+$metadata = [ordered]@{
+  pid = $serverProcess.Id
+  url = $url
+  port = $port
+  appRoot = $appRoot
+  nodePath = $nodeCommand.Source
+  serverScript = $serverScript
+  projectRoot = $projectRoot
+  stdoutLog = $stdoutLog
+  stderrLog = $stderrLog
+  processStartedAt = $serverProcess.StartTime.ToString('o')
+  startedAt = (Get-Date).ToString('o')
+}
+$metadata | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $metaFile -Encoding UTF8
+
+$ready = Wait-WebChatServer -Url $url
+Open-WebChatUrl -Url $url
+
+if ($ready) {
+  if ($projectRoot) {
+    Show-WebChatPopup -Message 'Web Chat запущен. Выбранная папка проекта доступна в панели "Проект".' -Seconds 6 -Icon 64
+  } else {
+    Show-WebChatPopup -Message 'Папка проекта не выбрана. Web Chat запущен в обычном режиме без проектных файлов.' -Seconds 6 -Icon 64
+  }
+} else {
+  Show-WebChatPopup -Message 'Web Chat запущен, но сервер не успел ответить на проверку. Если страница не открылась, смотрите логи в .local.' -Seconds 0 -Icon 48
+}
