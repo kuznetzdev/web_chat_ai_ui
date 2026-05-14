@@ -692,6 +692,151 @@ async function assertComposerToolbarLayout(page) {
   await page.click('#operationChatRadio');
 }
 
+async function assertProjectFilesPanelToggleUx(page) {
+  const initial = await page.evaluate(`(() => {
+    const panel = document.querySelector('#projectFilesPanel');
+    const toggle = document.querySelector('#projectFilesToggleBtn');
+    const box = panel?.getBoundingClientRect();
+    const style = panel ? getComputedStyle(panel) : null;
+    return {
+      hasPanel: Boolean(panel),
+      hasToggle: Boolean(toggle),
+      label: toggle?.getAttribute('aria-label') || '',
+      text: toggle?.textContent?.replace(/\\s+/g, ' ').trim() || '',
+      expanded: toggle?.getAttribute('aria-expanded'),
+      controls: toggle?.getAttribute('aria-controls'),
+      hiddenAttr: panel?.hidden === true,
+      visuallyHidden: !panel || style?.display === 'none' || box.width === 0 || box.height === 0,
+      panelOpenState: window.LocalChatAI.app.state.chats.find((chat) => chat.id === window.LocalChatAI.app.state.currentChatId)?.projectIndex?.panelOpen,
+      toolbarHasToggle: Boolean(document.querySelector('.composer-toolbar #projectFilesToggleBtn')),
+    };
+  })()`);
+
+  assert.equal(initial.hasPanel, true);
+  assert.equal(initial.hasToggle, true);
+  assert.equal(initial.label, 'Открыть панель проектных файлов');
+  assert.match(initial.text, /^Проект$/);
+  assert.equal(initial.expanded, 'false');
+  assert.equal(initial.controls, 'projectFilesPanel');
+  assert.equal(initial.hiddenAttr, true);
+  assert.equal(initial.visuallyHidden, true);
+  assert.equal(initial.panelOpenState, false);
+  assert.equal(initial.toolbarHasToggle, true);
+
+  await page.click('#projectFilesToggleBtn');
+  await page.waitFor('document.querySelector("#projectFilesToggleBtn")?.getAttribute("aria-expanded") === "true"');
+  const opened = await page.evaluate(`(() => {
+    const panel = document.querySelector('#projectFilesPanel');
+    const toggle = document.querySelector('#projectFilesToggleBtn');
+    const box = panel?.getBoundingClientRect();
+    return {
+      expanded: toggle?.getAttribute('aria-expanded'),
+      label: toggle?.getAttribute('aria-label') || '',
+      hiddenAttr: panel?.hidden === true,
+      visible: Boolean(panel && box.width > 0 && box.height > 0 && getComputedStyle(panel).display !== 'none'),
+      panelOpenState: window.LocalChatAI.app.state.chats.find((chat) => chat.id === window.LocalChatAI.app.state.currentChatId)?.projectIndex?.panelOpen,
+    };
+  })()`);
+
+  assert.deepEqual(opened, {
+    expanded: 'true',
+    label: 'Закрыть панель проектных файлов',
+    hiddenAttr: false,
+    visible: true,
+    panelOpenState: true,
+  });
+
+  await page.evaluate(`(async () => {
+    const app = window.LocalChatAI.app;
+    const pathInput = document.querySelector('#projectPathInput');
+    pathInput.value = 'C:/mock/project';
+    pathInput.dispatchEvent(new Event('input', { bubbles: true }));
+    await app.indexProjectFiles();
+  })()`);
+
+  const indexed = await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    const chat = app.state.chats.find((item) => item.id === app.state.currentChatId);
+    const settings = {
+      ...(chat.settings || {}),
+      baseUrl: location.origin,
+      apiKey: 'x',
+      modelId: 'browser-mock',
+      operationMode: 'chat',
+      stream: false,
+      filesOnly: false,
+      citeFiles: false,
+      systemPromptEnabled: false,
+      systemPrompt: '',
+      autoCompact: false,
+    };
+    return {
+      buttonText: document.querySelector('#projectFilesToggleBtn')?.textContent?.replace(/\\s+/g, ' ').trim() || '',
+      selected: app.selectedProjectSources(chat).map((item) => item.sourceId),
+      payload: JSON.stringify(app.buildPayload(chat, settings, false)),
+      expanded: document.querySelector('#projectFilesToggleBtn')?.getAttribute('aria-expanded'),
+    };
+  })()`);
+
+  assert.match(indexed.buttonText, /^Проект 2$/);
+  assert.deepEqual(indexed.selected, ['P1', 'P2']);
+  assert.match(indexed.payload, /\[P1\]/);
+  assert.match(indexed.payload, /\[P2\]/);
+  assert.equal(indexed.expanded, 'true');
+
+  await page.click('#projectFilesToggleBtn');
+  await page.waitFor('document.querySelector("#projectFilesToggleBtn")?.getAttribute("aria-expanded") === "false"');
+  const collapsedWithStatus = await page.evaluate(`(() => ({
+    hiddenAttr: document.querySelector('#projectFilesPanel')?.hidden === true,
+    buttonText: document.querySelector('#projectFilesToggleBtn')?.textContent?.replace(/\\s+/g, ' ').trim() || '',
+    selected: window.LocalChatAI.app.selectedProjectSources().map((item) => item.sourceId),
+    panelOpenState: window.LocalChatAI.app.state.chats.find((chat) => chat.id === window.LocalChatAI.app.state.currentChatId)?.projectIndex?.panelOpen,
+  }))()`);
+
+  assert.equal(collapsedWithStatus.hiddenAttr, true);
+  assert.match(collapsedWithStatus.buttonText, /^Проект 2$/);
+  assert.deepEqual(collapsedWithStatus.selected, ['P1', 'P2']);
+  assert.equal(collapsedWithStatus.panelOpenState, false);
+
+  await page.click('#projectFilesToggleBtn');
+  await page.evaluate(`(() => {
+    const pathInput = document.querySelector('#projectPathInput');
+    pathInput.value = 'D:/other/project';
+    pathInput.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  const reset = await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    const chat = app.state.chats.find((item) => item.id === app.state.currentChatId);
+    const settings = {
+      ...(chat.settings || {}),
+      baseUrl: location.origin,
+      apiKey: 'x',
+      modelId: 'browser-mock',
+      operationMode: 'chat',
+      stream: false,
+      filesOnly: false,
+      citeFiles: false,
+      systemPromptEnabled: false,
+      systemPrompt: '',
+      autoCompact: false,
+    };
+    return {
+      buttonText: document.querySelector('#projectFilesToggleBtn')?.textContent?.replace(/\\s+/g, ' ').trim() || '',
+      selected: app.selectedProjectSources(chat).map((item) => item.sourceId),
+      payload: JSON.stringify(app.buildPayload(chat, settings, false)),
+      panelOpenState: chat.projectIndex?.panelOpen,
+    };
+  })()`);
+
+  assert.equal(reset.buttonText, 'Проект');
+  assert.deepEqual(reset.selected, []);
+  assert.doesNotMatch(reset.payload, /\[Project file sources/);
+  assert.equal(reset.panelOpenState, true);
+
+  await page.click('#projectFilesToggleBtn');
+  await page.waitFor('document.querySelector("#projectFilesToggleBtn")?.getAttribute("aria-expanded") === "false"');
+}
+
 async function assertNoHorizontalOverflowAtViewports(page) {
   if (await page.evaluate('document.querySelector("#settingsPanel")?.classList.contains("open")')) {
     await page.click('#closeSettingsBtn');
@@ -1786,7 +1931,7 @@ async function assertReleaseAuditAccessibility(page) {
       apiKeyAutocomplete: document.querySelector('#apiKey')?.getAttribute('autocomplete'),
       labels: ['renameTopBtn', 'attachBtn', 'previewToggleBtn', 'sendBtn', 'closePreviewBtn', 'agentDialogCloseBtn']
         .map((id) => [id, document.querySelector('#' + id)?.getAttribute('aria-label')]),
-      projectFileLabels: ['projectFilesRefreshRootsBtn', 'projectPathInput', 'projectIndexBtn', 'projectSearchInput', 'projectSearchBtn']
+      projectFileLabels: ['projectFilesToggleBtn', 'projectFilesRefreshRootsBtn', 'projectPathInput', 'projectIndexBtn', 'projectSearchInput', 'projectSearchBtn']
         .map((id) => [id, document.querySelector('#' + id)?.getAttribute('aria-label')]),
     };
   })()`);
@@ -2652,7 +2797,7 @@ async function assertResponsiveInteractiveLayout(page, origin) {
         fileButtonsSeparate: !overlaps(fileSearch, fileRegistry),
         fileButtonsClickable: receivesPointer('#fileSearchBtn') && receivesPointer('#fileRegistryBtn'),
         modeChoicesSized: modeChoices.length === 3 && modeChoices.every((box) => box.width > 0 && box.height >= 40),
-        mainControlsClickable: ['#openSettingsBtn', '#commandMenuBtn', '#messageInput', '#sendBtn', '#fileSearchBtn', '#fileRegistryBtn']
+        mainControlsClickable: ['#openSettingsBtn', '#commandMenuBtn', '#messageInput', '#sendBtn', '#projectFilesToggleBtn', '#fileSearchBtn', '#fileRegistryBtn']
           .every(receivesPointer),
         mobileSidebarClickable: window.innerWidth > 860 ? true : receivesPointer('#openSidebarBtn'),
         chatMenuVisible,
@@ -2889,6 +3034,7 @@ try {
   await assertMobileTopbarCompact(page);
   await assertComposerIsCleanByDefault(page);
   await assertComposerToolbarLayout(page);
+  await assertProjectFilesPanelToggleUx(page);
   await assertSidebarCloseButtonResponsive(page);
   await assertModelPickerSearchAndCompareSelection(page);
   await assertSmartAutoTitleWithoutRealLlm(page);
@@ -2950,6 +3096,7 @@ try {
       'system prompt and project context toggles',
       'settings panel control layout',
       'composer toolbar mode switch layout',
+      'project files panel toggle, aria state, selected [P*], and path reset',
       'responsive sidebar close button',
       'model search and compare selection',
       'chat menu without inner scroll and project action dialog',

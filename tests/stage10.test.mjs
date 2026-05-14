@@ -87,6 +87,8 @@ const fileParserDomIds = [
   'compareModelSearchInput',
   'projectActionBackdrop',
   'projectActionList',
+  'projectFilesToggleBtn',
+  'projectFilesToggleCount',
   'projectFilesPanel',
   'projectFilesStatus',
   'projectFilesRefreshRootsBtn',
@@ -176,7 +178,7 @@ for (const fn of appFunctions) {
 }
 
 const moduleMarkers = [
-  "APP_VERSION='0.14.2'",
+  "APP_VERSION='0.14.3'",
   'FILE_STORE',
   'DEFAULT_SETTINGS_STAGE11',
   'AGENT_BUILDER_SYSTEM_PROMPT',
@@ -276,12 +278,14 @@ const projectFileMarkers = [
   '/api/project-index',
   '/api/project-search',
   'projectIndex',
+  'panelOpen',
   'selectedProjectSources',
   'formatProjectSourcesForModel',
   '[Project file sources',
   '[End project file sources]',
   '[P1]',
   'data-project-files-panel',
+  'aria-controls="projectFilesPanel"',
   'data-project-source-toggle',
 ];
 for (const marker of projectFileMarkers) {

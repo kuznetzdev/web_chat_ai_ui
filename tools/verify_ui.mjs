@@ -85,7 +85,7 @@ const requiredDomIds = [
   'builderBackdrop', 'builderMessages', 'builderInput', 'builderSendBtn',
   'builderCloseBtn', 'builderApplyBtn',
   'projectActionBackdrop', 'projectActionList',
-  'projectFilesPanel', 'projectFilesStatus', 'projectFilesRefreshRootsBtn', 'projectPathInput',
+  'projectFilesToggleBtn', 'projectFilesToggleCount', 'projectFilesPanel', 'projectFilesStatus', 'projectFilesRefreshRootsBtn', 'projectPathInput',
   'projectRootOptions', 'projectIndexBtn', 'projectSearchInput', 'projectSearchBtn', 'projectSourcesList',
 ];
 for (const id of requiredDomIds) {
@@ -167,7 +167,7 @@ const requiredLifecycleFragments = [
 for (const fragment of requiredLifecycleFragments) requireText(fragment, fragment);
 
 const stage11Fragments = [
-  "APP_VERSION='0.14.2'",
+  "APP_VERSION='0.14.3'",
   'FILE_STORE',
   'DEFAULT_SETTINGS_STAGE11',
   'AGENT_BUILDER_SYSTEM_PROMPT',
@@ -246,7 +246,7 @@ requireText('includedInPayload', 'Context Inspector compact includedInPayload ma
 requireText('buildProjectContext', 'project context builder marker');
 requireText('projectContext:', 'Context Inspector project context marker');
 requireText('systemPrompt:', 'Context Inspector system prompt marker');
-for (const marker of ['/api/project-roots', '/api/project-index', '/api/project-search', 'projectIndex', 'selectedProjectSources', 'formatProjectSourcesForModel', '[Project file sources', '[End project file sources]', 'projectSources:projectSources.map', 'data-project-source-toggle']) {
+for (const marker of ['/api/project-roots', '/api/project-index', '/api/project-search', 'projectIndex', 'panelOpen', 'selectedProjectSources', 'formatProjectSourcesForModel', '[Project file sources', '[End project file sources]', 'projectSources:projectSources.map', 'data-project-source-toggle', 'aria-controls="projectFilesPanel"']) {
   requireText(marker, `project files marker ${marker}`);
 }
 

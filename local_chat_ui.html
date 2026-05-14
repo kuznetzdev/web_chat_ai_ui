@@ -157,12 +157,13 @@
               <label class="operation-choice"><input id="operationEmbeddingsRadio" name="operationMode" type="radio" value="embeddings"><span>Векторы</span></label>
             </fieldset>
             <div class="composer-file-actions">
+              <button class="btn btn-secondary btn-sm project-files-toggle" id="projectFilesToggleBtn" type="button" title="Проектные файлы" aria-label="Открыть панель проектных файлов" aria-expanded="false" aria-controls="projectFilesPanel"><span class="project-files-toggle-text">Проект</span> <span class="project-files-toggle-badge" id="projectFilesToggleCount" hidden></span></button>
               <button class="btn btn-secondary btn-sm" id="fileSearchBtn" type="button" title="Файлы в текущих чатах и вложениях" aria-label="Файлы: поиск по вложениям текущих чатов">Файлы</button>
               <button class="btn btn-secondary btn-sm" id="fileRegistryBtn" type="button" title="Библиотека: сохранённый реестр для повторного прикрепления" aria-label="Библиотека: сохранённые файлы для повторного прикрепления">Библиотека</button>
             </div>
           </div>
         </div>
-        <section class="project-files-panel" id="projectFilesPanel" data-project-files-panel data-ui-marker="project-files">
+        <section class="project-files-panel" id="projectFilesPanel" data-project-files-panel data-ui-marker="project-files" hidden aria-hidden="true">
           <div class="project-files-head">
             <div>
               <div class="project-files-title">Проектные файлы</div>
