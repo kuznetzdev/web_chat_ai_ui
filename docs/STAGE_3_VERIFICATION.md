@@ -51,7 +51,7 @@
 ### 6. Извлечение текста из текстовых файлов (readAsText) ✅
 
 - Функция: `isTextLikeFile(file)` определяет текстовые форматы
-- Поддерживаемые расширения: txt, md, json, jsonl, csv, tsv, log, html, css, js, jsx, ts, tsx, py, sql, xml, yaml, yml, toml, ini, env, sh, bat, ps1, java, cs, cpp, c, go, rs, rb, php, swift, kt, scala, r, lua, dart, dockerfile, markdown
+- Поддерживаемые расширения включают: txt, md, markdown, mdx, json, jsonl, ipynb, csv, tsv, log, html, css, js, mjs, cjs, jsx, ts, mts, cts, tsx, vue, svelte, astro, py, sql, xml, yaml, yml, toml, ini, cfg, conf, env, sh, bash, bat, ps1, java, cs, cpp, c, go, rs, rb, php, swift, kt, kts, scala, groovy, gradle, mk, cmake, r, lua, dart, graphql, gql, proto, prisma, tf, tfvars, hcl, dockerfile, Dockerfile.*, Makefile, CMakeLists.txt. Фактический список хранится в `SUPPORTED_TEXT_EXTENSIONS`, `SUPPORTED_CODE_EXTENSIONS` и `SUPPORTED_CODE_FILENAMES`.
 - Извлечение: `file.text()` через FileReader API
 
 ### 7. PDF extraction через pdf.js (CDN) ✅

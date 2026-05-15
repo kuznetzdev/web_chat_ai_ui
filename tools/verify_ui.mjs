@@ -167,7 +167,7 @@ const requiredLifecycleFragments = [
 for (const fragment of requiredLifecycleFragments) requireText(fragment, fragment);
 
 const stage11Fragments = [
-  "APP_VERSION='0.14.6'",
+  "APP_VERSION='0.14.7'",
   'FILE_STORE',
   'DEFAULT_SETTINGS_STAGE11',
   'AGENT_BUILDER_SYSTEM_PROMPT',
@@ -187,6 +187,7 @@ const stage11Fragments = [
   '<agent-config>',
   'parseAgentConfigBlock',
   'validateAgentConfig',
+  'SUPPORTED_CODE_EXTENSIONS',
   'parseFileToText',
   'trimTextByLimits',
   'htmlToSafeText',

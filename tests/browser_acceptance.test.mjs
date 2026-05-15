@@ -1487,6 +1487,8 @@ async function uploadTextFixtures(page) {
     transfer.items.add(new File(['Plain text fixture for browser acceptance.'], 'notes.txt', { type: 'text/plain' }));
     transfer.items.add(new File([JSON.stringify({ stage: 12, ok: true })], 'payload.json', { type: 'application/json' }));
     transfer.items.add(new File(['<article><h1>HTML fixture</h1><p>Safe body text.</p></article>'], 'page.html', { type: 'text/html' }));
+    transfer.items.add(new File(['export const browserAcceptanceNeedle = 42;'], 'server.mjs', { type: '' }));
+    transfer.items.add(new File(['test:\\n\\tnpm test\\n'], 'Makefile', { type: '' }));
     composer.dispatchEvent(new DragEvent('drop', {
       bubbles: true,
       cancelable: true,
@@ -1495,18 +1497,33 @@ async function uploadTextFixtures(page) {
     return transfer.files.length;
   })()`);
 
-  assert.equal(uploaded, 3);
-  await page.waitFor('document.querySelectorAll("#pendingFiles .pending-chip").length === 3', 5_000);
+  assert.equal(uploaded, 5);
+  await page.waitFor('document.querySelectorAll("#pendingFiles .pending-chip").length === 5', 5_000);
   const pendingRemoveLabels = await page.evaluate(`(() => Array.from(document.querySelectorAll('#pendingFiles [data-remove-file]'))
     .map((button) => button.getAttribute('aria-label') || ''))()`);
-  assert.equal(pendingRemoveLabels.length, 3);
-  for (const fileName of ['notes.txt', 'payload.json', 'page.html']) {
+  assert.equal(pendingRemoveLabels.length, 5);
+  for (const fileName of ['notes.txt', 'payload.json', 'page.html', 'server.mjs', 'Makefile']) {
     assert.equal(
       pendingRemoveLabels.some((label) => label.includes(fileName) && /(Удалить|РЈРґР°Р»РёС‚СЊ|Remove)/.test(label)),
       true,
       `pending remove button must name ${fileName}`,
     );
   }
+  const codeFileState = await page.evaluate(`(() => {
+    const pending = window.LocalChatAI.app.state.pendingFiles;
+    const mjs = pending.find((file) => file.name === 'server.mjs');
+    const makefile = pending.find((file) => file.name === 'Makefile');
+    return {
+      mjsText: mjs?.text || '',
+      mjsExtractor: mjs?.extractor || '',
+      makefileText: makefile?.text || '',
+      makefileExtractor: makefile?.extractor || '',
+    };
+  })()`);
+  assert.match(codeFileState.mjsText, /browserAcceptanceNeedle/);
+  assert.equal(codeFileState.mjsExtractor, 'text');
+  assert.match(codeFileState.makefileText, /npm test/);
+  assert.equal(codeFileState.makefileExtractor, 'text');
 }
 
 async function assertFileRegistryFlow(page) {
@@ -1812,7 +1829,7 @@ async function sendChatMessage(page) {
   await page.waitFor('document.querySelector(".thinking-block")', 5_000);
   const attachmentRemoveLabels = await page.evaluate(`(() => Array.from(document.querySelectorAll('#messageList [data-remove-message-file]'))
     .map((button) => button.getAttribute('aria-label') || ''))()`);
-  for (const fileName of ['notes.txt', 'payload.json', 'page.html']) {
+  for (const fileName of ['notes.txt', 'payload.json', 'page.html', 'server.mjs', 'Makefile']) {
     assert.equal(
       attachmentRemoveLabels.some((label) => label.includes(fileName) && /(Удалить|РЈРґР°Р»РёС‚СЊ|Remove)/.test(label)),
       true,
@@ -1920,7 +1937,7 @@ async function inspectContext(page) {
       hasCompact: text.includes('"compact"'),
       hasAutoCompactMode: text.includes('"autoCompact"'),
       hasPayload: text.includes('"payload"'),
-      hasUploadedFile: text.includes('notes.txt') && text.includes('payload.json') && text.includes('page.html'),
+      hasUploadedFile: text.includes('notes.txt') && text.includes('payload.json') && text.includes('page.html') && text.includes('server.mjs') && text.includes('Makefile'),
     };
   })()`);
 
@@ -2453,7 +2470,8 @@ async function assertDesktopAndPayload(page) {
       chatRequests: chatRequests.length,
       normalRequestOk: Boolean(normalChat?.body?.messages?.length),
       normalHasLegacyThinking: Boolean(normalChat?.body?.thinking),
-      normalMentionsFiles: ['notes.txt', 'payload.json', 'page.html'].every((name) => userPayload.includes(name)),
+      normalMentionsFiles: ['notes.txt', 'payload.json', 'page.html', 'server.mjs', 'Makefile'].every((name) => userPayload.includes(name)),
+      normalMentionsCodeText: userPayload.includes('browserAcceptanceNeedle') && userPayload.includes('npm test'),
       builderHasAgentPrompt: (builderChat?.body?.messages || []).some((message) => String(message.content || '').includes('<agent-config>')),
       inputWidth: Math.round(document.querySelector('#messageInput').getBoundingClientRect().width),
       sendWidth: Math.round(document.querySelector('#sendBtn').getBoundingClientRect().width),
@@ -2466,6 +2484,7 @@ async function assertDesktopAndPayload(page) {
   assert.equal(result.normalRequestOk, true);
   assert.equal(result.normalHasLegacyThinking, false);
   assert.equal(result.normalMentionsFiles, true);
+  assert.equal(result.normalMentionsCodeText, true);
   assert.equal(result.builderHasAgentPrompt, true);
   assert.equal(result.inputWidth > 200, true);
   assert.equal(result.sendWidth >= 30, true);
@@ -3493,7 +3512,7 @@ try {
       'AI compact context with safe payload, fallback, and persistence',
       'Thinking toggle request does not require legacy body.thinking',
       'rendered reasoning block',
-      'txt/json/html file upload',
+      'txt/json/html/code file upload',
       'file registry reuse and soft delete flow',
       'stuck file drag overlay recovery on Escape and window blur',
       'Context Inspector payload and compact markers',

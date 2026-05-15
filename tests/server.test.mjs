@@ -92,11 +92,26 @@ const cliProjectRoot = join(tempRoot, 'project-cli');
 const outsideRoot = join(tempRoot, 'outside-project');
 await mkdir(join(projectRoot, 'docs'), { recursive: true });
 await mkdir(join(projectRoot, 'src'), { recursive: true });
+await mkdir(join(projectRoot, 'web'), { recursive: true });
+await mkdir(join(projectRoot, 'infra'), { recursive: true });
 await mkdir(join(projectRoot, 'node_modules', 'hidden'), { recursive: true });
 await mkdir(cliProjectRoot, { recursive: true });
 await mkdir(outsideRoot, { recursive: true });
 await writeFile(join(projectRoot, 'docs', 'readme.md'), 'Alpha needle\nsecond line\nthird line', 'utf8');
 await writeFile(join(projectRoot, 'src', 'app.js'), 'export function run() {\n  return "needle from source";\n}\n', 'utf8');
+await writeFile(join(projectRoot, 'src', 'agent.py'), 'def run_agent():\n    return "python needle"\n', 'utf8');
+await writeFile(join(projectRoot, 'src', 'server.mjs'), 'export const loader = "mjs needle";\n', 'utf8');
+await writeFile(join(projectRoot, 'src', 'config.cjs'), 'module.exports = { value: "cjs needle" };\n', 'utf8');
+await writeFile(join(projectRoot, 'web', 'component.tsx'), 'export function View() { return <div>tsx needle</div>; }\n', 'utf8');
+await writeFile(join(projectRoot, 'web', 'component.vue'), '<template><div>vue needle</div></template>\n', 'utf8');
+await writeFile(join(projectRoot, 'web', 'widget.svelte'), '<script>const label = "svelte needle";</script>\n', 'utf8');
+await writeFile(join(projectRoot, 'infra', 'main.tf'), 'resource "null_resource" "needle" {}\n', 'utf8');
+await writeFile(join(projectRoot, 'infra', 'vars.tfvars'), 'needle_var = "terraform vars"\n', 'utf8');
+await writeFile(join(projectRoot, 'schema.graphql'), 'type Query { needle: String }\n', 'utf8');
+await writeFile(join(projectRoot, 'schema.proto'), 'message Needle { string value = 1; }\n', 'utf8');
+await writeFile(join(projectRoot, 'build.gradle'), 'tasks.register("needle") {}\n', 'utf8');
+await writeFile(join(projectRoot, 'Dockerfile.dev'), 'FROM node:20\n# dockerfile needle\n', 'utf8');
+await writeFile(join(projectRoot, 'Makefile'), 'test:\n\t@echo makefile needle\n', 'utf8');
 await writeFile(join(projectRoot, '.env.local'), 'SHOULD_NOT_LEAK=needle', 'utf8');
 await writeFile(join(projectRoot, 'secret.txt'), 'apiKey = "needle-secret"', 'utf8');
 await writeFile(join(projectRoot, 'openai.txt'), 'OPENAI_API_KEY=needle-secret', 'utf8');
@@ -455,6 +470,23 @@ try {
   assert.ok(indexPayload.chunks.every((chunk) => chunk.startLine >= 1 && chunk.endLine >= chunk.startLine));
   assert.ok(indexPayload.chunks.some((chunk) => chunk.path === 'docs/readme.md'));
   assert.ok(indexPayload.chunks.some((chunk) => chunk.path === 'src/app.js'));
+  for (const expectedCodePath of [
+    'src/agent.py',
+    'src/server.mjs',
+    'src/config.cjs',
+    'web/component.tsx',
+    'web/component.vue',
+    'web/widget.svelte',
+    'infra/main.tf',
+    'infra/vars.tfvars',
+    'schema.graphql',
+    'schema.proto',
+    'build.gradle',
+    'Dockerfile.dev',
+    'Makefile',
+  ]) {
+    assert.ok(indexPayload.chunks.some((chunk) => chunk.path === expectedCodePath), `${expectedCodePath} must be indexed`);
+  }
   assert.ok(indexPayload.chunks.every((chunk) => !chunk.path.includes('\\')));
   assert.ok(indexPayload.chunks.every((chunk) => !chunk.path.includes('node_modules')));
   assert.ok(indexPayload.chunks.every((chunk) => !chunk.path.includes('.env')));
@@ -562,6 +594,7 @@ console.log(JSON.stringify({
     `project roots from WEB_CHAT_PROJECT_ROOTS split by ${JSON.stringify(delimiter)}`,
     'project roots from CLI --project-root',
     'project index metadata and P* chunks',
+    'project index modern code file extensions',
     'project search scores and chunks',
     'project API traversal block',
     'project API symlink escape block',

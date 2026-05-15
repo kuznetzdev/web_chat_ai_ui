@@ -5,21 +5,38 @@
   const constants = ns.constants || {};
 
   const TEXT_EXTENSIONS = new Set([...(constants.SUPPORTED_TEXT_EXTENSIONS || []), ...(constants.SUPPORTED_CODE_EXTENSIONS || [])]);
+  const CODE_FILENAMES = new Set(constants.SUPPORTED_CODE_FILENAMES || []);
   const OFFICE_EXTENSIONS = new Set(constants.SUPPORTED_OFFICE_EXTENSIONS || []);
   const BINARY_EXTENSIONS = new Set(constants.SUPPORTED_BINARY_DOC_EXTENSIONS || []);
   const MAX_FILE_CHARS = constants.MAX_FILE_CHARS || 160000;
   const MAX_TOTAL_FILE_CHARS = constants.MAX_TOTAL_FILE_CHARS || 520000;
 
+  function fileBaseName(name) {
+    const normalized = String(name || '').replace(/\\/g, '/');
+    return normalized.split('/').pop().toLowerCase();
+  }
+
+  function isCodeFileName(name) {
+    const base = fileBaseName(name);
+    return CODE_FILENAMES.has(base) || base.startsWith('dockerfile.') || base.startsWith('makefile.');
+  }
+
   function extensionOf(name) {
-    const lower = String(name || '').toLowerCase();
+    const lower = fileBaseName(name);
     if (lower === 'dockerfile') return '.dockerfile';
+    if (lower === 'makefile') return '.makefile';
     const dot = lower.lastIndexOf('.');
     return dot >= 0 ? lower.slice(dot) : '';
   }
 
   function isSupportedFileName(name) {
     const ext = extensionOf(name);
-    return TEXT_EXTENSIONS.has(ext) || OFFICE_EXTENSIONS.has(ext) || BINARY_EXTENSIONS.has(ext) || String(name || '').toLowerCase() === 'dockerfile';
+    return isTextLikeFileName(name) || OFFICE_EXTENSIONS.has(ext) || BINARY_EXTENSIONS.has(ext);
+  }
+
+  function isTextLikeFileName(name) {
+    const ext = extensionOf(name);
+    return TEXT_EXTENSIONS.has(ext) || isCodeFileName(name);
   }
 
   function trimTextByLimits(text, currentTotalChars, maxFileChars = MAX_FILE_CHARS, maxTotalChars = MAX_TOTAL_FILE_CHARS) {
@@ -124,7 +141,7 @@
 
   async function parseFileToText(file, options = {}) {
     const ext = extensionOf(file.name);
-    if (TEXT_EXTENSIONS.has(ext) || String(file.name || '').toLowerCase() === 'dockerfile') {
+    if (isTextLikeFileName(file.name)) {
       return parseTextLike(file);
     }
     if (['.xlsx', '.xls', '.xlsb', '.ods'].includes(ext)) {
@@ -149,6 +166,7 @@
   ns.fileParsers = Object.freeze({
     extensionOf,
     isSupportedFileName,
+    isTextLikeFileName,
     trimTextByLimits,
     prettyJson,
     htmlToSafeText,

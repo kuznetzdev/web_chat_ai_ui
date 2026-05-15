@@ -43,13 +43,43 @@ runBrowserScript(context, 'src/constants.js');
 runBrowserScript(context, 'src/file_parsers.js');
 
 const { constants, fileParsers } = context.LocalChatAI;
-assert.equal(constants.APP_VERSION, '0.14.6');
+assert.equal(constants.APP_VERSION, '0.14.7');
 assert.equal(typeof fileParsers.parseFileToText, 'function');
 
 assert.equal(fileParsers.extensionOf('Dockerfile'), '.dockerfile');
+assert.equal(fileParsers.extensionOf('Makefile'), '.makefile');
+assert.equal(fileParsers.extensionOf('src/server.MJS'), '.mjs');
 assert.equal(fileParsers.extensionOf('report.final.JSON'), '.json');
 assert.equal(fileParsers.isSupportedFileName('notes.md'), true);
 assert.equal(fileParsers.isSupportedFileName('Dockerfile'), true);
+assert.equal(fileParsers.isSupportedFileName('Dockerfile.dev'), true);
+assert.equal(fileParsers.isSupportedFileName('Makefile'), true);
+assert.equal(fileParsers.isSupportedFileName('CMakeLists.txt'), true);
+assert.equal(fileParsers.isTextLikeFileName('CMakeLists.txt'), true);
+for (const codeFileName of [
+  'agent.py',
+  'server.mjs',
+  'config.cjs',
+  'component.tsx',
+  'component.vue',
+  'widget.svelte',
+  'page.astro',
+  'notebook.ipynb',
+  'schema.graphql',
+  'schema.proto',
+  'infra.tf',
+  'variables.tfvars',
+  'build.gradle',
+  'module.mk',
+  'build.cmake',
+  'script.kts',
+  'style.scss',
+  'Dockerfile.prod',
+  'Jenkinsfile',
+]) {
+  assert.equal(fileParsers.isSupportedFileName(codeFileName), true, `${codeFileName} must be supported`);
+  assert.equal(fileParsers.isTextLikeFileName(codeFileName), true, `${codeFileName} must be text-like`);
+}
 assert.equal(fileParsers.isSupportedFileName('scan.exe'), false);
 
 const pretty = fileParsers.prettyJson('{"b":2,"a":1}');
@@ -89,6 +119,18 @@ assert.match(htmlParsed.text, /Title/);
 assert.doesNotMatch(htmlParsed.text, /bad\(\)/);
 assert.match(htmlParsed.warning, /HTML/);
 
+const mjsParsed = await fileParsers.parseFileToText(makeTextFile('server.mjs', 'export const answer = 42;'));
+assert.equal(mjsParsed.warning, '');
+assert.match(mjsParsed.text, /answer = 42/);
+
+const vueParsed = await fileParsers.parseFileToText(makeTextFile('component.vue', '<template><main>Vue</main></template>', ''));
+assert.equal(vueParsed.warning, '');
+assert.match(vueParsed.text, /Vue/);
+
+const makefileParsed = await fileParsers.parseFileToText(makeTextFile('Makefile', 'test:\n\tnpm test\n'));
+assert.equal(makefileParsed.warning, '');
+assert.match(makefileParsed.text, /npm test/);
+
 const docParsed = await fileParsers.parseFileToText({
   name: 'legacy.doc',
   type: 'application/msword',
@@ -109,6 +151,7 @@ console.log(JSON.stringify({
   checks: [
     'browser IIFE sandbox',
     'extension and support detection',
+    'modern code file parsing',
     'JSON formatting fallback',
     'safe HTML extraction',
     'per-file and total trimming',
