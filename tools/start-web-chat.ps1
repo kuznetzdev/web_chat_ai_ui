@@ -277,21 +277,6 @@ function Get-FreeLocalPort {
   throw 'No free local port was found.'
 }
 
-function Select-ProjectRoot {
-  Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop
-  [System.Windows.Forms.Application]::EnableVisualStyles()
-
-  $dialog = New-Object System.Windows.Forms.FolderBrowserDialog
-  $dialog.Description = 'Выберите папку проекта для панели "Проект". Нажмите "Отмена", чтобы открыть обычный чат без проектных файлов.'
-  $dialog.ShowNewFolderButton = $false
-
-  if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK -and $dialog.SelectedPath) {
-    return $dialog.SelectedPath
-  }
-
-  return $null
-}
-
 function Wait-WebChatServer {
   param([Parameter(Mandatory = $true)][string]$Url)
 
@@ -325,7 +310,7 @@ if ($null -ne $existingPid) {
     }
 
     Open-WebChatUrl -Url $savedUrl
-    Show-WebChatPopup -Message 'Web Chat уже запущен. Открываю сохранённый адрес. Чтобы выбрать другую папку проекта, сначала запустите Stop Web Chat, затем Start Web Chat снова.' -Seconds 8 -Icon 64
+    Show-WebChatPopup -Message 'Web Chat уже запущен. Открываю сохранённый адрес. Репозиторий подключается позже кнопкой "Репо" в приложении.' -Seconds 8 -Icon 64
     exit 0
   }
 
@@ -343,8 +328,6 @@ if (-not (Test-Path -LiteralPath $serverScript)) {
   exit 1
 }
 
-$projectRoot = Select-ProjectRoot
-
 try {
   $port = Get-FreeLocalPort
 } catch {
@@ -354,16 +337,9 @@ try {
 
 $url = "http://$hostName`:$port/"
 $oldPort = [System.Environment]::GetEnvironmentVariable('PORT', 'Process')
-$oldProjectRoots = [System.Environment]::GetEnvironmentVariable('WEB_CHAT_PROJECT_ROOTS', 'Process')
 
 try {
   [System.Environment]::SetEnvironmentVariable('PORT', [string]$port, 'Process')
-  if ($projectRoot) {
-    [System.Environment]::SetEnvironmentVariable('WEB_CHAT_PROJECT_ROOTS', $projectRoot, 'Process')
-  } else {
-    [System.Environment]::SetEnvironmentVariable('WEB_CHAT_PROJECT_ROOTS', $null, 'Process')
-  }
-
   $serverProcess = Start-Process `
     -FilePath $nodeCommand.Source `
     -ArgumentList @('server.js') `
@@ -377,7 +353,6 @@ try {
   exit 1
 } finally {
   [System.Environment]::SetEnvironmentVariable('PORT', $oldPort, 'Process')
-  [System.Environment]::SetEnvironmentVariable('WEB_CHAT_PROJECT_ROOTS', $oldProjectRoots, 'Process')
 }
 
 Set-Content -LiteralPath $pidFile -Value ([string]$serverProcess.Id) -Encoding ASCII
@@ -390,7 +365,6 @@ $metadata = [ordered]@{
   appRoot = $appRoot
   nodePath = $nodeCommand.Source
   serverScript = $serverScript
-  projectRoot = $projectRoot
   stdoutLog = $stdoutLog
   stderrLog = $stderrLog
   processStartedAt = $serverProcess.StartTime.ToString('o')
@@ -402,11 +376,7 @@ $ready = Wait-WebChatServer -Url $url
 Open-WebChatUrl -Url $url
 
 if ($ready) {
-  if ($projectRoot) {
-    Show-WebChatPopup -Message 'Web Chat запущен. Выбранная папка проекта доступна в панели "Проект".' -Seconds 6 -Icon 64
-  } else {
-    Show-WebChatPopup -Message 'Папка проекта не выбрана. Web Chat запущен в обычном режиме без проектных файлов.' -Seconds 6 -Icon 64
-  }
+  Show-WebChatPopup -Message 'Web Chat запущен. Репозиторий подключается позже кнопкой "Репо" в приложении.' -Seconds 6 -Icon 64
 } else {
-  Show-WebChatPopup -Message 'Web Chat запущен, но сервер не успел ответить на проверку. Если страница не открылась, смотрите логи в .local.' -Seconds 0 -Icon 48
+  Show-WebChatPopup -Message 'Web Chat запущен, но сервер не успел ответить на проверку. Репозиторий подключается позже кнопкой "Репо" в приложении. Если страница не открылась, смотрите логи в .local.' -Seconds 0 -Icon 48
 }

@@ -88,12 +88,28 @@ function mockApiInitScript() {
 
     if (url.pathname === '/api/project-roots') {
       requests.push({ path: url.pathname, method: init.method || 'GET' });
-      return jsonResponse({ ok: true, roots: [{ id: 'R1', path: 'C:/mock/project', label: 'Mock Project' }] });
+      return jsonResponse({ ok: true, token: 'mock-root-token', roots: [{ id: 'R1', path: 'C:/mock/project', label: 'Mock Project' }] });
+    }
+
+    if (url.pathname === '/api/project-roots/select') {
+      const headers = new Headers(init.headers || {});
+      requests.push({
+        path: url.pathname,
+        method: init.method || 'POST',
+        token: headers.get('X-Web-Chat-Token') || '',
+      });
+      return jsonResponse({
+        ok: true,
+        token: 'mock-root-token',
+        root: { id: 'R1', path: 'C:/mock/project', label: 'Mock Project' },
+        roots: [{ id: 'R1', path: 'C:/mock/project', label: 'Mock Project' }],
+      });
     }
 
     if (url.pathname === '/api/project-index') {
+      const headers = new Headers(init.headers || {});
       const body = JSON.parse(String(init.body || '{}'));
-      requests.push({ path: url.pathname, method: init.method || 'POST', body });
+      requests.push({ path: url.pathname, method: init.method || 'POST', body, token: headers.get('X-Web-Chat-Token') || '' });
       return jsonResponse({
         ok: true,
         root: { id: body.rootId || 'R1', path: 'C:/mock/project', label: 'Mock Project' },
@@ -106,8 +122,9 @@ function mockApiInitScript() {
     }
 
     if (url.pathname === '/api/project-search') {
+      const headers = new Headers(init.headers || {});
       const body = JSON.parse(String(init.body || '{}'));
-      requests.push({ path: url.pathname, method: init.method || 'POST', body });
+      requests.push({ path: url.pathname, method: init.method || 'POST', body, token: headers.get('X-Web-Chat-Token') || '' });
       return jsonResponse({
         ok: true,
         root: { id: body.rootId || 'R1', path: 'C:/mock/project', label: 'Mock Project' },
@@ -714,8 +731,8 @@ async function assertProjectFilesPanelToggleUx(page) {
 
   assert.equal(initial.hasPanel, true);
   assert.equal(initial.hasToggle, true);
-  assert.equal(initial.label, 'Открыть панель проектных файлов');
-  assert.match(initial.text, /^Проект$/);
+  assert.equal(initial.label, 'Открыть панель репозитория');
+  assert.match(initial.text, /^Репо$/);
   assert.equal(initial.expanded, 'false');
   assert.equal(initial.controls, 'projectFilesPanel');
   assert.equal(initial.hiddenAttr, true);
@@ -740,7 +757,7 @@ async function assertProjectFilesPanelToggleUx(page) {
 
   assert.deepEqual(opened, {
     expanded: 'true',
-    label: 'Закрыть панель проектных файлов',
+    label: 'Закрыть панель репозитория',
     hiddenAttr: false,
     visible: true,
     panelOpenState: true,
@@ -778,7 +795,7 @@ async function assertProjectFilesPanelToggleUx(page) {
     };
   })()`);
 
-  assert.match(indexed.buttonText, /^Проект 2$/);
+  assert.match(indexed.buttonText, /^Репо 2$/);
   assert.deepEqual(indexed.selected, ['P1', 'P2']);
   assert.match(indexed.payload, /\[P1\]/);
   assert.match(indexed.payload, /\[P2\]/);
@@ -794,7 +811,7 @@ async function assertProjectFilesPanelToggleUx(page) {
   }))()`);
 
   assert.equal(collapsedWithStatus.hiddenAttr, true);
-  assert.match(collapsedWithStatus.buttonText, /^Проект 2$/);
+  assert.match(collapsedWithStatus.buttonText, /^Репо 2$/);
   assert.deepEqual(collapsedWithStatus.selected, ['P1', 'P2']);
   assert.equal(collapsedWithStatus.panelOpenState, false);
 
@@ -828,9 +845,9 @@ async function assertProjectFilesPanelToggleUx(page) {
     };
   })()`);
 
-  assert.equal(reset.buttonText, 'Проект');
+  assert.equal(reset.buttonText, 'Репо');
   assert.deepEqual(reset.selected, []);
-  assert.doesNotMatch(reset.payload, /\[Project file sources/);
+  assert.doesNotMatch(reset.payload, /\[Repository sources/);
   assert.equal(reset.panelOpenState, true);
 
   await page.click('#projectFilesToggleBtn');
@@ -865,10 +882,360 @@ async function assertProjectApiUnavailableMessage(page) {
   })()`);
 
   assert.equal(result.status, 'error');
-  assert.match(result.message, /локальный сервер проектных файлов недоступен/);
+  assert.match(result.message, /локальный сервер репозитория недоступен/);
   assert.match(result.message, /WEB_CHAT_PROJECT_ROOTS/);
   assert.match(result.message, /npm\.cmd run serve/);
+  assert.match(result.message, /Репо|Start Web Chat/);
   assert.doesNotMatch(result.message, /^\/api\/project-index: сетевой запрос не выполнен/);
+}
+
+async function assertProjectRootSelectAndAutoSearch(page) {
+  const result = await page.evaluate(`(async () => {
+    const app = window.LocalChatAI.app;
+    const chat = await app.createChat({ switchTo: true });
+    chat.title = 'Repo Auto Search';
+    const settings = {
+      ...(chat.settings || {}),
+      baseUrl: location.origin,
+      apiKey: 'x',
+      modelId: 'browser-mock',
+      operationMode: 'chat',
+      stream: false,
+      compareMode: false,
+      filesOnly: false,
+      citeFiles: true,
+      systemPromptEnabled: true,
+      systemPrompt: 'system repo hint',
+      autoCompact: false,
+    };
+    chat.settings = settings;
+    app.applySettings?.(settings, { keepApiKey: true });
+    const before = window.__browserAcceptance.requests.length;
+    await app.selectProjectRoot();
+    const afterSelect = window.__browserAcceptance.requests.slice(before);
+    document.querySelector('#messageInput').value = 'auto repo question';
+    document.querySelector('#messageInput').dispatchEvent(new Event('input', { bubbles: true }));
+    await app.sendMessageFromComposer();
+    const requests = window.__browserAcceptance.requests.slice(before);
+    const searchRequest = requests.find((request) => request.path === '/api/project-search');
+    const chatRequest = requests.reverse().find((request) => request.path === '/chat/completions');
+    const payloadText = JSON.stringify(chatRequest?.body?.messages || []);
+    return {
+      path: document.querySelector('#projectPathInput')?.value || '',
+      selected: app.selectedProjectSources(chat).map((item) => item.sourceId),
+      status: chat.projectIndex?.status || '',
+      query: searchRequest?.body?.query || '',
+      limit: searchRequest?.body?.limit || 0,
+      rootId: searchRequest?.body?.rootId || '',
+      selectToken: afterSelect.find((request) => request.path === '/api/project-roots/select')?.token || '',
+      searchToken: searchRequest?.token || '',
+      payloadHasAutoSource: payloadText.includes('beta project source text') && payloadText.includes('auto repo question') && payloadText.includes('system repo hint') && payloadText.includes('[P2]'),
+      manualToggleWasNotNeeded: !payloadText.includes('alpha project source text'),
+    };
+  })()`);
+
+  assert.equal(result.path, 'C:/mock/project');
+  assert.equal(result.selectToken, 'mock-root-token');
+  assert.equal(result.searchToken, 'mock-root-token');
+  assert.deepEqual(result.selected, ['P2']);
+  assert.equal(result.status, 'ready');
+  assert.equal(result.rootId, 'R1');
+  assert.equal(result.limit, 12);
+  assert.match(result.query, /auto repo question/);
+  assert.match(result.query, /system repo hint/);
+  assert.equal(result.payloadHasAutoSource, true);
+  assert.equal(result.manualToggleWasNotNeeded, true);
+
+  const switchResult = await page.evaluate(`(async () => {
+    const app = window.LocalChatAI.app;
+    const first = await app.createChat({ switchTo: true });
+    first.title = 'Repo Select Origin';
+    const second = await app.createChat({ switchTo: false });
+    second.title = 'Repo Select Other';
+    const realFetch = window.fetch;
+    window.fetch = async (input, init = {}) => {
+      const rawUrl = typeof input === 'string' ? input : input?.url;
+      const url = new URL(rawUrl, location.href);
+      if (url.pathname === '/api/project-roots/select') {
+        app.setCurrentChat(second.id, { applyStoredSettings: true });
+      }
+      return realFetch(input, init);
+    };
+    try {
+      app.setCurrentChat(first.id, { applyStoredSettings: true });
+      await app.selectProjectRoot();
+    } finally {
+      window.fetch = realFetch;
+    }
+    return {
+      currentId: app.state.currentChatId,
+      secondId: second.id,
+      firstStatus: first.projectIndex?.status || '',
+      firstChunks: first.projectIndex?.chunks?.length || 0,
+      secondStatus: second.projectIndex?.status || '',
+      secondChunks: second.projectIndex?.chunks?.length || 0,
+    };
+  })()`);
+
+  assert.equal(switchResult.currentId, switchResult.secondId);
+  assert.equal(switchResult.firstStatus, 'ready');
+  assert.equal(switchResult.firstChunks, 2);
+  assert.notEqual(switchResult.secondStatus, 'ready');
+  assert.equal(switchResult.secondChunks, 0);
+}
+
+async function assertProjectRootSelectCancelledAndAutoSearchGuards(page) {
+  const cancelResult = await page.evaluate(`(async () => {
+    const app = window.LocalChatAI.app;
+    const chat = await app.createChat({ switchTo: true });
+    app.state.projectRootsToken = '';
+    const before = window.__browserAcceptance.requests.length;
+    const realFetch = window.fetch;
+    let selectToken = '';
+    window.fetch = async (input, init = {}) => {
+      const rawUrl = typeof input === 'string' ? input : input?.url;
+      const url = new URL(rawUrl, location.href);
+      if (url.pathname === '/api/project-roots/select') {
+        const headers = new Headers(init.headers || {});
+        selectToken = headers.get('X-Web-Chat-Token') || '';
+        window.__browserAcceptance.requests.push({
+          path: url.pathname,
+          method: init.method || 'POST',
+          token: selectToken,
+          cancelled: true,
+        });
+        return new Response(JSON.stringify({
+          ok: true,
+          cancelled: true,
+          token: 'cancel-token-next',
+          roots: [{ id: 'R2', path: 'D:/cancelled/project', label: 'Cancelled Project' }],
+        }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json; charset=utf-8' },
+        });
+      }
+      return realFetch(input, init);
+    };
+    try {
+      await app.selectProjectRoot();
+    } finally {
+      window.fetch = realFetch;
+    }
+    const requests = window.__browserAcceptance.requests.slice(before);
+    return {
+      selectToken,
+      rootRefreshes: requests.filter((request) => request.path === '/api/project-roots').length,
+      indexRequests: requests.filter((request) => request.path === '/api/project-index').length,
+      status: chat.projectIndex?.status || '',
+      message: chat.projectIndex?.message || '',
+      token: app.state.projectRootsToken || '',
+      rootPaths: app.state.projectRoots.map((root) => root.path),
+      toast: document.querySelector('#toastBox')?.textContent || '',
+    };
+  })()`);
+
+  assert.equal(cancelResult.selectToken, 'mock-root-token');
+  assert.equal(cancelResult.rootRefreshes >= 1, true);
+  assert.equal(cancelResult.indexRequests, 0);
+  assert.notEqual(cancelResult.status, 'error');
+  assert.match(`${cancelResult.message} ${cancelResult.toast}`, /отмен/i);
+  assert.equal(cancelResult.token, 'cancel-token-next');
+  assert.deepEqual(cancelResult.rootPaths, ['D:/cancelled/project']);
+
+  const guardResult = await page.evaluate(`(async () => {
+    const app = window.LocalChatAI.app;
+    const chat = await app.createChat({ switchTo: true });
+    chat.messages = [{
+      id: 'guard-user',
+      role: 'user',
+      content: 'guard repo question',
+      attachments: [],
+      createdAt: new Date().toISOString(),
+      status: 'complete',
+    }];
+    chat.projectIndex = {
+      rootId: 'R1',
+      rootPath: 'C:/mock/project',
+      rootLabel: 'Mock Project',
+      status: 'ready',
+      message: 'ready',
+      chunks: [],
+      results: [],
+      selectedSourceIds: [],
+      query: '',
+      panelOpen: false,
+    };
+    const before = window.__browserAcceptance.requests.length;
+    const settings = {
+      ...(chat.settings || {}),
+      baseUrl: location.origin,
+      apiKey: 'x',
+      modelId: 'browser-mock',
+      operationMode: 'chat',
+      stream: false,
+      compareMode: false,
+      systemPromptEnabled: true,
+      systemPrompt: 'guard system prompt',
+      autoCompact: false,
+    };
+    const ran = await app.autoSearchProjectSources(chat, settings, { signal: new AbortController().signal });
+    const requests = window.__browserAcceptance.requests.slice(before);
+    return {
+      ran,
+      searchRequests: requests.filter((request) => request.path === '/api/project-search').length,
+      selected: chat.projectIndex.selectedSourceIds || [],
+    };
+  })()`);
+
+  assert.equal(guardResult.ran, false);
+  assert.equal(guardResult.searchRequests, 0);
+  assert.deepEqual(guardResult.selected, []);
+
+  const staleResult = await page.evaluate(`(async () => {
+    const app = window.LocalChatAI.app;
+    const chat = await app.createChat({ switchTo: true });
+    chat.messages = [{
+      id: 'stale-user',
+      role: 'user',
+      content: 'stale repo lookup',
+      attachments: [],
+      createdAt: new Date().toISOString(),
+      status: 'complete',
+    }];
+    chat.projectIndex = {
+      rootId: 'R1',
+      rootPath: 'C:/mock/project',
+      rootLabel: 'Mock Project',
+      status: 'ready',
+      message: 'old ready',
+      chunks: [{ sourceId: 'P1', path: 'src/old.js', text: 'old stale repo source', score: 8, startLine: 1, endLine: 2 }],
+      results: [{ sourceId: 'P1', path: 'src/old.js', text: 'old stale repo source', score: 8, startLine: 1, endLine: 2 }],
+      selectedSourceIds: ['P1'],
+      query: '',
+      panelOpen: false,
+    };
+    const realFetch = window.fetch;
+    window.fetch = async (input, init = {}) => {
+      const rawUrl = typeof input === 'string' ? input : input?.url;
+      const url = new URL(rawUrl, location.href);
+      if (url.pathname === '/api/project-search') {
+        return new Response(JSON.stringify({ ok: false, error: { code: 'search_failed', message: 'search failed' } }), {
+          status: 500,
+          headers: { 'Content-Type': 'application/json; charset=utf-8' },
+        });
+      }
+      return realFetch(input, init);
+    };
+    const settings = {
+      ...(chat.settings || {}),
+      baseUrl: location.origin,
+      apiKey: 'x',
+      modelId: 'browser-mock',
+      operationMode: 'chat',
+      stream: false,
+      compareMode: false,
+      systemPromptEnabled: true,
+      systemPrompt: 'stale system prompt',
+      autoCompact: false,
+    };
+    app._activeRequests.set(chat.id, {
+      controller: new AbortController(),
+      requestId: 'stale-request',
+      assistantId: 'assistant',
+      phase: 'sending',
+    });
+    try {
+      await app.autoSearchProjectSources(chat, settings, { signal: new AbortController().signal });
+    } finally {
+      app._activeRequests.delete(chat.id);
+      window.fetch = realFetch;
+    }
+    const payload = JSON.stringify(app.buildPayload(chat, settings, false));
+    return {
+      status: chat.projectIndex?.status || '',
+      selected: chat.projectIndex?.selectedSourceIds || [],
+      results: chat.projectIndex?.results || [],
+      payloadHasOldSource: payload.includes('old stale repo source'),
+    };
+  })()`);
+
+  assert.equal(staleResult.status, 'error');
+  assert.deepEqual(staleResult.selected, []);
+  assert.deepEqual(staleResult.results, []);
+  assert.equal(staleResult.payloadHasOldSource, false);
+
+  const compareResult = await page.evaluate(`(async () => {
+    const app = window.LocalChatAI.app;
+    const chat = await app.createChat({ switchTo: true });
+    chat.title = 'Repo Compare Clone';
+    chat.messages = [{
+      id: 'compare-user',
+      role: 'user',
+      content: 'compare repo autosource',
+      attachments: [],
+      createdAt: new Date().toISOString(),
+      status: 'complete',
+    }];
+    chat.projectIndex = {
+      rootId: 'R1',
+      rootPath: 'C:/mock/project',
+      rootLabel: 'Mock Project',
+      status: 'ready',
+      message: 'ready',
+      chunks: [],
+      results: [],
+      selectedSourceIds: [],
+      query: '',
+      panelOpen: false,
+    };
+    const settings = {
+      ...(chat.settings || {}),
+      baseUrl: location.origin,
+      apiKey: 'x',
+      modelId: 'browser-mock',
+      operationMode: 'chat',
+      stream: false,
+      compareMode: true,
+      compareModels: 'compare-beta',
+      filesOnly: false,
+      citeFiles: true,
+      systemPromptEnabled: true,
+      systemPrompt: 'compare repo system prompt',
+      autoCompact: false,
+    };
+    chat.settings = settings;
+    app.applySettings?.(settings, { keepApiKey: true });
+    const before = window.__browserAcceptance.requests.length;
+    await app.startAssistantRequest(chat.id, settings);
+    const requests = window.__browserAcceptance.requests.slice(before);
+    const searchRequest = requests.find((request) =>
+      request.path === '/api/project-search' &&
+      JSON.stringify(request.body || {}).includes('compare repo autosource')
+    );
+    const compareRequests = requests
+      .filter((request) => request.path === '/chat/completions')
+      .filter((request) => JSON.stringify(request.body?.messages || []).includes('compare repo autosource'))
+      .filter((request) => !JSON.stringify(request.body?.messages || []).includes('короткое русское название чата'));
+    const payloads = compareRequests.map((request) => JSON.stringify(request.body?.messages || []));
+    document.querySelector('#compareCloseBtn')?.click();
+    return {
+      searchRan: Boolean(searchRequest),
+      selected: chat.projectIndex.selectedSourceIds || [],
+      resultSources: (chat.projectIndex.results || []).map((item) => item.sourceId),
+      payloadModels: compareRequests.map((request) => request.body.model).sort(),
+      payloadHasAutoSource: payloads.length > 0 && payloads.every((text) =>
+        text.includes('beta project source text') &&
+        text.includes('[P2]') &&
+        text.includes('compare repo system prompt')
+      ),
+    };
+  })()`);
+
+  assert.equal(compareResult.searchRan, true);
+  assert.deepEqual(compareResult.selected, ['P2']);
+  assert.deepEqual(compareResult.resultSources, ['P2']);
+  assert.deepEqual(compareResult.payloadModels, ['browser-mock', 'compare-beta']);
+  assert.equal(compareResult.payloadHasAutoSource, true);
 }
 
 async function assertNoHorizontalOverflowAtViewports(page) {
@@ -2977,7 +3344,7 @@ async function assertIndependentDraftFilesModesAndProjectSources(page) {
   assert.equal(result.bState.mode, 'embeddings');
   assert.deepEqual(result.aState.selected, ['P2']);
   assert.deepEqual(result.bState.selected, ['P2']);
-  assert.match(result.aState.payload, /\[Project file sources/);
+  assert.match(result.aState.payload, /\[Repository sources/);
   assert.match(result.bState.payload, /\[P2\]/);
   assert.doesNotMatch(result.aState.payload, /draft-b\\.txt/);
   assert.doesNotMatch(result.bState.payload, /draft-a\\.txt/);
@@ -3025,7 +3392,7 @@ async function assertProjectPathChangeClearsProjectFileSelections(page) {
       renderedSourceToggles: document.querySelectorAll('[data-project-source-toggle]').length,
       payloadHasOldAlpha: afterPayload.includes('alpha project source text'),
       payloadHasOldBeta: afterPayload.includes('beta project source text'),
-      payloadHasProjectBlock: afterPayload.includes('[Project file sources'),
+      payloadHasProjectBlock: afterPayload.includes('[Repository sources'),
     };
   })()`);
 
@@ -3069,6 +3436,8 @@ try {
   await assertComposerIsCleanByDefault(page);
   await assertComposerToolbarLayout(page);
   await assertProjectFilesPanelToggleUx(page);
+  await assertProjectRootSelectAndAutoSearch(page);
+  await assertProjectRootSelectCancelledAndAutoSearchGuards(page);
   await assertProjectApiUnavailableMessage(page);
   await assertSidebarCloseButtonResponsive(page);
   await assertModelPickerSearchAndCompareSelection(page);
@@ -3131,8 +3500,8 @@ try {
       'system prompt and project context toggles',
       'settings panel control layout',
       'composer toolbar mode switch layout',
-      'project files panel toggle, aria state, selected [P*], and path reset',
-      'project file server unavailable diagnostic',
+      'repo panel toggle, aria state, selected [P*], and path reset',
+      'repo server unavailable diagnostic',
       'responsive sidebar close button',
       'model search and compare selection',
       'chat menu without inner scroll and project action dialog',

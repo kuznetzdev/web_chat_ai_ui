@@ -43,8 +43,6 @@ requireText(stopVbs, 'tools\\stop-web-chat.ps1');
 for (const marker of [
   '$PSScriptRoot',
   'Get-Command node.exe',
-  'FolderBrowserDialog',
-  'WEB_CHAT_PROJECT_ROOTS',
   'PORT',
   '127.0.0.1',
   '4173',
@@ -70,12 +68,14 @@ for (const marker of [
   '-WindowStyle Hidden',
   'WScript.Shell',
   'Popup',
+  'кнопкой "Репо"',
   'TcpListener',
 ]) {
   requireText(startPs, marker, `start script marker ${marker}`);
 }
 requirePattern(startPs, /SetEnvironmentVariable\('PORT'/, 'start script must set PORT in child environment');
-requirePattern(startPs, /SetEnvironmentVariable\('WEB_CHAT_PROJECT_ROOTS'/, 'start script must set project roots in child environment');
+assert.doesNotMatch(startPs, /FolderBrowserDialog|Select-ProjectRoot|ShowDialog\s*\(/, 'start script must not select a project folder at startup');
+assert.doesNotMatch(startPs, /WEB_CHAT_PROJECT_ROOTS|SetEnvironmentVariable\('WEB_CHAT_PROJECT_ROOTS'/, 'start script must not mutate project root environment at startup');
 requirePattern(startPs, /Start-Process\s+-FilePath\s+\$url/i, 'start script must open saved or new local URL');
 requirePattern(startPs, /if \(Test-WebChatProcess -ProcessId \$existingPid -Metadata \$existingMetadata\)[\s\S]*Open-WebChatUrl -Url \$savedUrl/, 'start script must validate metadata and process before opening saved URL');
 requirePattern(startPs, /Get-WebChatMetadataValue -Metadata \$Metadata -Name 'appRoot'/, 'start script must read appRoot through safe metadata helper');
@@ -87,7 +87,7 @@ requirePattern(startPs, /Test-WebChatPathEqual -Left \$metadataServerScript -Rig
 requirePattern(startPs, /Test-WebChatCommandLine[\s\S]*\$normalizedServerScript[\s\S]*server\\\.js/, 'start script must accept only current server script command lines');
 requirePattern(startPs, /Clear-WebChatRunState[\s\S]*Remove-Item -LiteralPath \$pidFile[\s\S]*Remove-Item -LiteralPath \$urlFile[\s\S]*Remove-Item -LiteralPath \$metaFile/, 'start script must clear stale pid/url/meta state');
 
-const startAlreadyRunningIndex = startPs.indexOf('Web Chat уже запущен');
+const startAlreadyRunningIndex = startPs.indexOf('Open-WebChatUrl -Url $savedUrl');
 const startMetadataReadIndex = startPs.indexOf('$existingMetadata = Read-WebChatMetadata');
 const startProcessGuardIndex = startPs.indexOf('if (Test-WebChatProcess -ProcessId $existingPid -Metadata $existingMetadata)');
 assert.ok(startMetadataReadIndex > 0 && startMetadataReadIndex < startAlreadyRunningIndex, 'start script must read metadata before already-running branch');
@@ -146,7 +146,7 @@ console.log(JSON.stringify({
   ok: true,
   checks: [
     'VBS launchers use hidden PowerShell STA',
-    'start script selects project folder and sets WEB_CHAT_PROJECT_ROOTS',
+    'start script does not select a project folder or mutate WEB_CHAT_PROJECT_ROOTS',
     'start script chooses local PORT from 4173 and opens 127.0.0.1 URL',
     'start script persists pid/url/log files under .local',
     'metadata properties are read through safe helpers under Set-StrictMode',

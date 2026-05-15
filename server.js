@@ -1,12 +1,15 @@
+import { execFile } from 'node:child_process';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { realpath, stat } from 'node:fs/promises';
+import { mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path';
+import { basename, dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   buildProjectRoots,
   createProjectIndex,
   ProjectFileError,
+  publicRoot,
   publicRoots,
   searchProject,
 } from './src/project_files.js';
@@ -15,6 +18,22 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 const DEFAULT_PORT = 4173;
 const HOST = '127.0.0.1';
+const DEFAULT_PROJECT_ROOTS_FILE = '.local/web-chat-roots.json';
+const WEB_CHAT_TOKEN_HEADER = 'X-Web-Chat-Token';
+
+const WINDOWS_FOLDER_DIALOG_SCRIPT = `
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+Add-Type -AssemblyName System.Windows.Forms
+[System.Windows.Forms.Application]::EnableVisualStyles()
+$dialog = New-Object System.Windows.Forms.FolderBrowserDialog
+$dialog.Description = 'Выберите папку репозитория. В Web Chat ее можно сменить кнопкой "Репо".'
+$dialog.ShowNewFolderButton = $false
+$result = $dialog.ShowDialog()
+if ($result -eq [System.Windows.Forms.DialogResult]::OK -and -not [string]::IsNullOrWhiteSpace($dialog.SelectedPath)) {
+  Write-Output $dialog.SelectedPath
+}
+`;
 
 const MIME_TYPES = new Map([
   ['.html', 'text/html; charset=utf-8'],
@@ -46,7 +65,7 @@ const BLOCKED_ROOT_FILES = new Set([
   'yarn.lock',
   'server.js',
 ]);
-const BLOCKED_STATIC_DIR_NAMES = new Set(['.git']);
+const BLOCKED_STATIC_DIR_NAMES = new Set(['.git', '.local']);
 const BLOCKED_STATIC_FILE_NAMES = new Set([
   '.npmrc',
   '.pypirc',
@@ -178,7 +197,294 @@ async function readJsonBody(req) {
   }
 }
 
-async function handleProjectApi(req, res, rootsPromise) {
+export function createProjectRootStore({
+  env = process.env,
+  argv = process.argv.slice(2),
+  cwd = process.cwd(),
+  localFile = resolve(__dirname, DEFAULT_PROJECT_ROOTS_FILE),
+  selectProjectRoot: selectProjectRootDialog = selectWindowsProjectRoot,
+  token = createSessionToken(),
+} = {}) {
+  const roots = [];
+  const rootsByKey = new Map();
+  const persistedRootKeys = new Set();
+  const persistedRootPaths = [];
+
+  const ready = initialize();
+  let mutationQueue = Promise.resolve();
+
+  async function initialize() {
+    const configuredRoots = await buildProjectRoots({ env, argv, cwd });
+    for (const root of configuredRoots) {
+      addRealRoot(root.realPath);
+    }
+
+    const storedPaths = await readStoredProjectRootPaths(localFile);
+    for (const storedPath of storedPaths) {
+      const root = await addPathAsRoot(storedPath, { ignoreMissing: true });
+      if (root) {
+        rememberPersistedRoot(root.realPath);
+      }
+    }
+  }
+
+  function addRealRoot(rootRealPath) {
+    const key = normalizeProjectRootKey(rootRealPath);
+    const existingRoot = rootsByKey.get(key);
+    if (existingRoot) {
+      return existingRoot;
+    }
+
+    const root = {
+      id: `R${roots.length + 1}`,
+      path: rootRealPath,
+      name: basename(rootRealPath) || rootRealPath,
+      realPath: rootRealPath,
+    };
+    rootsByKey.set(key, root);
+    roots.push(root);
+    return root;
+  }
+
+  async function addPathAsRoot(rawRoot, { ignoreMissing = false } = {}) {
+    const rootRealPath = await resolveProjectRootPath(rawRoot, { cwd, ignoreMissing });
+    if (!rootRealPath) {
+      return null;
+    }
+
+    return addRealRoot(rootRealPath);
+  }
+
+  function rememberPersistedRoot(rootRealPath) {
+    const key = normalizeProjectRootKey(rootRealPath);
+    if (persistedRootKeys.has(key)) {
+      return false;
+    }
+
+    persistedRootKeys.add(key);
+    persistedRootPaths.push(rootRealPath);
+    return true;
+  }
+
+  function enqueueMutation(task) {
+    const result = mutationQueue.then(task, task);
+    mutationQueue = result.catch(() => {});
+    return result;
+  }
+
+  async function savePersistedRoots() {
+    await mkdir(dirname(localFile), { recursive: true });
+    const payload = `${JSON.stringify({ roots: persistedRootPaths }, null, 2)}\n`;
+    await writeFile(localFile, payload, 'utf8');
+  }
+
+  return {
+    token,
+    ready,
+    async getRoots() {
+      await ready;
+      return cloneProjectRoots(roots);
+    },
+    async addRoot(rawRoot, { persist = true } = {}) {
+      await ready;
+      return enqueueMutation(async () => {
+        const root = await addPathAsRoot(rawRoot);
+        if (persist && rememberPersistedRoot(root.realPath)) {
+          await savePersistedRoots();
+        }
+        return cloneProjectRoot(root);
+      });
+    },
+    async selectProjectRoot() {
+      await ready;
+      return selectProjectRootDialog();
+    },
+  };
+}
+
+function createSessionToken() {
+  return randomBytes(32).toString('base64url');
+}
+
+function cloneProjectRoot(root) {
+  return {
+    id: root.id,
+    path: root.path,
+    name: root.name,
+    realPath: root.realPath,
+  };
+}
+
+function cloneProjectRoots(roots) {
+  return roots.map((root) => cloneProjectRoot(root));
+}
+
+async function resolveProjectRootPath(rawRoot, { cwd, ignoreMissing = false }) {
+  const rawRootText = typeof rawRoot === 'string' ? rawRoot.trim() : '';
+  if (!rawRootText || rawRootText.includes('\0')) {
+    if (ignoreMissing) {
+      return '';
+    }
+    throw new ProjectFileError(400, 'invalid_project_root', 'project root must be an existing directory');
+  }
+
+  const resolvedRoot = resolve(cwd, rawRootText);
+  let rootStat;
+  let rootRealPath;
+  try {
+    rootStat = await stat(resolvedRoot);
+    rootRealPath = await realpath(resolvedRoot);
+  } catch (error) {
+    if (ignoreMissing && isMissingPathError(error)) {
+      return '';
+    }
+    if (isMissingPathError(error)) {
+      throw new ProjectFileError(400, 'invalid_project_root', 'project root was not found');
+    }
+    throw error;
+  }
+
+  if (!rootStat.isDirectory()) {
+    if (ignoreMissing) {
+      return '';
+    }
+    throw new ProjectFileError(400, 'invalid_project_root', 'project root must be a directory');
+  }
+
+  return rootRealPath;
+}
+
+async function readStoredProjectRootPaths(localFile) {
+  let rawText;
+  try {
+    rawText = await readFile(localFile, 'utf8');
+  } catch (error) {
+    if (isMissingPathError(error)) {
+      return [];
+    }
+    console.warn('Failed to read project roots file', error);
+    return [];
+  }
+
+  let data;
+  try {
+    data = JSON.parse(rawText);
+  } catch (error) {
+    console.warn('Failed to parse project roots file', error);
+    return [];
+  }
+
+  const roots = Array.isArray(data) ? data : data?.roots;
+  if (!Array.isArray(roots)) {
+    return [];
+  }
+
+  return roots
+    .map((item) => (typeof item === 'string' ? item.trim() : ''))
+    .filter(Boolean);
+}
+
+function normalizeProjectRootKey(value) {
+  return process.platform === 'win32' ? value.toLowerCase() : value;
+}
+
+function isMissingPathError(error) {
+  return Boolean(error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT');
+}
+
+async function selectWindowsProjectRoot() {
+  if (process.platform !== 'win32') {
+    throw new ProjectFileError(501, 'folder_dialog_unavailable', 'Folder selection is available only on Windows');
+  }
+
+  return new Promise((resolveSelect, rejectSelect) => {
+    execFile(
+      'powershell.exe',
+      ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-Command', WINDOWS_FOLDER_DIALOG_SCRIPT],
+      { encoding: 'utf8', windowsHide: true },
+      (error, stdout, stderr) => {
+        if (error) {
+          console.error('FolderBrowserDialog failed', stderr || error);
+          rejectSelect(new ProjectFileError(500, 'folder_dialog_failed', 'Failed to open folder selection dialog'));
+          return;
+        }
+
+        const selectedPath = stdout
+          .split(/\r?\n/)
+          .map((line) => line.trim())
+          .find(Boolean);
+        resolveSelect(selectedPath ?? null);
+      },
+    );
+  });
+}
+
+function validateProjectPostRequest(req, token) {
+  if (!isJsonContentType(req)) {
+    return {
+      status: 415,
+      code: 'json_required',
+      message: 'Content-Type must be application/json',
+    };
+  }
+
+  if (!isAllowedSameOrigin(req)) {
+    return {
+      status: 403,
+      code: 'same_origin_required',
+      message: 'Origin must match this Web Chat server',
+    };
+  }
+
+  if (!hasValidProjectRootToken(req, token)) {
+    return {
+      status: 403,
+      code: 'bad_token',
+      message: `${WEB_CHAT_TOKEN_HEADER} is missing or invalid`,
+    };
+  }
+
+  return null;
+}
+
+function isJsonContentType(req) {
+  const value = req.headers['content-type'];
+  if (typeof value !== 'string') {
+    return false;
+  }
+
+  return value.split(';', 1)[0].trim().toLowerCase() === 'application/json';
+}
+
+function isAllowedSameOrigin(req) {
+  const origin = req.headers.origin;
+  const host = req.headers.host;
+  if (typeof origin !== 'string' || typeof host !== 'string' || !origin || !host) {
+    return false;
+  }
+
+  let originUrl;
+  try {
+    originUrl = new URL(origin);
+  } catch {
+    return false;
+  }
+
+  return originUrl.protocol === 'http:' && originUrl.host.toLowerCase() === host.toLowerCase();
+}
+
+function hasValidProjectRootToken(req, token) {
+  const value = req.headers[WEB_CHAT_TOKEN_HEADER.toLowerCase()];
+  if (typeof value !== 'string') {
+    return false;
+  }
+
+  const actual = Buffer.from(value, 'utf8');
+  const expected = Buffer.from(token, 'utf8');
+  return actual.length === expected.length && timingSafeEqual(actual, expected);
+}
+
+async function handleProjectApi(req, res, projectRootStore) {
   const rawTarget = req.url ?? '/';
   const routePath = rawTarget.split(/[?#]/, 1)[0] || '/';
 
@@ -189,8 +495,38 @@ async function handleProjectApi(req, res, rootsPromise) {
         return;
       }
 
-      const roots = await rootsPromise;
-      sendJson(res, 200, { ok: true, roots: publicRoots(roots) }, req.method);
+      const roots = await projectRootStore.getRoots();
+      sendJson(res, 200, { ok: true, roots: publicRoots(roots), token: projectRootStore.token }, req.method);
+      return;
+    }
+
+    if (routePath === '/api/project-roots/select') {
+      if (req.method !== 'POST') {
+        sendMethodNotAllowed(res, 'POST', req.method);
+        return;
+      }
+
+      const guardError = validateProjectPostRequest(req, projectRootStore.token);
+      if (guardError) {
+        sendJson(res, guardError.status, { ok: false, error: { code: guardError.code, message: guardError.message } }, req.method);
+        return;
+      }
+
+      const body = await readJsonBody(req);
+      if (!body || typeof body !== 'object' || Array.isArray(body)) {
+        throw new ProjectFileError(400, 'invalid_json', 'request body must be a JSON object');
+      }
+
+      const selectedPath = await projectRootStore.selectProjectRoot();
+      if (!selectedPath) {
+        const roots = await projectRootStore.getRoots();
+        sendJson(res, 200, { ok: true, cancelled: true, roots: publicRoots(roots) }, req.method);
+        return;
+      }
+
+      const root = await projectRootStore.addRoot(selectedPath);
+      const roots = await projectRootStore.getRoots();
+      sendJson(res, 200, { ok: true, root: publicRoot(root), roots: publicRoots(roots) }, req.method);
       return;
     }
 
@@ -200,12 +536,18 @@ async function handleProjectApi(req, res, rootsPromise) {
         return;
       }
 
+      const guardError = validateProjectPostRequest(req, projectRootStore.token);
+      if (guardError) {
+        sendJson(res, guardError.status, { ok: false, error: { code: guardError.code, message: guardError.message } }, req.method);
+        return;
+      }
+
       const body = await readJsonBody(req);
       if (!body || typeof body !== 'object' || Array.isArray(body)) {
         throw new ProjectFileError(400, 'invalid_json', 'request body must be a JSON object');
       }
 
-      const roots = await rootsPromise;
+      const roots = await projectRootStore.getRoots();
       const payload = routePath === '/api/project-index'
         ? await createProjectIndex(roots, body)
         : await searchProject(roots, body);
@@ -307,9 +649,14 @@ function isPathInside(rootPath, targetPath) {
   return pathFromRoot === '' || (!pathFromRoot.startsWith('..') && !isAbsolute(pathFromRoot));
 }
 
-export function createStaticServer(root = __dirname) {
+export function createStaticServer(root = __dirname, options = {}) {
   const resolvedRoot = resolve(root);
-  const projectRootsPromise = buildProjectRoots();
+  const projectRootStore = options.projectRootStore ?? createProjectRootStore({
+    localFile: options.projectRootsFile
+      ?? (process.env.WEB_CHAT_PROJECT_ROOTS_FILE
+        ? resolve(process.cwd(), process.env.WEB_CHAT_PROJECT_ROOTS_FILE)
+        : resolve(resolvedRoot, DEFAULT_PROJECT_ROOTS_FILE)),
+  });
 
   return createServer((req, res) => {
     const rawTarget = req.url ?? '/';
@@ -319,7 +666,7 @@ export function createStaticServer(root = __dirname) {
         sendJson(res, 403, { ok: false, error: { code: 'loopback_required', message: 'Project API is available only from loopback.' } }, req.method);
         return;
       }
-      void handleProjectApi(req, res, projectRootsPromise);
+      void handleProjectApi(req, res, projectRootStore);
       return;
     }
 

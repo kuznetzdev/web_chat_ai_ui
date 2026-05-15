@@ -111,11 +111,11 @@ for (const snippet of centralPayloadOnly) {
 }
 
 const buildPayloadMessagesSource = combinedJs.match(/function buildPayloadMessages\(chat,settings\)\{[\s\S]*?\nfunction buildJsonSchemaResponseFormat/)?.[0] || '';
-assert.ok(buildPayloadMessagesSource.includes('formatProjectSourcesForModel'), 'Project file sources must be included in payload messages');
+assert.ok(buildPayloadMessagesSource.includes('formatProjectSourcesForModel'), 'Repository sources must be included in payload messages');
 assert.ok(
   buildPayloadMessagesSource.indexOf('Project Memory') < buildPayloadMessagesSource.indexOf('formatProjectSourcesForModel') &&
   buildPayloadMessagesSource.indexOf('formatProjectSourcesForModel') < buildPayloadMessagesSource.indexOf('let history='),
-  'Project file sources must be inserted after project memory and before chat history'
+  'Repository sources must be inserted after project memory and before chat history'
 );
 
 const legacyRequestPaths = [

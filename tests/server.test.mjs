@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 
-import { contentType, createStaticServer, safeResolve } from '../server.js';
+import { contentType, createProjectRootStore, createStaticServer, safeResolve } from '../server.js';
 import { MAX_VISITED_ENTRIES } from '../src/project_files.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -17,6 +17,16 @@ const projectFilesSource = await readFile(resolve(root, 'src', 'project_files.js
 assert.match(projectFilesSource, /\bopendir\b/, 'project file walk must use stepwise directory reads');
 assert.doesNotMatch(projectFilesSource, /\breaddir\b/, 'project file walk must not fully materialize directories');
 assert.doesNotMatch(projectFilesSource, /entries\.sort\s*\(/, 'project file walk must not sort a fully materialized directory');
+const serverSource = await readFile(resolve(root, 'server.js'), 'utf8');
+for (const marker of [
+  'createProjectRootStore',
+  '.local/web-chat-roots.json',
+  '/api/project-roots/select',
+  'X-Web-Chat-Token',
+  'FolderBrowserDialog',
+]) {
+  assert.ok(serverSource.includes(marker), `server route marker must exist: ${marker}`);
+}
 
 function assertTraversalBlocked(reqPath) {
   assert.equal(safeResolve(root, reqPath), null, `${reqPath} must be blocked`);
@@ -39,6 +49,7 @@ assertTraversalBlocked('/.env.local');
 assertTraversalBlocked('/.envproduction');
 assertTraversalBlocked('/.npmrc');
 assertTraversalBlocked('/.git/config');
+assertTraversalBlocked('/.local/web-chat-roots.json');
 assertTraversalBlocked('/id_rsa');
 assertTraversalBlocked('/private.key');
 assertTraversalBlocked('/cert.pem');
@@ -72,6 +83,8 @@ await writeFile(join(tempRoot, '.env'), 'STATIC_SECRET=1', 'utf8');
 await writeFile(join(tempRoot, '.envproduction'), 'STATIC_ENV_PREFIX=1', 'utf8');
 await writeFile(join(tempRoot, '.npmrc'), '//registry.example/:_authToken=static-token', 'utf8');
 await writeFile(join(tempRoot, '.git', 'config'), '[remote "origin"]\nurl = secret', 'utf8');
+await mkdir(join(tempRoot, '.local'), { recursive: true });
+await writeFile(join(tempRoot, '.local', 'web-chat-roots.json'), '{"roots":["C:/private/repo"]}', 'utf8');
 await writeFile(join(tempRoot, 'private.key'), 'STATIC_PRIVATE_KEY=1', 'utf8');
 await writeFile(join(externalStaticRoot, 'outside-static.txt'), 'needle outside static root', 'utf8');
 const projectRoot = join(tempRoot, 'project-a');
@@ -142,6 +155,7 @@ const serverProcess = spawn(process.execPath, [resolve(root, 'server.js'), '--pr
     ...process.env,
     PORT: String(port),
     WEB_CHAT_PROJECT_ROOTS: projectRoot,
+    WEB_CHAT_PROJECT_ROOTS_FILE: join(tempRoot, '.local', 'child-web-chat-roots.json'),
   },
   argv0: process.execPath,
   windowsHide: true,
@@ -178,12 +192,208 @@ async function waitForServer() {
   throw new Error(`Static server did not start. stdout: ${serverOutput}; stderr: ${serverErrorOutput}`);
 }
 
+async function withListeningServer(server, run) {
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const address = server.address();
+  assert.equal(typeof address, 'object');
+  assert.notEqual(address, null);
+
+  try {
+    await run(address.port);
+  } finally {
+    await new Promise((resolveClose) => {
+      server.close(resolveClose);
+    });
+  }
+}
+
+function projectPostHeaders(origin, token, extras = {}) {
+  return {
+    Origin: origin,
+    'Content-Type': 'application/json',
+    'X-Web-Chat-Token': token,
+    ...extras,
+  };
+}
+
 try {
   await waitForServer();
   tempStaticServer = createStaticServer(tempRoot);
   tempStaticServer.listen(0, '127.0.0.1');
   await once(tempStaticServer, 'listening');
   const tempStaticPort = tempStaticServer.address().port;
+
+  const emptyRootStore = createProjectRootStore({
+    env: {},
+    argv: [],
+    cwd: tempRoot,
+    localFile: join(tempRoot, '.local', 'empty-web-chat-roots.json'),
+    selectProjectRoot: async () => null,
+  });
+  await withListeningServer(createStaticServer(tempRoot, { projectRootStore: emptyRootStore }), async (emptyPort) => {
+    const emptyOrigin = `http://127.0.0.1:${emptyPort}`;
+    const emptyRootsResponse = await fetch(`${emptyOrigin}/api/project-roots`);
+    assert.equal(emptyRootsResponse.status, 200);
+    const emptyRootsPayload = await emptyRootsResponse.json();
+    assert.equal(emptyRootsPayload.ok, true);
+    assert.deepEqual(emptyRootsPayload.roots, []);
+    assert.equal(typeof emptyRootsPayload.token, 'string');
+    assert.ok(emptyRootsPayload.token.length >= 24);
+
+    const emptyIndexResponse = await fetch(`${emptyOrigin}/api/project-index`, {
+      method: 'POST',
+      headers: projectPostHeaders(emptyOrigin, emptyRootsPayload.token),
+      body: JSON.stringify({}),
+    });
+    assert.equal(emptyIndexResponse.status, 403);
+    assert.equal((await emptyIndexResponse.json()).error.code, 'no_project_roots');
+
+    const emptySearchResponse = await fetch(`${emptyOrigin}/api/project-search`, {
+      method: 'POST',
+      headers: projectPostHeaders(emptyOrigin, emptyRootsPayload.token),
+      body: JSON.stringify({ query: 'needle' }),
+    });
+    assert.equal(emptySearchResponse.status, 403);
+    assert.equal((await emptySearchResponse.json()).error.code, 'no_project_roots');
+  });
+
+  const mutableRoot = join(tempRoot, 'mutable-repo');
+  const mutableStoreFile = join(tempRoot, '.local', 'mutable-web-chat-roots.json');
+  await mkdir(mutableRoot, { recursive: true });
+  const mutableStore = createProjectRootStore({
+    env: {},
+    argv: [],
+    cwd: tempRoot,
+    localFile: mutableStoreFile,
+    selectProjectRoot: async () => null,
+  });
+  const firstMutableRoot = await mutableStore.addRoot(mutableRoot);
+  const secondMutableRoot = await mutableStore.addRoot(resolve(mutableRoot, '.'));
+  assert.equal(secondMutableRoot.id, firstMutableRoot.id);
+  const mutableRoots = await mutableStore.getRoots();
+  const mutableRealPath = await realpath(mutableRoot);
+  assert.equal(mutableRoots.length, 1);
+  assert.equal(mutableRoots[0].path, mutableRealPath);
+  const mutableRootsFile = JSON.parse(await readFile(mutableStoreFile, 'utf8'));
+  assert.deepEqual(mutableRootsFile.roots, [mutableRealPath]);
+
+  const selectableRoot = join(tempRoot, 'selectable-repo');
+  const selectableStoreFile = join(tempRoot, '.local', 'selectable-web-chat-roots.json');
+  await mkdir(selectableRoot, { recursive: true });
+  let folderDialogCalls = 0;
+  const selectableStore = createProjectRootStore({
+    env: {},
+    argv: [],
+    cwd: tempRoot,
+    localFile: selectableStoreFile,
+    selectProjectRoot: async () => {
+      folderDialogCalls += 1;
+      return selectableRoot;
+    },
+  });
+  await withListeningServer(createStaticServer(tempRoot, { projectRootStore: selectableStore }), async (selectPort) => {
+    const origin = `http://127.0.0.1:${selectPort}`;
+    const selectUrl = `${origin}/api/project-roots/select`;
+    const selectableRootsResponse = await fetch(`${origin}/api/project-roots`);
+    const selectableRootsPayload = await selectableRootsResponse.json();
+    const token = selectableRootsPayload.token;
+    assert.equal(typeof token, 'string');
+
+    const invalidMethodResponse = await fetch(selectUrl, {
+      method: 'GET',
+      headers: {
+        Origin: origin,
+        'Content-Type': 'application/json',
+        'X-Web-Chat-Token': token,
+      },
+    });
+    assert.equal(invalidMethodResponse.status, 405);
+
+    const foreignOriginResponse = await fetch(selectUrl, {
+      method: 'POST',
+      headers: {
+        Origin: 'http://example.test',
+        'Content-Type': 'application/json',
+        'X-Web-Chat-Token': token,
+      },
+      body: '{}',
+    });
+    assert.equal(foreignOriginResponse.status, 403);
+
+    const missingTokenResponse = await fetch(selectUrl, {
+      method: 'POST',
+      headers: {
+        Origin: origin,
+        'Content-Type': 'application/json',
+      },
+      body: '{}',
+    });
+    assert.equal(missingTokenResponse.status, 403);
+
+    const invalidTypeResponse = await fetch(selectUrl, {
+      method: 'POST',
+      headers: {
+        Origin: origin,
+        'Content-Type': 'text/plain',
+        'X-Web-Chat-Token': token,
+      },
+      body: '{}',
+    });
+    assert.equal(invalidTypeResponse.status, 415);
+    assert.equal(folderDialogCalls, 0);
+
+    const unauthIndexResponse = await fetch(`${origin}/api/project-index`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    assert.equal(unauthIndexResponse.status, 403);
+    assert.equal((await unauthIndexResponse.json()).error.code, 'same_origin_required');
+
+    const foreignSearchResponse = await fetch(`${origin}/api/project-search`, {
+      method: 'POST',
+      headers: projectPostHeaders('http://example.test', token),
+      body: JSON.stringify({ query: 'needle' }),
+    });
+    assert.equal(foreignSearchResponse.status, 403);
+
+    const missingTokenIndexResponse = await fetch(`${origin}/api/project-index`, {
+      method: 'POST',
+      headers: {
+        Origin: origin,
+        'Content-Type': 'application/json',
+      },
+      body: '{}',
+    });
+    assert.equal(missingTokenIndexResponse.status, 403);
+    assert.equal((await missingTokenIndexResponse.json()).error.code, 'bad_token');
+
+    const invalidSearchTypeResponse = await fetch(`${origin}/api/project-search`, {
+      method: 'POST',
+      headers: {
+        Origin: origin,
+        'Content-Type': 'text/plain',
+        'X-Web-Chat-Token': token,
+      },
+      body: '{}',
+    });
+    assert.equal(invalidSearchTypeResponse.status, 415);
+
+    const selectedResponse = await fetch(selectUrl, {
+      method: 'POST',
+      headers: projectPostHeaders(origin, token),
+      body: JSON.stringify({ path: outsideRoot }),
+    });
+    assert.equal(selectedResponse.status, 200);
+    const selectedPayload = await selectedResponse.json();
+    const selectableRealPath = await realpath(selectableRoot);
+    assert.equal(selectedPayload.ok, true);
+    assert.equal(selectedPayload.root.path, selectableRealPath);
+    assert.equal(selectedPayload.roots.length, 1);
+    assert.equal(selectedPayload.roots[0].path, selectableRealPath);
+    assert.equal(folderDialogCalls, 1);
+  });
 
   const headResponse = await fetch(`http://127.0.0.1:${port}/`, { method: 'HEAD' });
   assert.equal(headResponse.status, 200);
@@ -203,7 +413,7 @@ try {
   assert.equal(encodedTraversalBody, 'Forbidden');
   assert.equal(encodedTraversalBody.includes('"scripts"'), false);
 
-  for (const blockedStaticPath of ['/.env', '/.envproduction', '/.npmrc', '/.git/config', '/private.key', '/project-a/.env.local']) {
+  for (const blockedStaticPath of ['/.env', '/.envproduction', '/.npmrc', '/.git/config', '/.local/web-chat-roots.json', '/private.key', '/project-a/.env.local']) {
     const blockedStaticResponse = await fetch(`http://127.0.0.1:${tempStaticPort}${blockedStaticPath}`);
     assert.equal(blockedStaticResponse.status, 403, `${blockedStaticPath} must not be served`);
     assert.equal((await blockedStaticResponse.text()).toLowerCase().includes('secret'), false);
@@ -225,10 +435,13 @@ try {
   assert.ok(cliRoot, '--project-root root must be exposed');
   assert.equal(envRoot.id, 'R1');
   assert.equal(cliRoot.id, 'R2');
+  const projectOrigin = `http://127.0.0.1:${port}`;
+  const projectToken = rootsPayload.token;
+  assert.equal(typeof projectToken, 'string');
 
-  const indexResponse = await fetch(`http://127.0.0.1:${port}/api/project-index`, {
+  const indexResponse = await fetch(`${projectOrigin}/api/project-index`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: projectPostHeaders(projectOrigin, projectToken),
     body: JSON.stringify({ rootId: envRoot.id }),
   });
   assert.equal(indexResponse.status, 200);
@@ -258,9 +471,9 @@ try {
   assert.ok(indexPayload.chunks.every((chunk) => !chunk.text.includes('needle-secret')));
   assert.ok(indexPayload.chunks.every((chunk) => !chunk.text.includes('PRIVATE KEY')));
 
-  const entryLimitResponse = await fetch(`http://127.0.0.1:${port}/api/project-index`, {
+  const entryLimitResponse = await fetch(`${projectOrigin}/api/project-index`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: projectPostHeaders(projectOrigin, projectToken),
     body: JSON.stringify({ rootId: cliRoot.id, path: 'entry-limit' }),
   });
   assert.equal(entryLimitResponse.status, 200);
@@ -270,9 +483,9 @@ try {
   assert.equal(entryLimitPayload.meta.entryLimitReached, true);
   assert.equal(entryLimitPayload.meta.filesIndexed, 0);
 
-  const searchResponse = await fetch(`http://127.0.0.1:${port}/api/project-search`, {
+  const searchResponse = await fetch(`${projectOrigin}/api/project-search`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: projectPostHeaders(projectOrigin, projectToken),
     body: JSON.stringify({ rootId: envRoot.id, query: 'needle', limit: 5 }),
   });
   assert.equal(searchResponse.status, 200);
@@ -287,31 +500,31 @@ try {
     assert.ok(searchPayload.chunks.every((chunk) => !chunk.text.includes(value)));
   }
 
-  const emptyQueryResponse = await fetch(`http://127.0.0.1:${port}/api/project-search`, {
+  const emptyQueryResponse = await fetch(`${projectOrigin}/api/project-search`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: projectPostHeaders(projectOrigin, projectToken),
     body: JSON.stringify({ rootId: envRoot.id, query: '' }),
   });
   assert.equal(emptyQueryResponse.status, 400);
 
-  const traversalApiResponse = await fetch(`http://127.0.0.1:${port}/api/project-index`, {
+  const traversalApiResponse = await fetch(`${projectOrigin}/api/project-index`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: projectPostHeaders(projectOrigin, projectToken),
     body: JSON.stringify({ rootId: envRoot.id, path: '../outside-project' }),
   });
   assert.equal(traversalApiResponse.status, 403);
 
-  const absoluteOutsideResponse = await fetch(`http://127.0.0.1:${port}/api/project-index`, {
+  const absoluteOutsideResponse = await fetch(`${projectOrigin}/api/project-index`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: projectPostHeaders(projectOrigin, projectToken),
     body: JSON.stringify({ path: join(outsideRoot, 'outside.txt') }),
   });
   assert.equal(absoluteOutsideResponse.status, 403);
 
   if (linkedOutside) {
-    const symlinkResponse = await fetch(`http://127.0.0.1:${port}/api/project-index`, {
+    const symlinkResponse = await fetch(`${projectOrigin}/api/project-index`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: projectPostHeaders(projectOrigin, projectToken),
       body: JSON.stringify({ rootId: envRoot.id, path: 'linked-out' }),
     });
     assert.equal(symlinkResponse.status, 403);
@@ -344,6 +557,7 @@ console.log(JSON.stringify({
     'HEAD without body',
     '405 through child process and fetch',
     'static secret file block',
+    'static .local service file block',
     'static symlink escape block',
     `project roots from WEB_CHAT_PROJECT_ROOTS split by ${JSON.stringify(delimiter)}`,
     'project roots from CLI --project-root',
@@ -355,5 +569,11 @@ console.log(JSON.stringify({
     'project API bare popular token exclusions',
     'project API visited entries limit',
     'project API stepwise directory walk marker',
+    'project API empty roots no_project_roots',
+    'project API POST token and same-origin guard',
+    'mutable project root store add and dedupe',
+    'project roots select guards before folder dialog',
+    'project roots select ignores browser-provided path',
+    'project roots select route markers',
   ],
 }, null, 2));

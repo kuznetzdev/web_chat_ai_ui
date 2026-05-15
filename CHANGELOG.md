@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 0.14.6 - Репозиторий после запуска
+
+- Windows launcher теперь открывает чат сразу без выбора папки при запуске.
+- Репозиторий подключается позже через скрытую панель "Репо".
+- Серверный выбор папки защищён loopback, same-origin `Origin` и `X-Web-Chat-Token`; выбранные roots сохраняются в `.local/web-chat-roots.json`.
+- `POST /api/project-index` и `POST /api/project-search` требуют тот же same-origin/token guard; `.local` закрыта для статической раздачи.
+- При запросе к ИИ автоматически выполняется поиск по индексу репозитория, а в payload добавляются релевантные `[P*]`.
+- Релизные маркеры `package.json`, `APP_VERSION`, статические проверки и документация синхронизированы на `0.14.6`.
+
 ## 0.14.5 - Windows launcher
 
 - Добавлен запуск без терминала на Windows: `Start Web Chat.vbs` скрыто вызывает PowerShell с `-NoProfile -ExecutionPolicy Bypass -STA -File tools\start-web-chat.ps1`.

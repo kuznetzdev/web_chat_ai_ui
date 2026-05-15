@@ -157,7 +157,7 @@
               <label class="operation-choice"><input id="operationEmbeddingsRadio" name="operationMode" type="radio" value="embeddings"><span>Векторы</span></label>
             </fieldset>
             <div class="composer-file-actions">
-              <button class="btn btn-secondary btn-sm project-files-toggle" id="projectFilesToggleBtn" type="button" title="Проектные файлы" aria-label="Открыть панель проектных файлов" aria-expanded="false" aria-controls="projectFilesPanel"><span class="project-files-toggle-text">Проект</span> <span class="project-files-toggle-badge" id="projectFilesToggleCount" hidden></span></button>
+              <button class="btn btn-secondary btn-sm project-files-toggle" id="projectFilesToggleBtn" type="button" title="Репо" aria-label="Открыть панель репозитория" aria-expanded="false" aria-controls="projectFilesPanel"><span class="project-files-toggle-text">Репо</span> <span class="project-files-toggle-badge" id="projectFilesToggleCount" hidden></span></button>
               <button class="btn btn-secondary btn-sm" id="fileSearchBtn" type="button" title="Файлы в текущих чатах и вложениях" aria-label="Файлы: поиск по вложениям текущих чатов">Файлы</button>
               <button class="btn btn-secondary btn-sm" id="fileRegistryBtn" type="button" title="Библиотека: сохранённый реестр для повторного прикрепления" aria-label="Библиотека: сохранённые файлы для повторного прикрепления">Библиотека</button>
             </div>
@@ -166,21 +166,22 @@
         <section class="project-files-panel" id="projectFilesPanel" data-project-files-panel data-ui-marker="project-files" hidden aria-hidden="true">
           <div class="project-files-head">
             <div>
-              <div class="project-files-title">Проектные файлы</div>
-              <div class="project-files-status" id="projectFilesStatus" role="status" aria-live="polite">Индекс не загружен</div>
+              <div class="project-files-title">Репозиторий</div>
+              <div class="project-files-status" id="projectFilesStatus" role="status" aria-live="polite">Индекс репозитория не загружен</div>
             </div>
-            <button class="btn btn-secondary btn-sm" id="projectFilesRefreshRootsBtn" type="button" data-project-files-roots aria-label="Обновить список корней проекта">Корни</button>
+            <button class="btn btn-secondary btn-sm" id="projectFilesRefreshRootsBtn" type="button" data-project-files-roots aria-label="Обновить список корней репозитория">Корни</button>
           </div>
-          <div class="project-files-controls">
-            <label class="sr-only" for="projectPathInput">Локальный путь проекта или разрешённый корень</label>
-            <input class="input" id="projectPathInput" list="projectRootOptions" placeholder="Локальный путь проекта" autocomplete="off" aria-label="Локальный путь проекта или разрешённый корень" data-project-path-input>
+          <div class="project-files-controls project-files-path">
+            <label class="sr-only" for="projectPathInput">Локальный путь репозитория или разрешённый корень</label>
+            <input class="input" id="projectPathInput" list="projectRootOptions" placeholder="Локальный путь репозитория" autocomplete="off" aria-label="Локальный путь репозитория или разрешённый корень" data-project-path-input>
             <datalist id="projectRootOptions"></datalist>
-            <button class="btn btn-primary btn-sm" id="projectIndexBtn" type="button" data-project-index-btn aria-label="Индексировать проектные файлы">Индексировать</button>
+            <button class="btn btn-secondary btn-sm" id="projectSelectRootBtn" type="button" data-project-select-root-btn aria-label="Выбрать папку репозитория">Выбрать папку</button>
+            <button class="btn btn-primary btn-sm" id="projectIndexBtn" type="button" data-project-index-btn aria-label="Индексировать репозиторий">Индексировать</button>
           </div>
           <div class="project-files-controls project-files-search">
-            <label class="sr-only" for="projectSearchInput">Поиск по проектным файлам</label>
-            <input class="input" id="projectSearchInput" placeholder="Поиск по проектным файлам" autocomplete="off" aria-label="Поиск по проектным файлам" data-project-search-input>
-            <button class="btn btn-secondary btn-sm" id="projectSearchBtn" type="button" data-project-search-btn aria-label="Искать по проектным файлам">Поиск</button>
+            <label class="sr-only" for="projectSearchInput">Поиск по репозиторию</label>
+            <input class="input" id="projectSearchInput" placeholder="Поиск по репозиторию" autocomplete="off" aria-label="Поиск по репозиторию" data-project-search-input>
+            <button class="btn btn-secondary btn-sm" id="projectSearchBtn" type="button" data-project-search-btn aria-label="Искать по репозиторию">Поиск</button>
           </div>
           <div class="project-source-list" id="projectSourcesList" data-project-sources-list></div>
         </section>

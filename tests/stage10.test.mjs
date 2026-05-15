@@ -92,6 +92,7 @@ const fileParserDomIds = [
   'projectFilesPanel',
   'projectFilesStatus',
   'projectFilesRefreshRootsBtn',
+  'projectSelectRootBtn',
   'projectPathInput',
   'projectRootOptions',
   'projectIndexBtn',
@@ -178,7 +179,7 @@ for (const fn of appFunctions) {
 }
 
 const moduleMarkers = [
-  "APP_VERSION='0.14.5'",
+  "APP_VERSION='0.14.6'",
   'FILE_STORE',
   'DEFAULT_SETTINGS_STAGE11',
   'AGENT_BUILDER_SYSTEM_PROMPT',
@@ -275,14 +276,15 @@ for (const marker of retrievalMarkers) {
 
 const projectFileMarkers = [
   '/api/project-roots',
+  '/api/project-roots/select',
   '/api/project-index',
   '/api/project-search',
   'projectIndex',
   'panelOpen',
   'selectedProjectSources',
   'formatProjectSourcesForModel',
-  '[Project file sources',
-  '[End project file sources]',
+  '[Repository sources',
+  '[End repository sources]',
   '[P1]',
   'data-project-files-panel',
   'aria-controls="projectFilesPanel"',
