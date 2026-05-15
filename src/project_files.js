@@ -1,5 +1,6 @@
+import { createHash } from 'node:crypto';
 import { opendir, readFile, realpath, stat } from 'node:fs/promises';
-import { basename, delimiter, isAbsolute, relative, resolve, sep } from 'node:path';
+import { basename, delimiter, extname, isAbsolute, relative, resolve, sep } from 'node:path';
 
 const EXCLUDED_DIR_NAMES = new Set([
   '.git',
@@ -23,6 +24,7 @@ const MAX_CHUNKS = 2000;
 export const MAX_VISITED_ENTRIES = 5000;
 const MAX_CHUNK_LINES = 80;
 const MAX_CHUNK_CHARS = 6000;
+const MAX_SEARCH_RANGE_LINES = 40;
 const DEFAULT_SEARCH_LIMIT = 20;
 const MAX_SEARCH_LIMIT = 100;
 const MARKED_SECRET_PATTERN = /(?:api[_\-\s]*key|apikey|openai[_\-\s]*api[_\-\s]*key|aws[_\-\s]*access[_\-\s]*key[_\-\s]*id|aws[_\-\s]*secret[_\-\s]*access[_\-\s]*key|authorization\s*:\s*bearer|bearer\s+[a-z0-9._~+/-]+=*|token|password|secret|private\s+key)/i;
@@ -139,7 +141,7 @@ export function publicRoots(roots) {
 export async function createProjectIndex(roots, request = {}) {
   const selection = await resolveProjectTarget(roots, request);
   const scan = await scanTarget(selection.root, selection.targetRealPath);
-  const chunks = assignSourceIds(scan.chunks);
+  const files = scan.files.map(publicIndexFile);
 
   return {
     ok: true,
@@ -153,9 +155,13 @@ export async function createProjectIndex(roots, request = {}) {
       bytesIndexed: scan.bytesIndexed,
       entriesVisited: scan.entriesVisited,
       entryLimitReached: scan.entryLimitReached,
-      chunks: chunks.length,
+      files: files.length,
+      filesDeduped: scan.filesDeduped,
+      chunks: scan.chunks.length,
+      indexFingerprint: buildIndexFingerprint(files),
     },
-    chunks,
+    files,
+    chunks: [],
   };
 }
 
@@ -168,11 +174,7 @@ export async function searchProject(roots, request = {}) {
   const limit = normalizeLimit(request.limit);
   const selection = await resolveProjectTarget(roots, request);
   const scan = await scanTarget(selection.root, selection.targetRealPath);
-  const rankedChunks = scan.chunks
-    .map((chunk) => ({ ...chunk, score: scoreChunk(chunk, query) }))
-    .filter((chunk) => chunk.score > 0)
-    .sort((left, right) => right.score - left.score || left.path.localeCompare(right.path) || left.startLine - right.startLine)
-    .slice(0, limit);
+  const fileResults = rankProjectFiles(scan, query, limit);
 
   return {
     ok: true,
@@ -187,9 +189,13 @@ export async function searchProject(roots, request = {}) {
       bytesIndexed: scan.bytesIndexed,
       entriesVisited: scan.entriesVisited,
       entryLimitReached: scan.entryLimitReached,
-      chunks: rankedChunks.length,
+      files: fileResults.length,
+      filesDeduped: scan.filesDeduped,
+      ranges: fileResults.reduce((sum, file) => sum + file.ranges.length, 0),
+      chunks: 0,
     },
-    chunks: assignSourceIds(rankedChunks),
+    files: assignFileSourceIds(fileResults),
+    chunks: [],
   };
 }
 
@@ -198,7 +204,7 @@ async function resolveProjectTarget(roots, request) {
     throw new ProjectFileError(403, 'no_project_roots', 'project roots are not configured');
   }
 
-  const root = selectRoot(roots, request);
+  const root = await selectRoot(roots, request);
   const rawPath = request.path === undefined || request.path === null ? '.' : String(request.path);
 
   if (!rawPath || rawPath.includes('\0') || hasTraversalSegment(rawPath)) {
@@ -226,7 +232,7 @@ async function resolveProjectTarget(roots, request) {
   };
 }
 
-function selectRoot(roots, request) {
+async function selectRoot(roots, request) {
   const rootId = stringOrEmpty(request.rootId);
   if (rootId) {
     const root = roots.find((item) => item.id === rootId);
@@ -238,8 +244,10 @@ function selectRoot(roots, request) {
 
   const requestedRoot = stringOrEmpty(request.root ?? request.rootPath);
   if (requestedRoot) {
-    const resolvedRoot = resolve(requestedRoot);
-    const root = roots.find((item) => normalizeKey(item.realPath) === normalizeKey(resolvedRoot));
+    const requestedRealRoot = await safeRealPath(resolve(requestedRoot));
+    const root = requestedRealRoot
+      ? roots.find((item) => realPathKey(item.realPath) === realPathKey(requestedRealRoot))
+      : null;
     if (!root) {
       throw new ProjectFileError(403, 'root_not_allowed', 'root is not allowed');
     }
@@ -248,7 +256,8 @@ function selectRoot(roots, request) {
 
   const requestedPath = stringOrEmpty(request.path);
   if (requestedPath && isAbsolute(requestedPath)) {
-    const root = roots.find((item) => isInside(item.realPath, resolve(requestedPath)));
+    const requestedRealPath = await safeRealPath(resolve(requestedPath));
+    const root = requestedRealPath ? roots.find((item) => isInside(item.realPath, requestedRealPath)) : null;
     if (!root) {
       throw new ProjectFileError(403, 'outside_allowlist', 'path is outside allowed project roots');
     }
@@ -267,10 +276,14 @@ async function scanTarget(root, targetRealPath) {
   const scan = {
     filesIndexed: 0,
     filesSkipped: 0,
+    filesDeduped: 0,
     bytesIndexed: 0,
     entriesVisited: 0,
     entryLimitReached: false,
+    files: [],
     chunks: [],
+    fileByRealPathKey: new Map(),
+    visitedDirKeys: new Set(),
   };
 
   if (!visitScanEntry(scan)) {
@@ -296,9 +309,21 @@ async function walkDirectory(root, dirPath, scan) {
     return;
   }
 
+  const realDirPath = await safeRealPath(dirPath);
+  const dirKey = realDirPath ? realPathKey(realDirPath) : '';
+  if (!realDirPath || !isInside(root.realPath, realDirPath) || scan.visitedDirKeys.has(dirKey)) {
+    if (dirKey && scan.visitedDirKeys.has(dirKey)) {
+      scan.filesDeduped += 1;
+    } else {
+      scan.filesSkipped += 1;
+    }
+    return;
+  }
+  scan.visitedDirKeys.add(dirKey);
+
   let directory;
   try {
-    directory = await opendir(dirPath);
+    directory = await opendir(realDirPath);
   } catch {
     scan.filesSkipped += 1;
     return;
@@ -310,20 +335,32 @@ async function walkDirectory(root, dirPath, scan) {
         return;
       }
 
-      if (entry.isSymbolicLink()) {
+      const entryPath = resolve(realDirPath, entry.name);
+      const entryRealPath = entry.isSymbolicLink() ? await safeRealPath(entryPath) : entryPath;
+      if (!entryRealPath || !isInside(root.realPath, entryRealPath)) {
         scan.filesSkipped += 1;
         continue;
       }
 
-      const entryPath = resolve(dirPath, entry.name);
+      let entryStat = null;
+      if (entry.isSymbolicLink()) {
+        try {
+          entryStat = await stat(entryRealPath);
+        } catch {
+          scan.filesSkipped += 1;
+          continue;
+        }
+      }
+      const isDirectory = entry.isDirectory() || Boolean(entryStat?.isDirectory());
+      const isFile = entry.isFile() || Boolean(entryStat?.isFile());
 
-      if (entry.isDirectory()) {
+      if (isDirectory) {
         if (EXCLUDED_DIR_NAMES.has(entry.name.toLowerCase())) {
           scan.filesSkipped += 1;
           continue;
         }
 
-        const childRealPath = await safeRealPath(entryPath);
+        const childRealPath = await safeRealPath(entryRealPath);
         if (!childRealPath || !isInside(root.realPath, childRealPath)) {
           scan.filesSkipped += 1;
           continue;
@@ -333,12 +370,12 @@ async function walkDirectory(root, dirPath, scan) {
         continue;
       }
 
-      if (!entry.isFile()) {
+      if (!isFile) {
         scan.filesSkipped += 1;
         continue;
       }
 
-      await readProjectFile(root, entryPath, scan);
+      await readProjectFile(root, entryRealPath, scan);
     }
   } catch {
     scan.filesSkipped += 1;
@@ -353,6 +390,12 @@ async function readProjectFile(root, filePath, scan) {
   const realFilePath = await safeRealPath(filePath);
   if (!realFilePath || !isInside(root.realPath, realFilePath) || isExcludedFileName(realFilePath)) {
     scan.filesSkipped += 1;
+    return;
+  }
+
+  const key = realPathKey(realFilePath);
+  if (scan.fileByRealPathKey.has(key)) {
+    scan.filesDeduped += 1;
     return;
   }
 
@@ -389,12 +432,31 @@ async function readProjectFile(root, filePath, scan) {
   }
 
   const relativePath = toProjectPath(root.realPath, realFilePath);
-  const chunks = chunkText(relativePath, text);
+  const fileId = makeFileId(key, fileStat);
+  const chunks = chunkText(relativePath, text, fileId);
   if (chunks.length === 0) {
     scan.filesSkipped += 1;
     return;
   }
 
+  const file = {
+    fileId,
+    path: relativePath,
+    realPathKey: hashString(key).slice(0, 16),
+    size: fileStat.size,
+    mtimeMs: Number(fileStat.mtimeMs) || 0,
+    hash: hashBuffer(buffer).slice(0, 24),
+    language: detectLanguage(relativePath),
+    ext: extname(relativePath).replace(/^\./, '').toLowerCase(),
+    lineCount: countLines(text),
+    textPreview: '',
+    symbols: text.length,
+    tokens: Math.ceil(text.length / 4),
+    blockedReason: '',
+  };
+
+  scan.fileByRealPathKey.set(key, file);
+  scan.files.push(file);
   scan.filesIndexed += 1;
   scan.bytesIndexed += fileStat.size;
   for (const chunk of chunks) {
@@ -419,7 +481,7 @@ function visitScanEntry(scan) {
   return true;
 }
 
-function chunkText(projectPath, text) {
+function chunkText(projectPath, text, fileId = '') {
   const normalizedText = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
   if (!normalizedText.trim()) {
     return [];
@@ -438,7 +500,7 @@ function chunkText(projectPath, text) {
     const tooManyChars = currentLines.length > 0 && currentChars + lineLength > MAX_CHUNK_CHARS;
 
     if (tooManyLines || tooManyChars) {
-      chunks.push(makeChunk(projectPath, startLine, startLine + currentLines.length - 1, currentLines.join('\n')));
+      chunks.push(makeChunk(projectPath, fileId, startLine, startLine + currentLines.length - 1, currentLines.join('\n')));
       startLine = index + 1;
       currentLines = [];
       currentChars = 0;
@@ -449,15 +511,16 @@ function chunkText(projectPath, text) {
   }
 
   if (currentLines.length > 0) {
-    chunks.push(makeChunk(projectPath, startLine, startLine + currentLines.length - 1, currentLines.join('\n')));
+    chunks.push(makeChunk(projectPath, fileId, startLine, startLine + currentLines.length - 1, currentLines.join('\n')));
   }
 
   return chunks;
 }
 
-function makeChunk(projectPath, startLine, endLine, text) {
+function makeChunk(projectPath, fileId, startLine, endLine, text) {
   return {
     sourceId: '',
+    fileId,
     path: projectPath,
     startLine,
     endLine,
@@ -466,18 +529,121 @@ function makeChunk(projectPath, startLine, endLine, text) {
   };
 }
 
-function assignSourceIds(chunks) {
-  return chunks.map((chunk, index) => ({
-    ...chunk,
+function assignFileSourceIds(files) {
+  return files.map((file, index) => ({
+    ...file,
     sourceId: `P${index + 1}`,
   }));
 }
 
+function publicIndexFile(file) {
+  return {
+    fileId: file.fileId,
+    path: file.path,
+    realPathKey: file.realPathKey,
+    size: file.size,
+    mtimeMs: file.mtimeMs,
+    hash: file.hash,
+    language: file.language,
+    ext: file.ext,
+    lineCount: file.lineCount,
+    textPreview: '',
+    symbols: file.symbols,
+    tokens: file.tokens,
+    blockedReason: file.blockedReason,
+  };
+}
+
+function rankProjectFiles(scan, query, limit) {
+  const filesById = new Map(scan.files.map((file) => [file.fileId, file]));
+  const grouped = new Map();
+
+  for (const chunk of scan.chunks) {
+    const score = scoreChunk(chunk, query);
+    if (score <= 0) {
+      continue;
+    }
+
+    const current = grouped.get(chunk.fileId) || [];
+    current.push({ ...chunk, score });
+    grouped.set(chunk.fileId, current);
+  }
+
+  return [...grouped.entries()]
+    .map(([fileId, chunks]) => buildFileSearchResult(filesById.get(fileId), chunks, query))
+    .filter(Boolean)
+    .sort((left, right) => right.score - left.score || left.path.localeCompare(right.path))
+    .slice(0, limit);
+}
+
+function buildFileSearchResult(file, chunks, query) {
+  if (!file || !chunks.length) {
+    return null;
+  }
+
+  const pathScore = countOccurrences(file.path.toLowerCase(), query.toLowerCase()) * 20;
+  const sorted = chunks.sort((left, right) => right.score - left.score || left.startLine - right.startLine);
+  const ranges = sorted.slice(0, 3).map((chunk) => bestRangeInChunk(chunk, query)).sort((left, right) => left.startLine - right.startLine);
+  const best = sorted[0]?.score || 0;
+  const aggregate = sorted.slice(0, 5).reduce((sum, chunk, index) => sum + (chunk.score / (index + 1)), 0);
+
+  return {
+    ...publicIndexFile(file),
+    score: pathScore + best + aggregate * 0.25,
+    ranges,
+    startLine: ranges[0]?.startLine || 1,
+    endLine: ranges.at(-1)?.endLine || Math.max(1, file.lineCount),
+    text: ranges.map((range) => `[lines ${range.startLine}-${range.endLine}]\n${range.text}`).join('\n\n'),
+  };
+}
+
+function bestRangeInChunk(chunk, query) {
+  const lines = String(chunk.text || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+  if (lines.length <= MAX_SEARCH_RANGE_LINES) {
+    return {
+      startLine: chunk.startLine,
+      endLine: chunk.endLine,
+      text: chunk.text,
+      score: chunk.score,
+    };
+  }
+
+  const terms = queryTerms(query);
+  let bestIndex = 0;
+  let bestScore = -1;
+  lines.forEach((line, index) => {
+    const lowered = line.toLowerCase();
+    const score = terms.reduce((sum, term) => sum + countOccurrences(lowered, term), 0);
+    if (score > bestScore) {
+      bestScore = score;
+      bestIndex = index;
+    }
+  });
+  const half = Math.floor(MAX_SEARCH_RANGE_LINES / 2);
+  const startIndex = Math.max(0, Math.min(bestIndex - half, lines.length - MAX_SEARCH_RANGE_LINES));
+  const endIndex = Math.min(lines.length, startIndex + MAX_SEARCH_RANGE_LINES);
+  return {
+    startLine: chunk.startLine + startIndex,
+    endLine: chunk.startLine + endIndex - 1,
+    text: lines.slice(startIndex, endIndex).join('\n'),
+    score: chunk.score,
+  };
+}
+
 function scoreChunk(chunk, query) {
   const needle = query.toLowerCase();
-  const pathScore = countOccurrences(chunk.path.toLowerCase(), needle) * 20;
-  const textScore = countOccurrences(chunk.text.toLowerCase(), needle) * 10;
-  return pathScore + textScore;
+  const path = chunk.path.toLowerCase();
+  const text = chunk.text.toLowerCase();
+  const terms = queryTerms(needle);
+  const exactScore = (countOccurrences(path, needle) * 30) + (countOccurrences(text, needle) * 18);
+  const termScore = terms.reduce((sum, term) => {
+    return sum + (countOccurrences(path, term) * 10) + (countOccurrences(text, term) * 4);
+  }, 0);
+  return exactScore + termScore;
+}
+
+function queryTerms(query) {
+  return [...new Set(String(query || '').toLowerCase().match(/[\p{L}\p{N}_-]{2,}/gu) || [])].slice(0, 24);
 }
 
 function countOccurrences(value, needle) {
@@ -500,6 +666,69 @@ function normalizeLimit(value) {
     return DEFAULT_SEARCH_LIMIT;
   }
   return Math.min(limit, MAX_SEARCH_LIMIT);
+}
+
+function makeFileId(realPathKeyValue, fileStat) {
+  return `PF${hashString(`${realPathKeyValue}\0${fileStat.size}\0${Number(fileStat.mtimeMs) || 0}`).slice(0, 14)}`;
+}
+
+function hashString(value) {
+  return createHash('sha256').update(String(value)).digest('hex');
+}
+
+function hashBuffer(buffer) {
+  return createHash('sha256').update(buffer).digest('hex');
+}
+
+function realPathKey(value) {
+  return normalizeKey(resolve(value));
+}
+
+function countLines(text) {
+  const normalized = String(text || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  return normalized ? normalized.split('\n').length : 0;
+}
+
+function detectLanguage(filePath) {
+  const ext = extname(filePath).replace(/^\./, '').toLowerCase();
+  const known = {
+    js: 'javascript',
+    mjs: 'javascript',
+    cjs: 'javascript',
+    ts: 'typescript',
+    tsx: 'typescript-react',
+    jsx: 'javascript-react',
+    py: 'python',
+    md: 'markdown',
+    markdown: 'markdown',
+    json: 'json',
+    html: 'html',
+    css: 'css',
+    scss: 'scss',
+    sql: 'sql',
+    yaml: 'yaml',
+    yml: 'yaml',
+    java: 'java',
+    kt: 'kotlin',
+    go: 'go',
+    rs: 'rust',
+    cs: 'csharp',
+    php: 'php',
+    rb: 'ruby',
+    sh: 'shell',
+    ps1: 'powershell',
+    xml: 'xml',
+    toml: 'toml',
+  };
+  return known[ext] || ext || 'text';
+}
+
+function buildIndexFingerprint(files) {
+  const signature = files
+    .map((file) => `${file.path}\0${file.hash}\0${file.size}\0${Math.round(file.mtimeMs || 0)}`)
+    .sort()
+    .join('\n');
+  return hashString(signature).slice(0, 24);
 }
 
 function isExcludedFileName(filePath) {

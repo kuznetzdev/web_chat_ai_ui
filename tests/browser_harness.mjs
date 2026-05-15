@@ -90,7 +90,7 @@ async function readDevToolsPort(userDataDir, browserProcess) {
       const port = Number(portLine);
       if (Number.isInteger(port) && port > 0) return port;
     } catch (error) {
-      if (error?.code !== 'ENOENT') throw error;
+      if (!['ENOENT', 'EBUSY', 'EPERM'].includes(error?.code)) throw error;
     }
 
     await sleep(50);

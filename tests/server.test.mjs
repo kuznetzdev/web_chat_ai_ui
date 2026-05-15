@@ -155,6 +155,14 @@ try {
   linkedOutside = false;
 }
 
+let linkedInsideFile = false;
+try {
+  await symlink(join(projectRoot, 'docs', 'readme.md'), join(projectRoot, 'docs', 'readme-link.md'), 'file');
+  linkedInsideFile = true;
+} catch {
+  linkedInsideFile = false;
+}
+
 let linkedStaticOutside = false;
 try {
   await symlink(externalStaticRoot, join(tempRoot, 'linked-static-out'), 'junction');
@@ -464,12 +472,16 @@ try {
   assert.equal(indexPayload.ok, true);
   assert.equal(indexPayload.root.id, envRoot.id);
   assert.ok(indexPayload.meta.filesIndexed >= 2);
-  assert.ok(indexPayload.chunks.length >= 2);
-  assert.ok(indexPayload.chunks.every((chunk) => /^P\d+$/.test(chunk.sourceId)));
-  assert.ok(indexPayload.chunks.every((chunk) => Number.isFinite(chunk.score)));
-  assert.ok(indexPayload.chunks.every((chunk) => chunk.startLine >= 1 && chunk.endLine >= chunk.startLine));
-  assert.ok(indexPayload.chunks.some((chunk) => chunk.path === 'docs/readme.md'));
-  assert.ok(indexPayload.chunks.some((chunk) => chunk.path === 'src/app.js'));
+  assert.ok(indexPayload.files.length >= 2);
+  assert.equal(indexPayload.chunks.length, 0);
+  assert.ok(indexPayload.files.every((file) => file.fileId && file.realPathKey && file.hash));
+  assert.ok(indexPayload.files.every((file) => Number.isFinite(file.size) && Number.isFinite(file.lineCount)));
+  assert.ok(indexPayload.files.some((file) => file.path === 'docs/readme.md'));
+  assert.ok(indexPayload.files.some((file) => file.path === 'src/app.js'));
+  assert.equal(new Set(indexPayload.files.map((file) => file.realPathKey)).size, indexPayload.files.length);
+  if (linkedInsideFile) {
+    assert.equal(indexPayload.files.filter((file) => file.realPathKey === indexPayload.files.find((file) => file.path === 'docs/readme.md')?.realPathKey).length, 1);
+  }
   for (const expectedCodePath of [
     'src/agent.py',
     'src/server.mjs',
@@ -485,23 +497,23 @@ try {
     'Dockerfile.dev',
     'Makefile',
   ]) {
-    assert.ok(indexPayload.chunks.some((chunk) => chunk.path === expectedCodePath), `${expectedCodePath} must be indexed`);
+    assert.ok(indexPayload.files.some((file) => file.path === expectedCodePath), `${expectedCodePath} must be indexed`);
   }
-  assert.ok(indexPayload.chunks.every((chunk) => !chunk.path.includes('\\')));
-  assert.ok(indexPayload.chunks.every((chunk) => !chunk.path.includes('node_modules')));
-  assert.ok(indexPayload.chunks.every((chunk) => !chunk.path.includes('.env')));
-  assert.ok(indexPayload.chunks.every((chunk) => !chunk.path.includes('secret')));
-  assert.ok(indexPayload.chunks.every((chunk) => !chunk.path.includes('openai.txt')));
-  assert.ok(indexPayload.chunks.every((chunk) => !chunk.path.includes('aws.txt')));
-  assert.ok(indexPayload.chunks.every((chunk) => !chunk.path.includes('auth.txt')));
-  assert.ok(indexPayload.chunks.every((chunk) => !chunk.path.includes('private.pem')));
+  assert.ok(indexPayload.files.every((file) => !file.path.includes('\\')));
+  assert.ok(indexPayload.files.every((file) => !file.path.includes('node_modules')));
+  assert.ok(indexPayload.files.every((file) => !file.path.includes('.env')));
+  assert.ok(indexPayload.files.every((file) => !file.path.includes('secret')));
+  assert.ok(indexPayload.files.every((file) => !file.path.includes('openai.txt')));
+  assert.ok(indexPayload.files.every((file) => !file.path.includes('aws.txt')));
+  assert.ok(indexPayload.files.every((file) => !file.path.includes('auth.txt')));
+  assert.ok(indexPayload.files.every((file) => !file.path.includes('private.pem')));
   for (const [fileName, value] of bareTokenFixtures) {
-    assert.ok(indexPayload.chunks.every((chunk) => chunk.path !== fileName), `${fileName} must not be indexed`);
-    assert.ok(indexPayload.chunks.every((chunk) => !chunk.text.includes(value)), `${fileName} token must not leak`);
+    assert.ok(indexPayload.files.every((file) => file.path !== fileName), `${fileName} must not be indexed`);
+    assert.ok(indexPayload.files.every((file) => !file.textPreview.includes(value)), `${fileName} token must not leak`);
   }
-  assert.ok(indexPayload.chunks.every((chunk) => !chunk.text.includes('SHOULD_NOT_LEAK')));
-  assert.ok(indexPayload.chunks.every((chunk) => !chunk.text.includes('needle-secret')));
-  assert.ok(indexPayload.chunks.every((chunk) => !chunk.text.includes('PRIVATE KEY')));
+  assert.ok(indexPayload.files.every((file) => !file.textPreview.includes('SHOULD_NOT_LEAK')));
+  assert.ok(indexPayload.files.every((file) => !file.textPreview.includes('needle-secret')));
+  assert.ok(indexPayload.files.every((file) => !file.textPreview.includes('PRIVATE KEY')));
 
   const entryLimitResponse = await fetch(`${projectOrigin}/api/project-index`, {
     method: 'POST',
@@ -523,13 +535,18 @@ try {
   assert.equal(searchResponse.status, 200);
   const searchPayload = await searchResponse.json();
   assert.equal(searchPayload.ok, true);
-  assert.ok(searchPayload.chunks.length >= 2);
-  assert.ok(searchPayload.chunks[0].score > 0);
-  assert.ok(searchPayload.chunks.every((chunk) => chunk.text.toLowerCase().includes('needle') || chunk.path.toLowerCase().includes('needle')));
-  assert.ok(searchPayload.chunks.every((chunk) => !chunk.path.includes('node_modules')));
-  assert.ok(searchPayload.chunks.every((chunk) => !chunk.text.includes('needle-secret')));
+  assert.equal(searchPayload.chunks.length, 0);
+  assert.equal(searchPayload.meta.chunks, 0);
+  assert.ok(searchPayload.meta.ranges >= 2);
+  assert.ok(searchPayload.files.length >= 2);
+  assert.ok(searchPayload.files[0].score > 0);
+  assert.ok(searchPayload.files.every((file) => /^P\d+$/.test(file.sourceId)));
+  assert.ok(searchPayload.files.every((file) => Array.isArray(file.ranges) && file.ranges.length >= 1));
+  assert.ok(searchPayload.files.every((file) => file.text.toLowerCase().includes('needle') || file.path.toLowerCase().includes('needle')));
+  assert.ok(searchPayload.files.every((file) => !file.path.includes('node_modules')));
+  assert.ok(searchPayload.files.every((file) => !file.text.includes('needle-secret')));
   for (const value of bareTokenFixtures.values()) {
-    assert.ok(searchPayload.chunks.every((chunk) => !chunk.text.includes(value)));
+    assert.ok(searchPayload.files.every((file) => !file.text.includes(value)));
   }
 
   const emptyQueryResponse = await fetch(`${projectOrigin}/api/project-search`, {
@@ -593,9 +610,9 @@ console.log(JSON.stringify({
     'static symlink escape block',
     `project roots from WEB_CHAT_PROJECT_ROOTS split by ${JSON.stringify(delimiter)}`,
     'project roots from CLI --project-root',
-    'project index metadata and P* chunks',
+    'project index metadata and deduplicated files',
     'project index modern code file extensions',
-    'project search scores and chunks',
+    'project search scores and file ranges',
     'project API traversal block',
     'project API symlink escape block',
     'project API secret, binary and large file exclusions',

@@ -113,11 +113,12 @@ function mockApiInitScript() {
       return jsonResponse({
         ok: true,
         root: { id: body.rootId || 'R1', path: 'C:/mock/project', label: 'Mock Project' },
-        meta: { filesIndexed: 2 },
-        chunks: [
-          { sourceId: 'P1', path: 'src/alpha.js', text: 'alpha project source text', score: 3, startLine: 1, endLine: 8 },
-          { sourceId: 'P2', path: 'src/beta.js', text: 'beta project source text', score: 2, startLine: 10, endLine: 18 },
+        meta: { filesIndexed: 2, files: 2, indexFingerprint: 'mock-fingerprint' },
+        files: [
+          { fileId: 'PF-alpha', path: 'src/alpha.js', realPathKey: 'rk-alpha', hash: 'h-alpha', size: 120, lineCount: 8, language: 'javascript', textPreview: 'alpha project source text' },
+          { fileId: 'PF-beta', path: 'src/beta.js', realPathKey: 'rk-beta', hash: 'h-beta', size: 160, lineCount: 18, language: 'javascript', textPreview: 'beta project source text' },
         ],
+        chunks: [],
       });
     }
 
@@ -128,9 +129,10 @@ function mockApiInitScript() {
       return jsonResponse({
         ok: true,
         root: { id: body.rootId || 'R1', path: 'C:/mock/project', label: 'Mock Project' },
-        chunks: [
-          { sourceId: 'P2', path: 'src/beta.js', text: 'beta project source text ' + (body.query || ''), score: 9, startLine: 10, endLine: 18 },
+        files: [
+          { sourceId: 'P1', fileId: 'PF-beta', path: 'src/beta.js', text: 'beta project source text ' + (body.query || ''), score: 9, startLine: 10, endLine: 18, ranges: [{ startLine: 10, endLine: 18, text: 'beta project source text ' + (body.query || ''), score: 9 }] },
         ],
+        chunks: [],
       });
     }
 
@@ -795,10 +797,9 @@ async function assertProjectFilesPanelToggleUx(page) {
     };
   })()`);
 
-  assert.match(indexed.buttonText, /^Репо 2$/);
-  assert.deepEqual(indexed.selected, ['P1', 'P2']);
-  assert.match(indexed.payload, /\[P1\]/);
-  assert.match(indexed.payload, /\[P2\]/);
+  assert.match(indexed.buttonText, /^Репо инд\.$/);
+  assert.deepEqual(indexed.selected, []);
+  assert.doesNotMatch(indexed.payload, /\[Repository sources/);
   assert.equal(indexed.expanded, 'true');
 
   await page.click('#projectFilesToggleBtn');
@@ -811,8 +812,8 @@ async function assertProjectFilesPanelToggleUx(page) {
   }))()`);
 
   assert.equal(collapsedWithStatus.hiddenAttr, true);
-  assert.match(collapsedWithStatus.buttonText, /^Репо 2$/);
-  assert.deepEqual(collapsedWithStatus.selected, ['P1', 'P2']);
+  assert.match(collapsedWithStatus.buttonText, /^Репо инд\.$/);
+  assert.deepEqual(collapsedWithStatus.selected, []);
   assert.equal(collapsedWithStatus.panelOpenState, false);
 
   await page.click('#projectFilesToggleBtn');
@@ -841,13 +842,15 @@ async function assertProjectFilesPanelToggleUx(page) {
       buttonText: document.querySelector('#projectFilesToggleBtn')?.textContent?.replace(/\\s+/g, ' ').trim() || '',
       selected: app.selectedProjectSources(chat).map((item) => item.sourceId),
       payload: JSON.stringify(app.buildPayload(chat, settings, false)),
+      citationPayload: JSON.stringify(app.buildPayload(chat, { ...settings, citeFiles: true }, false)),
       panelOpenState: chat.projectIndex?.panelOpen,
     };
   })()`);
 
-  assert.equal(reset.buttonText, 'Репо');
+  assert.equal(reset.buttonText, 'Репо выкл');
   assert.deepEqual(reset.selected, []);
   assert.doesNotMatch(reset.payload, /\[Repository sources/);
+  assert.doesNotMatch(reset.citationPayload, /\[P1\]|\[P2\]|\[Repository sources/);
   assert.equal(reset.panelOpenState, true);
 
   await page.click('#projectFilesToggleBtn');
@@ -929,7 +932,7 @@ async function assertProjectRootSelectAndAutoSearch(page) {
       rootId: searchRequest?.body?.rootId || '',
       selectToken: afterSelect.find((request) => request.path === '/api/project-roots/select')?.token || '',
       searchToken: searchRequest?.token || '',
-      payloadHasAutoSource: payloadText.includes('beta project source text') && payloadText.includes('auto repo question') && payloadText.includes('system repo hint') && payloadText.includes('[P2]'),
+      payloadHasAutoSource: payloadText.includes('beta project source text') && payloadText.includes('auto repo question') && payloadText.includes('system repo hint') && payloadText.includes('[P1]'),
       manualToggleWasNotNeeded: !payloadText.includes('alpha project source text'),
     };
   })()`);
@@ -937,7 +940,7 @@ async function assertProjectRootSelectAndAutoSearch(page) {
   assert.equal(result.path, 'C:/mock/project');
   assert.equal(result.selectToken, 'mock-root-token');
   assert.equal(result.searchToken, 'mock-root-token');
-  assert.deepEqual(result.selected, ['P2']);
+  assert.deepEqual(result.selected, ['P1']);
   assert.equal(result.status, 'ready');
   assert.equal(result.rootId, 'R1');
   assert.equal(result.limit, 12);
@@ -971,17 +974,17 @@ async function assertProjectRootSelectAndAutoSearch(page) {
       currentId: app.state.currentChatId,
       secondId: second.id,
       firstStatus: first.projectIndex?.status || '',
-      firstChunks: first.projectIndex?.chunks?.length || 0,
+      firstFiles: first.projectIndex?.files?.length || 0,
       secondStatus: second.projectIndex?.status || '',
-      secondChunks: second.projectIndex?.chunks?.length || 0,
+      secondFiles: second.projectIndex?.files?.length || 0,
     };
   })()`);
 
   assert.equal(switchResult.currentId, switchResult.secondId);
   assert.equal(switchResult.firstStatus, 'ready');
-  assert.equal(switchResult.firstChunks, 2);
+  assert.equal(switchResult.firstFiles, 2);
   assert.notEqual(switchResult.secondStatus, 'ready');
-  assert.equal(switchResult.secondChunks, 0);
+  assert.equal(switchResult.secondFiles, 0);
 }
 
 async function assertProjectRootSelectCancelledAndAutoSearchGuards(page) {
@@ -1054,6 +1057,7 @@ async function assertProjectRootSelectCancelledAndAutoSearchGuards(page) {
       status: 'complete',
     }];
     chat.projectIndex = {
+      enabled: true,
       rootId: 'R1',
       rootPath: 'C:/mock/project',
       rootLabel: 'Mock Project',
@@ -1083,7 +1087,7 @@ async function assertProjectRootSelectCancelledAndAutoSearchGuards(page) {
     return {
       ran,
       searchRequests: requests.filter((request) => request.path === '/api/project-search').length,
-      selected: chat.projectIndex.selectedSourceIds || [],
+      selected: app.selectedProjectSources(chat).map((item) => item.sourceId),
     };
   })()`);
 
@@ -1103,6 +1107,7 @@ async function assertProjectRootSelectCancelledAndAutoSearchGuards(page) {
       status: 'complete',
     }];
     chat.projectIndex = {
+      enabled: true,
       rootId: 'R1',
       rootPath: 'C:/mock/project',
       rootLabel: 'Mock Project',
@@ -1177,6 +1182,7 @@ async function assertProjectRootSelectCancelledAndAutoSearchGuards(page) {
       status: 'complete',
     }];
     chat.projectIndex = {
+      enabled: true,
       rootId: 'R1',
       rootPath: 'C:/mock/project',
       rootLabel: 'Mock Project',
@@ -1225,15 +1231,15 @@ async function assertProjectRootSelectCancelledAndAutoSearchGuards(page) {
       payloadModels: compareRequests.map((request) => request.body.model).sort(),
       payloadHasAutoSource: payloads.length > 0 && payloads.every((text) =>
         text.includes('beta project source text') &&
-        text.includes('[P2]') &&
+        text.includes('[P1]') &&
         text.includes('compare repo system prompt')
       ),
     };
   })()`);
 
   assert.equal(compareResult.searchRan, true);
-  assert.deepEqual(compareResult.selected, ['P2']);
-  assert.deepEqual(compareResult.resultSources, ['P2']);
+  assert.deepEqual(compareResult.selected, []);
+  assert.deepEqual(compareResult.resultSources, ['P1']);
   assert.deepEqual(compareResult.payloadModels, ['browser-mock', 'compare-beta']);
   assert.equal(compareResult.payloadHasAutoSource, true);
 }
@@ -3308,8 +3314,8 @@ async function assertIndependentDraftFilesModesAndProjectSources(page) {
     document.querySelector('#operationImageRadio').click();
     document.querySelector('#projectPathInput').value = 'C:/mock/project';
     await app.indexProjectFiles();
-    document.querySelector('[data-project-source-toggle="P1"]').checked = false;
-    document.querySelector('[data-project-source-toggle="P1"]').dispatchEvent(new Event('change', { bubbles: true }));
+    a.projectIndex.fileResults = [{ sourceId: 'P1', path: 'src/alpha.js', text: 'alpha project source text', score: 9, startLine: 1, endLine: 8, ranges: [{ startLine: 1, endLine: 8, text: 'alpha project source text', score: 9 }] }];
+    a.projectIndex.results = a.projectIndex.fileResults;
     const aId = a.id;
 
     const b = await app.createChat({ switchTo: true });
@@ -3320,6 +3326,7 @@ async function assertIndependentDraftFilesModesAndProjectSources(page) {
     document.querySelector('#operationEmbeddingsRadio').click();
     b.projectIndex = {
       projectId: b.projectId,
+      enabled: true,
       rootId: 'R1',
       rootPath: 'C:/mock/project',
       query: 'beta',
@@ -3361,7 +3368,7 @@ async function assertIndependentDraftFilesModesAndProjectSources(page) {
   assert.deepEqual(result.bState.files, ['draft-b.txt']);
   assert.equal(result.aState.mode, 'image');
   assert.equal(result.bState.mode, 'embeddings');
-  assert.deepEqual(result.aState.selected, ['P2']);
+  assert.deepEqual(result.aState.selected, ['P1']);
   assert.deepEqual(result.bState.selected, ['P2']);
   assert.match(result.aState.payload, /\[Repository sources/);
   assert.match(result.bState.payload, /\[P2\]/);
@@ -3393,6 +3400,7 @@ async function assertProjectPathChangeClearsProjectFileSelections(page) {
     await app.indexProjectFiles();
     const beforePayload = JSON.stringify(app.buildPayload(chat, settings, false));
     const beforeSelected = app.selectedProjectSources(chat).map((item) => item.sourceId);
+    const beforeFiles = chat.projectIndex?.files?.length || 0;
 
     pathInput.value = 'D:/other/project';
     pathInput.dispatchEvent(new Event('input', { bubbles: true }));
@@ -3401,9 +3409,11 @@ async function assertProjectPathChangeClearsProjectFileSelections(page) {
 
     return {
       beforeSelected,
-      beforePayloadHasSources: beforePayload.includes('alpha project source text') && beforePayload.includes('beta project source text'),
+      beforeFiles,
+      beforePayloadHasSources: beforePayload.includes('[Repository sources'),
       rootPath: idx.rootPath,
       rootId: idx.rootId,
+      files: Array.isArray(idx.files) ? idx.files.length : -1,
       chunks: Array.isArray(idx.chunks) ? idx.chunks.length : -1,
       results: Array.isArray(idx.results) ? idx.results.length : -1,
       selected: Array.isArray(idx.selectedSourceIds) ? idx.selectedSourceIds : null,
@@ -3415,10 +3425,12 @@ async function assertProjectPathChangeClearsProjectFileSelections(page) {
     };
   })()`);
 
-  assert.deepEqual(result.beforeSelected, ['P1', 'P2']);
-  assert.equal(result.beforePayloadHasSources, true);
+  assert.deepEqual(result.beforeSelected, []);
+  assert.equal(result.beforeFiles, 2);
+  assert.equal(result.beforePayloadHasSources, false);
   assert.equal(result.rootPath, 'D:/other/project');
   assert.equal(result.rootId, '');
+  assert.equal(result.files, 0);
   assert.equal(result.chunks, 0);
   assert.equal(result.results, 0);
   assert.deepEqual(result.selected, []);
@@ -3519,7 +3531,7 @@ try {
       'system prompt and project context toggles',
       'settings panel control layout',
       'composer toolbar mode switch layout',
-      'repo panel toggle, aria state, selected [P*], and path reset',
+      'repo panel toggle, aria state, file index, and path reset',
       'repo server unavailable diagnostic',
       'responsive sidebar close button',
       'model search and compare selection',

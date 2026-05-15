@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
 import vm from 'node:vm';
+import { createProjectIndex, searchProject } from '../src/project_files.js';
 
 const root = resolve(import.meta.dirname, '..');
 
@@ -76,12 +79,51 @@ assert.match(formatted, /--- SOURCE \[A1\]: cache-guide\.md/);
 assert.match(formatted, /\[End agent retrieval sources\]/);
 assert.doesNotMatch(formatted, /\[F1\]/);
 
+const projectTemp = await mkdtemp(join(tmpdir(), 'web-chat-retrieval-'));
+try {
+  await mkdir(join(projectTemp, 'src'), { recursive: true });
+  await writeFile(join(projectTemp, 'README.md'), [
+    'Repository overview.',
+    'NeedleWidget is configured here for small-file retrieval.',
+  ].join('\n'));
+  await writeFile(join(projectTemp, 'src', 'large.js'), Array.from({ length: 150 }, (_, index) => (
+    index === 119
+      ? 'export const NeedleWidget = buildNeedleWidget({ mode: "ranked-file-first" });'
+      : `export const filler${index} = ${index};`
+  )).join('\n'));
+
+  const rootRealPath = await realpath(projectTemp);
+  const projectRoot = { id: 'R1', path: rootRealPath, name: 'repo', realPath: rootRealPath };
+  const indexPayload = await createProjectIndex([projectRoot], { rootId: 'R1' });
+  assert.equal(indexPayload.chunks.length, 0);
+  assert.equal(indexPayload.files.length, 2);
+  assert.ok(indexPayload.files.every((file) => file.textPreview === ''));
+
+  const smallResult = await searchProject([projectRoot], { rootId: 'R1', query: 'Repository overview', limit: 5 });
+  assert.equal(smallResult.chunks.length, 0);
+  assert.equal(smallResult.meta.chunks, 0);
+  assert.equal(smallResult.meta.ranges, 1);
+  assert.equal(smallResult.files[0].sourceId, 'P1');
+  assert.equal(smallResult.files[0].path, 'README.md');
+  assert.deepEqual(smallResult.files[0].ranges.map((range) => [range.startLine, range.endLine]), [[1, 2]]);
+  assert.match(smallResult.files[0].text, /NeedleWidget is configured/);
+
+  const largeResult = await searchProject([projectRoot], { rootId: 'R1', query: 'NeedleWidget ranked-file-first', limit: 5 });
+  assert.equal(largeResult.files[0].sourceId, 'P1');
+  assert.equal(largeResult.files[0].path, 'src/large.js');
+  assert.ok(largeResult.files[0].ranges.some((range) => range.startLine <= 120 && range.endLine >= 120));
+  assert.doesNotMatch(largeResult.files[0].text, /filler149/);
+} finally {
+  await rm(projectTemp, { recursive: true, force: true });
+}
+
 console.log(JSON.stringify({
   ok: true,
   checks: [
     'browser vm namespace export',
     'agent file chunking with overlap',
     'lexical ranking with topK and threshold',
-    'agent source formatting uses A ids'
+    'agent source formatting uses A ids',
+    'project file ranking returns file sources and line ranges'
   ],
 }, null, 2));

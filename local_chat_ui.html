@@ -166,10 +166,17 @@
         <section class="project-files-panel" id="projectFilesPanel" data-project-files-panel data-ui-marker="project-files" hidden aria-hidden="true">
           <div class="project-files-head">
             <div>
-              <div class="project-files-title">Репозиторий</div>
+              <div class="project-files-title">Репо</div>
               <div class="project-files-status" id="projectFilesStatus" role="status" aria-live="polite">Индекс репозитория не загружен</div>
             </div>
-            <button class="btn btn-secondary btn-sm" id="projectFilesRefreshRootsBtn" type="button" data-project-files-roots aria-label="Обновить список корней репозитория">Корни</button>
+            <div class="project-files-head-actions">
+              <button class="btn btn-ghost btn-sm" id="projectFilesRefreshRootsBtn" type="button" data-project-files-roots aria-label="Обновить список корней репозитория">Корни</button>
+              <button class="btn btn-ghost btn-sm" id="projectDisconnectBtn" type="button" aria-label="Не использовать репозиторий в текущем чате">Отключить</button>
+            </div>
+          </div>
+          <div class="project-files-use-row toggle-row">
+            <div class="toggle-copy"><span class="toggle-title">Использовать репо в этом чате</span><span class="toggle-desc">При отправке ИИ сам найдёт нужные файлы и строки.</span></div>
+            <label class="toggle"><input id="projectRepoEnabledToggle" type="checkbox" aria-label="Использовать репо в этом чате"><span></span></label>
           </div>
           <div class="project-files-controls project-files-path">
             <label class="sr-only" for="projectPathInput">Локальный путь репозитория или разрешённый корень</label>
@@ -180,8 +187,8 @@
           </div>
           <div class="project-files-controls project-files-search">
             <label class="sr-only" for="projectSearchInput">Поиск по репозиторию</label>
-            <input class="input" id="projectSearchInput" placeholder="Поиск по репозиторию" autocomplete="off" aria-label="Поиск по репозиторию" data-project-search-input>
-            <button class="btn btn-secondary btn-sm" id="projectSearchBtn" type="button" data-project-search-btn aria-label="Искать по репозиторию">Поиск</button>
+            <input class="input" id="projectSearchInput" placeholder="Проверить, что найдёт ИИ" autocomplete="off" aria-label="Проверить поиск по репозиторию" data-project-search-input>
+            <button class="btn btn-secondary btn-sm" id="projectSearchBtn" type="button" data-project-search-btn aria-label="Проверить поиск по репозиторию">Проверить</button>
           </div>
           <div class="project-source-list" id="projectSourcesList" data-project-sources-list></div>
         </section>
