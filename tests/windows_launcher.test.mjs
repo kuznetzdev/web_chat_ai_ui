@@ -68,7 +68,7 @@ for (const marker of [
   '-WindowStyle Hidden',
   'WScript.Shell',
   'Popup',
-  'кнопкой "Репо"',
+  'кнопкой "Код"',
   'TcpListener',
 ]) {
   requireText(startPs, marker, `start script marker ${marker}`);

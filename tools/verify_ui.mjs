@@ -85,8 +85,8 @@ const requiredDomIds = [
   'builderBackdrop', 'builderMessages', 'builderInput', 'builderSendBtn',
   'builderCloseBtn', 'builderApplyBtn',
   'projectActionBackdrop', 'projectActionList',
-  'projectFilesToggleBtn', 'projectFilesToggleCount', 'projectFilesPanel', 'projectFilesStatus', 'projectFilesRefreshRootsBtn', 'projectPathInput',
-  'projectRootOptions', 'projectIndexBtn', 'projectSearchInput', 'projectSearchBtn', 'projectSourcesList',
+  'projectFilesToggleBtn', 'projectFilesToggleCount', 'projectFilesPanel', 'projectFilesStatus', 'projectFilesRefreshRootsBtn', 'projectSelectRootBtn', 'projectPathInput',
+  'projectRootOptions', 'projectIndexBtn', 'projectRepoEnabledToggle', 'projectDisconnectBtn', 'projectSearchInput', 'projectSearchBtn', 'projectSourcesList',
 ];
 for (const id of requiredDomIds) {
   if (!ids.includes(id)) fail(`Required DOM id is missing: ${id}`);
@@ -137,6 +137,12 @@ const requiredActionAttributes = [
   'data-favorite-message', 'data-command-id',
 ];
 for (const attr of requiredActionAttributes) requireText(attr, `${attr} action`);
+if (searchText.includes('data-project-source-toggle')) {
+  fail('Project source manual toggles must not return; code folder sources are selected automatically.');
+}
+if (!searchText.includes('Кодовая папка')) {
+  fail('Code folder UI label is missing.');
+}
 
 const chatMenuMarkers = [
   'data-chat-menu',
@@ -167,7 +173,7 @@ const requiredLifecycleFragments = [
 for (const fragment of requiredLifecycleFragments) requireText(fragment, fragment);
 
 const stage11Fragments = [
-  "APP_VERSION='0.14.8'",
+  "APP_VERSION='0.14.9'",
   'FILE_STORE',
   'DEFAULT_SETTINGS_STAGE11',
   'AGENT_BUILDER_SYSTEM_PROMPT',

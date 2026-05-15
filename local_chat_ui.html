@@ -157,7 +157,7 @@
               <label class="operation-choice"><input id="operationEmbeddingsRadio" name="operationMode" type="radio" value="embeddings"><span>Векторы</span></label>
             </fieldset>
             <div class="composer-file-actions">
-              <button class="btn btn-secondary btn-sm project-files-toggle" id="projectFilesToggleBtn" type="button" title="Репо" aria-label="Открыть панель репозитория" aria-expanded="false" aria-controls="projectFilesPanel"><span class="project-files-toggle-text">Репо</span> <span class="project-files-toggle-badge" id="projectFilesToggleCount" hidden></span></button>
+              <button class="btn btn-secondary btn-sm project-files-toggle" id="projectFilesToggleBtn" type="button" title="Кодовая папка" aria-label="Открыть кодовую папку для ИИ" aria-expanded="false" aria-controls="projectFilesPanel"><span class="project-files-toggle-text">Код</span> <span class="project-files-toggle-badge" id="projectFilesToggleCount" hidden></span></button>
               <button class="btn btn-secondary btn-sm" id="fileSearchBtn" type="button" title="Файлы в текущих чатах и вложениях" aria-label="Файлы: поиск по вложениям текущих чатов">Файлы</button>
               <button class="btn btn-secondary btn-sm" id="fileRegistryBtn" type="button" title="Библиотека: сохранённый реестр для повторного прикрепления" aria-label="Библиотека: сохранённые файлы для повторного прикрепления">Библиотека</button>
             </div>
@@ -165,31 +165,39 @@
         </div>
         <section class="project-files-panel" id="projectFilesPanel" data-project-files-panel data-ui-marker="project-files" hidden aria-hidden="true">
           <div class="project-files-head">
-            <div>
-              <div class="project-files-title">Репо</div>
-              <div class="project-files-status" id="projectFilesStatus" role="status" aria-live="polite">Индекс репозитория не загружен</div>
+            <div class="project-files-title-block">
+              <div class="project-files-title">Кодовая папка</div>
+              <div class="project-files-subtitle">ИИ будет сам искать нужные файлы перед ответом.</div>
+              <div class="project-files-status" id="projectFilesStatus" role="status" aria-live="polite">Кодовая папка не подключена</div>
             </div>
             <div class="project-files-head-actions">
-              <button class="btn btn-ghost btn-sm" id="projectFilesRefreshRootsBtn" type="button" data-project-files-roots aria-label="Обновить список корней репозитория">Корни</button>
-              <button class="btn btn-ghost btn-sm" id="projectDisconnectBtn" type="button" aria-label="Не использовать репозиторий в текущем чате">Отключить</button>
+              <button class="btn btn-primary btn-sm" id="projectSelectRootBtn" type="button" data-project-select-root-btn aria-label="Подключить кодовую папку">Подключить папку</button>
+              <button class="btn btn-ghost btn-sm" id="projectDisconnectBtn" type="button" aria-label="Убрать кодовую папку из текущего чата">Убрать из чата</button>
             </div>
           </div>
           <div class="project-files-use-row toggle-row">
-            <div class="toggle-copy"><span class="toggle-title">Использовать репо в этом чате</span><span class="toggle-desc">При отправке ИИ сам найдёт нужные файлы и строки.</span></div>
-            <label class="toggle"><input id="projectRepoEnabledToggle" type="checkbox" aria-label="Использовать репо в этом чате"><span></span></label>
+            <div class="toggle-copy"><span class="toggle-title">Использовать при ответе</span><span class="toggle-desc">Когда включено, перед отправкой запроса выполняется поиск по подключённой папке.</span></div>
+            <label class="toggle"><input id="projectRepoEnabledToggle" type="checkbox" aria-label="Использовать кодовую папку при ответе"><span></span></label>
           </div>
-          <div class="project-files-controls project-files-path">
-            <label class="sr-only" for="projectPathInput">Локальный путь репозитория или разрешённый корень</label>
-            <input class="input" id="projectPathInput" list="projectRootOptions" placeholder="Локальный путь репозитория" autocomplete="off" aria-label="Локальный путь репозитория или разрешённый корень" data-project-path-input>
-            <datalist id="projectRootOptions"></datalist>
-            <button class="btn btn-secondary btn-sm" id="projectSelectRootBtn" type="button" data-project-select-root-btn aria-label="Выбрать папку репозитория">Выбрать папку</button>
-            <button class="btn btn-primary btn-sm" id="projectIndexBtn" type="button" data-project-index-btn aria-label="Индексировать репозиторий">Индексировать</button>
-          </div>
-          <div class="project-files-controls project-files-search">
-            <label class="sr-only" for="projectSearchInput">Поиск по репозиторию</label>
-            <input class="input" id="projectSearchInput" placeholder="Проверить, что найдёт ИИ" autocomplete="off" aria-label="Проверить поиск по репозиторию" data-project-search-input>
-            <button class="btn btn-secondary btn-sm" id="projectSearchBtn" type="button" data-project-search-btn aria-label="Проверить поиск по репозиторию">Проверить</button>
-          </div>
+          <details class="project-files-extra">
+            <summary>Ввести путь вручную</summary>
+            <div class="project-files-controls project-files-path">
+              <label class="sr-only" for="projectPathInput">Путь к кодовой папке или разрешённый корень</label>
+              <input class="input" id="projectPathInput" list="projectRootOptions" placeholder="Например C:\work\app или \\server\share\app" autocomplete="off" aria-label="Путь к кодовой папке или разрешённый корень" data-project-path-input>
+              <datalist id="projectRootOptions"></datalist>
+              <button class="btn btn-secondary btn-sm" id="projectFilesRefreshRootsBtn" type="button" data-project-files-roots aria-label="Обновить список разрешённых папок">Обновить список</button>
+              <button class="btn btn-primary btn-sm" id="projectIndexBtn" type="button" data-project-index-btn aria-label="Подключить кодовую папку по указанному пути">Подключить по пути</button>
+            </div>
+          </details>
+          <details class="project-files-extra">
+            <summary>Проверить поиск</summary>
+            <div class="project-files-controls project-files-search">
+              <label class="sr-only" for="projectSearchInput">Проверочный запрос по кодовой папке</label>
+              <input class="input" id="projectSearchInput" placeholder="Что должен найти ИИ" autocomplete="off" aria-label="Проверочный запрос по кодовой папке" data-project-search-input>
+              <button class="btn btn-secondary btn-sm" id="projectSearchBtn" type="button" data-project-search-btn aria-label="Проверить поиск по кодовой папке">Проверить</button>
+            </div>
+          </details>
+          <div class="project-files-list-head">Файлы индекса</div>
           <div class="project-source-list" id="projectSourcesList" data-project-sources-list></div>
         </section>
         <div class="pending-files" id="pendingFiles"></div>

@@ -6,7 +6,7 @@
 
 Дата подготовки документа: 2026-05-08
 
-Версия интерфейса: `0.14.8`
+Версия интерфейса: `0.14.9`
 
 ## Что покрывают Stage 12-16
 
@@ -25,7 +25,7 @@ npm run serve
 npm run test:windows_launcher
 ```
 
-Windows launcher check: `Start Web Chat.vbs` must choose a free port, open `http://127.0.0.1:<port>/` without a terminal window and without a startup folder dialog; repository selection is checked later through the hidden "Репо" panel, and `Stop Web Chat.vbs` must stop only the recorded pid.
+Windows launcher check: `Start Web Chat.vbs` must choose a free port, open `http://127.0.0.1:<port>/` without a terminal window and without a startup folder dialog; code folder selection is checked later through the hidden "Код" panel, and `Stop Web Chat.vbs` must stop only the recorded pid.
 
 Ручную проверку выполнять через HTTP-адрес из `npm run serve`. Прямое открытие `local_chat_ui.html` допустимо только как дополнительная быстрая проверка.
 

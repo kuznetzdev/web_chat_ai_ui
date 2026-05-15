@@ -733,8 +733,8 @@ async function assertProjectFilesPanelToggleUx(page) {
 
   assert.equal(initial.hasPanel, true);
   assert.equal(initial.hasToggle, true);
-  assert.equal(initial.label, 'Открыть панель репозитория');
-  assert.match(initial.text, /^Репо$/);
+  assert.equal(initial.label, 'Открыть кодовую папку для ИИ');
+  assert.match(initial.text, /^Код$/);
   assert.equal(initial.expanded, 'false');
   assert.equal(initial.controls, 'projectFilesPanel');
   assert.equal(initial.hiddenAttr, true);
@@ -753,15 +753,23 @@ async function assertProjectFilesPanelToggleUx(page) {
       label: toggle?.getAttribute('aria-label') || '',
       hiddenAttr: panel?.hidden === true,
       visible: Boolean(panel && box.width > 0 && box.height > 0 && getComputedStyle(panel).display !== 'none'),
+      title: document.querySelector('.project-files-title')?.textContent || '',
+      subtitle: document.querySelector('.project-files-subtitle')?.textContent || '',
+      mainAction: document.querySelector('#projectSelectRootBtn')?.textContent?.replace(/\\s+/g, ' ').trim() || '',
+      manualPathHidden: document.querySelector('.project-files-extra')?.open === false,
       panelOpenState: window.LocalChatAI.app.state.chats.find((chat) => chat.id === window.LocalChatAI.app.state.currentChatId)?.projectIndex?.panelOpen,
     };
   })()`);
 
   assert.deepEqual(opened, {
     expanded: 'true',
-    label: 'Закрыть панель репозитория',
+    label: 'Закрыть кодовую папку для ИИ',
     hiddenAttr: false,
     visible: true,
+    title: 'Кодовая папка',
+    subtitle: 'ИИ будет сам искать нужные файлы перед ответом.',
+    mainAction: 'Подключить папку',
+    manualPathHidden: true,
     panelOpenState: true,
   });
 
@@ -794,12 +802,16 @@ async function assertProjectFilesPanelToggleUx(page) {
       selected: app.selectedProjectSources(chat).map((item) => item.sourceId),
       payload: JSON.stringify(app.buildPayload(chat, settings, false)),
       expanded: document.querySelector('#projectFilesToggleBtn')?.getAttribute('aria-expanded'),
+      status: document.querySelector('#projectFilesStatus')?.textContent || '',
+      sourceCheckboxes: document.querySelectorAll('#projectSourcesList input[type="checkbox"], #projectSourcesList [data-project-source-toggle]').length,
     };
   })()`);
 
-  assert.match(indexed.buttonText, /^Репо инд\.$/);
+  assert.match(indexed.buttonText, /^Код вкл$/);
+  assert.match(indexed.status, /Подключено: 2 файлов/);
   assert.deepEqual(indexed.selected, []);
   assert.doesNotMatch(indexed.payload, /\[Repository sources/);
+  assert.equal(indexed.sourceCheckboxes, 0);
   assert.equal(indexed.expanded, 'true');
 
   await page.click('#projectFilesToggleBtn');
@@ -812,7 +824,7 @@ async function assertProjectFilesPanelToggleUx(page) {
   }))()`);
 
   assert.equal(collapsedWithStatus.hiddenAttr, true);
-  assert.match(collapsedWithStatus.buttonText, /^Репо инд\.$/);
+  assert.match(collapsedWithStatus.buttonText, /^Код вкл$/);
   assert.deepEqual(collapsedWithStatus.selected, []);
   assert.equal(collapsedWithStatus.panelOpenState, false);
 
@@ -847,7 +859,7 @@ async function assertProjectFilesPanelToggleUx(page) {
     };
   })()`);
 
-  assert.equal(reset.buttonText, 'Репо выкл');
+  assert.equal(reset.buttonText, 'Код выкл');
   assert.deepEqual(reset.selected, []);
   assert.doesNotMatch(reset.payload, /\[Repository sources/);
   assert.doesNotMatch(reset.citationPayload, /\[P1\]|\[P2\]|\[Repository sources/);
@@ -885,10 +897,10 @@ async function assertProjectApiUnavailableMessage(page) {
   })()`);
 
   assert.equal(result.status, 'error');
-  assert.match(result.message, /локальный сервер репозитория недоступен/);
+  assert.match(result.message, /локальный сервер кодовой папки недоступен/);
   assert.match(result.message, /WEB_CHAT_PROJECT_ROOTS/);
   assert.match(result.message, /npm\.cmd run serve/);
-  assert.match(result.message, /Репо|Start Web Chat/);
+  assert.match(result.message, /Код|Start Web Chat/);
   assert.doesNotMatch(result.message, /^\/api\/project-index: сетевой запрос не выполнен/);
 }
 
@@ -3419,6 +3431,7 @@ async function assertProjectPathChangeClearsProjectFileSelections(page) {
       selected: Array.isArray(idx.selectedSourceIds) ? idx.selectedSourceIds : null,
       status: idx.status,
       renderedSourceToggles: document.querySelectorAll('[data-project-source-toggle]').length,
+      renderedSourceCheckboxes: document.querySelectorAll('#projectSourcesList input[type="checkbox"]').length,
       payloadHasOldAlpha: afterPayload.includes('alpha project source text'),
       payloadHasOldBeta: afterPayload.includes('beta project source text'),
       payloadHasProjectBlock: afterPayload.includes('[Repository sources'),
@@ -3436,6 +3449,7 @@ async function assertProjectPathChangeClearsProjectFileSelections(page) {
   assert.deepEqual(result.selected, []);
   assert.equal(result.status, 'idle');
   assert.equal(result.renderedSourceToggles, 0);
+  assert.equal(result.renderedSourceCheckboxes, 0);
   assert.equal(result.payloadHasOldAlpha, false);
   assert.equal(result.payloadHasOldBeta, false);
   assert.equal(result.payloadHasProjectBlock, false);
@@ -3531,8 +3545,8 @@ try {
       'system prompt and project context toggles',
       'settings panel control layout',
       'composer toolbar mode switch layout',
-      'repo panel toggle, aria state, file index, and path reset',
-      'repo server unavailable diagnostic',
+      'code folder panel toggle, aria state, file index, and path reset',
+      'code folder server unavailable diagnostic',
       'responsive sidebar close button',
       'model search and compare selection',
       'chat menu without inner scroll and project action dialog',
