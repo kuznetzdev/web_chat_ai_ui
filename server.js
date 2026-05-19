@@ -27,7 +27,7 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 [System.Windows.Forms.Application]::EnableVisualStyles()
 $dialog = New-Object System.Windows.Forms.FolderBrowserDialog
-$dialog.Description = 'Выберите папку репозитория. В Web Chat ее можно сменить кнопкой "Репо".'
+$dialog.Description = 'Выберите кодовую папку. В Web Chat её можно сменить кнопкой "Код".'
 $dialog.ShowNewFolderButton = $false
 $result = $dialog.ShowDialog()
 if ($result -eq [System.Windows.Forms.DialogResult]::OK -and -not [string]::IsNullOrWhiteSpace($dialog.SelectedPath)) {

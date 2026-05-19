@@ -27,6 +27,17 @@ for (const marker of [
 ]) {
   assert.ok(serverSource.includes(marker), `server route marker must exist: ${marker}`);
 }
+assert.ok(
+  serverSource.includes('Выберите кодовую папку. В Web Chat её можно сменить кнопкой "Код".'),
+  'Windows folder dialog must use current Russian copy',
+);
+for (const staleMarker of ['папку репозитория', 'кнопкой "Репо"', 'Р’С‹']) {
+  assert.equal(
+    serverSource.includes(staleMarker),
+    false,
+    `Windows folder dialog must not include stale copy marker: ${staleMarker}`,
+  );
+}
 
 function assertTraversalBlocked(reqPath) {
   assert.equal(safeResolve(root, reqPath), null, `${reqPath} must be blocked`);
