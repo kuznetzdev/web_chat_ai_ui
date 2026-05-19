@@ -72,6 +72,8 @@ const fileParserDomIds = [
   'operationImageRadio',
   'operationEmbeddingsRadio',
   'operationModeHelp',
+  'operationModeHint',
+  'favoriteHelpText',
   'modelCapabilityBadge',
   'capabilityHelp',
   'capabilityGrid',
@@ -179,7 +181,7 @@ for (const fn of appFunctions) {
 }
 
 const moduleMarkers = [
-  "APP_VERSION='0.14.11'",
+  "APP_VERSION='0.14.12'",
   'FILE_STORE',
   'DEFAULT_SETTINGS_STAGE11',
   'AGENT_BUILDER_SYSTEM_PROMPT',
@@ -397,6 +399,7 @@ const artifactMarkers = [
   'data-fork-message',
   'data-continue-message',
   'data-favorite-message',
+  'data-scroll-favorite',
   'data-remove-message-file',
   'exportCurrentChatMarkdown',
   'buildBackupPayload',
@@ -415,6 +418,13 @@ const requestLifecycleMarkers = [
   '[DONE]',
   'setBusy(false',
   'streaming_unsupported',
+  'streaming mode ON',
+  'streaming mode OFF',
+  't°',
+  'favorite-chat-hint',
+  'Кнопка «Избранное» в боковой панели покажет только чаты со звёздочками',
+  'Размер и количество изображения отправляются явно',
+  'Текст файлов можно включить прямо здесь',
   'fallback',
   'response_format',
   'max_tokens',
@@ -422,6 +432,7 @@ const requestLifecycleMarkers = [
 for (const marker of requestLifecycleMarkers) {
   requireText(appJs, marker, `request lifecycle marker ${marker}`);
 }
+requireText(allSource, '0.20°', 'temperature value with degree marker');
 
 const actionAttributes = [
   'data-chat-switch',
