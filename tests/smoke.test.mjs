@@ -7,12 +7,33 @@ const root = resolve(import.meta.dirname, '..');
 const html = readFileSync(resolve(root, 'local_chat_ui.html'), 'utf8');
 
 // Load external JS files in dependency order
-const jsFiles = ['src/constants.js', 'src/core.js', 'src/db.js', 'src/markdown.js', 'src/app.js'];
+const jsFiles = [...html.matchAll(/<script\s+[^>]*src="([^"]+)"[^>]*>\s*<\/script>/g)].map((match) => match[1]);
 const combinedJs = jsFiles.map(f => readFileSync(resolve(root, f), 'utf8')).join('\n');
+const coreScriptOrder = [
+  'src/constants.js',
+  'src/core.js',
+  'src/db.js',
+  'src/markdown.js',
+  'src/file_parsers.js',
+  'src/retrieval.js',
+  'src/provider_adapter.js',
+];
+const appScriptOrder = [
+  'src/app_settings.js',
+  'src/app_project_sources.js',
+  'src/app_state.js',
+  'src/app_files.js',
+  'src/app_compaction.js',
+  'src/app_requests.js',
+  'src/app_views.js',
+  'src/app.js',
+];
 
 // Verify external JS files are referenced (not inline)
 assert.ok(html.includes('src/constants.js'), 'HTML must load src/constants.js');
 assert.ok(html.includes('src/app.js'), 'HTML must load src/app.js');
+assert.deepEqual(jsFiles.slice(0, coreScriptOrder.length), coreScriptOrder, 'HTML must load core scripts before app modules');
+assert.deepEqual(jsFiles.slice(coreScriptOrder.length), appScriptOrder, 'HTML must load app modules in dependency order and app.js last');
 assert.doesNotMatch(html, /<script>\s*'use strict'/, 'No inline application script allowed');
 
 const requiredSnippets = [
@@ -68,7 +89,7 @@ const requiredSnippets = [
   'response_format',
   'Ctrl+Shift+K — команды',
   'MAX_FILES=15',
-  "APP_VERSION='0.14.12'",
+  "APP_VERSION='0.14.13'",
   'Продуктовый аналитик',
   'Новый чат: код-ревью',
   // Stage 10

@@ -1,0 +1,60 @@
+'use strict';
+// app_compaction.js - PAYLOAD / CONTEXT
+
+// =============================================================================
+// PAYLOAD / CONTEXT
+// =============================================================================
+function estimateMessagesChars(messages){return messages.reduce((s,m)=>s+messageContentForModel(m).length,0)}
+function compactImportance(m,index,total){const text=messageContentForModel(m).replace(/\s+/g,' ').trim();let score=0;if(m.role==='user')score+=3;if(/[?!?]$/.test(text)||/\b(нужно|надо|важно|запомни|требование|запрещено|ошибка|bug|fix|todo|api|key|agent|builder|context|compact|markdown|server|test|verify|файл|проект|ключ|агент|контекст|сжат|таблиц|код)\b/i.test(text))score+=4;if((m.attachments||[]).length)score+=5;if(/[`[\]{}()=:/\\]|\.js|\.css|\.html|\.md|\.json|npm|git|http/i.test(text))score+=2;if(index<3)score+=2;if(index>=total-8)score+=4;return score}
+function buildLocalCompactSummary(messages){const cfg=currentCompactionSettings();const limit=cfg.maxSummaryChars;const source=(messages||[]).filter(m=>(m.role==='user'||m.role==='assistant')&&compactMessageText(m).trim());const scored=source.map((m,i)=>({m,i,score:compactImportance(m,i,source.length)}));const keep=new Set();scored.forEach(x=>{if(x.i<3||x.i>=source.length-8||x.score>=5)keep.add(x.i)});if(keep.size<Math.min(10,source.length))scored.sort((a,b)=>b.score-a.score||a.i-b.i).slice(0,Math.min(10,source.length)).forEach(x=>keep.add(x.i));const selected=[...keep].sort((a,b)=>a-b).map(i=>source[i]);const lines=['Compressed summary of earlier conversation. It preserves goals, decisions, constraints, files, unresolved questions, and exact important terms. Use it only as background context.'];for(const m of selected){let t=compactMessageText(m,{maxChars:900}).replace(/\s+/g,' ').trim();const refs=[...(t.match(/\b[\w.-]+\.(?:js|css|html|md|json|mjs|ts|tsx|py|txt|docx?|xlsx?|pdf)\b/gi)||[])].slice(0,8);if(t.length>900)t=t.slice(0,900)+'…';const prefix=m.role==='user'?'User intent/fact':'Assistant result/decision';lines.push(`- ${prefix}: ${t}${refs.length?' [terms: '+[...new Set(refs)].join(', ')+']':''}`);if(lines.join('\n').length>limit)break}return lines.join('\n').slice(0,limit)}
+function autoCompactEligible(chat,settings){const cfg=currentCompactionSettings();if(!settings.autoCompact||!chat||chat.messages.length<=cfg.recentMessages)return null;const history=compactHistoryMessages(chat);const start=compactStartIndex(history,chat.compact);const pending=history.slice(start);if(pending.length<=cfg.recentMessages)return null;const older=pending.slice(0,Math.max(0,pending.length-cfg.recentMessages));const sourceTokens=approxTokens(JSON.stringify(older.map(m=>({role:m.role,text:compactMessageText(m,{maxChars:1400})}))));if(estimateMessagesChars(older)<cfg.triggerChars&&sourceTokens<COMPACT_CAN_NEW_TOKENS)return null;return{cfg,history,pending,older,sourceTokens}}
+async function maybeUpdateCompactMemory(chat,settings){
+  const live=getChat(chat?.id)||chat;
+  const eligible=autoCompactEligible(live,settings);
+  if(!eligible||isCompacting(live.id))return;
+  const compactSettings=compactSettingsForChat(live);
+  const support=getOperationSupport('chat',compactSettings);
+  if(!compactSettings.baseUrl||!compactSettings.apiKey||!compactSettings.modelId||!support.supported){
+    live.compact={...(live.compact||{}),summary:'',throughMessageId:null,updatedAt:nowIso(),sourceCount:eligible.older.length,method:'llm-compact-failed',model:compactSettings.modelId||'',warning:'Автосжатие не запущено: заполните Base URL, API key и Model ID для chat-модели. Позже можно запустить «Сжать контекст» вручную в меню чата.'};
+    live.updatedAt=nowIso();
+    if(live.id===state.currentChatId)renderMessages();
+    await persistChat(live).catch(console.warn);
+    return;
+  }
+  const before=estimateCompactPayload(live,compactSettings);
+  setCompactStatus(live.id,{running:true,phase:'auto-llm',model:compactSettings.modelId,message:'Автосжатие истории через ИИ-модель.'});
+  try{
+    const result=await runLlmCompactWithRetries(live,compactSettings,(attempt,total)=>setCompactStatus(live.id,{running:true,phase:'auto-llm',model:compactSettings.modelId,message:`Автосжатие: попытка ${attempt} из ${total}.`}));
+    const candidate=normalizeCompactCandidate(live,compactSettings,result.source,before,{summary:result.summary,throughMessageId:result.source.throughMessageId,sourceCount:result.source.sourceCount,method:'llm-compact',model:compactSettings.modelId,updatedAt:nowIso()},{allowTrim:false});
+    if(!candidate.ok){
+      live.compact={...(live.compact||{}),summary:'',throughMessageId:null,updatedAt:nowIso(),sourceCount:result.source.sourceCount,method:'llm-compact-failed',model:compactSettings.modelId,warning:'Автосжатие не применено: сводка не уменьшила следующий запрос. Позже откройте меню чата и нажмите «Сжать контекст».',metrics:candidate.metrics};
+      live.updatedAt=nowIso();
+      toast('Автосжатие не применено: сводка получилась слишком большой. Можно повторить вручную позже.','warn',8000);
+      if(live.id===state.currentChatId)renderMessages();
+      await persistChat(live).catch(console.warn);
+      return;
+    }
+    await applyCompactSummary(live,candidate.compact);
+    toast(`Автосжатие готово: ${candidate.compact.sourceCount} сообщений, экономия ${candidate.metrics.reductionPercent}%.`,'success',4500);
+  }catch(e){
+    const n=normalizeThrown(e,'auto compact');
+    live.compact={...(live.compact||{}),summary:'',throughMessageId:null,updatedAt:nowIso(),sourceCount:eligible.older.length,method:'llm-compact-failed',model:compactSettings.modelId,warning:`Автосжатие не удалось после ${currentCompactionSettings().retryAttempts} попыток: ${n.message} Позже откройте меню чата и нажмите «Сжать контекст».`};
+    live.updatedAt=nowIso();
+    toast('Автосжатие не удалось. История сохранена полностью, повторите сжатие вручную позже.','warn',9000);
+    if(live.id===state.currentChatId)renderMessages();
+    await persistChat(live).catch(console.warn);
+  }finally{setCompactStatus(live.id,null)}
+}function getActiveAgent(){return state.activeAgentId?state.agents.find(a=>a.id===state.activeAgentId)||null:null}
+function buildProjectContext(chat){const enabled=chatUsesProjectMemory(chat);const memory=enabled?getProjectMemory(chat?.projectId||'inbox'):null;return{enabled,projectId:chat?.projectId||'inbox',sourceCount:memory?.sourceCount||0,chars:memory?.raw?.length||0,includedInPayload:Boolean(enabled&&memory?.raw)}}
+function selectAgentRetrievalSources(chat,settings){const agent=getActiveAgent();const retrieval=window.LocalChatAI?.retrieval;if(!agent?.retrieval?.enabled||!retrieval)return[];const files=Array.isArray(agent.files)?agent.files:[];if(!files.length)return[];const lastUser=[...(chat?.messages||[])].reverse().find(m=>m.role==='user');const query=[lastUser?.content||'',settings?.systemPrompt||''].join(' ').trim();if(!query)return[];const chunks=retrieval.chunkAgentFiles(files,agent.retrieval);return retrieval.selectAgentChunks(query,chunks,agent.retrieval)}
+function formatAgentSourcesForModel(chunks){return window.LocalChatAI?.retrieval?.formatAgentSourcesForModel?window.LocalChatAI.retrieval.formatAgentSourcesForModel(chunks):''}
+function buildPayloadMessages(chat,settings){const messages=[];if(settings.systemPromptEnabled!==false&&settings.systemPrompt)messages.push({role:'system',content:settings.systemPrompt});if(chatUsesProjectMemory(chat)){const pm=getProjectMemory(chat.projectId||'inbox');if(pm.raw)messages.push({role:'system',content:`Project Memory:\n${pm.raw}`})}const projectSources=selectedProjectSources(chat);if(projectSources.length)messages.push({role:'system',content:formatProjectSourcesForModel(projectSources)});const agentSources=selectAgentRetrievalSources(chat,settings);if(agentSources.length)messages.push({role:'system',content:formatAgentSourcesForModel(agentSources)});const citeKinds=['attached files as [F1], [F2]'];if(projectSources.length)citeKinds.push('repository files as [P1], [P2]');if(agentSources.length)citeKinds.push('agent sources as [A1], [A2]');if(settings.filesOnly){messages.push({role:'system',content:`FILES-ONLY MODE: answer only using file sources present in the conversation. If the answer is not supported by file sources, say that it is not found in the files. Cite ${citeKinds.join(', ')} after claims.`})}else if(settings.citeFiles){messages.push({role:'system',content:`When using sources, cite ${citeKinds.join(', ')}. Do not invent citations.`})}if(!settings.filesOnly&&chat.compact?.summary)messages.push({role:'system',content:chat.compact.summary});let history=chat.messages.filter(m=>(m.role==='user'||m.role==='assistant')&&m.status!=='streaming');if(settings.filesOnly){const lastUser=[...history].reverse().find(m=>m.role==='user');const sources=collectFileSources(chat);const content=[lastUser?.content||'Answer using attached files.',formatAttachmentsForModel(sources),projectSources.length?formatProjectSourcesForModel(projectSources):'',agentSources.length?formatAgentSourcesForModel(agentSources):''].filter(Boolean).join('\n\n');messages.push({role:'user',content});return messages}if(chat.compact?.throughMessageId){const idx=history.findIndex(m=>m.id===chat.compact.throughMessageId);if(idx>=0)history=history.slice(idx+1)}let chars=0,selected=[];for(let i=history.length-1;i>=0;i--){const m=history[i];const content=messageContentForModel(m);chars+=content.length;if(chars>MAX_PAYLOAD_CHARS&&selected.length>4)break;selected.unshift({role:m.role,content})}messages.push(...selected);return messages}
+function buildJsonSchemaResponseFormat(s){const raw=String(s.jsonSchema||'').trim();if(!raw)throw new Error('JSON Schema пустая.');let schema;try{schema=JSON.parse(raw)}catch(e){throw new Error(`JSON Schema невалидна: ${e.message||e}`)}if(!schema||typeof schema!=='object'||Array.isArray(schema))throw new Error('JSON Schema должна быть объектом.');if(schema.type!=='object')throw new Error('Корневая schema должна иметь type: object.');const name=String(schema.title||'structured_result').toLowerCase().replace(/[^a-z0-9_]+/g,'_').replace(/^_+|_+$/g,'').slice(0,48)||'structured_result';return{type:'json_schema',json_schema:{name,strict:true,schema}}}
+function buildPayload(chat,settings,useStream){const p={model:settings.modelId,messages:buildPayloadMessages(chat,settings),temperature:settings.temperature,stream:Boolean(useStream)};if(Number.isInteger(settings.maxTokens)&&settings.maxTokens>0)p.max_tokens=settings.maxTokens;const policy=window.LocalChatAI?.core?.thinkingPayloadPolicy?window.LocalChatAI.core.thinkingPayloadPolicy(settings,settings):{enabled:false};if(policy.enabled&&policy.field)p[policy.field]=policy.payload;if(settings.structuredMode)p.response_format=buildJsonSchemaResponseFormat(settings);else if(settings.jsonMode)p.response_format={type:'json_object'};return p}
+function parseCompareModels(s){const raw=`${s.modelId||''}\n${s.compareModels||''}`;return[...new Set(raw.split(/[\n,;]+/).map(x=>x.trim()).filter(Boolean))]}
+function buildDraftChatForPayload(){const c=getCurrentChat()?clone(getCurrentChat()):createEmptyChat();const text=dom.messageInput.value.trim();let files=cloneAttachments(state.pendingFiles);files=assignSourceIds(c,files);if(text||files.length)c.messages.push({id:'draft',role:'user',content:text||'Проанализируй прикреплённые файлы.',attachments:files,createdAt:nowIso(),status:'complete'});return c}
+function estimatePayloadBytes(p){return new Blob([JSON.stringify(p)]).size}
+
+// Stage 8F: token metrics
+function updateTokenMetrics(chatId,messageId,usage){const c=getChat(chatId);const m=c?.messages.find(x=>x.id===messageId);if(!m||!usage)return;m.tokenMetrics={input:usage.prompt_tokens||0,output:usage.completion_tokens||0,total:usage.total_tokens||0,cached:usage.prompt_tokens_details?.cached_tokens||0,approx:false};c.updatedAt=nowIso();schedulePersist(chatId)}
+

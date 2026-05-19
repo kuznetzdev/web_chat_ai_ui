@@ -24,6 +24,13 @@ const expectedScriptSources = [
   'src/file_parsers.js',
   'src/retrieval.js',
   'src/provider_adapter.js',
+  'src/app_settings.js',
+  'src/app_project_sources.js',
+  'src/app_state.js',
+  'src/app_files.js',
+  'src/app_compaction.js',
+  'src/app_requests.js',
+  'src/app_views.js',
   'src/app.js',
 ];
 if (JSON.stringify(scriptSources) !== JSON.stringify(expectedScriptSources)) {
@@ -39,7 +46,8 @@ for (const scriptSource of scriptSources) {
   new vm.Script(scriptText, { filename: scriptSource });
   scripts.set(scriptSource, scriptText);
 }
-const appScript = scripts.get('src/app.js') || '';
+const appScriptSources = scriptSources.filter((scriptSource) => scriptSource === 'src/app.js' || /^src\/app_[^/]+\.js$/.test(scriptSource));
+const appScript = appScriptSources.map((scriptSource) => scripts.get(scriptSource) || '').join('\n');
 const providerAdapterScript = scripts.get('src/provider_adapter.js') || '';
 const retrievalScript = scripts.get('src/retrieval.js') || '';
 const stylesheetSources = [...html.matchAll(/<link\s+[^>]*rel="stylesheet"[^>]*href="([^"]+)"[^>]*>/g)].map((match) => match[1]);
@@ -174,7 +182,7 @@ const requiredLifecycleFragments = [
 for (const fragment of requiredLifecycleFragments) requireText(fragment, fragment);
 
 const stage11Fragments = [
-  "APP_VERSION='0.14.12'",
+  "APP_VERSION='0.14.13'",
   'FILE_STORE',
   'DEFAULT_SETTINGS_STAGE11',
   'AGENT_BUILDER_SYSTEM_PROMPT',

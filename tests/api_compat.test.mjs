@@ -4,6 +4,11 @@ import { resolve } from 'node:path';
 import vm from 'node:vm';
 
 const root = resolve(import.meta.dirname, '..');
+const html = readFileSync(resolve(root, 'local_chat_ui.html'), 'utf8');
+
+function externalScriptSources() {
+  return [...html.matchAll(/<script\s+[^>]*src="([^"]+)"[^>]*>\s*<\/script>/g)].map((match) => match[1]);
+}
 
 function loadCore() {
   const window = {
@@ -41,7 +46,7 @@ function loadApp() {
     clearTimeout,
     matchMedia() { return { matches: false }; },
   });
-  for (const file of ['src/constants.js', 'src/core.js', 'src/db.js', 'src/markdown.js', 'src/file_parsers.js', 'src/retrieval.js', 'src/provider_adapter.js', 'src/app.js']) {
+  for (const file of externalScriptSources()) {
     new vm.Script(readFileSync(resolve(root, file), 'utf8'), { filename: file }).runInContext(context);
   }
   return context;

@@ -4,15 +4,11 @@ import { resolve } from 'node:path';
 
 const root = resolve(import.meta.dirname, '..');
 const html = readFileSync(resolve(root, 'local_chat_ui.html'), 'utf8');
-const appJs = readFileSync(resolve(root, 'src/app.js'), 'utf8');
-const constantsJs = readFileSync(resolve(root, 'src/constants.js'), 'utf8');
-const coreJs = readFileSync(resolve(root, 'src/core.js'), 'utf8');
-const fileParsersJs = readFileSync(resolve(root, 'src/file_parsers.js'), 'utf8');
-const retrievalJs = readFileSync(resolve(root, 'src/retrieval.js'), 'utf8');
-const providerAdapterJs = readFileSync(resolve(root, 'src/provider_adapter.js'), 'utf8');
-const markdownJs = readFileSync(resolve(root, 'src/markdown.js'), 'utf8');
-const dbJs = readFileSync(resolve(root, 'src/db.js'), 'utf8');
-const allSource = [html, appJs, constantsJs, coreJs, fileParsersJs, retrievalJs, providerAdapterJs, markdownJs, dbJs].join('\n');
+const scriptSources = [...html.matchAll(/<script\s+[^>]*src="([^"]+)"[^>]*>\s*<\/script>/g)].map((match) => match[1]);
+const scripts = new Map(scriptSources.map((source) => [source, readFileSync(resolve(root, source), 'utf8')]));
+const appScriptSources = scriptSources.filter((source) => source === 'src/app.js' || /^src\/app_[^/]+\.js$/.test(source));
+const appJs = appScriptSources.map((source) => scripts.get(source)).join('\n');
+const allSource = [html, ...scripts.values()].join('\n');
 
 function requireText(source, text, label = text) {
   assert.ok(source.includes(text), `Missing required fragment: ${label}`);
@@ -22,8 +18,7 @@ function requireAnyText(source, candidates, label) {
   assert.ok(candidates.some((candidate) => source.includes(candidate)), `Missing required fragment group: ${label}`);
 }
 
-const scriptSources = [...html.matchAll(/<script\s+[^>]*src="([^"]+)"[^>]*>\s*<\/script>/g)].map((match) => match[1]);
-assert.deepEqual(scriptSources, [
+const coreScriptOrder = [
   'src/constants.js',
   'src/core.js',
   'src/db.js',
@@ -31,7 +26,20 @@ assert.deepEqual(scriptSources, [
   'src/file_parsers.js',
   'src/retrieval.js',
   'src/provider_adapter.js',
+];
+const appScriptOrder = [
+  'src/app_settings.js',
+  'src/app_project_sources.js',
+  'src/app_state.js',
+  'src/app_files.js',
+  'src/app_compaction.js',
+  'src/app_requests.js',
+  'src/app_views.js',
   'src/app.js',
+];
+assert.deepEqual(scriptSources, [
+  ...coreScriptOrder,
+  ...appScriptOrder,
 ], 'HTML must load constants/core/db/markdown/file_parsers/retrieval/app in dependency order');
 
 const thinkingDomIds = [
@@ -181,7 +189,7 @@ for (const fn of appFunctions) {
 }
 
 const moduleMarkers = [
-  "APP_VERSION='0.14.12'",
+  "APP_VERSION='0.14.13'",
   'FILE_STORE',
   'DEFAULT_SETTINGS_STAGE11',
   'AGENT_BUILDER_SYSTEM_PROMPT',
