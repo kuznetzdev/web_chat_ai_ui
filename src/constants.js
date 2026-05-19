@@ -6,6 +6,7 @@ const DB_NAME='web-chat-ai-ui-v4';const DB_VERSION=3;const CHAT_STORE='chats';co
 // Token estimation: tokens ≈ chars / 4
 const MAX_FILE_CHARS=160000;const MAX_TOTAL_FILE_CHARS=520000;const MAX_FILES=15;
 const RECENT_MESSAGE_LIMIT=18;const COMPACT_TRIGGER_CHARS=32000;const MAX_COMPACT_CHARS=8500;const MAX_PAYLOAD_CHARS=110000;
+const COMPACTION_SETTINGS_BOUNDS=Object.freeze({triggerChars:{min:4000,max:500000},recentMessages:{min:4,max:80},maxSummaryChars:{min:1000,max:50000},retryAttempts:{min:1,max:4}});
 const DEFAULT_CONTEXT_WINDOW_TOKENS=32000;const COMPACT_CAN_RATIO=0.35;const COMPACT_RECOMMENDED_RATIO=0.70;const COMPACT_CAN_NEW_TOKENS=1200;const COMPACT_RECOMMENDED_NEW_TOKENS=4000;
 const STREAM_RENDER_INTERVAL_MS=80;const CHAT_TITLE_MAX_LENGTH=42;const PROJECT_MEMORY_MAX_CHARS=6000;
 const FILE_SEARCH_SNIPPET_RADIUS=110;
@@ -22,7 +23,7 @@ const TEMPLATES=Object.freeze([{id:'analyst',title:'Системный анал�
 const DEFAULT_SETTINGS=Object.freeze({baseUrl:'https://api.openai.com/v1',modelId:'gpt-4o-mini',temperature:0.2,maxTokens:null,systemPrompt:'Ты полезный ассистент. Отвечай точно, структурированно и без выдуманных фактов.',stream:true,jsonMode:false,structuredMode:false,jsonSchema:DEFAULT_SCHEMA,compareMode:false,compareModels:'',filesOnly:false,citeFiles:true,autoCompact:true,thinkingMode:false,thinkingBudget:8000});
 
 const DEFAULT_PROJECT_MEMORY=Object.freeze({goals:'',facts:'',decisions:'',constraints:'',openQuestions:'',glossary:'',references:'',raw:'',updatedAt:null,sourceCount:0,enabled:true});
-const DEFAULT_COMPACTION_SETTINGS=Object.freeze({aggressiveness:'medium',triggerChars:COMPACT_TRIGGER_CHARS,recentMessages:RECENT_MESSAGE_LIMIT,llmMode:false,autoTitleLlm:false});
+const DEFAULT_COMPACTION_SETTINGS=Object.freeze({aggressiveness:'medium',triggerChars:COMPACT_TRIGGER_CHARS,recentMessages:RECENT_MESSAGE_LIMIT,maxSummaryChars:MAX_COMPACT_CHARS,retryAttempts:2,llmMode:false,autoTitleLlm:false});
 const AGENT_BUILDER_SYSTEM_PROMPT=`Ты — опытный промпт-инженер и специалист по созданию AI-агентов. Твоя задача — через живой диалог помочь пользователю создать качественного, полезного агента.
 
 ТВОЙ СТИЛЬ:
@@ -70,7 +71,7 @@ const DEFAULT_AGENT=Object.freeze({id:'',name:'Новый агент',systemProm
 
 
 // Stage 11/12 public constants for parser, retrieval and tests.
-const APP_VERSION='0.14.10';
+const APP_VERSION='0.14.11';
 const DEFAULT_SETTINGS_STAGE11=DEFAULT_SETTINGS;
 const DEFAULT_AGENT_CONFIG=DEFAULT_AGENT;
 const SUPPORTED_TEXT_EXTENSIONS=Object.freeze(['.txt','.md','.markdown','.mdx','.json','.jsonl','.ipynb','.csv','.tsv','.log','.html','.htm','.xml','.yaml','.yml','.toml','.ini','.cfg','.conf','.properties','.env','.sql']);
@@ -79,4 +80,4 @@ const SUPPORTED_CODE_FILENAMES=Object.freeze(['dockerfile','makefile','gnumakefi
 const SUPPORTED_OFFICE_EXTENSIONS=Object.freeze(['.docx','.xlsx','.xls','.xlsb','.csv','.ods']);
 const SUPPORTED_BINARY_DOC_EXTENSIONS=Object.freeze(['.pdf','.doc']);
 const STATIC_MIME_TYPES=Object.freeze({'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.md':'text/markdown; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.ico':'image/x-icon','.txt':'text/plain; charset=utf-8','.map':'application/json; charset=utf-8'});
-(function exposeConstants(global){const ns=global.LocalChatAI=global.LocalChatAI||{};ns.constants=Object.freeze({APP_VERSION,DEFAULT_SETTINGS_STAGE11,DEFAULT_SETTINGS,DEFAULT_AGENT_CONFIG,DEFAULT_AGENT,AGENT_BUILDER_SYSTEM_PROMPT,MAX_FILE_CHARS,MAX_TOTAL_FILE_CHARS,MAX_FILES,MAX_PAYLOAD_CHARS,DEFAULT_CONTEXT_WINDOW_TOKENS,COMPACT_CAN_RATIO,COMPACT_RECOMMENDED_RATIO,COMPACT_CAN_NEW_TOKENS,COMPACT_RECOMMENDED_NEW_TOKENS,DEFAULT_COMPACTION_SETTINGS,SUPPORTED_TEXT_EXTENSIONS,SUPPORTED_CODE_EXTENSIONS,SUPPORTED_CODE_FILENAMES,SUPPORTED_OFFICE_EXTENSIONS,SUPPORTED_BINARY_DOC_EXTENSIONS,STATIC_MIME_TYPES,FILE_STORE});})(typeof window!=='undefined'?window:globalThis);
+(function exposeConstants(global){const ns=global.LocalChatAI=global.LocalChatAI||{};ns.constants=Object.freeze({APP_VERSION,DEFAULT_SETTINGS_STAGE11,DEFAULT_SETTINGS,DEFAULT_AGENT_CONFIG,DEFAULT_AGENT,AGENT_BUILDER_SYSTEM_PROMPT,MAX_FILE_CHARS,MAX_TOTAL_FILE_CHARS,MAX_FILES,MAX_PAYLOAD_CHARS,DEFAULT_CONTEXT_WINDOW_TOKENS,COMPACT_CAN_RATIO,COMPACT_RECOMMENDED_RATIO,COMPACT_CAN_NEW_TOKENS,COMPACT_RECOMMENDED_NEW_TOKENS,COMPACTION_SETTINGS_BOUNDS,DEFAULT_COMPACTION_SETTINGS,SUPPORTED_TEXT_EXTENSIONS,SUPPORTED_CODE_EXTENSIONS,SUPPORTED_CODE_FILENAMES,SUPPORTED_OFFICE_EXTENSIONS,SUPPORTED_BINARY_DOC_EXTENSIONS,STATIC_MIME_TYPES,FILE_STORE});})(typeof window!=='undefined'?window:globalThis);
