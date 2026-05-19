@@ -173,7 +173,7 @@ const requiredLifecycleFragments = [
 for (const fragment of requiredLifecycleFragments) requireText(fragment, fragment);
 
 const stage11Fragments = [
-  "APP_VERSION='0.14.9'",
+  "APP_VERSION='0.14.10'",
   'FILE_STORE',
   'DEFAULT_SETTINGS_STAGE11',
   'AGENT_BUILDER_SYSTEM_PROMPT',
@@ -260,6 +260,24 @@ for (const marker of ['/api/project-roots', '/api/project-index', '/api/project-
 requireAnyText(['function formatChatListTime', 'formatDateShort(c.updatedAt)', 'formatTime('], 'chat list time marker');
 requireAnyText(['function getLastMessageAt', 'updatedAt:ts', 'String(b.updatedAt||\'\').localeCompare'], 'last message timestamp marker');
 requireAnyText(['function manualCompactContext', 'function maybeUpdateCompactMemory', 'function buildLocalCompactSummary'], 'manual/auto compact marker');
+
+const mojibakeFragments = [
+  String.fromCodePoint(0x0432,0x2013,0x00ae),
+  String.fromCodePoint(0x0432,0x2030,0x20ac),
+  String.fromCodePoint(0x0420,0x0406,0x0432,0x0402),
+  String.fromCodePoint(0x0413,0x2014),
+  String.fromCodePoint(0x0432,0x045a,0x2022),
+  String.fromCodePoint(0x0432,0x045a,0x201c),
+];
+const streamCursorRule = [...stylesheets.values()].find((text) => text.includes('.stream-cursor:after')) || '';
+if (!streamCursorRule.includes("content:'|'") && !streamCursorRule.includes('content:"|"')) fail('Stream cursor must use a plain vertical bar.');
+const payloadGlyphRule = [...stylesheets.values()].find((text) => text.includes('.payload-pill::before')) || '';
+if (!payloadGlyphRule.includes("content:'≈'") && !payloadGlyphRule.includes('content:"≈"')) fail('Payload compact glyph must use the clean approximately-equal sign.');
+for (const fragment of mojibakeFragments) {
+  if (streamCursorRule.includes(fragment)) fail(`Stream cursor CSS contains mojibake fragment: ${fragment}`);
+  if (payloadGlyphRule.includes(fragment)) fail(`Payload glyph CSS contains mojibake fragment: ${fragment}`);
+}
+
 for (const marker of ['buildCompactSource', 'buildLlmCompactPayload', 'runLlmCompactRequest', 'applyCompactSummary']) {
   requireText(marker, `LLM compact marker ${marker}`);
 }

@@ -1,4 +1,4 @@
-'use strict';
+﻿'use strict';
 
 const _aiFileBlocks = new Map();
 let _aiFileBlockCtr = 0;
@@ -24,7 +24,7 @@ function safeUrl(url) {
 }
 
 function renderImagePreview(src, alt) {
-  const label = String(alt || 'Изображение').trim() || 'Изображение';
+  const label = String(alt || 'РР·РѕР±СЂР°Р¶РµРЅРёРµ').trim() || 'РР·РѕР±СЂР°Р¶РµРЅРёРµ';
   return `<button class="message-image-preview" type="button" role="listitem" data-image-preview-src="${mdEscapeHtml(src)}" data-image-preview-alt="${mdEscapeHtml(label)}" aria-label="Открыть изображение: ${mdEscapeHtml(label)}"><img src="${mdEscapeHtml(src)}" alt="${mdEscapeHtml(label)}" loading="lazy" decoding="async"></button>`;
 }
 
@@ -209,9 +209,9 @@ function renderCodeBlock(block, opts) {
     const preview = block.code.slice(0, 300);
     const sz = block.code.length;
     const szStr = sz < 1024 ? `${sz}B` : sz < 1048576 ? `${(sz / 1024).toFixed(1)}KB` : `${(sz / 1048576).toFixed(1)}MB`;
-    return `<div class="ai-file-card"><div class="ai-file-head"><span class="ai-file-icon">📄</span><div class="ai-file-info"><div class="ai-file-name">${mdEscapeHtml(fname)}</div><div class="ai-file-meta">${mdEscapeHtml(ftype)} · ${szStr}</div></div><button class="btn btn-secondary btn-sm" type="button" data-download-file="${fid}">Скачать</button></div>${preview ? `<pre class="ai-file-preview">${mdEscapeHtml(preview)}${block.code.length > 300 ? '…' : ''}</pre>` : ''}</div>`;
+    return `<div class="ai-file-card"><div class="ai-file-head"><span class="ai-file-icon" aria-hidden="true">□</span><div class="ai-file-info"><div class="ai-file-name">${mdEscapeHtml(fname)}</div><div class="ai-file-meta">${mdEscapeHtml(ftype)} · ${szStr}</div></div><button class="btn btn-secondary btn-sm" type="button" data-download-file="${fid}">Скачать</button></div>${preview ? `<pre class="ai-file-preview">${mdEscapeHtml(preview)}${block.code.length > 300 ? '…' : ''}</pre>` : ''}</div>`;
   }
-  return `<div class="code-block" data-code-lang="${mdEscapeHtml(block.lang)}"><div class="code-bar"><span>${mdEscapeHtml(block.lang)}</span><button class="code-copy" type="button" data-copy-code>Copy</button></div><pre><code>${highlightCode(block.code, block.lang)}</code></pre></div>`;
+  return `<div class="code-block" data-code-lang="${mdEscapeHtml(block.lang)}"><div class="code-bar"><span>${mdEscapeHtml(block.lang)}</span><button class="code-copy" type="button" data-copy-code>Копировать</button></div><pre><code>${highlightCode(block.code, block.lang)}</code></pre></div>`;
 }
 
 function renderMarkdown(raw, options = {}) {

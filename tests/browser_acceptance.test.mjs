@@ -188,11 +188,11 @@ function mockApiInitScript() {
           choices: [{
             message: {
               content: [
-                'Р“РѕС‚РѕРІРѕ.',
+                'Готово.',
                 '<agent-config>',
                 JSON.stringify({
                   name: 'Browser Agent',
-                  systemPrompt: 'РћС‚РІРµС‡Р°Р№ С‚РѕР»СЊРєРѕ РїРѕ РїСЂРѕРІРµСЂРµРЅРЅС‹Рј РґР°РЅРЅС‹Рј РёР· Р·Р°РіСЂСѓР¶РµРЅРЅС‹С… С„Р°Р№Р»РѕРІ.',
+                  systemPrompt: 'Отвечай только по проверенным данным из загруженных файлов.',
                   temperature: 0.2,
                   modes: {
                     filesOnly: true,
@@ -241,9 +241,9 @@ function mockApiInitScript() {
         }
 
         const chunks = [
-          'data: {"choices":[{"delta":{"reasoning_content":"РџСЂРѕРІРµСЂСЏСЋ РїСЂРёР»РѕР¶РµРЅРЅС‹Рµ РёСЃС‚РѕС‡РЅРёРєРё."}}]}',
+          'data: {"choices":[{"delta":{"reasoning_content":"Проверяю приложенные источники."}}]}',
           '',
-          'data: {"choices":[{"delta":{"content":"РћС‚РІРµС‚ РёР· mock API РїРѕ С„Р°Р№Р»Р°Рј [F1]."}}]}',
+          'data: {"choices":[{"delta":{"content":"Ответ из mock API по файлам [F1]."}}]}',
           '',
           'data: [DONE]',
           '',
@@ -269,7 +269,7 @@ function mockApiInitScript() {
       return jsonResponse({
         choices: [{
           message: {
-            content: 'РќРµСЃС‚СЂРёРјРёРЅРіРѕРІС‹Р№ РѕС‚РІРµС‚ РёР· mock API.',
+            content: 'Нестриминговый ответ из mock API.',
           },
         }],
       });
@@ -406,8 +406,50 @@ async function assertParallelChatRuntime(page, origin) {
     const promiseA = app.startAssistantRequest(a.id, settings());
     await waitUntil(() => app._activeRequests.has(a.id));
     const b = await makeChat('Parallel B', 'parallel-B', true);
+    document.querySelector('#messageInput').value = 'current chat can send while background runs';
+    document.querySelector('#messageInput').dispatchEvent(new Event('input', { bubbles: true }));
     const composerUnlockedWhileA = document.querySelector('#messageInput')?.disabled === false;
+    const sendAvailableWhileA = document.querySelector('#sendBtn')?.disabled === false && !document.querySelector('#sendBtn')?.classList.contains('hidden');
+    const stopHiddenWhileA = document.querySelector('#stopBtn')?.classList.contains('hidden') === true;
     const generatingStatusVisible = Boolean(document.querySelector('.chat-status-generating'));
+    const streamingFixture = app.createMessageNode({
+      id: 'stream-fixture',
+      role: 'assistant',
+      modelId: 'browser-mock',
+      content: 'partial answer [F1]',
+      createdAt: new Date().toISOString(),
+      status: 'streaming',
+      invalidSseChunks: 2,
+    });
+    document.body.appendChild(streamingFixture);
+    const streamContent = streamingFixture.querySelector('[data-message-content]');
+    const streamCursor = getComputedStyle(streamContent, '::after').content;
+    const streamingUi = {
+      hasCursor: streamContent?.classList.contains('stream-cursor') === true,
+      cursorContent: streamCursor,
+      cursorClean: ![String.fromCodePoint(0x0432,0x2013,0x00ae), String.fromCodePoint(0x0420,0x0406)].some((fragment) => String(streamCursor).includes(fragment)),
+      actionsHidden: streamingFixture.querySelector('.msg-actions')?.classList.contains('hidden') === true,
+      tagsHidden: !streamingFixture.querySelector('.tag-row'),
+      sourceChipsHidden: !streamingFixture.querySelector('.source-list'),
+    };
+    streamingFixture.remove();
+    const finalFixture = app.createMessageNode({
+      id: 'final-fixture',
+      role: 'assistant',
+      modelId: 'browser-mock',
+      content: 'final answer [F1]',
+      createdAt: new Date().toISOString(),
+      status: 'complete',
+      invalidSseChunks: 2,
+    });
+    document.body.appendChild(finalFixture);
+    const finalUi = {
+      hasCursor: Boolean(finalFixture.querySelector('.stream-cursor')),
+      actionsVisible: finalFixture.querySelector('.msg-actions')?.classList.contains('hidden') === false,
+      tagsVisible: Boolean(finalFixture.querySelector('.tag-row')),
+      sourceChipsVisible: Boolean(finalFixture.querySelector('.source-list')),
+    };
+    finalFixture.remove();
     const promiseB = app.startAssistantRequest(b.id, settings());
     await waitUntil(() => chatText(b.id).includes('parallel-answer-B') && app._activeRequests.has(a.id));
     const inactiveDidNotOverwriteActiveMessages = app.state.currentChatId === b.id && !document.querySelector('#messageList')?.textContent.includes('parallel-answer-A');
@@ -472,6 +514,10 @@ async function assertParallelChatRuntime(page, origin) {
     return {
       ids: { a: a.id, b: b.id },
       composerUnlockedWhileA,
+      sendAvailableWhileA,
+      stopHiddenWhileA,
+      streamingUi,
+      finalUi,
       generatingStatusVisible,
       inactiveDidNotOverwriteActiveMessages,
       parallelScoped,
@@ -484,6 +530,22 @@ async function assertParallelChatRuntime(page, origin) {
   })()`);
 
   assert.equal(result.composerUnlockedWhileA, true);
+  assert.equal(result.sendAvailableWhileA, true);
+  assert.equal(result.stopHiddenWhileA, true);
+  assert.deepEqual(result.streamingUi, {
+    hasCursor: true,
+    cursorContent: '"|"',
+    cursorClean: true,
+    actionsHidden: true,
+    tagsHidden: true,
+    sourceChipsHidden: true,
+  });
+  assert.deepEqual(result.finalUi, {
+    hasCursor: false,
+    actionsVisible: true,
+    tagsVisible: true,
+    sourceChipsVisible: true,
+  });
   assert.equal(result.generatingStatusVisible, true);
   assert.equal(result.inactiveDidNotOverwriteActiveMessages, true);
   assert.equal(result.parallelScoped, true);
@@ -1299,6 +1361,8 @@ async function assertMobileTopbarCompact(page) {
       modelVisible: Boolean(modelPicker && modelPicker.getBoundingClientRect().height <= 30 && getComputedStyle(modelPicker).display !== 'none'),
       sublineHidden: Boolean(subline && getComputedStyle(subline).display === 'none'),
       actionsSingleRow: Boolean(actions && actions.getBoundingClientRect().height <= 38),
+      payloadGlyph: getComputedStyle(document.querySelector('#payloadIndicator'), '::before').content,
+      payloadGlyphClean: ![String.fromCodePoint(0x0432,0x2030,0x20ac), String.fromCodePoint(0x0420,0x0406)].some((fragment) => getComputedStyle(document.querySelector('#payloadIndicator'), '::before').content.includes(fragment)),
     };
   })()`);
   assert.deepEqual(state, {
@@ -1307,6 +1371,8 @@ async function assertMobileTopbarCompact(page) {
     modelVisible: true,
     sublineHidden: true,
     actionsSingleRow: true,
+    payloadGlyph: '"≈"',
+    payloadGlyphClean: true,
   });
   await page.setViewport({ width: 1366, height: 900, mobile: false });
 }
@@ -1522,7 +1588,7 @@ async function uploadTextFixtures(page) {
   assert.equal(pendingRemoveLabels.length, 5);
   for (const fileName of ['notes.txt', 'payload.json', 'page.html', 'server.mjs', 'Makefile']) {
     assert.equal(
-      pendingRemoveLabels.some((label) => label.includes(fileName) && /(Удалить|РЈРґР°Р»РёС‚СЊ|Remove)/.test(label)),
+      pendingRemoveLabels.some((label) => label.includes(fileName) && /(Удалить|Remove)/.test(label)),
       true,
       `pending remove button must name ${fileName}`,
     );
@@ -1556,7 +1622,7 @@ async function assertFileRegistryFlow(page) {
   await page.waitFor('document.querySelectorAll("#pendingFiles .pending-chip").length === 1', 5_000);
   const pendingRemoveLabel = await page.evaluate(`document.querySelector('#pendingFiles [data-remove-file]')?.getAttribute('aria-label') || ''`);
   assert.match(pendingRemoveLabel, /registry-flow\.txt/);
-  assert.match(pendingRemoveLabel, /(Удалить|РЈРґР°Р»РёС‚СЊ|Remove)/);
+  assert.match(pendingRemoveLabel, /(Удалить|Remove)/);
   const registered = await page.evaluate(`(() => {
     const file = window.LocalChatAI.app.state.fileRegistry.find((item) => item.name === 'registry-flow.txt');
     const pending = window.LocalChatAI.app.state.pendingFiles[0];
@@ -1840,16 +1906,16 @@ async function assertDropOverlayRecovery(page) {
 }
 
 async function sendChatMessage(page) {
-  await page.fill('#messageInput', 'РЎРґРµР»Р°Р№ РєСЂР°С‚РєСѓСЋ СЃРІРѕРґРєСѓ РїРѕ Р·Р°РіСЂСѓР¶РµРЅРЅС‹Рј С„Р°Р№Р»Р°Рј.');
+  await page.fill('#messageInput', 'Сделай краткую сводку по загруженным файлам.');
   await page.waitFor('!document.querySelector("#sendBtn").disabled');
   await page.click('#sendBtn');
-  await page.waitFor('document.querySelector("#messageList")?.textContent.includes("РћС‚РІРµС‚ РёР· mock API")', 8_000);
+  await page.waitFor('document.querySelector("#messageList")?.textContent.includes("Ответ из mock API")', 8_000);
   await page.waitFor('document.querySelector(".thinking-block")', 5_000);
   const attachmentRemoveLabels = await page.evaluate(`(() => Array.from(document.querySelectorAll('#messageList [data-remove-message-file]'))
     .map((button) => button.getAttribute('aria-label') || ''))()`);
   for (const fileName of ['notes.txt', 'payload.json', 'page.html', 'server.mjs', 'Makefile']) {
     assert.equal(
-      attachmentRemoveLabels.some((label) => label.includes(fileName) && /(Удалить|РЈРґР°Р»РёС‚СЊ|Remove)/.test(label)),
+      attachmentRemoveLabels.some((label) => label.includes(fileName) && /(Удалить|Remove)/.test(label)),
       true,
       `message attachment remove button must name ${fileName}`,
     );
@@ -1884,7 +1950,7 @@ async function assertSmartAutoTitleWithoutRealLlm(page) {
 async function assertComposerKeyboardShortcuts(page) {
   const ctrlResult = await page.evaluate(`(() => {
     const input = document.querySelector('#messageInput');
-    input.value = 'РџРµСЂРІР°СЏ СЃС‚СЂРѕРєР°';
+    input.value = 'Первая строка';
     input.focus();
     input.setSelectionRange(input.value.length, input.value.length);
     input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -1904,7 +1970,7 @@ async function assertComposerKeyboardShortcuts(page) {
   })()`);
 
   assert.deepEqual(ctrlResult, {
-    value: 'РџРµСЂРІР°СЏ СЃС‚СЂРѕРєР°\n',
+    value: 'Первая строка\n',
     defaultPrevented: true,
     requestsUnchanged: true,
   });
@@ -1930,7 +1996,7 @@ async function assertComposerKeyboardShortcuts(page) {
     requestsUnchanged: true,
   });
 
-  await page.fill('#messageInput', 'РџСЂРѕРІРµСЂРєР° РѕС‚РїСЂР°РІРєРё РѕР±С‹С‡РЅС‹Рј Enter.');
+  await page.fill('#messageInput', 'Проверка отправки обычным Enter.');
   const beforeSend = await page.evaluate('window.__browserAcceptance.requests.length');
   await page.evaluate(`(() => {
     const input = document.querySelector('#messageInput');
@@ -2447,7 +2513,7 @@ async function assertDialogsReturnFocusToOpeners(page) {
 async function runAiBuilder(page) {
   await page.click('#agentBuilderBtn');
   await page.waitFor('document.querySelector("#builderBackdrop")?.classList.contains("visible")');
-  await page.fill('#builderInput', 'РЎРѕР±РµСЂРё Р°РіРµРЅС‚Р° РґР»СЏ Р°РЅР°Р»РёР·Р° Р»РѕРєР°Р»СЊРЅС‹С… РґРѕРєСѓРјРµРЅС‚РѕРІ.');
+  await page.fill('#builderInput', 'Собери агента для анализа локальных документов.');
   await page.click('#builderSendBtn');
   await page.waitFor('document.querySelector("#builderMessages")?.textContent.includes("Browser Agent")', 8_000);
   await page.click('#builderApplyBtn');
