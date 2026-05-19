@@ -67,7 +67,6 @@ for (const marker of [
   'Start-Process',
   '-WindowStyle Hidden',
   'WScript.Shell',
-  'Popup',
   'кнопкой "Код"',
   'TcpListener',
 ]) {
@@ -78,6 +77,9 @@ assert.doesNotMatch(startPs, /FolderBrowserDialog|Select-ProjectRoot|ShowDialog\
 assert.doesNotMatch(startPs, /WEB_CHAT_PROJECT_ROOTS|SetEnvironmentVariable\('WEB_CHAT_PROJECT_ROOTS'/, 'start script must not mutate project root environment at startup');
 requirePattern(startPs, /Start-Process\s+-FilePath\s+\$url/i, 'start script must open saved or new local URL');
 requirePattern(startPs, /if \(Test-WebChatProcess -ProcessId \$existingPid -Metadata \$existingMetadata\)[\s\S]*Open-WebChatUrl -Url \$savedUrl/, 'start script must validate metadata and process before opening saved URL');
+assert.doesNotMatch(startPs, /Open-WebChatUrl -Url \$savedUrl\s+Show-WebChatPopup -Message 'Web Chat [^']*'/, 'already-running branch must open URL without success popup');
+assert.doesNotMatch(startPs, /if \(\$ready\) \{[\s\S]*Show-WebChatPopup -Message 'Web Chat [^']*'/, 'successful fresh start must open URL without success popup');
+requirePattern(startPs, /Show-WebChatPopup -Message 'Node\.js/, 'start script must still show popup for Node.js errors');
 requirePattern(startPs, /Get-WebChatMetadataValue -Metadata \$Metadata -Name 'appRoot'/, 'start script must read appRoot through safe metadata helper');
 requirePattern(startPs, /Get-WebChatMetadataValue -Metadata \$Metadata -Name 'serverScript'/, 'start script must read serverScript through safe metadata helper');
 requirePattern(startPs, /Get-WebChatMetadataValue -Metadata \$Metadata -Name 'nodePath'/, 'start script must read nodePath through safe metadata helper');

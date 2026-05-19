@@ -13,13 +13,92 @@ function loadMarkdown() {
   };
   context.globalThis = context;
   vm.createContext(context);
-  new vm.Script(`${markdownJs}\nglobalThis.__markdownTestApi={renderMarkdown,renderInlineMarkdown,parseTableRow,isTableSep,safeUrl,highlightCode,_aiFileBlocks};`, {
+  new vm.Script(`${markdownJs}\nglobalThis.__markdownTestApi={renderMarkdown,renderStreamingMarkdown,renderInlineMarkdown,parseTableRow,isTableSep,safeUrl,highlightCode,_aiFileBlocks};`, {
     filename: 'src/markdown.js',
   }).runInContext(context);
   return context.__markdownTestApi;
 }
 
 const md = loadMarkdown();
+
+{
+  const html = md.renderStreamingMarkdown('Готово\n\nНачало **жирного');
+  assert.match(html, /Готово/, 'stable prefix must remain rendered');
+  assert.match(html, /data-stream-plain-tail/, 'unclosed strong tail must be marked as plain streaming tail');
+  assert.match(html, /\*\*жирного/, 'unclosed strong marker must stay visible as text');
+  assert.doesNotMatch(html, /<strong>жирного<\/strong>/, 'unclosed strong tail must not render as formatted text');
+}
+
+{
+  const html = md.renderStreamingMarkdown('Готово\n\nНачало ~~удаления');
+  assert.match(html, /data-stream-plain-tail/, 'unclosed strike tail must be marked as plain streaming tail');
+  assert.match(html, /~~удаления/, 'unclosed strike marker must stay visible as text');
+  assert.doesNotMatch(html, /<del>/, 'unclosed strike tail must not render as deleted text');
+}
+
+{
+  const html = md.renderStreamingMarkdown('Ссылка [пример](https://example.com');
+  assert.match(html, /data-stream-plain-tail/, 'unfinished link tail must be marked as plain streaming tail');
+  assert.match(html, /\[пример\]\(https:\/\/example\.com/, 'unfinished link source must stay visible');
+  assert.doesNotMatch(html, /<a href=/, 'unfinished link must not render as a link while streaming');
+}
+
+{
+  const html = md.renderStreamingMarkdown('Картинка ![alt](https://example.com/a.png');
+  assert.match(html, /data-stream-plain-tail/, 'unfinished image tail must be marked as plain streaming tail');
+  assert.match(html, /!\[alt\]\(https:\/\/example\.com\/a\.png/, 'unfinished image source must stay visible');
+  assert.doesNotMatch(html, /message-image-preview/, 'unfinished image must not render as image preview while streaming');
+}
+
+{
+  const table = md.renderStreamingMarkdown('До таблицы\n\n| A | B |\n| --- |');
+  assert.match(table, /data-stream-plain-tail/, 'unfinished table tail must be marked as plain streaming tail');
+  assert.match(table, /\| A \| B \|/, 'unfinished table source must stay visible');
+  assert.doesNotMatch(table, /<table>/, 'unfinished table must not render as table while streaming');
+
+  const fence = md.renderStreamingMarkdown('До блока\n\n```js\nconst x = 1;');
+  assert.match(fence, /data-stream-plain-tail/, 'unfinished fence tail must be marked as plain streaming tail');
+  assert.match(fence, /```js/, 'unfinished fence marker must stay visible');
+  assert.doesNotMatch(fence, /class="code-block"/, 'unfinished fence must not render as code block while streaming');
+}
+
+{
+  const html = md.renderStreamingMarkdown('Готово **жирно**');
+  assert.match(html, /<strong>жирно<\/strong>/, 'stable streaming content must still use normal markdown rendering');
+  assert.doesNotMatch(html, /data-stream-plain-tail/, 'stable streaming content must not add a plain tail marker');
+}
+
+{
+  const html = md.renderStreamingMarkdown('Ready\n\nStart *italic');
+  assert.match(html, /data-stream-plain-tail/, 'unclosed single star tail must be marked as plain streaming tail');
+  assert.match(html, /\*italic/, 'unclosed single star marker must stay visible as text');
+  assert.doesNotMatch(html, /<em>italic<\/em>/, 'unclosed single star tail must not render as formatted text');
+}
+
+{
+  const html = md.renderStreamingMarkdown('Ready\n\nStart _italic');
+  assert.match(html, /data-stream-plain-tail/, 'unclosed single underscore tail must be marked as plain streaming tail');
+  assert.match(html, /_italic/, 'unclosed single underscore marker must stay visible as text');
+  assert.doesNotMatch(html, /<em>italic<\/em>/, 'unclosed single underscore tail must not render as formatted text');
+}
+
+{
+  const html = md.renderStreamingMarkdown('```txt\n"**"\n```\n\nReady');
+  assert.match(html, /class="code-block"/, 'closed fenced code block must render normally while streaming');
+  assert.doesNotMatch(html, /data-stream-plain-tail/, 'closed fenced code block markers must not create a streaming plain tail');
+}
+
+{
+  const html = md.renderStreamingMarkdown('Inline `**` marker');
+  assert.match(html, /<code class="inline-code">\*\*<\/code>/, 'inline code marker must render as inline code');
+  assert.doesNotMatch(html, /data-stream-plain-tail/, 'inline code markers must not create a streaming plain tail');
+}
+
+{
+  const html = md.renderStreamingMarkdown('| Name | Count |\n| --- | --- |\n| alpha | 2 |');
+  assert.match(html, /<table>/, 'valid table at the streaming tail may render as a table');
+  assert.doesNotMatch(html, /data-stream-plain-tail/, 'valid table at the streaming tail must not be forced into plain text');
+}
 
 {
   const html = md.renderMarkdown([

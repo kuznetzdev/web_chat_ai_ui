@@ -214,6 +214,134 @@ function renderCodeBlock(block, opts) {
   return `<div class="code-block" data-code-lang="${mdEscapeHtml(block.lang)}"><div class="code-bar"><span>${mdEscapeHtml(block.lang)}</span><button class="code-copy" type="button" data-copy-code>Копировать</button></div><pre><code>${highlightCode(block.code, block.lang)}</code></pre></div>`;
 }
 
+function isEscapedAt(text, index) {
+  let slashes = 0;
+  for (let i = index - 1; i >= 0 && text[i] === '\\'; i -= 1) slashes += 1;
+  return slashes % 2 === 1;
+}
+
+function maskStreamingStableCode(text) {
+  const source = String(text || '');
+  const masked = source.split('');
+  const maskRange = (start, end) => {
+    for (let i = start; i < end; i += 1) {
+      if (masked[i] !== '\n' && masked[i] !== '\r') masked[i] = ' ';
+    }
+  };
+
+  for (const match of source.matchAll(/^```[^\n\r]*(?:\r?\n[\s\S]*?)^```[ \t]*(?=\r?$)/gm)) {
+    maskRange(match.index, match.index + match[0].length);
+  }
+  for (const match of source.matchAll(/`[^`\n\r]+`/g)) {
+    if (!isEscapedAt(source, match.index)) maskRange(match.index, match.index + match[0].length);
+  }
+  return masked.join('');
+}
+
+function lastUnclosedTokenStart(text, token) {
+  const positions = [];
+  let pos = 0;
+  while (pos < text.length) {
+    const found = text.indexOf(token, pos);
+    if (found < 0) break;
+    if (!isEscapedAt(text, found)) positions.push(found);
+    pos = found + token.length;
+  }
+  return positions.length % 2 === 1 ? positions.at(-1) : -1;
+}
+
+function isEmphasisWordChar(value) {
+  return /[A-Za-z0-9\u0400-\u04ff]/.test(value || '');
+}
+
+function lastUnclosedSingleEmphasisStart(text, token) {
+  const positions = [];
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] !== token || isEscapedAt(text, i)) continue;
+    if (text[i - 1] === token || text[i + 1] === token) continue;
+    if (token === '_' && isEmphasisWordChar(text[i - 1]) && isEmphasisWordChar(text[i + 1])) continue;
+    if (token === '*' && (i === 0 || text[i - 1] === '\n') && /\s/.test(text[i + 1] || '')) continue;
+    if (/\s/.test(text[i + 1] || '')) continue;
+    positions.push(i);
+  }
+  return positions.length % 2 === 1 ? positions.at(-1) : -1;
+}
+
+function lineSpans(text) {
+  const spans = [];
+  let start = 0;
+  for (let i = 0; i <= text.length; i += 1) {
+    if (i === text.length || text[i] === '\n') {
+      const end = i > start && text[i - 1] === '\r' ? i - 1 : i;
+      spans.push({ start, end, text: text.slice(start, end) });
+      start = i + 1;
+    }
+  }
+  return spans;
+}
+
+function findUnclosedFenceStart(text) {
+  const hits = [...text.matchAll(/^```[^\n\r]*(?:\r?\n|$)/gm)];
+  return hits.length % 2 === 1 ? hits.at(-1).index : -1;
+}
+
+function findStreamingTableTailStart(text) {
+  const spans = lineSpans(text);
+  let i = spans.length - 1;
+  while (i >= 0 && !spans[i].text.trim()) i -= 1;
+  if (i < 0 || !looksLikeTableLine(spans[i].text)) return -1;
+  while (i > 0 && looksLikeTableLine(spans[i - 1].text)) i -= 1;
+  const rows = spans.slice(i).map((span) => span.text).filter((line) => line.trim());
+  return renderTable(rows) ? -1 : spans[i].start;
+}
+
+function findUnfinishedLinkStart(text) {
+  const paragraphStart = Math.max(text.lastIndexOf('\n\n'), text.lastIndexOf('\r\n\r\n')) + 2;
+  const tail = text.slice(Math.max(0, paragraphStart));
+  const candidates = [];
+  for (const marker of ['![', '[']) {
+    let offset = 0;
+    while (offset < tail.length) {
+      const found = tail.indexOf(marker, offset);
+      if (found < 0) break;
+      const absolute = Math.max(0, paragraphStart) + found;
+      if (marker === '[' && text[absolute - 1] === '!') {
+        offset = found + marker.length;
+        continue;
+      }
+      if (!isEscapedAt(text, absolute)) candidates.push(absolute);
+      offset = found + marker.length;
+    }
+  }
+  candidates.sort((a, b) => a - b);
+  for (let i = candidates.length - 1; i >= 0; i -= 1) {
+    const start = candidates[i];
+    const suffix = text.slice(start);
+    if (!/\]\(/.test(suffix)) continue;
+    if (!/^!?\[[^\]\n]*\]\([^)\s]+?\)/.test(suffix)) return start;
+  }
+  return -1;
+}
+
+function findStreamingTailStart(raw) {
+  const text = maskStreamingStableCode(raw);
+  const starts = [
+    findUnclosedFenceStart(text),
+    findStreamingTableTailStart(text),
+    lastUnclosedTokenStart(text, '**'),
+    lastUnclosedTokenStart(text, '~~'),
+    lastUnclosedSingleEmphasisStart(text, '*'),
+    lastUnclosedSingleEmphasisStart(text, '_'),
+    findUnfinishedLinkStart(text),
+  ].filter((index) => index >= 0);
+  return starts.length ? Math.min(...starts) : -1;
+}
+
+function renderPlainStreamingTail(text) {
+  const body = mdEscapeHtml(text).replace(/\r?\n/g, '<br>');
+  return body ? `<p data-stream-plain-tail="1">${body}</p>` : '';
+}
+
 function renderMarkdown(raw, options = {}) {
   const opts = { allowFileArtifacts: false, ...(options || {}) };
   const { blocks, text } = extractFencedBlocks(raw);
@@ -318,7 +446,18 @@ function renderMarkdown(raw, options = {}) {
   return html.replace(/\u0000CB(\d+)\u0000/g, (_m, i) => renderCodeBlock(blocks[+i], opts));
 }
 
+function renderStreamingMarkdown(raw, options = {}) {
+  const text = String(raw || '');
+  const tailStart = findStreamingTailStart(text);
+  if (tailStart < 0) return renderMarkdown(text, options);
+  const stable = text.slice(0, tailStart);
+  const tail = text.slice(tailStart);
+  const stableHtml = stable.trim() ? renderMarkdown(stable, options) : '';
+  const tailHtml = renderPlainStreamingTail(tail);
+  return [stableHtml, tailHtml].filter(Boolean).join('\n');
+}
+
 (function exposeMarkdown(global) {
   const ns = global.LocalChatAI = global.LocalChatAI || {};
-  ns.markdown = Object.freeze({ renderMarkdown, renderInlineMarkdown, parseTableRow, isTableSep, safeUrl, highlightCode });
+  ns.markdown = Object.freeze({ renderMarkdown, renderStreamingMarkdown, renderInlineMarkdown, parseTableRow, isTableSep, safeUrl, highlightCode });
 })(typeof window !== 'undefined' ? window : globalThis);

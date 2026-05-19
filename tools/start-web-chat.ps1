@@ -310,7 +310,6 @@ if ($null -ne $existingPid) {
     }
 
     Open-WebChatUrl -Url $savedUrl
-    Show-WebChatPopup -Message 'Web Chat уже запущен. Открываю сохранённый адрес. Кодовая папка подключается позже кнопкой "Код" в приложении.' -Seconds 8 -Icon 64
     exit 0
   }
 
@@ -375,8 +374,6 @@ $metadata | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $metaFile -Encodi
 $ready = Wait-WebChatServer -Url $url
 Open-WebChatUrl -Url $url
 
-if ($ready) {
-  Show-WebChatPopup -Message 'Web Chat запущен. Кодовая папка подключается позже кнопкой "Код" в приложении.' -Seconds 6 -Icon 64
-} else {
+if (-not $ready) {
   Show-WebChatPopup -Message 'Web Chat запущен, но сервер не успел ответить на проверку. Кодовая папка подключается позже кнопкой "Код" в приложении. Если страница не открылась, смотрите логи в .local.' -Seconds 0 -Icon 48
 }
