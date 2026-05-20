@@ -70,11 +70,11 @@ const AGENT_BUILDER_SYSTEM_PROMPT=`Ты — опытный промпт-инже
 - Веди диалог на том же языке, что и пользователь`;
 
 
-const DEFAULT_AGENT=Object.freeze({id:'',name:'Новый агент',systemPrompt:'Ты полезный ассистент.',advancedMode:false,providerOverride:null,generationParams:{temperature:0.2,maxTokens:null,topP:null,topK:null,presencePenalty:null,frequencyPenalty:null,jsonMode:false,structuredMode:false,jsonSchema:DEFAULT_SCHEMA},modes:{filesOnly:false,citeFiles:true,autoCompact:true,stream:true},retrieval:{enabled:false,topK:5,chunkSize:500,chunkOverlap:50,threshold:0.7},toolPermissions:{fileSearch:true,codeRunner:false,webSearch:false},memoryControls:{useProjectMemory:null,useChatSummary:true,memoryTokenLimit:2000},outputStyle:{language:'auto',verbosity:'normal',format:'markdown'},retryPolicy:{maxRetries:1,timeoutMs:120000},meta:{version:1,editHistory:[]},files:[],createdAt:'',updatedAt:''});
+const DEFAULT_AGENT=Object.freeze({id:'',name:'Новый агент',systemPrompt:'Ты полезный ассистент.',personaId:'',advancedMode:false,providerOverride:null,generationParams:{temperature:0.2,maxTokens:null,topP:null,topK:null,presencePenalty:null,frequencyPenalty:null,jsonMode:false,structuredMode:false,jsonSchema:DEFAULT_SCHEMA},modes:{filesOnly:false,citeFiles:true,autoCompact:true,stream:true},retrieval:{enabled:false,topK:5,chunkSize:500,chunkOverlap:50,threshold:0.7},toolPermissions:{fileSearch:true,codeRunner:false,webSearch:false},memoryControls:{useProjectMemory:null,useChatSummary:true,memoryTokenLimit:2000},outputStyle:{language:'auto',verbosity:'normal',format:'markdown'},retryPolicy:{maxRetries:1,timeoutMs:120000},meta:{version:1,editHistory:[]},files:[],createdAt:'',updatedAt:''});
 
 
 // Stage 11/12 public constants for parser, retrieval and tests.
-const APP_VERSION='0.15.3';
+const APP_VERSION='0.15.4';
 const DEFAULT_SETTINGS_STAGE11=DEFAULT_SETTINGS;
 const DEFAULT_AGENT_CONFIG=DEFAULT_AGENT;
 const SUPPORTED_TEXT_EXTENSIONS=Object.freeze(['.txt','.md','.markdown','.mdx','.json','.jsonl','.ipynb','.csv','.tsv','.log','.html','.htm','.xml','.yaml','.yml','.toml','.ini','.cfg','.conf','.properties','.env','.sql']);

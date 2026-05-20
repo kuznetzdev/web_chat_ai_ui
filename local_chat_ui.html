@@ -38,7 +38,7 @@
           <button class="btn btn-secondary btn-sm" id="agentBuilderBtn" type="button" style="width:100%;margin-top:.4rem">Конструктор ИИ</button>
         </div>
       </section>
-      <section class="persona-panel" id="personaPanel">
+      <section class="persona-panel hidden" id="personaPanel" aria-hidden="true">
         <details open>
           <summary class="section-title">Личности</summary>
           <div id="personaList" class="persona-list" role="list"></div>
@@ -120,10 +120,23 @@
       <div class="card global-prompt-card"><div class="card-title">Дефолтный системный промпт</div><div class="fields"><textarea class="textarea" id="globalSystemPrompt" rows="4" placeholder="Глобальный системный промпт"></textarea><div class="grid-2"><button class="btn btn-secondary btn-sm" id="saveGlobalSystemPromptBtn" type="button">Сохранить как глобальный</button><button class="btn btn-secondary btn-sm" id="applyGlobalSystemPromptBtn" type="button">Применить к текущему чату</button></div></div></div>
       <div class="card"><div class="card-title"><span>Системный запрос</span><span class="system-prompt-status" id="systemPromptDefaultStatus">✓ Глобальный</span></div><div class="toggle-row"><div class="toggle-copy"><span class="toggle-title">&#1048;&#1089;&#1087;&#1086;&#1083;&#1100;&#1079;&#1086;&#1074;&#1072;&#1090;&#1100; системный запрос</span><span class="toggle-desc">&#1052;&#1086;&#1078;&#1085;&#1086; &#1074;&#1088;&#1077;&#1084;&#1077;&#1085;&#1085;&#1086; &#1074;&#1099;&#1082;&#1083;&#1102;&#1095;&#1080;&#1090;&#1100; &#1073;&#1077;&#1079; &#1086;&#1095;&#1080;&#1089;&#1090;&#1082;&#1080; &#1090;&#1077;&#1082;&#1089;&#1090;&#1072;.</span></div><label class="toggle"><input id="systemPromptToggle" type="checkbox" checked><span></span></label></div><textarea class="textarea" id="systemPrompt" rows="5" placeholder="Ты полезный ассистент..."></textarea><div class="grid-3" style="margin-top:.5rem"><select class="select" id="promptProfileSelect"><option value="">— профили запросов —</option></select><button class="btn btn-secondary btn-sm" id="savePromptProfileBtn" type="button">Сохранить</button><button class="btn btn-secondary btn-sm" id="deletePromptProfileBtn" type="button">Удалить</button></div></div>
       <details class="card settings-help" id="settingsHelpDetails"><summary>Помощь</summary><div class="settings-help-body">
-        <p><strong>Модель и API.</strong> Base URL, API key и Model ID определяют, куда уходит запрос. Возможности модели проверяются по названию и провайдеру.</p>
-        <p><strong>Автосжатие.</strong> После ответа модель может кратко сжать старую историю. Если ИИ-сжатие не удалось, появится предупреждение; позже запустите «Сжать контекст» вручную в меню чата.</p>
-        <p><strong>Проекты.</strong> Проект группирует чаты и хранит общую память. Кодовая папка даёт поиск по файлам проекта перед ответом.</p>
-        <p><strong>Библиотека файлов и источники.</strong> Библиотека хранит загруженные файлы для повторного использования. Источники [F], [P] и [A] показывают, откуда взяты факты.</p>
+        <div class="settings-help-block"><h3>Подключение и модель</h3><ul>
+          <li><strong>Подключение/API.</strong> Base URL задает адрес совместимого сервера, API key дает доступ, профиль хранит эти параметры в IndexedDB этого браузера.</li>
+          <li><strong>Модель.</strong> Model ID выбирает конкретную модель. Список моделей можно загрузить с сервера, а ручное поле имеет приоритет.</li>
+          <li><strong>Режимы.</strong> Чат отправляет обычные сообщения, Изображение вызывает генерацию картинок, Векторы готовят embeddings, Веб собирает сайт из ответа модели.</li>
+        </ul></div>
+        <div class="settings-help-block"><h3>Контекст и источники</h3><ul>
+          <li><strong>Файлы.</strong> Прикрепленные файлы попадают в контекст чата и могут сохраняться в библиотеке для повторного выбора.</li>
+          <li><strong>Источники [F]/[P]/[A].</strong> [F] - файлы из чата, [P] - найденные файлы проекта, [A] - файлы активного агента.</li>
+          <li><strong>Проекты и память.</strong> Проект объединяет чаты, хранит общую память и может подключать кодовую папку для поиска перед ответом.</li>
+          <li><strong>Сжатие.</strong> Старую историю можно заменить краткой сводкой, чтобы в запрос помещались свежие сообщения и важные факты.</li>
+        </ul></div>
+        <div class="settings-help-block"><h3>Поведение ответа</h3><ul>
+          <li><strong>Системный промпт.</strong> Главная инструкция модели: стиль, ограничения, роль и правила ответа для текущего чата.</li>
+          <li><strong>Агенты.</strong> Агент хранит отдельный системный промпт, параметры ответа, файлы и поиск по этим файлам.</li>
+          <li><strong>Личность агента.</strong> Личность задает тон, дополнительную память пользователя и стартовую температуру. Она выбирается и хранится внутри агента.</li>
+          <li><strong>Генерация файлов и сайта.</strong> Быстрые кнопки подсказывают модели нужный JSON, после чего интерфейс скачивает документ или показывает сайт.</li>
+        </ul></div>
       </div></details>
     </section>
   </aside>
@@ -278,6 +291,18 @@
         <div class="field"><label for="agentTemperature">t° <span id="agentTemperatureValue" class="value-chip">0.20°</span></label><input id="agentTemperature" class="input" type="range" min="0" max="2" step="0.05" value="0.2"></div>
       </div>
       <div class="field"><label for="agentSystemPrompt">Системный запрос</label><textarea class="textarea" id="agentSystemPrompt" rows="4"></textarea></div>
+      <div class="agent-persona-card" id="agentPersonaSection">
+        <div class="agent-persona-head">
+          <div><div class="field-label">Личность агента</div><div class="field-desc" id="agentPersonaSummary">Выберите личность, которая будет сохранена в агенте.</div></div>
+          <button class="btn btn-secondary btn-sm" id="agentPersonaResetBtn" type="button">Сбросить</button>
+        </div>
+        <div class="agent-persona-controls">
+          <select class="select" id="agentPersonaSelect" aria-label="Личность агента"></select>
+          <button class="btn btn-secondary btn-sm" id="agentPersonaCreateBtn" type="button">Создать</button>
+          <button class="btn btn-secondary btn-sm" id="agentPersonaEditBtn" type="button">Редактировать</button>
+          <button class="btn btn-secondary btn-sm" id="agentPersonaDeleteBtn" type="button">Удалить</button>
+        </div>
+      </div>
       <div class="toggle-row"><div class="toggle-copy"><span class="toggle-title">Advanced режим</span></div><label class="toggle"><input id="agentAdvancedToggle" type="checkbox"><span></span></label></div>
       <div id="agentAdvancedBlock" class="hidden">
         <div class="grid-2">

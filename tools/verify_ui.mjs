@@ -87,6 +87,7 @@ const requiredDomIds = [
   'commandMenuBtn', 'commandBackdrop', 'commandSearch', 'commandList',
   'thinkingToggle', 'thinkingBudget', 'agentList', 'newAgentBtn', 'agentBuilderBtn',
   'agentDialogBackdrop', 'agentNameInput', 'agentSystemPrompt', 'agentDialogSave',
+  'agentPersonaSelect', 'agentPersonaCreateBtn', 'agentPersonaEditBtn', 'agentPersonaDeleteBtn', 'agentPersonaResetBtn',
   'closePreviewBtn',
   'operationChatRadio', 'operationImageRadio', 'operationEmbeddingsRadio', 'operationModeHelp', 'operationModeHint',
   'modelCapabilityBadge', 'capabilityHelp', 'capabilityGrid',
@@ -118,6 +119,7 @@ const requiredFunctions = [
   'sendAiBuilderMessage', 'retryAiBuilderRequest', 'stopAiBuilderRequest',
   'prefillAgentEditorFromBuilder', 'renderAiBuilderMessages', 'normalizeAgentRecord',
   'saveAgent', 'applySelectedAgent', 'renderAgentOptions',
+  'renderAgentPersonaControl', 'applyPersonaToAgentEditor',
   'renderComparePanel', 'openProjectActionDialog', 'autoTitleFromText',
 ];
 for (const fn of requiredFunctions) requireText(`function ${fn}`, `${fn} function`);
@@ -182,7 +184,7 @@ const requiredLifecycleFragments = [
 for (const fragment of requiredLifecycleFragments) requireText(fragment, fragment);
 
 const stage11Fragments = [
-  "APP_VERSION='0.15.3'",
+  "APP_VERSION='0.15.4'",
   'FILE_STORE',
   'DEFAULT_SETTINGS_STAGE11',
   'AGENT_BUILDER_SYSTEM_PROMPT',

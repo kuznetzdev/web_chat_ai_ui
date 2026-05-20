@@ -96,6 +96,11 @@ const fileParserDomIds = [
   'personaDialogBackdrop',
   'personaNameInput',
   'personaMemoryNotes',
+  'agentPersonaSelect',
+  'agentPersonaCreateBtn',
+  'agentPersonaEditBtn',
+  'agentPersonaDeleteBtn',
+  'agentPersonaResetBtn',
   'operationWebRadio',
   'fileGenerationActions',
   'websitePreviewBackdrop',
@@ -209,7 +214,7 @@ for (const fn of appFunctions) {
 }
 
 const moduleMarkers = [
-  "APP_VERSION='0.15.3'",
+  "APP_VERSION='0.15.4'",
   'FILE_STORE',
   'DEFAULT_SETTINGS_STAGE11',
   'AGENT_BUILDER_SYSTEM_PROMPT',
@@ -462,6 +467,8 @@ const requestLifecycleMarkers = [
   'renderChatTagFilterBar',
   'toggleChatTagEditor',
   'renderPersonaPanel',
+  'renderAgentPersonaControl',
+  'applyPersonaToAgentEditor',
   'openPersonaDialog',
   'insertFileGenerationPrompt',
   'handleAssistantGeneratedArtifacts',
