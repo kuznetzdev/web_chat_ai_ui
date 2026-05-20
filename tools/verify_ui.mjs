@@ -120,6 +120,7 @@ const requiredFunctions = [
   'prefillAgentEditorFromBuilder', 'renderAiBuilderMessages', 'normalizeAgentRecord',
   'saveAgent', 'applySelectedAgent', 'renderAgentOptions',
   'renderAgentPersonaControl', 'applyPersonaToAgentEditor',
+  'requestModelAvailability', 'checkModelAvailabilityOnce',
   'renderComparePanel', 'openProjectActionDialog', 'autoTitleFromText',
 ];
 for (const fn of requiredFunctions) requireText(`function ${fn}`, `${fn} function`);
@@ -184,7 +185,7 @@ const requiredLifecycleFragments = [
 for (const fragment of requiredLifecycleFragments) requireText(fragment, fragment);
 
 const stage11Fragments = [
-  "APP_VERSION='0.15.4'",
+  "APP_VERSION='0.15.5'",
   'FILE_STORE',
   'DEFAULT_SETTINGS_STAGE11',
   'AGENT_BUILDER_SYSTEM_PROMPT',
@@ -231,6 +232,7 @@ const uiAlignmentFragments = [
   'operation-choice',
   'closeSidebarBtn',
   'modelSearchResults',
+  'model-availability-dot',
   'topModelSearchResults',
   'topList=filteredModels(state.models,current,q)',
 ];

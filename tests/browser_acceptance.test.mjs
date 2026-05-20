@@ -140,6 +140,15 @@ function mockApiInitScript() {
       const body = JSON.parse(String(init.body || '{}'));
       requests.push({ path: url.pathname, method: init.method || 'POST', body });
 
+      const isAvailabilityCheck = lastUserText(body).includes('[model availability check]');
+      if (isAvailabilityCheck) {
+        await new Promise((resolve) => setTimeout(resolve, body.model === 'browser-mock' ? 180 : 35));
+        if (body.model === 'vision-small') {
+          return jsonResponse({ error: { message: 'model is not available for chat' } }, 404);
+        }
+        return jsonResponse({ choices: [{ message: { content: 'ok' } }] });
+      }
+
       const isCompact = (body.messages || []).some((message) => String(message.content || '').includes('[CHAT COMPACT SOURCE]'));
       if (isCompact) {
         await new Promise((resolve) => setTimeout(resolve, body.model === 'browser-mock' ? 800 : 80));
@@ -1426,15 +1435,22 @@ async function assertModelPickerSearchAndCompareSelection(page) {
   await page.click('#openSettingsBtn');
   await page.waitFor('document.querySelector("#settingsPanel")?.classList.contains("open")');
   await page.fill('#modelSearchInput', '');
+  await page.waitFor('document.querySelectorAll("#modelSearchResults .model-availability-dot.ok, #modelSearchResults .model-availability-dot.failed").length >= 2', 10_000);
   const fullModelState = await page.evaluate(`(() => ({
     options: Array.from(document.querySelector('#modelSelect').options).map((option) => option.value).filter(Boolean),
     results: Array.from(document.querySelectorAll('#modelSearchResults [data-model-pick]')).map((button) => button.dataset.modelPick),
+    okDots: document.querySelectorAll('#modelSearchResults .model-availability-dot.ok').length,
+    failedDots: document.querySelectorAll('#modelSearchResults .model-availability-dot.failed').length,
+    statusText: document.querySelector('#modelSearchStatus')?.textContent || '',
     count: document.querySelector('#modelSearchCount')?.textContent || '',
     resultsScrollable: document.querySelector('#modelSearchResults')?.scrollHeight >= document.querySelector('#modelSearchResults')?.clientHeight,
   }))()`);
   assert.deepEqual(fullModelState.options.sort(), [...MOCK_MODELS].sort());
   assert.deepEqual(fullModelState.results.sort(), [...MOCK_MODELS].sort());
   assert.equal(fullModelState.count.includes(String(MOCK_MODELS.length)), true);
+  assert.equal(fullModelState.okDots > 0, true);
+  assert.equal(fullModelState.failedDots > 0, true);
+  assert.equal(fullModelState.statusText.includes('Доступность проверена'), true);
 
   await page.fill('#modelSearchInput', 'deepseek');
   const searchState = await page.evaluate(`(() => ({
