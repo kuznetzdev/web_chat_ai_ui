@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.15.9 - Кавычки для npm-cli.js в Windows
+
+Дата: 2026-05-20
+
+- `Start Web Chat` передаёт путь к `npm-cli.js` в кавычках, поэтому Node.js корректно запускает npm из `C:\Program Files`.
+
 ## 0.15.8 - Запуск с сетевой папки Windows
 
 Дата: 2026-05-20

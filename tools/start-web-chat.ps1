@@ -169,7 +169,7 @@ function Install-WebChatDependencies {
 
   if (-not [string]::IsNullOrWhiteSpace($npmCliPath)) {
     $installFile = $nodeCommand.Source
-    $installArguments = @($npmCliPath, 'install', '--no-audit', '--no-fund')
+    $installArguments = @("`"$npmCliPath`"", 'install', '--no-audit', '--no-fund')
   } elseif ($appRoot.StartsWith('\\')) {
     Show-WebChatPopup -Message 'npm найден, но не найден npm-cli.js. Для запуска с сетевого UNC-пути нужен обычный Node.js LTS с npm. Подробности смотрите в .local\web-chat-deps.error.log.' -Seconds 0 -Icon 16
     return $false
