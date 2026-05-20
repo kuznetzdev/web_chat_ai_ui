@@ -23,6 +23,7 @@
       <button class="btn btn-secondary btn-sm favorite-filter" id="favoriteFilterBtn" type="button" aria-pressed="false"><span>Избранное</span><span class="count-pill" id="favoriteCount">0</span></button>
       <p class="sidebar-hint" id="favoriteHelpText">Звёздочка у сообщения добавляет его в избранное. Эта кнопка покажет только чаты со звёздочками.</p>
       <button class="btn btn-ghost btn-sm favorite-help-dismiss" id="favoriteHelpDismissBtn" type="button" aria-describedby="favoriteHelpText">Скрыть подсказку</button>
+      <div class="chat-tag-filter-bar" id="chatTagFilterBar" aria-label="Фильтр по тегам"></div>
     </div>
     <div class="sidebar-scroll">
       <section>
@@ -36,6 +37,13 @@
           <button class="btn btn-secondary btn-sm" id="newAgentBtn" type="button" style="width:100%;margin-top:.4rem">+ Новый агент</button>
           <button class="btn btn-secondary btn-sm" id="agentBuilderBtn" type="button" style="width:100%;margin-top:.4rem">Конструктор ИИ</button>
         </div>
+      </section>
+      <section class="persona-panel" id="personaPanel">
+        <details open>
+          <summary class="section-title">Личности</summary>
+          <div id="personaList" class="persona-list" role="list"></div>
+          <button class="btn btn-secondary btn-sm" id="newPersonaBtn" type="button">+ Новая личность</button>
+        </details>
       </section>
     </div>
     <div class="sidebar-foot">
@@ -109,7 +117,8 @@
         <div class="toggle-row"><div class="toggle-copy"><span class="toggle-title">Использовать по умолчанию в проекте</span></div><label class="toggle"><input id="projectMemoryDefaultToggle" type="checkbox"><span></span></label></div>
       </div></div>
       <div class="card"><div class="card-title">Шаблоны запросов</div><p class="mini-help">Быстрые режимы для кода, документов, тендеров и требований.</p><div class="fields"><select class="select" id="promptTemplateSelect"></select><div class="grid-2"><button class="btn btn-secondary btn-sm" id="applyTemplateBtn" type="button">Системный запрос</button><button class="btn btn-secondary btn-sm" id="insertTemplateBtn" type="button">Ввод</button></div></div></div>
-      <div class="card"><div class="card-title">Системный запрос</div><div class="toggle-row"><div class="toggle-copy"><span class="toggle-title">&#1048;&#1089;&#1087;&#1086;&#1083;&#1100;&#1079;&#1086;&#1074;&#1072;&#1090;&#1100; системный запрос</span><span class="toggle-desc">&#1052;&#1086;&#1078;&#1085;&#1086; &#1074;&#1088;&#1077;&#1084;&#1077;&#1085;&#1085;&#1086; &#1074;&#1099;&#1082;&#1083;&#1102;&#1095;&#1080;&#1090;&#1100; &#1073;&#1077;&#1079; &#1086;&#1095;&#1080;&#1089;&#1090;&#1082;&#1080; &#1090;&#1077;&#1082;&#1089;&#1090;&#1072;.</span></div><label class="toggle"><input id="systemPromptToggle" type="checkbox" checked><span></span></label></div><textarea class="textarea" id="systemPrompt" rows="5" placeholder="Ты полезный ассистент..."></textarea><div class="grid-3" style="margin-top:.5rem"><select class="select" id="promptProfileSelect"><option value="">— профили запросов —</option></select><button class="btn btn-secondary btn-sm" id="savePromptProfileBtn" type="button">Сохранить</button><button class="btn btn-secondary btn-sm" id="deletePromptProfileBtn" type="button">Удалить</button></div></div>
+      <div class="card global-prompt-card"><div class="card-title">Дефолтный системный промпт</div><div class="fields"><textarea class="textarea" id="globalSystemPrompt" rows="4" placeholder="Глобальный системный промпт"></textarea><div class="grid-2"><button class="btn btn-secondary btn-sm" id="saveGlobalSystemPromptBtn" type="button">Сохранить как глобальный</button><button class="btn btn-secondary btn-sm" id="applyGlobalSystemPromptBtn" type="button">Применить к текущему чату</button></div></div></div>
+      <div class="card"><div class="card-title"><span>Системный запрос</span><span class="system-prompt-status" id="systemPromptDefaultStatus">✓ Глобальный</span></div><div class="toggle-row"><div class="toggle-copy"><span class="toggle-title">&#1048;&#1089;&#1087;&#1086;&#1083;&#1100;&#1079;&#1086;&#1074;&#1072;&#1090;&#1100; системный запрос</span><span class="toggle-desc">&#1052;&#1086;&#1078;&#1085;&#1086; &#1074;&#1088;&#1077;&#1084;&#1077;&#1085;&#1085;&#1086; &#1074;&#1099;&#1082;&#1083;&#1102;&#1095;&#1080;&#1090;&#1100; &#1073;&#1077;&#1079; &#1086;&#1095;&#1080;&#1089;&#1090;&#1082;&#1080; &#1090;&#1077;&#1082;&#1089;&#1090;&#1072;.</span></div><label class="toggle"><input id="systemPromptToggle" type="checkbox" checked><span></span></label></div><textarea class="textarea" id="systemPrompt" rows="5" placeholder="Ты полезный ассистент..."></textarea><div class="grid-3" style="margin-top:.5rem"><select class="select" id="promptProfileSelect"><option value="">— профили запросов —</option></select><button class="btn btn-secondary btn-sm" id="savePromptProfileBtn" type="button">Сохранить</button><button class="btn btn-secondary btn-sm" id="deletePromptProfileBtn" type="button">Удалить</button></div></div>
       <details class="card settings-help" id="settingsHelpDetails"><summary>Помощь</summary><div class="settings-help-body">
         <p><strong>Модель и API.</strong> Base URL, API key и Model ID определяют, куда уходит запрос. Возможности модели проверяются по названию и провайдеру.</p>
         <p><strong>Автосжатие.</strong> После ответа модель может кратко сжать старую историю. Если ИИ-сжатие не удалось, появится предупреждение; позже запустите «Сжать контекст» вручную в меню чата.</p>
@@ -123,7 +132,8 @@
     <header class="topbar">
       <button class="icon-btn hamburger" id="openSidebarBtn" aria-label="Открыть список чатов"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
       <div class="top-main">
-        <div class="title-line"><span class="chat-title" id="currentChatTitle">Новый чат</span><span class="model-capability-badge" id="modelCapabilityBadge" aria-live="polite">Чат</span><button class="icon-btn" id="renameTopBtn" title="Переименовать чат" aria-label="Переименовать чат"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg></button><div class="top-model-picker" id="topModelPicker"><label class="sr-only" for="topModelSearchInput">Поиск и выбор модели</label><input id="topModelSearchInput" class="top-model-input" type="search" role="combobox" placeholder="Модель" autocomplete="off" spellcheck="false" aria-autocomplete="list" aria-haspopup="listbox" aria-controls="topModelSearchResults" aria-expanded="false" aria-activedescendant=""><div class="top-model-results" id="topModelSearchResults" role="listbox" aria-label="Найденные модели" hidden></div><select id="topModelSelect" class="top-model-select hidden" aria-label="Выбор модели"><option value="">— модель —</option></select></div></div>
+        <div class="title-line"><span class="chat-title" id="currentChatTitle">Новый чат</span><span class="model-capability-badge" id="modelCapabilityBadge" aria-live="polite">Чат</span><button class="icon-btn" id="renameTopBtn" title="Переименовать чат" aria-label="Переименовать чат"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg></button><button class="icon-btn chat-tags-btn" id="chatTagsBtn" type="button" title="Теги" aria-label="Теги чата">🏷️</button><div class="top-model-picker" id="topModelPicker"><label class="sr-only" for="topModelSearchInput">Поиск и выбор модели</label><input id="topModelSearchInput" class="top-model-input" type="search" role="combobox" placeholder="Модель" autocomplete="off" spellcheck="false" aria-autocomplete="list" aria-haspopup="listbox" aria-controls="topModelSearchResults" aria-expanded="false" aria-activedescendant=""><div class="top-model-results" id="topModelSearchResults" role="listbox" aria-label="Найденные модели" hidden></div><select id="topModelSelect" class="top-model-select hidden" aria-label="Выбор модели"><option value="">— модель —</option></select></div></div>
+        <div class="chat-tag-editor hidden" id="chatTagEditor" aria-label="Редактор тегов"><div class="chat-tag-chip-row" id="chatTagChipRow"></div><input class="input" id="chatTagInput" type="text" placeholder="Добавить тег и нажать Enter" autocomplete="off"></div>
         <div class="subline" id="topMeta">Выберите модель и отправьте сообщение</div>
       </div>
       <div class="top-actions">
@@ -170,6 +180,7 @@
               <label class="operation-choice"><input id="operationChatRadio" name="operationMode" type="radio" value="chat" checked><span>Чат</span></label>
               <label class="operation-choice"><input id="operationImageRadio" name="operationMode" type="radio" value="image"><span>Изображение</span></label>
               <label class="operation-choice"><input id="operationEmbeddingsRadio" name="operationMode" type="radio" value="embeddings"><span>Векторы</span></label>
+              <label class="operation-choice"><input id="operationWebRadio" name="operationMode" type="radio" value="web"><span>🌐 Веб</span></label>
             </fieldset>
             <div class="composer-file-actions">
               <button class="btn btn-secondary btn-sm project-files-toggle" id="projectFilesToggleBtn" type="button" title="Кодовая папка" aria-label="Открыть кодовую папку для ИИ" aria-expanded="false" aria-controls="projectFilesPanel"><span class="project-files-toggle-text">Код</span> <span class="project-files-toggle-badge" id="projectFilesToggleCount" hidden></span></button>
@@ -216,6 +227,11 @@
           <div class="project-source-list" id="projectSourcesList" data-project-sources-list></div>
         </section>
         <div class="pending-files" id="pendingFiles"></div>
+        <div class="file-generation-actions" id="fileGenerationActions" aria-label="Быстрая генерация файлов">
+          <button class="btn btn-secondary btn-sm" type="button" data-file-prompt="xlsx">📊 Таблица</button>
+          <button class="btn btn-secondary btn-sm" type="button" data-file-prompt="pptx">📑 Презентация</button>
+          <button class="btn btn-secondary btn-sm" type="button" data-file-prompt="docx">📝 Word</button>
+        </div>
         <div class="composer-box" id="composerBox">
           <button class="round-btn" id="attachBtn" type="button" title="Добавить файлы" aria-label="Добавить файлы"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.44 11.05 12.25 20.24a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66L9.64 17.2a2 2 0 0 1-2.83-2.83l8.49-8.49"/></svg></button>
           <input class="hidden" id="fileInput" type="file" multiple>
@@ -291,6 +307,19 @@
   </div>
 </div>
 
+<div class="dialog-backdrop" id="personaDialogBackdrop">
+  <div class="dialog large persona-dialog" id="personaDialogBox" role="dialog" aria-modal="true" aria-labelledby="personaDialogTitle">
+    <div class="dialog-headline"><h2 id="personaDialogTitle">Личность</h2><button class="icon-btn" id="personaDialogCloseBtn" type="button" aria-label="Закрыть редактор личности">×</button></div>
+    <div class="fields">
+      <div class="grid-2"><div class="field"><label for="personaNameInput">Имя</label><input class="input" id="personaNameInput" placeholder="Ассистент"></div><div class="field"><label for="personaEmojiInput">Знак</label><input class="input" id="personaEmojiInput" maxlength="4" placeholder="🤖"></div></div>
+      <div class="field"><label for="personaSystemPrompt">Системный промпт</label><textarea class="textarea" id="personaSystemPrompt" rows="5"></textarea></div>
+      <div class="field"><label for="personaTemperature">t° <span id="personaTemperatureValue" class="value-chip">0.20°</span></label><input id="personaTemperature" class="input" type="range" min="0" max="2" step="0.05" value="0.2"></div>
+      <div class="field"><label for="personaMemoryNotes">Заметки памяти</label><textarea class="textarea" id="personaMemoryNotes" rows="4" placeholder="Контекст пользователя"></textarea></div>
+    </div>
+    <div class="dialog-actions"><button class="btn btn-secondary" id="personaDialogCancelBtn" type="button">Отмена</button><button class="btn btn-primary" id="personaDialogSaveBtn" type="button">Сохранить</button></div>
+  </div>
+</div>
+
 <div class="command-backdrop" id="commandBackdrop">
   <div class="command-menu" role="dialog" aria-modal="true" aria-labelledby="commandTitle">
     <div class="command-head"><label class="sr-only" id="commandTitle" for="commandSearch">Командное меню</label><input class="command-input" id="commandSearch" type="search" placeholder="Команда или действие…" autocomplete="off" aria-controls="commandList"></div>
@@ -349,6 +378,13 @@
     <div class="image-lightbox-body">
       <img id="imageLightboxImage" alt="">
     </div>
+  </div>
+</div>
+
+<div class="dialog-backdrop" id="websitePreviewBackdrop">
+  <div class="dialog large website-preview-dialog" id="websitePreviewBox" role="dialog" aria-modal="true" aria-labelledby="websitePreviewTitle">
+    <div class="website-preview-head"><h2 id="websitePreviewTitle">Предпросмотр сайта</h2><button class="icon-btn" id="websitePreviewCloseBtn" type="button" aria-label="Закрыть предпросмотр">×</button></div>
+    <iframe id="websitePreviewFrame" class="website-preview-frame" sandbox="" title="Предпросмотр сайта"></iframe>
   </div>
 </div>
 

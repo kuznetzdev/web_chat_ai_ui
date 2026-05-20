@@ -140,6 +140,49 @@ const openAiPayload = appContext.buildPayload(chat, {
 assert.equal(openAiPayload.reasoning_effort, 'high');
 assert.equal(openAiPayload.thinking, undefined);
 
+appContext.window.LocalChatAI.app.state.personas = [
+  { id: 'persona_1', name: 'Analyst', systemPrompt: 'Use concise analysis.', memoryNotes: 'User prefers decision tables.', temperature: 0.4 },
+];
+appContext.window.LocalChatAI.app.state.activePersonaId = 'persona_1';
+const personaPayload = appContext.buildPayload(chat, {
+  baseUrl: 'https://api.openai.com/v1',
+  modelId: 'gpt-4o-mini',
+  temperature: 0.2,
+  systemPromptEnabled: true,
+  systemPrompt: 'Use concise analysis.',
+  stream: false,
+}, false);
+assert.equal(personaPayload.messages[0].role, 'system');
+assert.equal(
+  personaPayload.messages[0].content,
+  'Use concise analysis.\n\nКонтекст пользователя: User prefers decision tables.',
+  'active persona memoryNotes must extend the active system prompt in payload messages',
+);
+
+const backupWithPersonas = appContext.window.LocalChatAI.db.buildBackupPayload(
+  {
+    chats: [],
+    projects: [],
+    profiles: [],
+    promptProfiles: [],
+    agents: [],
+    personas: [{ id: 'persona_1', name: 'Analyst', memoryNotes: 'Keep decisions visible.' }],
+    files: [],
+    globalSystemPrompt: 'Global prompt',
+    globalSystemPromptEnabled: false,
+    activePersonaId: 'persona_1',
+  },
+  { apiKey: 'secret', modelId: 'gpt-4o-mini' },
+);
+assert.equal(backupWithPersonas.personas.length, 1);
+assert.equal(backupWithPersonas.activePersonaId, 'persona_1');
+assert.equal(backupWithPersonas.globalSystemPrompt, 'Global prompt');
+assert.equal(backupWithPersonas.globalSystemPromptEnabled, false);
+const normalizedWithPersonas = appContext.window.LocalChatAI.db.normalizeImportPayload(backupWithPersonas);
+assert.equal(normalizedWithPersonas.personas.length, 1);
+assert.equal(normalizedWithPersonas.activePersonaId, 'persona_1');
+assert.equal(normalizedWithPersonas.globalSystemPrompt, 'Global prompt');
+
 const imageCaps = providerAdapter.inferModelCapabilities({ baseUrl: 'https://api.openai.com/v1', modelId: 'gpt-image-1' });
 assert.equal(imageCaps.image, true);
 assert.equal(imageCaps.chat, false);

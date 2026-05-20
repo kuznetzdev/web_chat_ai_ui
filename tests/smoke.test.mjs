@@ -50,6 +50,22 @@ const requiredSnippets = [
   'id="favoriteCount"',
   'id="favoriteHelpText"',
   'id="favoriteHelpDismissBtn"',
+  'id="chatTagFilterBar"',
+  'id="chatTagEditor"',
+  'id="chatTagInput"',
+  'id="globalSystemPrompt"',
+  'id="saveGlobalSystemPromptBtn"',
+  'id="applyGlobalSystemPromptBtn"',
+  'id="systemPromptDefaultStatus"',
+  'id="personaPanel"',
+  'id="personaList"',
+  'id="newPersonaBtn"',
+  'id="personaDialogBackdrop"',
+  'id="personaNameInput"',
+  'id="personaMemoryNotes"',
+  'id="operationWebRadio"',
+  'id="fileGenerationActions"',
+  'id="websitePreviewBackdrop"',
   'id="operationModeHint"',
   'id="commandMenuBtn"',
   'id="commandBackdrop"',
@@ -75,6 +91,23 @@ const requiredSnippets = [
   'data-hide-favorite-hint',
   'data-scroll-favorite',
   'renderStreamingMarkdown',
+  '// === ФИЧА 1: ТЕГИ ДЛЯ ЧАТОВ ===',
+  '// === ФИЧА 2: ГЛОБАЛЬНЫЙ ДЕФОЛТНЫЙ СИСТЕМНЫЙ ПРОМПТ ===',
+  '// === ФИЧА 3: PERSONA ===',
+  '// === ФИЧА 4: ГЕНЕРАЦИЯ ФАЙЛОВ ===',
+  '// === ФИЧА 5: ВЕБ-СБОРЩИК ===',
+  'function renderChatTagFilterBar',
+  'function toggleChatTagEditor',
+  'function renderPersonaPanel',
+  'function openPersonaDialog',
+  'function insertFileGenerationPrompt',
+  'function handleAssistantGeneratedArtifacts',
+  'function renderGeneratedArtifacts',
+  'function downloadGeneratedFile',
+  'function downloadWebsiteZip',
+  'function openWebsitePreview',
+  'file-generation-card',
+  'website-result-card',
   'streaming mode ON',
   'streaming mode OFF',
   't°',
@@ -94,7 +127,7 @@ const requiredSnippets = [
   'response_format',
   'Ctrl+Shift+K — команды',
   'MAX_FILES=15',
-  "APP_VERSION='0.14.14'",
+  "APP_VERSION='0.15.0'",
   'Продуктовый аналитик',
   'Новый чат: код-ревью',
   // Stage 10
@@ -123,6 +156,20 @@ assert.match(html, /Local Chat AI UI|Local Chat Adapter AI/);
 const allSources = html + combinedJs;
 assert.doesNotMatch(allSources, /\blocalStorage\b/, 'localStorage must not be used');
 assert.doesNotMatch(allSources, /\bsessionStorage\b/, 'sessionStorage must not be used');
+
+const websitePreviewFrame = html.match(/<iframe\b[^>]*\bid="websitePreviewFrame"[^>]*>/)?.[0] ?? '';
+assert.ok(websitePreviewFrame, 'websitePreviewFrame iframe must exist');
+assert.match(websitePreviewFrame, /\bsandbox=""/, 'websitePreviewFrame sandbox must be present and empty');
+assert.doesNotMatch(websitePreviewFrame, /\ballow-scripts\b/, 'website preview iframe must not allow scripts');
+assert.ok(combinedJs.includes("dom.websitePreviewFrame.setAttribute('sandbox','')"), 'website preview opener must enforce scriptless sandbox');
+
+assert.ok(combinedJs.includes("['chat','image','embeddings','web']"), 'UI operation modes must accept web');
+assert.ok(combinedJs.includes("const OPERATION_LABELS={chat:'\\u0427\\u0430\\u0442',image:'\\u0418\\u0437\\u043e\\u0431\\u0440\\u0430\\u0436\\u0435\\u043d\\u0438\\u0435',embeddings:'\\u0412\\u0435\\u043a\\u0442\\u043e\\u0440\\u044b',web:'\\u0412\\u0435\\u0431'}"), 'operation labels must include Web');
+assert.ok(combinedJs.includes("const modes=['chat','image','embeddings','web']"), 'capability grid must include web');
+assert.ok(combinedJs.includes('operationMode:[\'chat\',\'image\',\'embeddings\',\'web\'].includes(raw.operationMode)'), 'chat drafts must preserve web operation mode');
+
+assert.ok(combinedJs.includes('const indicator=dom.systemPromptDefaultStatus'), 'system prompt indicator must use systemPromptDefaultStatus');
+assert.ok(combinedJs.includes("'✓ Глобальный':'• Переопределён'"), 'system prompt indicator must use expected Russian labels');
 
 const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map((match) => match[1]);
 const duplicateIds = ids.filter((id, index) => ids.indexOf(id) !== index);

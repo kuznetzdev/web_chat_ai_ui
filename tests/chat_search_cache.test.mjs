@@ -183,6 +183,7 @@ function setupList(context, chats) {
   const app = context.window.LocalChatAI.app;
   app.dom.chatSearch = new FakeElement('input');
   app.dom.chatList = new FakeElement('div');
+  app.dom.currentChatTitle = new FakeElement('div');
   app.state.projects = [
     { id: 'inbox', name: 'Общее' },
     { id: 'docs', name: 'Документы' },
@@ -208,6 +209,20 @@ function renderSearch(app, query) {
 const context = loadApp();
 const app = setupList(context, [makeChat()]);
 const chat = app.state.chats[0];
+
+app.state.globalSystemPrompt = 'Global default prompt for new chats';
+app.state.globalSystemPromptEnabled = true;
+assert.equal(typeof app.createEmptyChat, 'function', 'createEmptyChat must remain available for state-level tests');
+const defaultChat = app.createEmptyChat('Tagged default chat');
+assert.equal(Array.isArray(defaultChat.tags), true, 'new chats must start with a tags array');
+assert.equal(defaultChat.tags.length, 0, 'new chats must start with an empty tags array');
+assert.equal(defaultChat.settings.systemPrompt, 'Global default prompt for new chats', 'new chats must use enabled global system prompt by default');
+
+assert.equal(typeof app.setChatTags, 'function', 'setChatTags must be exported for UI and tests');
+app.setChatTags(chat.id, ['Договор', 'важное', 'Договор', '  ', 'finance']);
+assert.equal(JSON.stringify(chat.tags), JSON.stringify(['Договор', 'важное', 'finance']), 'setChatTags must normalize, trim and deduplicate tags');
+assert.equal(renderSearch(app, 'finance').length, 1, 'chat search must include tags');
+assert.equal(chat.searchTextDirty, false, 'tag search should rebuild cache on demand during render');
 
 assert.equal(renderSearch(app, 'контракта').length, 1, 'поиск должен находить название чата');
 assert.equal(renderSearch(app, 'документы').length, 1, 'поиск должен находить название проекта');

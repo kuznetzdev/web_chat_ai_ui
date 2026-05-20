@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
+import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 
@@ -242,6 +243,48 @@ async function withListeningServer(server, run) {
   }
 }
 
+async function requestServerDirectly(server, {
+  url,
+  method = 'GET',
+  headers = {},
+  remoteAddress = '127.0.0.1',
+  body = '',
+}) {
+  const listener = server.listeners('request')[0];
+  assert.equal(typeof listener, 'function');
+
+  const req = Readable.from(body ? [Buffer.from(body)] : []);
+  req.url = url;
+  req.method = method;
+  req.headers = headers;
+  req.socket = { remoteAddress };
+
+  return new Promise((resolveResponse) => {
+    const responseHeaders = new Map();
+    const chunks = [];
+    const res = {
+      statusCode: 200,
+      headersSent: false,
+      setHeader(name, value) {
+        responseHeaders.set(name.toLowerCase(), value);
+      },
+      end(chunk) {
+        if (chunk) {
+          chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
+        }
+        this.headersSent = true;
+        resolveResponse({
+          status: this.statusCode,
+          headers: responseHeaders,
+          body: Buffer.concat(chunks).toString('utf8'),
+        });
+      },
+    };
+
+    listener(req, res);
+  });
+}
+
 function projectPostHeaders(origin, token, extras = {}) {
   return {
     Origin: origin,
@@ -413,6 +456,191 @@ try {
       body: '{}',
     });
     assert.equal(invalidSearchTypeResponse.status, 415);
+
+    // === ФИЧА A: СЕРВЕРНАЯ ГЕНЕРАЦИЯ ФАЙЛОВ И ZIP ===
+    const generateFileUrl = `${origin}/api/generate-file`;
+    const buildWebsiteUrl = `${origin}/api/build-website`;
+    const directGeneratorServer = createStaticServer(tempRoot, { projectRootStore: selectableStore });
+    const nonLoopbackGenerateResponse = await requestServerDirectly(directGeneratorServer, {
+      url: '/api/generate-file',
+      method: 'POST',
+      headers: projectPostHeaders(origin, token),
+      remoteAddress: '10.0.0.42',
+      body: JSON.stringify({ type: 'docx', content: { title: 'Проверка' }, filename: 'check.docx' }),
+    });
+    assert.equal(nonLoopbackGenerateResponse.status, 403);
+    assert.equal(JSON.parse(nonLoopbackGenerateResponse.body).error.code, 'loopback_required');
+
+    const nonLoopbackWebsiteResponse = await requestServerDirectly(directGeneratorServer, {
+      url: '/api/build-website',
+      method: 'POST',
+      headers: projectPostHeaders(origin, token),
+      remoteAddress: '10.0.0.42',
+      body: JSON.stringify({ projectName: 'site', files: [{ path: 'index.html', content: '<h1>ok</h1>' }] }),
+    });
+    assert.equal(nonLoopbackWebsiteResponse.status, 403);
+    assert.equal(JSON.parse(nonLoopbackWebsiteResponse.body).error.code, 'loopback_required');
+
+    const missingGeneratorTokenResponse = await fetch(generateFileUrl, {
+      method: 'POST',
+      headers: {
+        Origin: origin,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ type: 'docx', content: { title: 'Проверка' }, filename: 'check.docx' }),
+    });
+    assert.equal(missingGeneratorTokenResponse.status, 403);
+    assert.equal((await missingGeneratorTokenResponse.json()).error.code, 'bad_token');
+
+    const foreignGeneratorOriginResponse = await fetch(generateFileUrl, {
+      method: 'POST',
+      headers: projectPostHeaders('http://example.test', token),
+      body: JSON.stringify({ type: 'docx', content: { title: 'Проверка' }, filename: 'check.docx' }),
+    });
+    assert.equal(foreignGeneratorOriginResponse.status, 403);
+    assert.equal((await foreignGeneratorOriginResponse.json()).error.code, 'same_origin_required');
+
+    const invalidGeneratorTypeResponse = await fetch(generateFileUrl, {
+      method: 'POST',
+      headers: {
+        Origin: origin,
+        'Content-Type': 'text/plain',
+        'X-Web-Chat-Token': token,
+      },
+      body: '{}',
+    });
+    assert.equal(invalidGeneratorTypeResponse.status, 415);
+
+    const generatedDocxResponse = await fetch(generateFileUrl, {
+      method: 'POST',
+      headers: projectPostHeaders(origin, token),
+      body: JSON.stringify({
+        type: 'docx',
+        filename: 'report.docx',
+        content: {
+          title: 'Отчёт',
+          sections: [{ heading: 'Итог', content: 'Содержимое документа' }],
+        },
+      }),
+    });
+    assert.equal(generatedDocxResponse.status, 200);
+    assert.equal(generatedDocxResponse.headers.get('content-type'), 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+    assert.match(generatedDocxResponse.headers.get('content-disposition') ?? '', /attachment; filename="report\.docx"/);
+    const docxBytes = Buffer.from(await generatedDocxResponse.arrayBuffer());
+    assert.ok(docxBytes.length > 1000);
+    assert.equal(docxBytes.subarray(0, 2).toString('utf8'), 'PK');
+
+    const generatedXlsxResponse = await fetch(generateFileUrl, {
+      method: 'POST',
+      headers: projectPostHeaders(origin, token),
+      body: JSON.stringify({
+        type: 'xlsx',
+        filename: 'table.xlsx',
+        content: {
+          sheets: [{ name: 'Лист1', headers: ['Название', 'Значение'], rows: [['Итог', 42]] }],
+        },
+      }),
+    });
+    assert.equal(generatedXlsxResponse.status, 200);
+    assert.equal(generatedXlsxResponse.headers.get('content-type'), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    assert.match(generatedXlsxResponse.headers.get('content-disposition') ?? '', /attachment; filename="table\.xlsx"/);
+    const xlsxBytes = Buffer.from(await generatedXlsxResponse.arrayBuffer());
+    assert.ok(xlsxBytes.length > 1000);
+    assert.equal(xlsxBytes.subarray(0, 2).toString('utf8'), 'PK');
+
+    const generatedPptxResponse = await fetch(generateFileUrl, {
+      method: 'POST',
+      headers: projectPostHeaders(origin, token),
+      body: JSON.stringify({
+        type: 'pptx',
+        filename: 'slides.pptx',
+        content: {
+          slides: [{ title: 'План', bullets: ['Первый пункт', 'Второй пункт'], notes: 'Заметки' }],
+        },
+      }),
+    });
+    assert.equal(generatedPptxResponse.status, 200);
+    assert.equal(generatedPptxResponse.headers.get('content-type'), 'application/vnd.openxmlformats-officedocument.presentationml.presentation');
+    assert.match(generatedPptxResponse.headers.get('content-disposition') ?? '', /attachment; filename="slides\.pptx"/);
+    const pptxBytes = Buffer.from(await generatedPptxResponse.arrayBuffer());
+    assert.ok(pptxBytes.length > 1000);
+    assert.equal(pptxBytes.subarray(0, 2).toString('utf8'), 'PK');
+
+    const largeButAllowedSections = Array.from({ length: 420 }, (_item, index) => ({
+      heading: `Раздел ${index + 1}`,
+      content: 'x'.repeat(1000),
+    }));
+    const largeGenerateResponse = await fetch(generateFileUrl, {
+      method: 'POST',
+      headers: projectPostHeaders(origin, token),
+      body: JSON.stringify({
+        type: 'docx',
+        filename: 'large.docx',
+        content: { title: 'Большой документ', sections: largeButAllowedSections },
+      }),
+    });
+    assert.equal(largeGenerateResponse.status, 200);
+    assert.ok((await largeGenerateResponse.arrayBuffer()).byteLength > 1000);
+
+    const largeProjectIndexResponse = await fetch(`${origin}/api/project-index`, {
+      method: 'POST',
+      headers: projectPostHeaders(origin, token),
+      body: JSON.stringify({ padding: 'x'.repeat(70 * 1024) }),
+    });
+    assert.equal(largeProjectIndexResponse.status, 413);
+
+    const missingWebsiteTokenResponse = await fetch(buildWebsiteUrl, {
+      method: 'POST',
+      headers: {
+        Origin: origin,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ projectName: 'site', files: [{ path: 'index.html', content: '<h1>ok</h1>' }] }),
+    });
+    assert.equal(missingWebsiteTokenResponse.status, 403);
+    assert.equal((await missingWebsiteTokenResponse.json()).error.code, 'bad_token');
+
+    const invalidWebsiteTypeResponse = await fetch(buildWebsiteUrl, {
+      method: 'POST',
+      headers: {
+        Origin: origin,
+        'Content-Type': 'text/plain',
+        'X-Web-Chat-Token': token,
+      },
+      body: '{}',
+    });
+    assert.equal(invalidWebsiteTypeResponse.status, 415);
+
+    for (const unsafePath of ['../secret.txt', 'assets/../../secret.txt', '/etc/passwd', 'C:\\temp\\index.html']) {
+      const unsafeWebsiteResponse = await fetch(buildWebsiteUrl, {
+        method: 'POST',
+        headers: projectPostHeaders(origin, token),
+        body: JSON.stringify({
+          projectName: 'unsafe-site',
+          files: [{ path: unsafePath, content: 'secret' }],
+        }),
+      });
+      assert.equal(unsafeWebsiteResponse.status, 400, `${unsafePath} must be rejected`);
+      assert.equal((await unsafeWebsiteResponse.json()).error.code, 'invalid_site_path');
+    }
+
+    const websiteZipResponse = await fetch(buildWebsiteUrl, {
+      method: 'POST',
+      headers: projectPostHeaders(origin, token),
+      body: JSON.stringify({
+        projectName: 'demo-site',
+        files: [
+          { path: 'index.html', content: '<!doctype html><title>Demo</title>' },
+          { path: 'assets/style.css', content: ':root{color-scheme:light}' },
+        ],
+      }),
+    });
+    assert.equal(websiteZipResponse.status, 200);
+    assert.equal(websiteZipResponse.headers.get('content-type'), 'application/zip');
+    assert.match(websiteZipResponse.headers.get('content-disposition') ?? '', /attachment; filename="site\.zip"/);
+    const zipBytes = Buffer.from(await websiteZipResponse.arrayBuffer());
+    assert.ok(zipBytes.length > 100);
+    assert.equal(zipBytes.subarray(0, 2).toString('utf8'), 'PK');
 
     const selectedResponse = await fetch(selectUrl, {
       method: 'POST',
@@ -636,5 +864,11 @@ console.log(JSON.stringify({
     'project roots select guards before folder dialog',
     'project roots select ignores browser-provided path',
     'project roots select route markers',
+    'generator API loopback guard',
+    'generator API POST token and same-origin guard',
+    'generator API binary attachments',
+    'generator API 512 KB document JSON limit',
+    'website ZIP path traversal block',
+    'website ZIP binary attachment',
   ],
 }, null, 2));

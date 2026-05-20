@@ -715,8 +715,8 @@ async function assertComposerToolbarLayout(page) {
   assert.equal(desktop.contextInputInToolbar, true);
   assert.equal(desktop.fileInToolbar, true);
   assert.equal(desktop.fileActionsInToolbar, true);
-  assert.deepEqual(desktop.modeInputsInComposer, ['operationChatRadio', 'operationImageRadio', 'operationEmbeddingsRadio']);
-  assert.deepEqual(desktop.modeTexts, ['Чат', 'Изображение', 'Векторы']);
+  assert.deepEqual(desktop.modeInputsInComposer, ['operationChatRadio', 'operationImageRadio', 'operationEmbeddingsRadio', 'operationWebRadio']);
+  assert.deepEqual(desktop.modeTexts, ['Чат', 'Изображение', 'Векторы', '🌐 Веб']);
   assert.equal(desktop.operationModesInSettings, 0);
   assert.equal(desktop.modeHelpInComposer, false);
   assert.equal(desktop.imageOptionsInComposer, false);
@@ -2226,6 +2226,8 @@ async function assertChatMenuAndProjectActionDialog(page) {
       visible: rect.width > 0 && rect.height > 0,
       noInnerScroll: style.overflowY !== 'auto' && style.overflowY !== 'scroll',
       fitsViewport: rect.top >= 0 && rect.left >= 0 && rect.right <= window.innerWidth + 1 && rect.bottom <= window.innerHeight + 1,
+      hasTags: Boolean(menu.querySelector('[data-chat-menu-action="tags"]')),
+      hasExport: Boolean(menu.querySelector('[data-chat-menu-action="export-md"]')),
       hasMove: Boolean(menu.querySelector('[data-chat-menu-action="move"]')),
       hasCopy: Boolean(menu.querySelector('[data-chat-menu-action="copy"]')),
       focusedFirst: document.activeElement === menu.querySelector('[role="menuitem"]'),
@@ -2235,6 +2237,8 @@ async function assertChatMenuAndProjectActionDialog(page) {
     visible: true,
     noInnerScroll: true,
     fitsViewport: true,
+    hasTags: true,
+    hasExport: true,
     hasMove: true,
     hasCopy: true,
     focusedFirst: true,
@@ -2253,7 +2257,7 @@ async function assertChatMenuAndProjectActionDialog(page) {
       openerFocused: document.activeElement?.hasAttribute('data-chat-menu'),
     };
   })()`);
-  assert.equal(keyboardState.afterDown, 'pin');
+  assert.equal(keyboardState.afterDown, 'tags');
   assert.equal(keyboardState.afterUp, 'rename');
   assert.equal(keyboardState.closed, true);
   assert.equal(keyboardState.openerFocused, true);
@@ -3300,7 +3304,7 @@ async function assertResponsiveInteractiveLayout(page, origin) {
         composerToolbarFit: document.querySelector('.composer-toolbar').scrollWidth <= document.querySelector('.composer-toolbar').clientWidth + 1,
         fileButtonsSeparate: !overlaps(fileSearch, fileRegistry),
         fileButtonsClickable: receivesPointer('#fileSearchBtn') && receivesPointer('#fileRegistryBtn'),
-        modeChoicesSized: modeChoices.length === 3 && modeChoices.every((box) => box.width > 0 && box.height >= 40),
+        modeChoicesSized: modeChoices.length === 4 && modeChoices.every((box) => box.width > 0 && box.height >= 40),
         mainControlsClickable: ['#openSettingsBtn', '#commandMenuBtn', '#messageInput', '#sendBtn', '#projectFilesToggleBtn', '#fileSearchBtn', '#fileRegistryBtn']
           .every(receivesPointer),
         mobileSidebarClickable: window.innerWidth > 860 ? true : receivesPointer('#openSidebarBtn'),
