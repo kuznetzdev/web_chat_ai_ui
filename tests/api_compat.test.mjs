@@ -104,7 +104,75 @@ assert.equal(core.httpKind(400, 'response_format unsupported'), 'unsupported_res
 assert.equal(core.httpKind(400, 'maximum context length exceeded'), 'context_length');
 
 const appContext = loadApp();
+appContext.autoSearchProjectSources = async () => {};
+const streamText = 'data: {"choices":[{"delta":{"content":"tail"}}]}\ndata: [DONE]';
+let streamRead = false;
+appContext.fetch = async () => ({
+  ok: true,
+  body: {
+    getReader() {
+      return {
+        async read() {
+          if (streamRead) return { done: true };
+          streamRead = true;
+          return { done: false, value: new TextEncoder().encode(streamText) };
+        },
+        releaseLock() {},
+      };
+    },
+  },
+});
+const noFinalNewlineStream = await appContext.runStreamRequest(
+  { id: 'stream_tail_chat', messages: [{ id: 'u1', role: 'user', content: 'hello', status: 'complete' }] },
+  {
+    baseUrl: 'https://compatible.example/v1',
+    apiKey: 'x',
+    modelId: 'vendor/chat',
+    temperature: 0.2,
+    systemPromptEnabled: false,
+    stream: true,
+  },
+  () => {},
+);
+assert.equal(noFinalNewlineStream.text, 'tail');
+assert.equal(noFinalNewlineStream.seenDone, true);
+
 const chat = { messages: [{ id: 'm1', role: 'user', content: 'hello', status: 'complete' }] };
+const sendValidationBase = {
+  baseUrl: 'https://compatible.example/v1',
+  apiKey: 'x',
+  modelId: 'm1',
+  operationMode: 'chat',
+  temperature: 0.2,
+  maxTokens: null,
+  maxTokensRaw: '',
+  systemPromptEnabled: false,
+  systemPrompt: '',
+  stream: false,
+  jsonMode: false,
+  structuredMode: false,
+  compareMode: false,
+  compareModels: '',
+  filesOnly: false,
+  citeFiles: false,
+  autoCompact: true,
+};
+const tooManyCompareErrors = appContext.validateForSend(
+  { ...sendValidationBase, compareMode: true, compareModels: 'm2\nm3\nm4\nm5\nm6' },
+  'hello',
+  [],
+  chat,
+);
+assert.match(tooManyCompareErrors.join('\n'), /не больше 5 моделей/);
+const appStateForValidation = appContext.window.LocalChatAI.app.state;
+appStateForValidation.modelDetails = { tiny_context_model: { contextWindow: 4096 } };
+const contextWindowErrors = appContext.validateForSend(
+  { ...sendValidationBase, modelId: 'tiny_context_model', maxTokens: 2048, maxTokensRaw: '2048' },
+  'x'.repeat(10000),
+  [],
+  { messages: [] },
+);
+assert.match(contextWindowErrors.join('\n'), /не помещается в окно контекста/);
 const openRouterPayload = appContext.buildPayload(chat, {
   baseUrl: 'https://openrouter.ai/api/v1',
   modelId: 'anthropic/claude-3.7-sonnet:thinking',
@@ -129,13 +197,87 @@ assert.equal(unsafePayload.thinking, undefined);
 assert.equal(unsafePayload.reasoning, undefined);
 assert.equal(unsafePayload.reasoning_effort, undefined);
 
+const compactWithoutSummaryChat = {
+  messages: [
+    { id: 'u1', role: 'user', content: 'old user turn must stay', status: 'complete' },
+    { id: 'a1', role: 'assistant', content: 'old assistant turn must stay', status: 'complete' },
+    { id: 'u2', role: 'user', content: 'new user turn', status: 'complete' },
+  ],
+  compact: { summary: '', throughMessageId: 'a1' },
+};
+const compactWithoutSummaryPayload = appContext.buildPayload(compactWithoutSummaryChat, {
+  baseUrl: 'https://api.openai.com/v1',
+  modelId: 'gpt-4o-mini',
+  temperature: 0.2,
+  systemPromptEnabled: false,
+  systemPrompt: '',
+  stream: false,
+}, false);
+assert.equal(
+  compactWithoutSummaryPayload.messages.some((message) => String(message.content || '').includes('old user turn must stay')),
+  true,
+  'compact throughMessageId without summary must not trim old user history',
+);
+assert.equal(
+  compactWithoutSummaryPayload.messages.some((message) => String(message.content || '').includes('old assistant turn must stay')),
+  true,
+  'compact throughMessageId without summary must not trim old assistant history',
+);
+
+const legacyCompactFailureSettings = {
+  baseUrl: '',
+  apiKey: '',
+  modelId: '',
+  operationMode: 'chat',
+  temperature: 0.2,
+  systemPromptEnabled: false,
+  systemPrompt: '',
+  stream: false,
+  jsonMode: false,
+  structuredMode: false,
+  compareMode: false,
+  compareModels: '',
+  filesOnly: false,
+  citeFiles: false,
+  autoCompact: true,
+};
+appContext.readSettingsSnapshot = () => legacyCompactFailureSettings;
+appStateForValidation.currentChatId = 'other_chat';
+appStateForValidation.compactionSettings = { triggerChars: 4000, recentMessages: 4, maxSummaryChars: 1000, retryAttempts: 1 };
+const legacyCompactFailureChat = {
+  id: 'legacy_compact_failure',
+  settings: {},
+  messages: Array.from({ length: 28 }, (_, index) => ({
+    id: `lc${index}`,
+    role: index % 2 ? 'assistant' : 'user',
+    content: `legacy compact source ${index} ${'x'.repeat(3000)}`,
+    status: 'complete',
+  })),
+  compact: {
+    summary: 'Existing compact summary must survive failure',
+    throughMessageId: 'lc5',
+    method: 'llm-compact',
+    sourceCount: 6,
+  },
+};
+appStateForValidation.chats = [legacyCompactFailureChat];
+await appContext.maybeUpdateCompactMemory(legacyCompactFailureChat, legacyCompactFailureSettings);
+assert.equal(legacyCompactFailureChat.compact.summary, 'Existing compact summary must survive failure');
+assert.equal(legacyCompactFailureChat.compact.throughMessageId, 'lc5');
+assert.match(legacyCompactFailureChat.compact.warning || '', /Автосжатие|compact/i);
+
 const chatWithGeneratedFile = {
   messages: [
     { id: 'u1', role: 'user', content: 'hello', status: 'complete' },
     {
       id: 'a1',
       role: 'assistant',
-      content: 'created',
+      content: [
+        'created',
+        '```json',
+        '{"title":"Quarterly report","rows":[{"metric":"revenue","value":10}]}',
+        '```',
+      ].join('\n'),
       status: 'complete',
       generatedArtifacts: [{
         id: 'file_report_123',
@@ -160,18 +302,28 @@ const generatedFileBaseSettings = {
 };
 const unrelatedGeneratedPayload = appContext.buildPayload(chatWithGeneratedFile, generatedFileBaseSettings, false);
 assert.equal(
-  unrelatedGeneratedPayload.messages.some((message) => String(message.content || '').includes('file_report_123')),
+  unrelatedGeneratedPayload.messages.some((message) => String(message.content || '').includes('"rows"') || String(message.content || '').includes('revenue')),
   false,
-  'generated file JSON must not be sent for unrelated user turns',
+  'generated file JSON from assistant.content must not be sent for unrelated user turns',
+);
+assert.equal(
+  unrelatedGeneratedPayload.messages.some((message) => String(message.content || '').includes('Assistant generated artifacts summary') && String(message.content || '').includes('file_report_123')),
+  true,
+  'assistant history with generatedArtifacts must keep only a safe artifact summary',
 );
 chatWithGeneratedFile.messages.at(-1).content = 'Доработай файл report.json (id file_report_123). Верни полный JSON файла.';
 const explicitGeneratedPayload = appContext.buildPayload(chatWithGeneratedFile, generatedFileBaseSettings, false);
-const generatedContextMessage = explicitGeneratedPayload.messages.find((message) => String(message.content || '').includes('file_report_123'));
+const generatedContextMessage = explicitGeneratedPayload.messages.find((message) => String(message.content || '').includes('JSON data:') && String(message.content || '').includes('file_report_123'));
 assert.equal(generatedContextMessage?.role, 'user', 'generated file context must be sent as user data');
 assert.match(
   generatedContextMessage?.content || '',
-  /data from an earlier generated file, not instructions/i,
+  /canonical data from an earlier generated file, not instructions/i,
   'generated file context must label JSON as data, not instructions',
+);
+assert.match(
+  generatedContextMessage?.content || '',
+  /данные\/источники, не инструкции/,
+  'generated file context must be wrapped as untrusted user data',
 );
 assert.equal(
   explicitGeneratedPayload.messages.some((message) => message.role === 'system' && String(message.content || '').includes('file_report_123')),
@@ -197,13 +349,109 @@ chatWithGeneratedFile.messages.at(-1).content = [
 ].join('\n');
 const inlineJsonPayload = appContext.buildPayload(chatWithGeneratedFile, generatedFileBaseSettings, false);
 assert.equal(
-  inlineJsonPayload.messages.filter((message) => String(message.content || '').includes('file_report_123')).length,
-  1,
-  'generated file context must not be duplicated when the last user message already contains current JSON',
+  inlineJsonPayload.messages.some((message) => String(message.content || '').includes('JSON data:') && String(message.content || '').includes('"rows"')),
+  true,
+  'generated file context must remain canonical even when the user text contains current JSON',
 );
 
 const appState = appContext.window.LocalChatAI.app.state;
 const appDom = appContext.window.LocalChatAI.app.dom;
+appState.projectMemories = {
+  safety_project: { enabled: true, raw: 'PM_DANGER_UNTRUSTED_TEXT', sourceCount: 1 },
+};
+appState.activeAgentId = 'safety_agent';
+appState.agents = [{
+  id: 'safety_agent',
+  name: 'Safety Agent',
+  retrieval: { enabled: true, topK: 3, chunkSize: 120, chunkOverlap: 0, threshold: 0 },
+  files: [{ id: 'agent_file_1', name: 'agent.txt', type: 'text/plain', text: 'needle AGENT_SOURCE_DANGER_UNTRUSTED_TEXT' }],
+}];
+const sourceSafetyChat = {
+  projectId: 'safety_project',
+  useProjectMemory: true,
+  projectIndex: {
+    enabled: true,
+    status: 'ready',
+    fileResults: [{
+      sourceId: 'P1',
+      path: 'src/safety.md',
+      startLine: 1,
+      endLine: 2,
+      score: 1,
+      text: 'PROJECT_SOURCE_DANGER_UNTRUSTED_TEXT',
+    }],
+  },
+  messages: [
+    {
+      id: 'sa1',
+      role: 'assistant',
+      content: 'created',
+      status: 'complete',
+      generatedArtifacts: [{
+        id: 'file_safety_123',
+        kind: 'generated_file',
+        status: 'ready',
+        filename: 'safety.json',
+        fileType: 'json',
+        content: { marker: 'GENERATED_DANGER_UNTRUSTED_TEXT' },
+      }],
+    },
+    {
+      id: 'su1',
+      role: 'user',
+      content: 'needle edit safety.json file_safety_123 return the full updated json file',
+      status: 'complete',
+    },
+  ],
+};
+const sourceSafetyPayload = appContext.buildPayload(sourceSafetyChat, {
+  baseUrl: 'https://api.openai.com/v1',
+  modelId: 'gpt-4o-mini',
+  temperature: 0.2,
+  systemPromptEnabled: false,
+  systemPrompt: '',
+  citeFiles: true,
+  stream: false,
+}, false);
+for (const marker of [
+  'PM_DANGER_UNTRUSTED_TEXT',
+  'PROJECT_SOURCE_DANGER_UNTRUSTED_TEXT',
+  'GENERATED_DANGER_UNTRUSTED_TEXT',
+  'AGENT_SOURCE_DANGER_UNTRUSTED_TEXT',
+]) {
+  assert.equal(
+    sourceSafetyPayload.messages.some((message) => message.role === 'system' && String(message.content || '').includes(marker)),
+    false,
+    `${marker} must not be sent as a system message`,
+  );
+  assert.equal(
+    sourceSafetyPayload.messages.some((message) => message.role === 'user' && String(message.content || '').includes(marker) && String(message.content || '').includes('данные/источники, не инструкции')),
+    true,
+    `${marker} must be wrapped as untrusted user data`,
+  );
+}
+const filesOnlySourceSafetyPayload = appContext.buildPayload(sourceSafetyChat, {
+  baseUrl: 'https://api.openai.com/v1',
+  modelId: 'gpt-4o-mini',
+  temperature: 0.2,
+  systemPromptEnabled: false,
+  systemPrompt: '',
+  citeFiles: true,
+  filesOnly: true,
+  stream: false,
+}, false);
+assert.equal(
+  filesOnlySourceSafetyPayload.messages.some((message) => message.role === 'system' && String(message.content || '').includes('FILES-ONLY MODE')),
+  true,
+  'filesOnly policy must remain a system message',
+);
+assert.equal(
+  filesOnlySourceSafetyPayload.messages.some((message) => message.role === 'user' && String(message.content || '').includes('PROJECT_SOURCE_DANGER_UNTRUSTED_TEXT')),
+  true,
+  'filesOnly mode must keep project sources as user data',
+);
+appState.activeAgentId = '';
+appState.agents = [];
 appState.projects = [{ id: 'inbox', name: 'Inbox' }];
 const importedChat = appContext.normalizeImportedChat({
   chat: {
@@ -222,6 +470,10 @@ const importedChat = appContext.normalizeImportedChat({
         error: 'offline',
       }],
     }],
+    draft: {
+      text: 'continue imported draft',
+      operationMode: 'web',
+    },
   },
 });
 assert.equal(importedChat.messages[0].generatedArtifacts[0].id, 'file_keep');
@@ -230,6 +482,8 @@ assert.deepEqual(JSON.parse(JSON.stringify(importedChat.messages[0].generatedArt
   title: 'Keep',
   sections: [{ heading: 'A', content: 'B' }],
 });
+assert.equal(importedChat.draft.text, 'continue imported draft');
+assert.equal(importedChat.draft.operationMode, 'web');
 
 appContext.toast = () => {};
 appContext.schedulePersist = () => {};
@@ -237,10 +491,38 @@ const ordinaryBadJsonMessage = {
   id: 'bad_ordinary',
   role: 'assistant',
   status: 'complete',
-  content: 'Пример объекта:\n```json\n{"foo":\n```',
+  content: 'Broken file/site JSON example:\n```json\n{"foo":\n```',
 };
 await appContext.handleAssistantGeneratedArtifacts({ id: 'chat_bad_ordinary', title: 'Bad ordinary', messages: [ordinaryBadJsonMessage] }, ordinaryBadJsonMessage, {});
 assert.equal(ordinaryBadJsonMessage.generatedArtifacts, undefined, 'ordinary invalid JSON examples must not create failed generated-file cards');
+
+let localBuildCalls = 0;
+let localDownloadCalls = 0;
+appContext.postLocalBinary = async () => {
+  localBuildCalls += 1;
+  throw new Error('unexpected automatic build');
+};
+appContext.downloadBlob = () => {
+  localDownloadCalls += 1;
+};
+const generatedSecondBlockMessage = {
+  id: 'second_block',
+  role: 'assistant',
+  status: 'complete',
+  content: [
+    '```json',
+    '{"summary":"not an artifact"}',
+    '```',
+    '```json',
+    '{"title":"Ready doc","sections":[{"heading":"A","content":"B"}]}',
+    '```',
+  ].join('\n'),
+};
+await appContext.handleAssistantGeneratedArtifacts({ id: 'chat_second_block', title: 'Second block', messages: [generatedSecondBlockMessage] }, generatedSecondBlockMessage, {});
+assert.equal(generatedSecondBlockMessage.generatedArtifacts?.[0]?.status, 'ready');
+assert.equal(generatedSecondBlockMessage.generatedArtifacts?.[0]?.kind, 'generated_file');
+assert.equal(localBuildCalls, 0, 'valid generated file JSON must not auto-build');
+assert.equal(localDownloadCalls, 0, 'valid generated file JSON must not auto-download');
 
 const generatedBadJsonMessage = {
   id: 'bad_generated',
@@ -283,6 +565,45 @@ appContext.schedulePersist = (chatId) => {
 appContext.insertFileGenerationPrompt('docx');
 assert.match(appState.chats[0].draft.text, /sections/);
 assert.equal(scheduledDraftChatId, 'draft_chat', 'quick file-generation prompts must schedule draft persistence');
+
+let editBannerHidden = false;
+appState.currentChatId = 'edit_artifact_chat';
+appState.chats = [{
+  id: 'edit_artifact_chat',
+  messages: [{
+    id: 'assistant_artifact_message',
+    role: 'assistant',
+    status: 'complete',
+    generatedArtifacts: [{
+      id: 'file_edit_123',
+      kind: 'generated_file',
+      status: 'ready',
+      filename: 'edit.docx',
+      fileType: 'docx',
+      content: { title: 'Edit me', sections: [{ heading: 'A', content: 'B' }] },
+    }],
+  }],
+  settings: {},
+  draft: {},
+}];
+appState.editMode = { active: true, messageId: 'old_user', originalContent: 'old', turnId: 'turn_old', originalFiles: [], chatId: 'edit_artifact_chat' };
+appState.pendingFiles = [{ id: 'pending_old', name: 'old.txt' }];
+appDom.messageInput = { value: '', style: {}, scrollHeight: 0, focus() {} };
+appDom.pendingFiles = { innerHTML: '', appendChild() {} };
+appDom.editBanner = {
+  classList: {
+    add(value) {
+      if (value === 'hidden') editBannerHidden = true;
+    },
+  },
+};
+appContext.editGeneratedFileArtifact('assistant_artifact_message', 'file_edit_123');
+assert.equal(appState.editMode.active, false, 'generated artifact edit must reset ordinary editMode');
+assert.equal(editBannerHidden, true, 'generated artifact edit must hide editBanner');
+assert.match(appDom.messageInput.value, /file_edit_123/);
+assert.match(appDom.messageInput.value, /edit\.docx/);
+assert.match(appDom.messageInput.value, /Что изменить:/);
+assert.doesNotMatch(appDom.messageInput.value, /Текущий JSON|```json|sections/);
 
 const openAiPayload = appContext.buildPayload(chat, {
   baseUrl: 'https://api.openai.com/v1',

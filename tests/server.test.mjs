@@ -770,7 +770,15 @@ try {
     });
     assert.equal(invalidWebsiteTypeResponse.status, 415);
 
-    for (const unsafePath of ['../secret.txt', 'assets/../../secret.txt', '/etc/passwd', 'C:\\temp\\index.html']) {
+    for (const unsafePath of [
+      '../secret.txt',
+      'assets/../../secret.txt',
+      '/etc/passwd',
+      'C:\\temp\\index.html',
+      'C:evil.txt',
+      'assets/name:stream.txt',
+      'assets/C:bad.txt',
+    ]) {
       const unsafeWebsiteResponse = await fetch(buildWebsiteUrl, {
         method: 'POST',
         headers: projectPostHeaders(origin, token),

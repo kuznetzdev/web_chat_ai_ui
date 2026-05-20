@@ -780,14 +780,16 @@ function normalizeGeneratedSitePath(value) {
   }
 
   const rawPath = value;
+  const trimmedPath = rawPath.trim();
   if (
-    !rawPath.trim()
+    !trimmedPath
     || rawPath.includes('\0')
     || /[\x00-\x1F\x7F]/.test(rawPath)
     || rawPath.includes('\\')
     || rawPath.startsWith('/')
     || rawPath.startsWith('//')
     || /^[a-zA-Z]:[\\/]/.test(rawPath)
+    || /^[a-zA-Z]:/.test(trimmedPath)
   ) {
     throw new ProjectFileError(400, 'invalid_site_path', 'file path must be a safe relative path');
   }
@@ -795,6 +797,7 @@ function normalizeGeneratedSitePath(value) {
   const normalizedPath = posix.normalize(rawPath);
   if (
     normalizedPath === '.'
+    || /^[a-zA-Z]:/.test(normalizedPath)
     || normalizedPath.startsWith('../')
     || normalizedPath === '..'
     || normalizedPath.split('/').includes('..')
@@ -814,6 +817,7 @@ function isUnsafeGeneratedSitePathSegment(segment) {
   return (
     !segment
     || /[. ]$/.test(segment)
+    || segment.includes(':')
     || WINDOWS_RESERVED_SITE_SEGMENT.test(segment)
   );
 }
