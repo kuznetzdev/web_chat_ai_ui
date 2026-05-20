@@ -83,6 +83,7 @@ const fileParserDomIds = [
   'operationModeHint',
   'favoriteHelpText',
   'favoriteHelpDismissBtn',
+  'favoriteHelpPopover',
   'chatTagFilterBar',
   'chatTagEditor',
   'chatTagInput',
@@ -214,7 +215,7 @@ for (const fn of appFunctions) {
 }
 
 const moduleMarkers = [
-  "APP_VERSION='0.15.5'",
+  "APP_VERSION='0.15.6'",
   'FILE_STORE',
   'DEFAULT_SETTINGS_STAGE11',
   'AGENT_BUILDER_SYSTEM_PROMPT',
@@ -354,6 +355,10 @@ const chatMenuMarkers = [
   'data-chat-switch',
   'data-chat-menu',
   'openChatMenu',
+  'positionChatMenu',
+  'visualViewport',
+  'maxHeight',
+  'overflowY',
   'closeChatMenu',
   'aria-haspopup="menu"',
   'data-chat-menu-action',
@@ -458,6 +463,14 @@ const requestLifecycleMarkers = [
   'favorite-chat-hint',
   'favoriteHintsHidden',
   'data-hide-favorite-hint',
+  'chatListExpanded',
+  'CHAT_LIST_COLLAPSED_LIMIT',
+  'data-chat-list-toggle',
+  'Показать больше',
+  'Показать меньше',
+  'полный JSON XLSX',
+  'полный JSON PPTX',
+  'полный JSON DOCX',
   'renderStreamingMarkdown',
   '// === ФИЧА 1: ТЕГИ ДЛЯ ЧАТОВ ===',
   '// === ФИЧА 2: ГЛОБАЛЬНЫЙ ДЕФОЛТНЫЙ СИСТЕМНЫЙ ПРОМПТ ===',
@@ -493,6 +506,16 @@ const requestLifecycleMarkers = [
 ];
 for (const marker of requestLifecycleMarkers) {
   requireText(appJs, marker, `request lifecycle marker ${marker}`);
+}
+const uxMarkupMarkers = [
+  'favorite-help-popover',
+  'file-generation-title',
+  'data-file-kind="xlsx"',
+  'data-file-kind="pptx"',
+  'data-file-kind="docx"',
+];
+for (const marker of uxMarkupMarkers) {
+  requireText(allSource, marker, `UX markup marker ${marker}`);
 }
 requireText(allSource, '0.20°', 'temperature value with degree marker');
 

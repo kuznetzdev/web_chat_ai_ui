@@ -21,8 +21,10 @@
       <div class="search-wrap"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><label class="sr-only" for="chatSearch">Поиск по чатам</label><input id="chatSearch" class="search-input" type="search" placeholder="Поиск по всем чатам и файлам" autocomplete="off"></div>
       <div class="grid-3"><select class="select" id="projectFilter" aria-label="Фильтр проекта"></select><button class="btn btn-secondary btn-sm" id="newProjectBtn" type="button" title="Создать проект" aria-label="Создать проект"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><button class="icon-btn" id="deleteProjectBtn" type="button" title="Удалить текущий проект" aria-label="Удалить текущий проект"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M10 11v6M14 11v6M6 6l1 15h10l1-15"/></svg></button></div>
       <button class="btn btn-secondary btn-sm favorite-filter" id="favoriteFilterBtn" type="button" aria-pressed="false"><span>Избранное</span><span class="count-pill" id="favoriteCount">0</span></button>
-      <p class="sidebar-hint" id="favoriteHelpText">Звёздочка у сообщения добавляет его в избранное. Эта кнопка покажет только чаты со звёздочками.</p>
-      <button class="btn btn-ghost btn-sm favorite-help-dismiss" id="favoriteHelpDismissBtn" type="button" aria-describedby="favoriteHelpText">Скрыть подсказку</button>
+      <div class="favorite-help-popover" id="favoriteHelpPopover" role="note" aria-labelledby="favoriteHelpText">
+        <p class="sidebar-hint" id="favoriteHelpText">Звёздочка у сообщения добавляет его в избранное. Эта кнопка покажет только чаты со звёздочками.</p>
+        <button class="btn btn-ghost btn-sm favorite-help-dismiss" id="favoriteHelpDismissBtn" type="button" aria-describedby="favoriteHelpText" aria-label="Скрыть подсказку про избранное">Скрыть</button>
+      </div>
       <div class="chat-tag-filter-bar" id="chatTagFilterBar" aria-label="Фильтр по тегам"></div>
     </div>
     <div class="sidebar-scroll">
@@ -252,10 +254,11 @@
           <div class="project-source-list" id="projectSourcesList" data-project-sources-list></div>
         </section>
         <div class="pending-files" id="pendingFiles"></div>
-        <div class="file-generation-actions" id="fileGenerationActions" aria-label="Быстрая генерация файлов">
-          <button class="btn btn-secondary btn-sm" type="button" data-file-prompt="xlsx">📊 Таблица</button>
-          <button class="btn btn-secondary btn-sm" type="button" data-file-prompt="pptx">📑 Презентация</button>
-          <button class="btn btn-secondary btn-sm" type="button" data-file-prompt="docx">📝 Word</button>
+        <div class="file-generation-actions" id="fileGenerationActions" role="group" aria-labelledby="fileGenerationTitle">
+          <span class="file-generation-title" id="fileGenerationTitle">Создать файл</span>
+          <button class="btn btn-secondary btn-sm" type="button" data-file-prompt="xlsx" data-file-kind="xlsx" title="Создать или отредактировать таблицу XLSX" aria-label="Создать или отредактировать таблицу XLSX">Таблица</button>
+          <button class="btn btn-secondary btn-sm" type="button" data-file-prompt="pptx" data-file-kind="pptx" title="Создать или отредактировать презентацию PPTX" aria-label="Создать или отредактировать презентацию PPTX">Презентация</button>
+          <button class="btn btn-secondary btn-sm" type="button" data-file-prompt="docx" data-file-kind="docx" title="Создать или отредактировать Word DOCX" aria-label="Создать или отредактировать Word DOCX">Word</button>
         </div>
         <div class="composer-box" id="composerBox">
           <button class="round-btn" id="attachBtn" type="button" title="Добавить файлы" aria-label="Добавить файлы"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.44 11.05 12.25 20.24a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66L9.64 17.2a2 2 0 0 1-2.83-2.83l8.49-8.49"/></svg></button>

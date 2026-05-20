@@ -2240,7 +2240,7 @@ async function assertChatMenuAndProjectActionDialog(page) {
     const style = getComputedStyle(menu);
     return {
       visible: rect.width > 0 && rect.height > 0,
-      noInnerScroll: style.overflowY !== 'auto' && style.overflowY !== 'scroll',
+      boundedOverflow: Boolean(menu.style.maxHeight) && ['auto', 'scroll', 'visible'].includes(style.overflowY),
       fitsViewport: rect.top >= 0 && rect.left >= 0 && rect.right <= window.innerWidth + 1 && rect.bottom <= window.innerHeight + 1,
       hasTags: Boolean(menu.querySelector('[data-chat-menu-action="tags"]')),
       hasExport: Boolean(menu.querySelector('[data-chat-menu-action="export-md"]')),
@@ -2251,7 +2251,7 @@ async function assertChatMenuAndProjectActionDialog(page) {
   })()`);
   assert.deepEqual(menuState, {
     visible: true,
-    noInnerScroll: true,
+    boundedOverflow: true,
     fitsViewport: true,
     hasTags: true,
     hasExport: true,
@@ -2291,6 +2291,54 @@ async function assertChatMenuAndProjectActionDialog(page) {
   assert.equal(dialogState.title.includes('Переместить'), true);
   await page.click('#projectActionCancelBtn');
   await page.waitFor('!document.querySelector("#projectActionBackdrop")?.classList.contains("visible")');
+}
+
+async function assertChatListCollapseControls(page) {
+  const state = await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    app.state.projectFilterId = 'all';
+    app.state.favoriteOnly = false;
+    app.state.activeTagFilter = '';
+    app.state.chatListExpanded = false;
+    document.querySelector('#chatSearch').value = '';
+    app.state.chats = Array.from({ length: 9 }, (_, index) => ({
+      ...app.createEmptyChat('UX chat ' + (index + 1)),
+      id: 'ux-chat-' + index,
+      title: 'UX chat ' + (index + 1),
+      projectId: 'inbox',
+      updatedAt: new Date(Date.now() - index * 1000).toISOString(),
+      messages: [{ id: 'ux-msg-' + index, role: 'user', content: 'collapse list ' + index, createdAt: new Date().toISOString() }],
+      tags: index % 2 ? ['ux'] : [],
+    }));
+    app.state.currentChatId = app.state.chats[0].id;
+    app.state.chats.forEach(app.rebuildChatSearchText);
+    app.renderChatList();
+    const collapsedRows = document.querySelectorAll('#chatList .chat-row').length;
+    const moreText = document.querySelector('[data-chat-list-toggle="more"]')?.textContent || '';
+    document.querySelector('[data-chat-list-toggle="more"]')?.click();
+    const list = document.querySelector('#chatList');
+    const expandedRows = document.querySelectorAll('#chatList .chat-row').length;
+    const lessVisible = Boolean(document.querySelector('[data-chat-list-toggle="less"]'));
+    const expandedClass = list?.classList.contains('chat-list-expanded');
+    const expandedOverflow = getComputedStyle(list).overflowY;
+    document.querySelector('#chatSearch').value = 'collapse list 8';
+    document.querySelector('#chatSearch').dispatchEvent(new Event('input', { bubbles: true }));
+    const searchRows = document.querySelectorAll('#chatList .chat-row').length;
+    const searchToggle = Boolean(document.querySelector('[data-chat-list-toggle]'));
+    const result = { collapsedRows, moreText, expandedRows, lessVisible, expandedClass, expandedOverflow, searchRows, searchToggle };
+    document.querySelector('#chatSearch').value = '';
+    app.state.chatListExpanded = false;
+    app.renderChatList();
+    return result;
+  })()`);
+  assert.equal(state.collapsedRows, 7);
+  assert.match(state.moreText, /Показать больше/);
+  assert.equal(state.expandedRows, 9);
+  assert.equal(state.lessVisible, true);
+  assert.equal(state.expandedClass, true);
+  assert.match(state.expandedOverflow, /auto|scroll/);
+  assert.equal(state.searchRows, 1);
+  assert.equal(state.searchToggle, false);
 }
 
 async function assertOperationRouting(page) {
@@ -2653,6 +2701,7 @@ async function assertAiCompactContext(page, origin) {
     const app = window.LocalChatAI.app;
     const chat = app.state.chats.find((item) => item.id === app.state.currentChatId) || app.state.chats[0];
     app.state.currentChatId = chat.id;
+    app.state.chatListExpanded = true;
     chat.title = 'Compact browser test';
     chat.projectId = 'inbox';
     chat.compact = { summary: '', throughMessageId: null, updatedAt: null, sourceCount: 0 };
@@ -2687,6 +2736,7 @@ async function assertAiCompactContext(page, origin) {
     input.value = 'Сообщение после сжатия';
     input.dispatchEvent(new Event('input', { bubbles: true }));
     app.state.models = ${JSON.stringify(MOCK_MODELS)};
+    app.renderChatList();
     window.__compactPromiseDone = false;
     window.__compactPromise = app.manualCompactContext(chat.id).finally(() => { window.__compactPromiseDone = true; });
     return { chatId: chat.id };
@@ -3589,6 +3639,7 @@ try {
   await assertSettingsFocusTrap(page);
   await assertReleaseAuditAccessibility(page);
   await assertChatMenuAndProjectActionDialog(page);
+  await assertChatListCollapseControls(page);
   await runAiBuilder(page);
   await assertDialogsReturnFocusToOpeners(page);
   await assertEndpointAndAgentSafety(page, origin);
@@ -3635,7 +3686,8 @@ try {
       'code folder server unavailable diagnostic',
       'responsive sidebar close button',
       'model search and compare selection',
-      'chat menu without inner scroll and project action dialog',
+      'bounded chat menu and project action dialog',
+      'chat list collapse and expand controls',
       'smart auto title with mocked LLM request',
       'safe title fallback and title prompt contract',
       'local settings, chats, files, and compare state persist after reload',
