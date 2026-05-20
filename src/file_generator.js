@@ -53,7 +53,11 @@ function normalizeTextList(values, { label, limit, maxLength = MAX_TEXT_LENGTH }
     return [];
   }
 
-  return values.slice(0, limit).map((value, index) => normalizeText(value, {
+  if (values.length > limit) {
+    throw new RangeError(`${label} must not exceed ${limit} items`);
+  }
+
+  return values.map((value, index) => normalizeText(value, {
     label: `${label}[${index}]`,
     maxLength,
   })).filter(Boolean);
@@ -89,7 +93,11 @@ function normalizeDocxData(data) {
     fallback: DEFAULT_TITLE,
     maxLength: MAX_TITLE_LENGTH,
   }) || DEFAULT_TITLE;
-  const rawSections = Array.isArray(data.sections) ? data.sections.slice(0, MAX_DOCX_SECTIONS) : [];
+  const rawSections = Array.isArray(data.sections) ? data.sections : [];
+  if (rawSections.length > MAX_DOCX_SECTIONS) {
+    throw new RangeError(`docx sections must not exceed ${MAX_DOCX_SECTIONS} items`);
+  }
+
   const sections = rawSections.map((section, index) => {
     assertPlainObject(section, `docx sections[${index}]`);
     return {
@@ -206,7 +214,11 @@ function normalizeCellValue(value, label) {
 
 function normalizePptxData(data) {
   assertPlainObject(data, 'pptx data');
-  const rawSlides = Array.isArray(data.slides) ? data.slides.slice(0, MAX_PPTX_SLIDES) : [];
+  const rawSlides = Array.isArray(data.slides) ? data.slides : [];
+  if (rawSlides.length > MAX_PPTX_SLIDES) {
+    throw new RangeError(`pptx slides must not exceed ${MAX_PPTX_SLIDES} items`);
+  }
+
   const slides = rawSlides.map((slide, index) => {
     assertPlainObject(slide, `pptx slides[${index}]`);
     return {
@@ -291,13 +303,13 @@ export async function generateXlsx(data) {
       worksheet.addRow(row);
     }
 
-    worksheet.columns.forEach((column) => {
+    for (const column of worksheet.columns ?? []) {
       let maxLength = 10;
       column.eachCell({ includeEmpty: true }, (cell) => {
         maxLength = Math.max(maxLength, String(cell.value ?? '').length);
       });
       column.width = Math.min(Math.max(maxLength + 2, 10), 48);
-    });
+    }
   }
 
   return toNodeBuffer(await workbook.xlsx.writeBuffer(), 'xlsx writer');

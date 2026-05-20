@@ -373,9 +373,32 @@ try {
     const origin = `http://127.0.0.1:${selectPort}`;
     const selectUrl = `${origin}/api/project-roots/select`;
     const selectableRootsResponse = await fetch(`${origin}/api/project-roots`);
+    assert.equal(selectableRootsResponse.status, 200);
     const selectableRootsPayload = await selectableRootsResponse.json();
     const token = selectableRootsPayload.token;
     assert.equal(typeof token, 'string');
+
+    const directProjectServer = createStaticServer(tempRoot, { projectRootStore: selectableStore });
+    const spoofedProjectRootsResponse = await requestServerDirectly(directProjectServer, {
+      url: '/api/project-roots',
+      method: 'GET',
+      headers: { host: 'attacker.test' },
+      remoteAddress: '127.0.0.1',
+    });
+    assert.equal(spoofedProjectRootsResponse.status, 403);
+    assert.equal(JSON.parse(spoofedProjectRootsResponse.body).error.code, 'same_origin_required');
+
+    const foreignProjectRootsOriginResponse = await requestServerDirectly(directProjectServer, {
+      url: '/api/project-roots',
+      method: 'GET',
+      headers: {
+        host: `127.0.0.1:${selectPort}`,
+        origin: 'http://example.test',
+      },
+      remoteAddress: '127.0.0.1',
+    });
+    assert.equal(foreignProjectRootsOriginResponse.status, 403);
+    assert.equal(JSON.parse(foreignProjectRootsOriginResponse.body).error.code, 'same_origin_required');
 
     const invalidMethodResponse = await fetch(selectUrl, {
       method: 'GET',
@@ -599,6 +622,30 @@ try {
     assert.ok(xlsxBytes.length > 1000);
     assert.equal(xlsxBytes.subarray(0, 2).toString('utf8'), 'PK');
 
+    const emptyWorkbookResponse = await fetch(generateFileUrl, {
+      method: 'POST',
+      headers: projectPostHeaders(origin, token),
+      body: JSON.stringify({
+        type: 'xlsx',
+        filename: 'empty.xlsx',
+        content: { sheets: [] },
+      }),
+    });
+    assert.equal(emptyWorkbookResponse.status, 200);
+    assert.equal(Buffer.from(await emptyWorkbookResponse.arrayBuffer()).subarray(0, 2).toString('utf8'), 'PK');
+
+    const blankSheetWorkbookResponse = await fetch(generateFileUrl, {
+      method: 'POST',
+      headers: projectPostHeaders(origin, token),
+      body: JSON.stringify({
+        type: 'xlsx',
+        filename: 'blank-sheet.xlsx',
+        content: { sheets: [{ name: 'Blank' }] },
+      }),
+    });
+    assert.equal(blankSheetWorkbookResponse.status, 200);
+    assert.equal(Buffer.from(await blankSheetWorkbookResponse.arrayBuffer()).subarray(0, 2).toString('utf8'), 'PK');
+
     const duplicateSheetNamesResponse = await fetch(generateFileUrl, {
       method: 'POST',
       headers: projectPostHeaders(origin, token),
@@ -634,6 +681,49 @@ try {
     const pptxBytes = Buffer.from(await generatedPptxResponse.arrayBuffer());
     assert.ok(pptxBytes.length > 1000);
     assert.equal(pptxBytes.subarray(0, 2).toString('utf8'), 'PK');
+
+    const tooManyDocxSectionsResponse = await fetch(generateFileUrl, {
+      method: 'POST',
+      headers: projectPostHeaders(origin, token),
+      body: JSON.stringify({
+        type: 'docx',
+        filename: 'too-many-sections.docx',
+        content: {
+          title: 'Too many sections',
+          sections: Array.from({ length: 501 }, (_item, index) => ({ heading: `Section ${index + 1}`, content: 'x' })),
+        },
+      }),
+    });
+    assert.equal(tooManyDocxSectionsResponse.status, 413);
+    assert.equal((await tooManyDocxSectionsResponse.json()).error.code, 'generated_file_too_large');
+
+    const tooManyPptxSlidesResponse = await fetch(generateFileUrl, {
+      method: 'POST',
+      headers: projectPostHeaders(origin, token),
+      body: JSON.stringify({
+        type: 'pptx',
+        filename: 'too-many-slides.pptx',
+        content: {
+          slides: Array.from({ length: 81 }, (_item, index) => ({ title: `Slide ${index + 1}` })),
+        },
+      }),
+    });
+    assert.equal(tooManyPptxSlidesResponse.status, 413);
+    assert.equal((await tooManyPptxSlidesResponse.json()).error.code, 'generated_file_too_large');
+
+    const tooManyPptxBulletsResponse = await fetch(generateFileUrl, {
+      method: 'POST',
+      headers: projectPostHeaders(origin, token),
+      body: JSON.stringify({
+        type: 'pptx',
+        filename: 'too-many-bullets.pptx',
+        content: {
+          slides: [{ title: 'Too many bullets', bullets: Array.from({ length: 13 }, (_item, index) => `Bullet ${index + 1}`) }],
+        },
+      }),
+    });
+    assert.equal(tooManyPptxBulletsResponse.status, 413);
+    assert.equal((await tooManyPptxBulletsResponse.json()).error.code, 'generated_file_too_large');
 
     const largeButAllowedSections = Array.from({ length: 420 }, (_item, index) => ({
       heading: `Раздел ${index + 1}`,

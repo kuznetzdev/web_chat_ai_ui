@@ -473,6 +473,26 @@ function validateProjectPostRequest(req, token) {
   return null;
 }
 
+function validateProjectRootsReadRequest(req) {
+  if (!isLoopbackHostHeader(req.headers.host)) {
+    return {
+      status: 403,
+      code: 'same_origin_required',
+      message: 'Host must match this Web Chat server',
+    };
+  }
+
+  if (req.headers.origin !== undefined && !isAllowedSameOrigin(req)) {
+    return {
+      status: 403,
+      code: 'same_origin_required',
+      message: 'Origin must match this Web Chat server',
+    };
+  }
+
+  return null;
+}
+
 function isJsonContentType(req) {
   const value = req.headers['content-type'];
   if (typeof value !== 'string') {
@@ -501,6 +521,19 @@ function isAllowedSameOrigin(req) {
     const originPort = originUrl.port || '80';
     const hostPort = hostUrl.port || '80';
     return originPort === hostPort;
+  } catch {
+    return false;
+  }
+}
+
+function isLoopbackHostHeader(host) {
+  if (typeof host !== 'string' || !host.trim()) {
+    return false;
+  }
+
+  try {
+    const hostUrl = new URL(`http://${host}`);
+    return isLoopbackHostname(hostUrl.hostname);
   } catch {
     return false;
   }
@@ -535,6 +568,12 @@ async function handleProjectApi(req, res, projectRootStore) {
     if (routePath === '/api/project-roots') {
       if (req.method !== 'GET' && req.method !== 'HEAD') {
         sendMethodNotAllowed(res, 'GET, HEAD', req.method);
+        return;
+      }
+
+      const guardError = validateProjectRootsReadRequest(req);
+      if (guardError) {
+        sendJson(res, guardError.status, { ok: false, error: { code: guardError.code, message: guardError.message } }, req.method);
         return;
       }
 

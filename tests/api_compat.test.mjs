@@ -185,6 +185,104 @@ assert.equal(
   false,
   'filesOnly mode must not include generated file JSON without an explicit edit request',
 );
+chatWithGeneratedFile.messages.at(-1).content = [
+  'Доработай файл report.json (id file_report_123). Верни полный JSON файла с учётом изменений.',
+  '',
+  'Текущий JSON:',
+  '```json',
+  '{"title":"Quarterly report"}',
+  '```',
+  '',
+  'Что изменить: добавь вывод.',
+].join('\n');
+const inlineJsonPayload = appContext.buildPayload(chatWithGeneratedFile, generatedFileBaseSettings, false);
+assert.equal(
+  inlineJsonPayload.messages.filter((message) => String(message.content || '').includes('file_report_123')).length,
+  1,
+  'generated file context must not be duplicated when the last user message already contains current JSON',
+);
+
+const appState = appContext.window.LocalChatAI.app.state;
+const appDom = appContext.window.LocalChatAI.app.dom;
+appState.projects = [{ id: 'inbox', name: 'Inbox' }];
+const importedChat = appContext.normalizeImportedChat({
+  chat: {
+    title: 'Import artifacts',
+    projectId: 'inbox',
+    messages: [{
+      role: 'assistant',
+      content: 'created',
+      generatedArtifacts: [{
+        id: 'file_keep',
+        kind: 'generated_file',
+        status: 'failed',
+        fileType: 'docx',
+        filename: 'keep.docx',
+        content: { title: 'Keep', sections: [{ heading: 'A', content: 'B' }] },
+        error: 'offline',
+      }],
+    }],
+  },
+});
+assert.equal(importedChat.messages[0].generatedArtifacts[0].id, 'file_keep');
+assert.equal(importedChat.messages[0].generatedArtifacts[0].status, 'failed');
+assert.deepEqual(JSON.parse(JSON.stringify(importedChat.messages[0].generatedArtifacts[0].content)), {
+  title: 'Keep',
+  sections: [{ heading: 'A', content: 'B' }],
+});
+
+appContext.toast = () => {};
+appContext.schedulePersist = () => {};
+const ordinaryBadJsonMessage = {
+  id: 'bad_ordinary',
+  role: 'assistant',
+  status: 'complete',
+  content: 'Пример объекта:\n```json\n{"foo":\n```',
+};
+await appContext.handleAssistantGeneratedArtifacts({ id: 'chat_bad_ordinary', title: 'Bad ordinary', messages: [ordinaryBadJsonMessage] }, ordinaryBadJsonMessage, {});
+assert.equal(ordinaryBadJsonMessage.generatedArtifacts, undefined, 'ordinary invalid JSON examples must not create failed generated-file cards');
+
+const generatedBadJsonMessage = {
+  id: 'bad_generated',
+  role: 'assistant',
+  status: 'complete',
+  content: '```json\n{"sheets":[{"name":"Лист1","rows":[\n```',
+};
+await appContext.handleAssistantGeneratedArtifacts({ id: 'chat_bad_generated', title: 'Bad generated', messages: [generatedBadJsonMessage] }, generatedBadJsonMessage, {});
+assert.equal(generatedBadJsonMessage.generatedArtifacts?.[0]?.status, 'failed');
+assert.equal(generatedBadJsonMessage.generatedArtifacts?.[0]?.errorKind, 'invalid generated file JSON');
+
+const failedFileHtml = appContext.renderFileArtifact(
+  { id: 'message_file' },
+  {
+    id: 'artifact_failed',
+    kind: 'generated_file',
+    status: 'failed',
+    fileType: 'docx',
+    filename: 'retry.docx',
+    content: { title: 'Retry', sections: [] },
+    error: 'offline',
+  },
+);
+assert.match(failedFileHtml, /data-generated-file="message_file"/, 'failed generated file cards with content must allow retrying the build');
+assert.match(failedFileHtml, /Повторить сборку/);
+
+let scheduledDraftChatId = '';
+appState.currentChatId = 'draft_chat';
+appState.chats = [{ id: 'draft_chat', messages: [], settings: {}, draft: {} }];
+appState.pendingFiles = [];
+appDom.messageInput = { value: '', style: {}, scrollHeight: 0, focus() {} };
+appContext.autoResizeComposer = () => {};
+appContext.updateSendAvailability = () => {};
+appContext.updatePayloadIndicator = () => {};
+appContext.readSettingsSnapshot = () => ({ ...appContext.DEFAULT_SETTINGS });
+appContext.getOperationMode = () => 'chat';
+appContext.schedulePersist = (chatId) => {
+  scheduledDraftChatId = chatId;
+};
+appContext.insertFileGenerationPrompt('docx');
+assert.match(appState.chats[0].draft.text, /sections/);
+assert.equal(scheduledDraftChatId, 'draft_chat', 'quick file-generation prompts must schedule draft persistence');
 
 const openAiPayload = appContext.buildPayload(chat, {
   baseUrl: 'https://api.openai.com/v1',

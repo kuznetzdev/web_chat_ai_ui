@@ -132,7 +132,7 @@ const requiredSnippets = [
   'response_format',
   'Ctrl+Shift+K — команды',
   'MAX_FILES=15',
-  "APP_VERSION='0.15.1'",
+  "APP_VERSION='0.15.2'",
   'Продуктовый аналитик',
   'Новый чат: код-ревью',
   // Stage 10
