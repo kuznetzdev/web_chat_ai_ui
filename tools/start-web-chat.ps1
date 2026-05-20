@@ -107,6 +107,22 @@ function Get-WebChatRuntimeDependencyNames {
   return $dependencyNames
 }
 
+function Resolve-WebChatNpmCliPath {
+  param($NpmCommand)
+
+  if ($null -eq $NpmCommand -or [string]::IsNullOrWhiteSpace([string]$NpmCommand.Source)) {
+    return ''
+  }
+
+  $npmHome = Split-Path -Parent ([string]$NpmCommand.Source)
+  $candidate = Join-Path $npmHome 'node_modules\npm\bin\npm-cli.js'
+  if (Test-Path -LiteralPath $candidate -PathType Leaf) {
+    return $candidate
+  }
+
+  return ''
+}
+
 function Test-WebChatDependenciesReady {
   param($PackageJson)
 
@@ -147,10 +163,22 @@ function Install-WebChatDependencies {
     return $false
   }
 
+  $npmCliPath = Resolve-WebChatNpmCliPath -NpmCommand $npmCommand
+  $installFile = $npmCommand.Source
+  $installArguments = @('install', '--no-audit', '--no-fund')
+
+  if (-not [string]::IsNullOrWhiteSpace($npmCliPath)) {
+    $installFile = $nodeCommand.Source
+    $installArguments = @($npmCliPath, 'install', '--no-audit', '--no-fund')
+  } elseif ($appRoot.StartsWith('\\')) {
+    Show-WebChatPopup -Message 'npm найден, но не найден npm-cli.js. Для запуска с сетевого UNC-пути нужен обычный Node.js LTS с npm. Подробности смотрите в .local\web-chat-deps.error.log.' -Seconds 0 -Icon 16
+    return $false
+  }
+
   try {
     $installProcess = Start-Process `
-      -FilePath $npmCommand.Source `
-      -ArgumentList @('install', '--no-audit', '--no-fund') `
+      -FilePath $installFile `
+      -ArgumentList $installArguments `
       -WorkingDirectory $appRoot `
       -WindowStyle Hidden `
       -RedirectStandardOutput $depsStdoutLog `
