@@ -500,6 +500,21 @@ try {
     assert.equal(foreignGeneratorOriginResponse.status, 403);
     assert.equal((await foreignGeneratorOriginResponse.json()).error.code, 'same_origin_required');
 
+    const spoofedSameOriginResponse = await requestServerDirectly(directGeneratorServer, {
+      url: '/api/generate-file',
+      method: 'POST',
+      headers: {
+        origin: 'http://attacker.test',
+        host: 'attacker.test',
+        'content-type': 'application/json',
+        'x-web-chat-token': token,
+      },
+      remoteAddress: '127.0.0.1',
+      body: JSON.stringify({ type: 'docx', content: { title: 'Host spoof' }, filename: 'check.docx' }),
+    });
+    assert.equal(spoofedSameOriginResponse.status, 403);
+    assert.equal(JSON.parse(spoofedSameOriginResponse.body).error.code, 'same_origin_required');
+
     const invalidGeneratorTypeResponse = await fetch(generateFileUrl, {
       method: 'POST',
       headers: {
@@ -530,6 +545,42 @@ try {
     assert.ok(docxBytes.length > 1000);
     assert.equal(docxBytes.subarray(0, 2).toString('utf8'), 'PK');
 
+    const longFilenameResponse = await fetch(generateFileUrl, {
+      method: 'POST',
+      headers: projectPostHeaders(origin, token),
+      body: JSON.stringify({
+        type: 'docx',
+        filename: `${'a'.repeat(220)}.txt`,
+        content: { title: 'Long filename' },
+      }),
+    });
+    assert.equal(longFilenameResponse.status, 200);
+    assert.match(longFilenameResponse.headers.get('content-disposition') ?? '', /\.docx"/);
+
+    const invalidNestedContentResponse = await fetch(generateFileUrl, {
+      method: 'POST',
+      headers: projectPostHeaders(origin, token),
+      body: JSON.stringify({
+        type: 'docx',
+        filename: 'invalid.docx',
+        content: { sections: [{ heading: 'Broken', content: ['nested'] }] },
+      }),
+    });
+    assert.equal(invalidNestedContentResponse.status, 400);
+    assert.equal((await invalidNestedContentResponse.json()).error.code, 'invalid_file_content');
+
+    const tooLargeWorkbookResponse = await fetch(generateFileUrl, {
+      method: 'POST',
+      headers: projectPostHeaders(origin, token),
+      body: JSON.stringify({
+        type: 'xlsx',
+        filename: 'too-large.xlsx',
+        content: { sheets: [{ name: 'Rows', rows: Array.from({ length: 2001 }, () => []) }] },
+      }),
+    });
+    assert.equal(tooLargeWorkbookResponse.status, 413);
+    assert.equal((await tooLargeWorkbookResponse.json()).error.code, 'generated_file_too_large');
+
     const generatedXlsxResponse = await fetch(generateFileUrl, {
       method: 'POST',
       headers: projectPostHeaders(origin, token),
@@ -547,6 +598,24 @@ try {
     const xlsxBytes = Buffer.from(await generatedXlsxResponse.arrayBuffer());
     assert.ok(xlsxBytes.length > 1000);
     assert.equal(xlsxBytes.subarray(0, 2).toString('utf8'), 'PK');
+
+    const duplicateSheetNamesResponse = await fetch(generateFileUrl, {
+      method: 'POST',
+      headers: projectPostHeaders(origin, token),
+      body: JSON.stringify({
+        type: 'xlsx',
+        filename: 'duplicate-sheets.xlsx',
+        content: {
+          sheets: [
+            { name: 'Report/2026', rows: [['first']] },
+            { name: 'Report:2026', rows: [['second']] },
+            { name: 'Report*2026', rows: [['third']] },
+          ],
+        },
+      }),
+    });
+    assert.equal(duplicateSheetNamesResponse.status, 200);
+    assert.equal(Buffer.from(await duplicateSheetNamesResponse.arrayBuffer()).subarray(0, 2).toString('utf8'), 'PK');
 
     const generatedPptxResponse = await fetch(generateFileUrl, {
       method: 'POST',
@@ -618,6 +687,33 @@ try {
         body: JSON.stringify({
           projectName: 'unsafe-site',
           files: [{ path: unsafePath, content: 'secret' }],
+        }),
+      });
+      assert.equal(unsafeWebsiteResponse.status, 400, `${unsafePath} must be rejected`);
+      assert.equal((await unsafeWebsiteResponse.json()).error.code, 'invalid_site_path');
+    }
+
+    const duplicateZipPathResponse = await fetch(buildWebsiteUrl, {
+      method: 'POST',
+      headers: projectPostHeaders(origin, token),
+      body: JSON.stringify({
+        projectName: 'duplicate-site',
+        files: [
+          { path: 'assets/../index.html', content: 'first' },
+          { path: 'index.html', content: 'second' },
+        ],
+      }),
+    });
+    assert.equal(duplicateZipPathResponse.status, 400);
+    assert.equal((await duplicateZipPathResponse.json()).error.code, 'duplicate_site_path');
+
+    for (const unsafePath of ['assets/bad\u0001name.txt', 'CON/index.html', 'assets/PRN.txt', 'assets/name. ', 'assets/trailing.']) {
+      const unsafeWebsiteResponse = await fetch(buildWebsiteUrl, {
+        method: 'POST',
+        headers: projectPostHeaders(origin, token),
+        body: JSON.stringify({
+          projectName: 'unsafe-site',
+          files: [{ path: unsafePath, content: 'unsafe' }],
         }),
       });
       assert.equal(unsafeWebsiteResponse.status, 400, `${unsafePath} must be rejected`);

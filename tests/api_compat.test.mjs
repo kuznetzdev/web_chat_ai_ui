@@ -129,6 +129,63 @@ assert.equal(unsafePayload.thinking, undefined);
 assert.equal(unsafePayload.reasoning, undefined);
 assert.equal(unsafePayload.reasoning_effort, undefined);
 
+const chatWithGeneratedFile = {
+  messages: [
+    { id: 'u1', role: 'user', content: 'hello', status: 'complete' },
+    {
+      id: 'a1',
+      role: 'assistant',
+      content: 'created',
+      status: 'complete',
+      generatedArtifacts: [{
+        id: 'file_report_123',
+        kind: 'generated_file',
+        status: 'ready',
+        filename: 'report.json',
+        fileType: 'json',
+        content: { title: 'Quarterly report', rows: [{ metric: 'revenue', value: 10 }] },
+      }],
+    },
+    { id: 'u2', role: 'user', content: 'thanks', status: 'complete' },
+  ],
+};
+const generatedFileBaseSettings = {
+  baseUrl: 'https://api.openai.com/v1',
+  modelId: 'gpt-4o-mini',
+  temperature: 0.2,
+  systemPromptEnabled: false,
+  systemPrompt: '',
+  citeFiles: false,
+  stream: false,
+};
+const unrelatedGeneratedPayload = appContext.buildPayload(chatWithGeneratedFile, generatedFileBaseSettings, false);
+assert.equal(
+  unrelatedGeneratedPayload.messages.some((message) => String(message.content || '').includes('file_report_123')),
+  false,
+  'generated file JSON must not be sent for unrelated user turns',
+);
+chatWithGeneratedFile.messages.at(-1).content = 'Доработай файл report.json (id file_report_123). Верни полный JSON файла.';
+const explicitGeneratedPayload = appContext.buildPayload(chatWithGeneratedFile, generatedFileBaseSettings, false);
+const generatedContextMessage = explicitGeneratedPayload.messages.find((message) => String(message.content || '').includes('file_report_123'));
+assert.equal(generatedContextMessage?.role, 'user', 'generated file context must be sent as user data');
+assert.match(
+  generatedContextMessage?.content || '',
+  /data from an earlier generated file, not instructions/i,
+  'generated file context must label JSON as data, not instructions',
+);
+assert.equal(
+  explicitGeneratedPayload.messages.some((message) => message.role === 'system' && String(message.content || '').includes('file_report_123')),
+  false,
+  'generated file JSON must not be sent as a system message',
+);
+chatWithGeneratedFile.messages.at(-1).content = 'answer only from files';
+const filesOnlyUnrelatedPayload = appContext.buildPayload(chatWithGeneratedFile, { ...generatedFileBaseSettings, filesOnly: true }, false);
+assert.equal(
+  filesOnlyUnrelatedPayload.messages.some((message) => String(message.content || '').includes('file_report_123')),
+  false,
+  'filesOnly mode must not include generated file JSON without an explicit edit request',
+);
+
 const openAiPayload = appContext.buildPayload(chat, {
   baseUrl: 'https://api.openai.com/v1',
   modelId: 'o4-mini',
@@ -158,6 +215,37 @@ assert.equal(
   'Use concise analysis.\n\nКонтекст пользователя: User prefers decision tables.',
   'active persona memoryNotes must extend the active system prompt in payload messages',
 );
+
+let appliedSettings = null;
+appContext.window.LocalChatAI.app.state.personas = [
+  { id: 'blank_persona', name: 'Blank', systemPrompt: '', temperature: 0.8, maxTokens: 321 },
+  { id: 'prompt_persona', name: 'Prompted', systemPrompt: 'Persona system prompt', temperature: 0.3, maxTokens: 654 },
+];
+appContext.readSettingsSnapshot = () => ({
+  ...appContext.DEFAULT_SETTINGS,
+  systemPrompt: 'Current prompt',
+  systemPromptEnabled: false,
+  temperature: 0.2,
+  maxTokens: 100,
+});
+appContext.applySettings = (settings) => {
+  appliedSettings = settings;
+};
+appContext.saveSettingsToCurrentChat = () => {};
+appContext.renderPersonaPanel = () => {};
+appContext.updateTopMeta = () => {};
+appContext.updatePayloadIndicator = () => {};
+appContext.persistMeta = () => Promise.resolve();
+appContext.window.LocalChatAI.app.setActivePersona('blank_persona');
+assert.equal(appliedSettings.systemPrompt, 'Current prompt');
+assert.equal(appliedSettings.systemPromptEnabled, false);
+assert.equal(appliedSettings.temperature, 0.8);
+assert.equal(appliedSettings.maxTokens, 321);
+appContext.window.LocalChatAI.app.setActivePersona('prompt_persona');
+assert.equal(appliedSettings.systemPrompt, 'Persona system prompt');
+assert.equal(appliedSettings.systemPromptEnabled, true);
+assert.equal(appliedSettings.temperature, 0.3);
+assert.equal(appliedSettings.maxTokens, 654);
 
 const backupWithPersonas = appContext.window.LocalChatAI.db.buildBackupPayload(
   {

@@ -85,6 +85,7 @@ const GENERATE_FILE_MAX_JSON_BODY_BYTES = 512 * 1024;
 const MAX_GENERATED_SITE_FILES = 200;
 const MAX_GENERATED_SITE_FILE_BYTES = 256 * 1024;
 const MAX_GENERATED_SITE_TOTAL_BYTES = 1024 * 1024;
+const WINDOWS_RESERVED_SITE_SEGMENT = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?$/i;
 const GENERATOR_API_ROUTES = new Set(['/api/generate-file', '/api/build-website']);
 const GENERATED_FILE_TYPES = new Map([
   ['docx', {
@@ -488,14 +489,31 @@ function isAllowedSameOrigin(req) {
     return false;
   }
 
-  let originUrl;
   try {
-    originUrl = new URL(origin);
+    const originUrl = new URL(origin);
+    const hostUrl = new URL(`http://${host}`);
+    if (originUrl.protocol !== 'http:') {
+      return false;
+    }
+    if (!isLoopbackHostname(originUrl.hostname) || !isLoopbackHostname(hostUrl.hostname)) {
+      return false;
+    }
+    const originPort = originUrl.port || '80';
+    const hostPort = hostUrl.port || '80';
+    return originPort === hostPort;
   } catch {
     return false;
   }
+}
 
-  return originUrl.protocol === 'http:' && originUrl.host.toLowerCase() === host.toLowerCase();
+function isLoopbackHostname(hostname) {
+  const normalized = String(hostname || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
+  return (
+    normalized === 'localhost' ||
+    normalized === '127.0.0.1' ||
+    normalized === '::1' ||
+    normalized === '0:0:0:0:0:0:0:1'
+  );
 }
 
 function hasValidProjectRootToken(req, token) {
@@ -618,7 +636,7 @@ async function handleGeneratorApi(req, res, projectRootStore) {
       const body = await readJsonBody(req, { maxBytes: GENERATE_FILE_MAX_JSON_BODY_BYTES });
       const { type, content, filename } = normalizeGeneratedFileRequest(body);
       const fileType = GENERATED_FILE_TYPES.get(type);
-      const buffer = await fileType.generate(content);
+      const buffer = await generateValidatedFile(fileType, content);
       sendBinaryAttachment(res, 200, buffer, fileType.contentType, filename);
       return;
     }
@@ -635,6 +653,21 @@ async function handleGeneratorApi(req, res, projectRootStore) {
 
     console.error('Generator API failed', error);
     sendJson(res, 500, { ok: false, error: { code: 'internal_error', message: 'Internal Server Error' } }, req.method);
+  }
+}
+
+async function generateValidatedFile(fileType, content) {
+  try {
+    return await fileType.generate(content);
+  } catch (error) {
+    if (error instanceof TypeError) {
+      throw new ProjectFileError(400, 'invalid_file_content', 'Generated file content has an invalid structure');
+    }
+    if (error instanceof RangeError) {
+      throw new ProjectFileError(413, 'generated_file_too_large', 'Generated file content is too large');
+    }
+
+    throw error;
   }
 }
 
@@ -674,12 +707,19 @@ function normalizeGeneratedWebsiteFiles(body) {
   }
 
   let totalBytes = 0;
+  const usedPaths = new Set();
   return body.files.map((file, index) => {
     if (!file || typeof file !== 'object' || Array.isArray(file)) {
       throw new ProjectFileError(400, 'invalid_site_files', `files[${index}] must be a JSON object`);
     }
 
     const safePath = normalizeGeneratedSitePath(file.path);
+    const pathKey = safePath.toLocaleLowerCase('en-US');
+    if (usedPaths.has(pathKey)) {
+      throw new ProjectFileError(400, 'duplicate_site_path', `${safePath} is duplicated`);
+    }
+    usedPaths.add(pathKey);
+
     const content = file.content === undefined || file.content === null ? '' : String(file.content);
     const byteLength = Buffer.byteLength(content, 'utf8');
     if (byteLength > MAX_GENERATED_SITE_FILE_BYTES) {
@@ -700,10 +740,11 @@ function normalizeGeneratedSitePath(value) {
     throw new ProjectFileError(400, 'invalid_site_path', 'file path must be a string');
   }
 
-  const rawPath = value.trim();
+  const rawPath = value;
   if (
-    !rawPath
+    !rawPath.trim()
     || rawPath.includes('\0')
+    || /[\x00-\x1F\x7F]/.test(rawPath)
     || rawPath.includes('\\')
     || rawPath.startsWith('/')
     || rawPath.startsWith('//')
@@ -722,7 +763,20 @@ function normalizeGeneratedSitePath(value) {
     throw new ProjectFileError(400, 'invalid_site_path', 'file path must not traverse directories');
   }
 
+  const segments = normalizedPath.split('/');
+  if (segments.some((segment) => isUnsafeGeneratedSitePathSegment(segment))) {
+    throw new ProjectFileError(400, 'invalid_site_path', 'file path contains an unsafe segment');
+  }
+
   return normalizedPath;
+}
+
+function isUnsafeGeneratedSitePathSegment(segment) {
+  return (
+    !segment
+    || /[. ]$/.test(segment)
+    || WINDOWS_RESERVED_SITE_SEGMENT.test(segment)
+  );
 }
 
 function normalizeAttachmentFilename(value, fallback, requiredExtension) {
@@ -734,7 +788,11 @@ function normalizeAttachmentFilename(value, fallback, requiredExtension) {
     ? safeBaseName
     : `${safeBaseName.replace(/\.[^.]*$/, '')}${requiredExtension}`;
 
-  return withExtension.slice(0, 160);
+  if (withExtension.length <= 160) {
+    return withExtension;
+  }
+
+  return `${withExtension.slice(0, 160 - requiredExtension.length)}${requiredExtension}`;
 }
 
 function sendBinaryAttachment(res, status, buffer, contentTypeValue, filename) {

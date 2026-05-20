@@ -13,6 +13,7 @@ const MAX_DOCX_SECTIONS = 500;
 const MAX_XLSX_SHEETS = 12;
 const MAX_XLSX_COLUMNS = 60;
 const MAX_XLSX_ROWS = 2000;
+const MAX_XLSX_CELLS = 60000;
 const MAX_PPTX_SLIDES = 80;
 const MAX_PPTX_BULLETS = 12;
 
@@ -33,6 +34,10 @@ function normalizeText(value, {
       throw new TypeError(`${label} is required`);
     }
     return fallback;
+  }
+
+  if (typeof value === 'object') {
+    throw new TypeError(`${label} must be text`);
   }
 
   const text = String(value).replace(/\u0000/g, '').trim();
@@ -110,21 +115,43 @@ function normalizeDocxData(data) {
 
 function normalizeXlsxData(data) {
   assertPlainObject(data, 'xlsx data');
-  const rawSheets = Array.isArray(data.sheets) ? data.sheets.slice(0, MAX_XLSX_SHEETS) : [];
+  const rawSheets = Array.isArray(data.sheets) ? data.sheets : [];
+  if (rawSheets.length > MAX_XLSX_SHEETS) {
+    throw new RangeError(`xlsx sheets must not exceed ${MAX_XLSX_SHEETS}`);
+  }
+
+  let totalCells = 0;
+  const usedSheetNames = new Set();
   const sheets = rawSheets.map((sheet, sheetIndex) => {
     assertPlainObject(sheet, `xlsx sheets[${sheetIndex}]`);
-    const name = normalizeWorksheetName(sheet.name, sheetIndex);
+    const name = normalizeWorksheetName(sheet.name, sheetIndex, usedSheetNames);
+    if (Array.isArray(sheet.headers) && sheet.headers.length > MAX_XLSX_COLUMNS) {
+      throw new RangeError(`xlsx sheets[${sheetIndex}].headers must not exceed ${MAX_XLSX_COLUMNS} columns`);
+    }
+    if (Array.isArray(sheet.rows) && sheet.rows.length > MAX_XLSX_ROWS) {
+      throw new RangeError(`xlsx sheets[${sheetIndex}].rows must not exceed ${MAX_XLSX_ROWS} rows`);
+    }
+
     const headers = normalizeTextList(sheet.headers, {
       label: `xlsx sheets[${sheetIndex}].headers`,
       limit: MAX_XLSX_COLUMNS,
       maxLength: 120,
     });
-    const rows = Array.isArray(sheet.rows) ? sheet.rows.slice(0, MAX_XLSX_ROWS).map((row, rowIndex) => {
+    totalCells += headers.length;
+    const rows = Array.isArray(sheet.rows) ? sheet.rows.map((row, rowIndex) => {
       if (!Array.isArray(row)) {
         throw new TypeError(`xlsx sheets[${sheetIndex}].rows[${rowIndex}] must be an array`);
       }
+      if (row.length > MAX_XLSX_COLUMNS) {
+        throw new RangeError(`xlsx sheets[${sheetIndex}].rows[${rowIndex}] must not exceed ${MAX_XLSX_COLUMNS} columns`);
+      }
 
-      return row.slice(0, MAX_XLSX_COLUMNS).map((cell, columnIndex) => normalizeCellValue(
+      totalCells += row.length;
+      if (totalCells > MAX_XLSX_CELLS) {
+        throw new RangeError(`xlsx workbook must not exceed ${MAX_XLSX_CELLS} cells`);
+      }
+
+      return row.map((cell, columnIndex) => normalizeCellValue(
         cell,
         `xlsx sheets[${sheetIndex}].rows[${rowIndex}][${columnIndex}]`,
       ));
@@ -134,7 +161,7 @@ function normalizeXlsxData(data) {
   });
 
   if (sheets.length === 0) {
-    sheets.push({ name: 'Лист1', headers: [], rows: [] });
+    sheets.push({ name: normalizeWorksheetName(undefined, 0, usedSheetNames), headers: [], rows: [] });
   }
 
   assertTotalTextLimit(sheets.flatMap((sheet) => [
@@ -145,14 +172,24 @@ function normalizeXlsxData(data) {
   return { sheets };
 }
 
-function normalizeWorksheetName(value, index) {
+function normalizeWorksheetName(value, index, usedSheetNames) {
   const rawName = normalizeText(value, {
     label: `xlsx sheets[${index}].name`,
     fallback: `Лист${index + 1}`,
     maxLength: 31,
   }) || `Лист${index + 1}`;
 
-  return rawName.replace(/[\\/?*:[\]]/g, ' ').trim().slice(0, 31) || `Лист${index + 1}`;
+  const baseName = rawName.replace(/[\\/?*:[\]]/g, ' ').trim().slice(0, 31) || `Лист${index + 1}`;
+  let candidate = baseName;
+  let counter = 2;
+  while (usedSheetNames.has(candidate.toLocaleLowerCase('ru-RU'))) {
+    const suffix = ` (${counter})`;
+    candidate = `${baseName.slice(0, 31 - suffix.length)}${suffix}`;
+    counter += 1;
+  }
+
+  usedSheetNames.add(candidate.toLocaleLowerCase('ru-RU'));
+  return candidate;
 }
 
 function normalizeCellValue(value, label) {

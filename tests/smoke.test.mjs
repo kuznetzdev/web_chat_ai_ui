@@ -76,6 +76,7 @@ const requiredSnippets = [
   'id="tokenMeterFill"',
   'function buildPayload(',
   'function buildPayloadMessages(',
+  'function formatGeneratedArtifactsForModel',
   'function readSettingsSnapshot(',
   'function forkFromMessage',
   'function duplicateChat',
@@ -102,11 +103,15 @@ const requiredSnippets = [
   'function openPersonaDialog',
   'function insertFileGenerationPrompt',
   'function handleAssistantGeneratedArtifacts',
+  'invalid generated file JSON',
+  'data-edit-generated-file',
   'function renderGeneratedArtifacts',
   'function downloadGeneratedFile',
   'function downloadWebsiteZip',
   'function openWebsitePreview',
   'file-generation-card',
+  'status failed',
+  'status ready',
   'website-result-card',
   'streaming mode ON',
   'streaming mode OFF',
@@ -127,7 +132,7 @@ const requiredSnippets = [
   'response_format',
   'Ctrl+Shift+K — команды',
   'MAX_FILES=15',
-  "APP_VERSION='0.15.0'",
+  "APP_VERSION='0.15.1'",
   'Продуктовый аналитик',
   'Новый чат: код-ревью',
   // Stage 10
@@ -194,11 +199,15 @@ for (const snippet of centralPayloadOnly) {
 
 const buildPayloadMessagesSource = combinedJs.match(/function buildPayloadMessages\(chat,settings\)\{[\s\S]*?\nfunction buildJsonSchemaResponseFormat/)?.[0] || '';
 assert.ok(buildPayloadMessagesSource.includes('formatProjectSourcesForModel'), 'Repository sources must be included in payload messages');
+assert.ok(buildPayloadMessagesSource.includes('formatGeneratedArtifactsForModel'), 'Generated file artifacts must be included in payload messages');
 assert.ok(
   buildPayloadMessagesSource.indexOf('Project Memory') < buildPayloadMessagesSource.indexOf('formatProjectSourcesForModel') &&
-  buildPayloadMessagesSource.indexOf('formatProjectSourcesForModel') < buildPayloadMessagesSource.indexOf('let history='),
-  'Repository sources must be inserted after project memory and before chat history'
+  buildPayloadMessagesSource.indexOf('formatProjectSourcesForModel') < buildPayloadMessagesSource.indexOf('let history=') &&
+  buildPayloadMessagesSource.indexOf('let history=') < buildPayloadMessagesSource.indexOf('formatGeneratedArtifactsForModel') &&
+  buildPayloadMessagesSource.includes("messages.push({role:'user',content:generatedArtifactsContext})"),
+  'Generated file artifacts must be gated by chat history and inserted as user data'
 );
+assert.ok(combinedJs.includes('function generatedArtifactRequestLooksExplicit'), 'Generated file artifacts must have an explicit-request gate');
 
 const legacyRequestPaths = [
   'const controller=new AbortController();activeRequests.set(chatId,{controller})',
