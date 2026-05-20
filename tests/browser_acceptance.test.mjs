@@ -780,6 +780,27 @@ async function assertComposerToolbarLayout(page) {
   });
 
   await page.click('#operationChatRadio');
+  await page.click('[data-file-prompt="xlsx"]');
+  const fileIntentOn = await page.evaluate(`(() => ({
+    intent: window.LocalChatAI?.app?.state?.fileGenerationIntent,
+    active: document.querySelector('[data-file-prompt="xlsx"]')?.dataset.fileIntentActive,
+    placeholder: document.querySelector('#messageInput')?.getAttribute('placeholder') || '',
+    hint: document.querySelector('#fileGenerationHint')?.textContent || '',
+    input: document.querySelector('#messageInput')?.value || '',
+  }))()`);
+  assert.equal(fileIntentOn.intent, 'xlsx');
+  assert.equal(fileIntentOn.active, 'true');
+  assert.match(fileIntentOn.placeholder, /XLSX/);
+  assert.match(fileIntentOn.hint, /XLSX/);
+  assert.equal(fileIntentOn.input, '');
+
+  await page.click('[data-file-prompt="xlsx"]');
+  const fileIntentOff = await page.evaluate(`(() => ({
+    intent: window.LocalChatAI?.app?.state?.fileGenerationIntent,
+    active: document.querySelector('[data-file-prompt="xlsx"]')?.dataset.fileIntentActive || '',
+  }))()`);
+  assert.equal(fileIntentOff.intent, '');
+  assert.equal(fileIntentOff.active, '');
 }
 
 async function assertProjectFilesPanelToggleUx(page) {

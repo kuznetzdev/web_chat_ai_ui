@@ -40,6 +40,7 @@ function loadApp() {
     document: { getElementById() { return null; } },
     console,
     Blob,
+    URL,
     AbortController,
     TextDecoder,
     setTimeout,
@@ -498,6 +499,7 @@ assert.equal(ordinaryBadJsonMessage.generatedArtifacts, undefined, 'ordinary inv
 
 let localBuildCalls = 0;
 let localDownloadCalls = 0;
+const realPostLocalBinary = appContext.postLocalBinary;
 appContext.postLocalBinary = async () => {
   localBuildCalls += 1;
   throw new Error('unexpected automatic build');
@@ -549,11 +551,43 @@ const failedFileHtml = appContext.renderFileArtifact(
 assert.match(failedFileHtml, /data-generated-file="message_file"/, 'failed generated file cards with content must allow retrying the build');
 assert.match(failedFileHtml, /Повторить сборку/);
 
+const fileIntentPayload = appContext.buildPayload(
+  { messages: [{ id: 'u-file-intent', role: 'user', content: 'Сделай смету ремонта', status: 'complete' }] },
+  {
+    ...generatedFileBaseSettings,
+    fileIntent: 'xlsx',
+    citeFiles: false,
+    jsonMode: true,
+    structuredMode: true,
+    jsonSchema: '{"type":"object","title":"other_shape","properties":{"answer":{"type":"string"}}}',
+  },
+  false,
+);
+assert.equal(
+  fileIntentPayload.messages.some((message) => message.role === 'user' && message.content === 'Сделай смету ремонта'),
+  true,
+  'file intent must keep the user message human-readable',
+);
+assert.equal(
+  fileIntentPayload.messages.some((message) => message.role === 'system' && /полный валидный JSON XLSX/.test(String(message.content || ''))),
+  true,
+  'file intent must add a system instruction for the selected file type',
+);
+assert.equal(
+  fileIntentPayload.messages.some((message) => String(message.content || '').includes('по текущему чату')),
+  false,
+  'file intent must not inject the legacy large prompt into chat/completions',
+);
+assert.equal(fileIntentPayload.response_format, undefined, 'file intent must not reuse user JSON mode or an unrelated structured schema');
+
 let scheduledDraftChatId = '';
 appState.currentChatId = 'draft_chat';
 appState.chats = [{ id: 'draft_chat', messages: [], settings: {}, draft: {} }];
 appState.pendingFiles = [];
+appState.fileGenerationIntent = '';
 appDom.messageInput = { value: '', style: {}, scrollHeight: 0, focus() {} };
+appDom.fileGenerationActions = { querySelectorAll() { return []; } };
+appDom.fileGenerationHint = { textContent: '', classList: { toggle() {} } };
 appContext.autoResizeComposer = () => {};
 appContext.updateSendAvailability = () => {};
 appContext.updatePayloadIndicator = () => {};
@@ -563,8 +597,39 @@ appContext.schedulePersist = (chatId) => {
   scheduledDraftChatId = chatId;
 };
 appContext.insertFileGenerationPrompt('docx');
-assert.match(appState.chats[0].draft.text, /sections/);
+assert.equal(appState.fileGenerationIntent, 'docx', 'quick file-generation buttons must select intent');
+assert.equal(appState.chats[0].draft.text, '', 'quick file-generation buttons must not inject schema prompt text');
 assert.equal(scheduledDraftChatId, 'draft_chat', 'quick file-generation prompts must schedule draft persistence');
+appContext.insertFileGenerationPrompt('docx');
+assert.equal(appState.fileGenerationIntent, '', 'second click must clear selected file intent');
+
+appContext.postLocalBinary = realPostLocalBinary;
+appState.projectRootsToken = 'mock-token';
+appContext.location = { origin: 'http://127.0.0.1:4173', protocol: 'http:' };
+let binaryFetchUrl = '';
+let binaryFetchToken = '';
+appContext.fetch = async (input, init = {}) => {
+  binaryFetchUrl = typeof input === 'string' ? input : input?.url || '';
+  binaryFetchToken = init.headers?.['X-Web-Chat-Token'] || '';
+  return {
+    ok: false,
+    status: 405,
+    async text() { return 'Method Not Allowed'; },
+    async json() { return { error: { message: 'Method Not Allowed' } }; },
+    async blob() { return new Blob([]); },
+  };
+};
+await assert.rejects(
+  () => appContext.postLocalBinary('/api/generate-file', { type: 'docx', filename: 'x.docx', content: { title: 'X', sections: [] } }),
+  (error) => {
+    assert.equal(error.status, 405);
+    assert.match(error.message, /Start Web Chat/);
+    assert.match(error.message, /старый локальный сервер/);
+    return true;
+  },
+);
+assert.equal(binaryFetchUrl, 'http://127.0.0.1:4173/api/generate-file');
+assert.equal(binaryFetchToken, 'mock-token');
 
 let editBannerHidden = false;
 appState.currentChatId = 'edit_artifact_chat';

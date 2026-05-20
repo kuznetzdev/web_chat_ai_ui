@@ -51,10 +51,21 @@ for (const marker of [
   'web-chat.url',
   'web-chat.log',
   'web-chat.error.log',
+  'web-chat-deps.log',
+  'web-chat-deps.error.log',
   'web-chat.json',
+  'package.json',
+  'packageVersion',
   'appRoot',
   'serverScript',
   'processStartedAt',
+  'Read-WebChatPackageJson',
+  'Get-WebChatPackageVersion',
+  'Get-WebChatRuntimeDependencyNames',
+  'Test-WebChatDependenciesReady',
+  'Install-WebChatDependencies',
+  'Get-Command npm.cmd',
+  'npm install --no-audit --no-fund',
   'Get-WebChatMetadataValue',
   'Read-WebChatMetadata',
   'Test-WebChatMetadata',
@@ -80,14 +91,21 @@ requirePattern(startPs, /if \(Test-WebChatProcess -ProcessId \$existingPid -Meta
 assert.doesNotMatch(startPs, /Open-WebChatUrl -Url \$savedUrl\s+Show-WebChatPopup -Message 'Web Chat [^']*'/, 'already-running branch must open URL without success popup');
 assert.doesNotMatch(startPs, /if \(\$ready\) \{[\s\S]*Show-WebChatPopup -Message 'Web Chat [^']*'/, 'successful fresh start must open URL without success popup');
 requirePattern(startPs, /Show-WebChatPopup -Message 'Node\.js/, 'start script must still show popup for Node.js errors');
+requirePattern(startPs, /Show-WebChatPopup -Message 'npm/, 'start script must show popup for npm errors');
+requirePattern(startPs, /Get-WebChatMetadataValue -Metadata \$Metadata -Name 'packageVersion'/, 'start script must read packageVersion through safe metadata helper');
 requirePattern(startPs, /Get-WebChatMetadataValue -Metadata \$Metadata -Name 'appRoot'/, 'start script must read appRoot through safe metadata helper');
 requirePattern(startPs, /Get-WebChatMetadataValue -Metadata \$Metadata -Name 'serverScript'/, 'start script must read serverScript through safe metadata helper');
 requirePattern(startPs, /Get-WebChatMetadataValue -Metadata \$Metadata -Name 'nodePath'/, 'start script must read nodePath through safe metadata helper');
 requirePattern(startPs, /Get-WebChatMetadataValue -Metadata \$Metadata -Name 'processStartedAt'/, 'start script must read processStartedAt through safe metadata helper');
+requirePattern(startPs, /\$metadataPackageVersion -ne \$currentPackageVersion/, 'start script must reject existing process from another package version');
 requirePattern(startPs, /Test-WebChatPathEqual -Left \$metadataAppRoot -Right \$appRoot/, 'start script must compare metadata appRoot with current appRoot');
 requirePattern(startPs, /Test-WebChatPathEqual -Left \$metadataServerScript -Right \$serverScript/, 'start script must compare metadata serverScript with current serverScript');
 requirePattern(startPs, /Test-WebChatCommandLine[\s\S]*\$normalizedServerScript[\s\S]*server\\\.js/, 'start script must accept only current server script command lines');
 requirePattern(startPs, /Clear-WebChatRunState[\s\S]*Remove-Item -LiteralPath \$pidFile[\s\S]*Remove-Item -LiteralPath \$urlFile[\s\S]*Remove-Item -LiteralPath \$metaFile/, 'start script must clear stale pid/url/meta state');
+requirePattern(startPs, /\$packageLockFile = Join-Path \$appRoot 'package-lock\.json'[\s\S]*\$nodeModulesDir = Join-Path \$appRoot 'node_modules'[\s\S]*\$installedPackageLockFile = Join-Path \$appRoot 'node_modules\\\.package-lock\.json'/, 'start script must define dependency and npm metadata paths');
+requirePattern(startPs, /Test-WebChatDependenciesReady[\s\S]*\$nodeModulesDir[\s\S]*Get-WebChatRuntimeDependencyNames[\s\S]*\$packageLockFile[\s\S]*\$installedPackageLockFile/s, 'start script must validate installed runtime dependencies and npm metadata');
+requirePattern(startPs, /Install-WebChatDependencies[\s\S]*Start-Process[\s\S]*-ArgumentList @\('install', '--no-audit', '--no-fund'\)[\s\S]*-RedirectStandardOutput \$depsStdoutLog[\s\S]*-RedirectStandardError \$depsStderrLog[\s\S]*-Wait/s, 'start script must run npm install synchronously and write dependency logs');
+requirePattern(startPs, /if \(-not \(Test-WebChatDependenciesReady -PackageJson \$packageJson\)\)[\s\S]*Install-WebChatDependencies/s, 'start script must install dependencies before server startup when needed');
 
 const startAlreadyRunningIndex = startPs.indexOf('Open-WebChatUrl -Url $savedUrl');
 const startMetadataReadIndex = startPs.indexOf('$existingMetadata = Read-WebChatMetadata');
@@ -95,7 +113,7 @@ const startProcessGuardIndex = startPs.indexOf('if (Test-WebChatProcess -Process
 assert.ok(startMetadataReadIndex > 0 && startMetadataReadIndex < startAlreadyRunningIndex, 'start script must read metadata before already-running branch');
 assert.ok(startProcessGuardIndex > 0 && startProcessGuardIndex < startAlreadyRunningIndex, 'start script must validate process before already-running branch');
 assert.doesNotMatch(startPs, /if \(\$null -ne \$existingPid -and \(Test-ProcessIsAlive -ProcessId \$existingPid\)\)/, 'start script must not trust only Get-Process for existing pid');
-assert.doesNotMatch(startPs, /\$Metadata\.(?:appRoot|serverScript|nodePath|processStartedAt)\b/, 'start script must not directly access optional metadata properties under Set-StrictMode');
+assert.doesNotMatch(startPs, /\$Metadata\.(?:packageVersion|appRoot|serverScript|nodePath|processStartedAt)\b/, 'start script must not directly access optional metadata properties under Set-StrictMode');
 
 for (const marker of [
   '$PSScriptRoot',

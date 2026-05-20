@@ -9,7 +9,13 @@ $urlFile = Join-Path $localDir 'web-chat.url'
 $metaFile = Join-Path $localDir 'web-chat.json'
 $stdoutLog = Join-Path $localDir 'web-chat.log'
 $stderrLog = Join-Path $localDir 'web-chat.error.log'
+$depsStdoutLog = Join-Path $localDir 'web-chat-deps.log'
+$depsStderrLog = Join-Path $localDir 'web-chat-deps.error.log'
 $serverScript = Join-Path $appRoot 'server.js'
+$packageJsonFile = Join-Path $appRoot 'package.json'
+$packageLockFile = Join-Path $appRoot 'package-lock.json'
+$nodeModulesDir = Join-Path $appRoot 'node_modules'
+$installedPackageLockFile = Join-Path $appRoot 'node_modules\.package-lock.json'
 $hostName = '127.0.0.1'
 $startPort = 4173
 
@@ -50,6 +56,118 @@ function Get-WebChatMetadataValue {
   }
 
   return [string]$property.Value
+}
+
+function Read-WebChatPackageJson {
+  if (-not (Test-Path -LiteralPath $packageJsonFile)) {
+    throw 'Не найден package.json рядом с приложением. Проверьте целостность папки Web Chat.'
+  }
+
+  try {
+    return Get-Content -LiteralPath $packageJsonFile -Raw | ConvertFrom-Json
+  } catch {
+    throw 'Не удалось прочитать package.json. Проверьте, что файл содержит корректный JSON.'
+  }
+}
+
+function Get-WebChatPackageVersion {
+  param($PackageJson)
+
+  if ($null -eq $PackageJson) {
+    return ''
+  }
+
+  $property = $PackageJson.PSObject.Properties['version']
+  if ($null -eq $property -or $null -eq $property.Value) {
+    return ''
+  }
+
+  return [string]$property.Value
+}
+
+function Get-WebChatRuntimeDependencyNames {
+  param($PackageJson)
+
+  if ($null -eq $PackageJson) {
+    return @()
+  }
+
+  $dependenciesProperty = $PackageJson.PSObject.Properties['dependencies']
+  if ($null -eq $dependenciesProperty -or $null -eq $dependenciesProperty.Value) {
+    return @()
+  }
+
+  $dependencyNames = @()
+  foreach ($dependencyProperty in $dependenciesProperty.Value.PSObject.Properties) {
+    if ($null -ne $dependencyProperty -and -not [string]::IsNullOrWhiteSpace([string]$dependencyProperty.Name)) {
+      $dependencyNames += [string]$dependencyProperty.Name
+    }
+  }
+
+  return $dependencyNames
+}
+
+function Test-WebChatDependenciesReady {
+  param($PackageJson)
+
+  if (-not (Test-Path -LiteralPath $nodeModulesDir -PathType Container)) {
+    return $false
+  }
+
+  foreach ($dependencyName in @(Get-WebChatRuntimeDependencyNames -PackageJson $PackageJson)) {
+    $dependencyPath = Join-Path $nodeModulesDir $dependencyName
+    if (-not (Test-Path -LiteralPath $dependencyPath -PathType Container)) {
+      return $false
+    }
+  }
+
+  if (Test-Path -LiteralPath $packageLockFile -PathType Leaf) {
+    if (-not (Test-Path -LiteralPath $installedPackageLockFile -PathType Leaf)) {
+      return $false
+    }
+
+    $packageLock = Get-Item -LiteralPath $packageLockFile
+    $installedPackageLock = Get-Item -LiteralPath $installedPackageLockFile
+    if ($packageLock.LastWriteTimeUtc -gt $installedPackageLock.LastWriteTimeUtc) {
+      return $false
+    }
+  }
+
+  return $true
+}
+
+function Install-WebChatDependencies {
+  $npmCommand = Get-Command npm.cmd -ErrorAction SilentlyContinue
+  if ($null -eq $npmCommand) {
+    $npmCommand = Get-Command npm -ErrorAction SilentlyContinue
+  }
+
+  if ($null -eq $npmCommand) {
+    Show-WebChatPopup -Message 'npm не найден. Установите Node.js LTS вместе с npm с сайта nodejs.org и запустите Web Chat снова.' -Seconds 0 -Icon 16
+    return $false
+  }
+
+  try {
+    $installProcess = Start-Process `
+      -FilePath $npmCommand.Source `
+      -ArgumentList @('install', '--no-audit', '--no-fund') `
+      -WorkingDirectory $appRoot `
+      -WindowStyle Hidden `
+      -RedirectStandardOutput $depsStdoutLog `
+      -RedirectStandardError $depsStderrLog `
+      -Wait `
+      -PassThru
+  } catch {
+    Show-WebChatPopup -Message 'Не удалось запустить npm install --no-audit --no-fund. Подробности смотрите в .local\web-chat-deps.error.log.' -Seconds 0 -Icon 16
+    return $false
+  }
+
+  if ($installProcess.ExitCode -ne 0) {
+    Show-WebChatPopup -Message 'npm install --no-audit --no-fund завершился с ошибкой. Подробности смотрите в .local\web-chat-deps.error.log.' -Seconds 0 -Icon 16
+    return $false
+  }
+
+  return $true
 }
 
 function Show-WebChatPopup {
@@ -123,13 +241,19 @@ function Test-WebChatMetadata {
   $metadataServerScript = Get-WebChatMetadataValue -Metadata $Metadata -Name 'serverScript'
   $metadataNodePath = Get-WebChatMetadataValue -Metadata $Metadata -Name 'nodePath'
   $metadataProcessStartedAt = Get-WebChatMetadataValue -Metadata $Metadata -Name 'processStartedAt'
+  $metadataPackageVersion = Get-WebChatMetadataValue -Metadata $Metadata -Name 'packageVersion'
 
   if (
     [string]::IsNullOrWhiteSpace($metadataAppRoot) `
     -or [string]::IsNullOrWhiteSpace($metadataServerScript) `
     -or [string]::IsNullOrWhiteSpace($metadataNodePath) `
-    -or [string]::IsNullOrWhiteSpace($metadataProcessStartedAt)
+    -or [string]::IsNullOrWhiteSpace($metadataProcessStartedAt) `
+    -or [string]::IsNullOrWhiteSpace($metadataPackageVersion)
   ) {
+    return $false
+  }
+
+  if ($metadataPackageVersion -ne $currentPackageVersion) {
     return $false
   }
 
@@ -297,6 +421,17 @@ function Wait-WebChatServer {
 
 New-Item -ItemType Directory -Force -Path $localDir | Out-Null
 
+try {
+  $packageJson = Read-WebChatPackageJson
+  $currentPackageVersion = Get-WebChatPackageVersion -PackageJson $packageJson
+  if ([string]::IsNullOrWhiteSpace($currentPackageVersion)) {
+    throw 'В package.json не указана версия приложения.'
+  }
+} catch {
+  Show-WebChatPopup -Message ([string]$_) -Seconds 0 -Icon 16
+  exit 1
+}
+
 $existingPid = Read-WebChatPid
 if ($null -ne $existingPid) {
   $existingMetadata = Read-WebChatMetadata
@@ -325,6 +460,12 @@ if ($null -eq $nodeCommand) {
 if (-not (Test-Path -LiteralPath $serverScript)) {
   Show-WebChatPopup -Message 'Не найден server.js рядом с приложением. Проверьте, что запускатель лежит в корне Web Chat.' -Seconds 0 -Icon 16
   exit 1
+}
+
+if (-not (Test-WebChatDependenciesReady -PackageJson $packageJson)) {
+  if (-not (Install-WebChatDependencies)) {
+    exit 1
+  }
 }
 
 try {
@@ -361,11 +502,14 @@ $metadata = [ordered]@{
   pid = $serverProcess.Id
   url = $url
   port = $port
+  packageVersion = $currentPackageVersion
   appRoot = $appRoot
   nodePath = $nodeCommand.Source
   serverScript = $serverScript
   stdoutLog = $stdoutLog
   stderrLog = $stderrLog
+  depsStdoutLog = $depsStdoutLog
+  depsStderrLog = $depsStderrLog
   processStartedAt = $serverProcess.StartTime.ToString('o')
   startedAt = (Get-Date).ToString('o')
 }

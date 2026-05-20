@@ -74,7 +74,7 @@ const DEFAULT_AGENT=Object.freeze({id:'',name:'Новый агент',systemProm
 
 
 // Stage 11/12 public constants for parser, retrieval and tests.
-const APP_VERSION='0.15.6';
+const APP_VERSION='0.15.7';
 const DEFAULT_SETTINGS_STAGE11=DEFAULT_SETTINGS;
 const DEFAULT_AGENT_CONFIG=DEFAULT_AGENT;
 const SUPPORTED_TEXT_EXTENSIONS=Object.freeze(['.txt','.md','.markdown','.mdx','.json','.jsonl','.ipynb','.csv','.tsv','.log','.html','.htm','.xml','.yaml','.yml','.toml','.ini','.cfg','.conf','.properties','.env','.sql']);

@@ -215,7 +215,7 @@ for (const fn of appFunctions) {
 }
 
 const moduleMarkers = [
-  "APP_VERSION='0.15.6'",
+  "APP_VERSION='0.15.7'",
   'FILE_STORE',
   'DEFAULT_SETTINGS_STAGE11',
   'AGENT_BUILDER_SYSTEM_PROMPT',
@@ -510,6 +510,10 @@ for (const marker of requestLifecycleMarkers) {
 const uxMarkupMarkers = [
   'favorite-help-popover',
   'file-generation-title',
+  'id="fileGenerationHint"',
+  'data-file-intent-active',
+  'function setFileGenerationIntent',
+  'function buildFileIntentSystemInstruction',
   'data-file-kind="xlsx"',
   'data-file-kind="pptx"',
   'data-file-kind="docx"',
