@@ -53,6 +53,8 @@ for (const marker of [
   'web-chat.error.log',
   'web-chat-deps.log',
   'web-chat-deps.error.log',
+  'web-chat-deps-check.mjs',
+  'web-chat-deps-check.error.log',
   'web-chat.json',
   'package.json',
   'packageVersion',
@@ -62,6 +64,7 @@ for (const marker of [
   'Read-WebChatPackageJson',
   'Get-WebChatPackageVersion',
   'Get-WebChatRuntimeDependencyNames',
+  'Test-WebChatRuntimeDependenciesResolvable',
   'Resolve-WebChatNpmCliPath',
   'Test-WebChatDependenciesReady',
   'Test-WebChatNodeModulesRetryTarget',
@@ -111,8 +114,9 @@ requirePattern(startPs, /Test-WebChatPathEqual -Left \$metadataServerScript -Rig
 requirePattern(startPs, /Test-WebChatCommandLine[\s\S]*\$normalizedServerScript[\s\S]*server\\\.js/, 'start script must accept only current server script command lines');
 requirePattern(startPs, /Clear-WebChatRunState[\s\S]*Remove-Item -LiteralPath \$pidFile[\s\S]*Remove-Item -LiteralPath \$urlFile[\s\S]*Remove-Item -LiteralPath \$metaFile/, 'start script must clear stale pid/url/meta state');
 requirePattern(startPs, /\$packageLockFile = Join-Path \$appRoot 'package-lock\.json'[\s\S]*\$nodeModulesDir = Join-Path \$appRoot 'node_modules'[\s\S]*\$installedPackageLockFile = Join-Path \$appRoot 'node_modules\\\.package-lock\.json'/, 'start script must define dependency and npm metadata paths');
-requirePattern(startPs, /Test-WebChatDependenciesReady[\s\S]*\$nodeModulesDir[\s\S]*Get-WebChatRuntimeDependencyNames[\s\S]*\$packageLockFile[\s\S]*\$installedPackageLockFile/s, 'start script must validate installed runtime dependencies and npm metadata');
-requirePattern(startPs, /Test-WebChatDependenciesReady[\s\S]*Get-WebChatRuntimeDependencyNames[\s\S]*\$appRoot\.StartsWith\('\\\\'\)[\s\S]*return \$true[\s\S]*\$installedPackageLockFile/s, 'start script must avoid repeated npm install on UNC after direct dependencies are present');
+requirePattern(startPs, /Test-WebChatRuntimeDependenciesResolvable[\s\S]*Get-WebChatRuntimeDependencyNames[\s\S]*await import\('\$dependencyName'\);[\s\S]*Start-Process[\s\S]*-FilePath \$nodeCommand\.Source[\s\S]*-ArgumentList @\("`"\$depsCheckScriptFile`""\)/s, 'start script must verify dependencies by resolving actual package entry points with Node');
+requirePattern(startPs, /Test-WebChatDependenciesReady[\s\S]*\$nodeModulesDir[\s\S]*Get-WebChatRuntimeDependencyNames[\s\S]*Test-WebChatRuntimeDependenciesResolvable[\s\S]*\$packageLockFile[\s\S]*\$installedPackageLockFile/s, 'start script must validate installed runtime dependencies and npm metadata');
+requirePattern(startPs, /Test-WebChatDependenciesReady[\s\S]*Test-WebChatRuntimeDependenciesResolvable[\s\S]*\$appRoot\.StartsWith\('\\\\'\)[\s\S]*return \$true[\s\S]*\$installedPackageLockFile/s, 'start script must avoid repeated npm install on UNC only after dependencies resolve');
 requirePattern(startPs, /Test-WebChatNodeModulesRetryTarget[\s\S]*Join-Path \$appRoot 'node_modules'[\s\S]*GetFileName\(\$actualNodeModules\)/s, 'start script must guard node_modules cleanup target');
 requirePattern(startPs, /Clear-WebChatNodeModulesForRetry[\s\S]*Test-WebChatNodeModulesRetryTarget[\s\S]*Remove-Item -LiteralPath \$nodeModulesDir -Recurse -Force/s, 'start script must clean only guarded node_modules before retry');
 requirePattern(startPs, /Test-WebChatDependencyInstallRetryable[\s\S]*ENOTEMPTY\|directory not empty\|syscall rename/s, 'start script must retry npm install after partial node_modules rename failures');

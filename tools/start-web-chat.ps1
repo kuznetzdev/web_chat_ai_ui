@@ -11,6 +11,9 @@ $stdoutLog = Join-Path $localDir 'web-chat.log'
 $stderrLog = Join-Path $localDir 'web-chat.error.log'
 $depsStdoutLog = Join-Path $localDir 'web-chat-deps.log'
 $depsStderrLog = Join-Path $localDir 'web-chat-deps.error.log'
+$depsCheckScriptFile = Join-Path $localDir 'web-chat-deps-check.mjs'
+$depsCheckStdoutLog = Join-Path $localDir 'web-chat-deps-check.log'
+$depsCheckStderrLog = Join-Path $localDir 'web-chat-deps-check.error.log'
 $serverScript = Join-Path $appRoot 'server.js'
 $packageJsonFile = Join-Path $appRoot 'package.json'
 $packageLockFile = Join-Path $appRoot 'package-lock.json'
@@ -137,6 +140,10 @@ function Test-WebChatDependenciesReady {
     }
   }
 
+  if (-not (Test-WebChatRuntimeDependenciesResolvable -PackageJson $PackageJson)) {
+    return $false
+  }
+
   if ($appRoot.StartsWith('\\')) {
     return $true
   }
@@ -154,6 +161,44 @@ function Test-WebChatDependenciesReady {
   }
 
   return $true
+}
+
+function Test-WebChatRuntimeDependenciesResolvable {
+  param($PackageJson)
+
+  $dependencyNames = @(Get-WebChatRuntimeDependencyNames -PackageJson $PackageJson)
+  if (-not $dependencyNames.Length) {
+    return $true
+  }
+
+  if ($null -eq $nodeCommand -or [string]::IsNullOrWhiteSpace([string]$nodeCommand.Source)) {
+    return $false
+  }
+
+  $imports = @()
+  foreach ($dependencyName in $dependencyNames) {
+    if ($dependencyName -notmatch '^[a-zA-Z0-9@._/-]+$') {
+      return $false
+    }
+    $imports += "await import('$dependencyName');"
+  }
+
+  try {
+    Set-Content -LiteralPath $depsCheckScriptFile -Value ($imports -join "`n") -Encoding UTF8
+    $checkProcess = Start-Process `
+      -FilePath $nodeCommand.Source `
+      -ArgumentList @("`"$depsCheckScriptFile`"") `
+      -WorkingDirectory $appRoot `
+      -WindowStyle Hidden `
+      -RedirectStandardOutput $depsCheckStdoutLog `
+      -RedirectStandardError $depsCheckStderrLog `
+      -Wait `
+      -PassThru
+
+    return $checkProcess.ExitCode -eq 0
+  } catch {
+    return $false
+  }
 }
 
 function Test-WebChatNodeModulesRetryTarget {
