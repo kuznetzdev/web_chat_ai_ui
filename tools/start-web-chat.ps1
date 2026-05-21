@@ -276,11 +276,16 @@ function Resolve-WebChatNpmCliPath {
 function Test-WebChatDependenciesReady {
   param($PackageJson)
 
+  $dependencyNames = @(Get-WebChatRuntimeDependencyNames -PackageJson $PackageJson)
+  if (-not $dependencyNames.Length) {
+    return $true
+  }
+
   if (-not (Test-Path -LiteralPath $nodeModulesDir -PathType Container)) {
     return $false
   }
 
-  foreach ($dependencyName in @(Get-WebChatRuntimeDependencyNames -PackageJson $PackageJson)) {
+  foreach ($dependencyName in $dependencyNames) {
     $dependencyPath = Join-Path $nodeModulesDir $dependencyName
     if (-not (Test-Path -LiteralPath $dependencyPath -PathType Container)) {
       return $false

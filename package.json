@@ -1,6 +1,6 @@
 ﻿{
   "name": "local-chat-adapter-ai",
-  "version": "0.15.14",
+  "version": "0.16.0",
   "private": false,
   "description": "Локальный OpenAI-compatible чат-адаптер для некоммерческих рабочих задач.",
   "type": "module",
@@ -33,10 +33,5 @@
     "json-schema"
   ],
   "license": "SEE LICENSE IN LICENSE",
-  "dependencies": {
-    "archiver": "^7.0.1",
-    "docx": "^9.6.1",
-    "exceljs": "^4.4.0",
-    "pptxgenjs": "^3.12.0"
-  }
+  "dependencies": {}
 }

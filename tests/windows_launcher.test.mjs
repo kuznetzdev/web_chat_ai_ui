@@ -19,6 +19,7 @@ function requirePattern(source, pattern, label) {
 }
 
 const packageJson = JSON.parse(readRequired('package.json'));
+const appVbs = readRequired('Web Chat.vbs');
 const startVbs = readRequired('Start Web Chat.vbs');
 const stopVbs = readRequired('Stop Web Chat.vbs');
 const startPs = readRequired('tools/start-web-chat.ps1');
@@ -28,8 +29,9 @@ const gitignore = readRequired('.gitignore');
 assert.equal(packageJson.scripts['test:windows_launcher'], 'node tests/windows_launcher.test.mjs');
 assert.ok(packageJson.scripts.test.includes('test:windows_launcher'), 'npm test must include Windows launcher checks');
 assert.ok(packageJson.scripts['serve:windows'].includes('tools/start-web-chat.ps1'), 'serve:windows must call start script');
+assert.deepEqual(packageJson.dependencies ?? {}, {}, 'user startup must not require npm packages');
 
-for (const launcher of [startVbs, stopVbs]) {
+for (const launcher of [appVbs, startVbs, stopVbs]) {
   requireText(launcher, 'WScript.Shell', 'VBS must use WScript.Shell');
   requireText(launcher, 'powershell.exe', 'VBS must launch PowerShell');
   requireText(launcher, '-NoProfile', 'VBS must avoid profile scripts');
@@ -37,6 +39,7 @@ for (const launcher of [startVbs, stopVbs]) {
   requireText(launcher, '-STA', 'VBS must use STA for Windows folder dialogs');
   requirePattern(launcher, /\.Run\s+.*,\s*0\s*,\s*False/is, 'VBS must run without visible terminal window');
 }
+requireText(appVbs, 'tools\\start-web-chat.ps1');
 requireText(startVbs, 'tools\\start-web-chat.ps1');
 requireText(stopVbs, 'tools\\stop-web-chat.ps1');
 
@@ -139,7 +142,7 @@ requirePattern(startPs, /LocalApplicationData[\s\S]*WebChatAIUI\\runtime[\s\S]*G
 requirePattern(startPs, /Sync-WebChatRuntimeFiles[\s\S]*robocopy[\s\S]*\/MIR[\s\S]*\/XD[\s\S]*node_modules[\s\S]*\.git[\s\S]*\.local/s, 'start script must mirror source files to the local runtime without copying volatile folders');
 requirePattern(startPs, /Initialize-WebChatRuntimePath[\s\S]*\$sourceAppRoot\.StartsWith\('\\\\'\)[\s\S]*Set-WebChatAppRoot -Root \$runtimeRoot/s, 'start script must use the local runtime copy for UNC source folders');
 requirePattern(startPs, /Test-WebChatRuntimeDependenciesResolvable[\s\S]*Get-WebChatRuntimeDependencyNames[\s\S]*await import\('\$dependencyName'\);[\s\S]*Start-Process[\s\S]*-FilePath \$nodeCommand\.Source[\s\S]*-ArgumentList @\("`"\$depsCheckScriptFile`""\)[\s\S]*-WorkingDirectory \$runtimeAppRoot/s, 'start script must verify dependencies by resolving actual package entry points with Node from the runtime folder');
-requirePattern(startPs, /Test-WebChatDependenciesReady[\s\S]*\$nodeModulesDir[\s\S]*Get-WebChatRuntimeDependencyNames[\s\S]*Test-WebChatRuntimeDependenciesResolvable[\s\S]*\$packageLockFile[\s\S]*\$installedPackageLockFile/s, 'start script must validate installed runtime dependencies and npm metadata');
+requirePattern(startPs, /Test-WebChatDependenciesReady[\s\S]*Get-WebChatRuntimeDependencyNames[\s\S]*if \(-not \$dependencyNames\.Length\)[\s\S]*return \$true[\s\S]*\$nodeModulesDir[\s\S]*Test-WebChatRuntimeDependenciesResolvable[\s\S]*\$packageLockFile[\s\S]*\$installedPackageLockFile/s, 'start script must skip npm checks when the app has no runtime dependencies');
 requirePattern(startPs, /Test-WebChatNodeModulesRetryTarget[\s\S]*Join-Path \$appRoot 'node_modules'[\s\S]*GetFileName\(\$actualNodeModules\)/s, 'start script must guard node_modules cleanup target');
 requirePattern(startPs, /Clear-WebChatNodeModulesForRetry[\s\S]*Test-WebChatNodeModulesRetryTarget[\s\S]*Remove-Item -LiteralPath \$nodeModulesDir -Recurse -Force/s, 'start script must clean only guarded node_modules before retry');
 requirePattern(startPs, /Clear-WebChatRuntimeNodeModulesForFreshInstall[\s\S]*\$usingRuntimeCopy[\s\S]*Test-WebChatRuntimePath -Path \$runtimeAppRoot[\s\S]*Test-WebChatNodeModulesRetryTarget[\s\S]*Remove-Item -LiteralPath \$nodeModulesDir -Recurse -Force/s, 'start script must clean only guarded local runtime node_modules before repairing incomplete dependencies');

@@ -4,9 +4,7 @@ import { createReadStream } from 'node:fs';
 import { mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { basename, dirname, extname, isAbsolute, posix, relative, resolve, sep } from 'node:path';
-import { PassThrough } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import archiver from 'archiver';
 import {
   buildProjectRoots,
   createProjectIndex,
@@ -16,6 +14,7 @@ import {
   searchProject,
 } from './src/project_files.js';
 import { generateDocx, generatePptx, generateXlsx } from './src/file_generator.js';
+import { createZip } from './src/zip_writer.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -851,28 +850,7 @@ function buildContentDisposition(filename) {
 }
 
 async function createGeneratedWebsiteZip(files) {
-  const archive = archiver('zip', { zlib: { level: 9 } });
-  const output = new PassThrough();
-  const chunks = [];
-
-  const finished = new Promise((resolveZip, rejectZip) => {
-    output.on('data', (chunk) => {
-      chunks.push(chunk);
-    });
-    output.on('end', () => {
-      resolveZip(Buffer.concat(chunks));
-    });
-    output.on('error', rejectZip);
-    archive.on('warning', rejectZip);
-    archive.on('error', rejectZip);
-  });
-
-  archive.pipe(output);
-  for (const file of files) {
-    archive.append(file.content, { name: file.path });
-  }
-  await archive.finalize();
-  return finished;
+  return createZip(files.map((file) => ({ path: file.path, data: file.content })));
 }
 
 async function sendStaticFile(req, res, root) {
