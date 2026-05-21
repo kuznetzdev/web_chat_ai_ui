@@ -67,6 +67,7 @@ for (const marker of [
   'Install-WebChatDependencies',
   'Get-Command npm.cmd',
   'npm-cli.js',
+  'NODE_NO_WARNINGS',
   'npm install --no-audit --no-fund',
   'Get-WebChatMetadataValue',
   'Read-WebChatMetadata',
@@ -108,6 +109,7 @@ requirePattern(startPs, /\$packageLockFile = Join-Path \$appRoot 'package-lock\.
 requirePattern(startPs, /Test-WebChatDependenciesReady[\s\S]*\$nodeModulesDir[\s\S]*Get-WebChatRuntimeDependencyNames[\s\S]*\$packageLockFile[\s\S]*\$installedPackageLockFile/s, 'start script must validate installed runtime dependencies and npm metadata');
 requirePattern(startPs, /Resolve-WebChatNpmCliPath[\s\S]*node_modules\\npm\\bin\\npm-cli\.js/s, 'start script must resolve npm cli without relying on cmd current directory');
 requirePattern(startPs, /Install-WebChatDependencies[\s\S]*\$installArguments = @\('install', '--no-audit', '--no-fund'\)[\s\S]*\$installArguments = @\("`"\$npmCliPath`"", 'install', '--no-audit', '--no-fund'\)[\s\S]*Start-Process[\s\S]*-ArgumentList \$installArguments[\s\S]*-RedirectStandardOutput \$depsStdoutLog[\s\S]*-RedirectStandardError \$depsStderrLog[\s\S]*-Wait/s, 'start script must run npm install synchronously and quote npm-cli.js paths with spaces');
+requirePattern(startPs, /SetEnvironmentVariable\('NODE_NO_WARNINGS', '1', 'Process'\)[\s\S]*Start-Process[\s\S]*SetEnvironmentVariable\('NODE_NO_WARNINGS', \$oldNodeNoWarnings, 'Process'\)/s, 'start script must suppress Node warnings only for dependency bootstrap and restore the process environment');
 requirePattern(startPs, /\$appRoot\.StartsWith\('\\\\'\)/, 'start script must guard UNC paths when npm-cli.js is unavailable');
 requirePattern(startPs, /if \(-not \(Test-WebChatDependenciesReady -PackageJson \$packageJson\)\)[\s\S]*Install-WebChatDependencies/s, 'start script must install dependencies before server startup when needed');
 

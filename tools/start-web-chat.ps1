@@ -175,7 +175,9 @@ function Install-WebChatDependencies {
     return $false
   }
 
+  $oldNodeNoWarnings = [System.Environment]::GetEnvironmentVariable('NODE_NO_WARNINGS', 'Process')
   try {
+    [System.Environment]::SetEnvironmentVariable('NODE_NO_WARNINGS', '1', 'Process')
     $installProcess = Start-Process `
       -FilePath $installFile `
       -ArgumentList $installArguments `
@@ -188,6 +190,8 @@ function Install-WebChatDependencies {
   } catch {
     Show-WebChatPopup -Message 'Не удалось запустить npm install --no-audit --no-fund. Подробности смотрите в .local\web-chat-deps.error.log.' -Seconds 0 -Icon 16
     return $false
+  } finally {
+    [System.Environment]::SetEnvironmentVariable('NODE_NO_WARNINGS', $oldNodeNoWarnings, 'Process')
   }
 
   if ($installProcess.ExitCode -ne 0) {
