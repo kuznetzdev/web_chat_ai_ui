@@ -2,8 +2,9 @@
 $ErrorActionPreference = 'Stop'
 
 $scriptRoot = $PSScriptRoot
-$appRoot = Split-Path -Parent $scriptRoot
-$localDir = Join-Path $appRoot '.local'
+$sourceAppRoot = Split-Path -Parent $scriptRoot
+$appRoot = $sourceAppRoot
+$localDir = Join-Path $sourceAppRoot '.local'
 $pidFile = Join-Path $localDir 'web-chat.pid'
 $urlFile = Join-Path $localDir 'web-chat.url'
 $metaFile = Join-Path $localDir 'web-chat.json'
@@ -28,6 +29,28 @@ function Test-WebChatPathEqual {
   $normalizedLeft = Normalize-WebChatPath -Path $Left
   $normalizedRight = Normalize-WebChatPath -Path $Right
   return [string]::Equals($normalizedLeft, $normalizedRight, [System.StringComparison]::OrdinalIgnoreCase)
+}
+
+function Test-WebChatRuntimePath {
+  param([string]$Path)
+
+  if ([string]::IsNullOrWhiteSpace($Path)) {
+    return $false
+  }
+
+  $runtimeBaseDir = Join-Path ([System.Environment]::GetFolderPath([System.Environment+SpecialFolder]::LocalApplicationData)) 'WebChatAIUI\runtime'
+  $normalizedBase = Normalize-WebChatPath -Path $runtimeBaseDir
+  $normalizedPath = Normalize-WebChatPath -Path $Path
+  if ([string]::IsNullOrWhiteSpace($normalizedBase) -or [string]::IsNullOrWhiteSpace($normalizedPath)) {
+    return $false
+  }
+
+  if ([string]::Equals($normalizedBase, $normalizedPath, [System.StringComparison]::OrdinalIgnoreCase)) {
+    return $false
+  }
+
+  $baseWithSeparator = $normalizedBase + [System.IO.Path]::DirectorySeparatorChar
+  return $normalizedPath.StartsWith($baseWithSeparator, [System.StringComparison]::OrdinalIgnoreCase)
 }
 
 function Get-WebChatMetadataValue {
@@ -116,7 +139,9 @@ function Test-WebChatMetadata {
   }
 
   $metadataAppRoot = Get-WebChatMetadataValue -Metadata $Metadata -Name 'appRoot'
+  $metadataSourceAppRoot = Get-WebChatMetadataValue -Metadata $Metadata -Name 'sourceAppRoot'
   $metadataServerScript = Get-WebChatMetadataValue -Metadata $Metadata -Name 'serverScript'
+  $metadataRuntimeAppRoot = Get-WebChatMetadataValue -Metadata $Metadata -Name 'runtimeAppRoot'
   $metadataNodePath = Get-WebChatMetadataValue -Metadata $Metadata -Name 'nodePath'
   $metadataProcessStartedAt = Get-WebChatMetadataValue -Metadata $Metadata -Name 'processStartedAt'
 
@@ -129,11 +154,23 @@ function Test-WebChatMetadata {
     return $false
   }
 
-  if (-not (Test-WebChatPathEqual -Left $metadataAppRoot -Right $appRoot)) {
+  if (-not [string]::IsNullOrWhiteSpace($metadataSourceAppRoot)) {
+    if (-not (Test-WebChatPathEqual -Left $metadataSourceAppRoot -Right $sourceAppRoot)) {
+      return $false
+    }
+  } elseif (-not (Test-WebChatPathEqual -Left $metadataAppRoot -Right $appRoot)) {
     return $false
   }
 
-  if (-not (Test-WebChatPathEqual -Left $metadataServerScript -Right $serverScript)) {
+  if (-not [string]::IsNullOrWhiteSpace($metadataRuntimeAppRoot)) {
+    if (-not (Test-WebChatRuntimePath -Path $metadataRuntimeAppRoot)) {
+      return $false
+    }
+    $expectedServerScript = Join-Path $metadataRuntimeAppRoot 'server.js'
+    if (-not (Test-WebChatPathEqual -Left $metadataServerScript -Right $expectedServerScript)) {
+      return $false
+    }
+  } elseif (-not (Test-WebChatPathEqual -Left $metadataServerScript -Right $serverScript)) {
     return $false
   }
 
@@ -184,8 +221,13 @@ function Test-WebChatCommandLine {
     return $false
   }
 
+  $metadataServerScript = Get-WebChatMetadataValue -Metadata $Metadata -Name 'serverScript'
+  if ([string]::IsNullOrWhiteSpace($metadataServerScript)) {
+    return $false
+  }
+
   $normalizedCommandLine = $CommandLine.Replace('/', '\')
-  $normalizedServerScript = (Normalize-WebChatPath -Path $serverScript).Replace('/', '\')
+  $normalizedServerScript = (Normalize-WebChatPath -Path $metadataServerScript).Replace('/', '\')
   if ($normalizedCommandLine.IndexOf($normalizedServerScript, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) {
     return $true
   }

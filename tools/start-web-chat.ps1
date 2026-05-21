@@ -2,8 +2,13 @@
 $ErrorActionPreference = 'Stop'
 
 $scriptRoot = $PSScriptRoot
-$appRoot = Split-Path -Parent $scriptRoot
-$localDir = Join-Path $appRoot '.local'
+$sourceAppRoot = Split-Path -Parent $scriptRoot
+$appRoot = $sourceAppRoot
+$runtimeBaseDir = Join-Path ([System.Environment]::GetFolderPath([System.Environment+SpecialFolder]::LocalApplicationData)) 'WebChatAIUI\runtime'
+$runtimeAppRoot = $appRoot
+$usingRuntimeCopy = $false
+$localDir = Join-Path $sourceAppRoot '.local'
+$runtimeLocalDir = Join-Path $runtimeAppRoot '.local'
 $pidFile = Join-Path $localDir 'web-chat.pid'
 $urlFile = Join-Path $localDir 'web-chat.url'
 $metaFile = Join-Path $localDir 'web-chat.json'
@@ -11,9 +16,10 @@ $stdoutLog = Join-Path $localDir 'web-chat.log'
 $stderrLog = Join-Path $localDir 'web-chat.error.log'
 $depsStdoutLog = Join-Path $localDir 'web-chat-deps.log'
 $depsStderrLog = Join-Path $localDir 'web-chat-deps.error.log'
-$depsCheckScriptFile = Join-Path $localDir 'web-chat-deps-check.mjs'
+$depsCheckScriptFile = Join-Path $runtimeLocalDir 'web-chat-deps-check.mjs'
 $depsCheckStdoutLog = Join-Path $localDir 'web-chat-deps-check.log'
 $depsCheckStderrLog = Join-Path $localDir 'web-chat-deps-check.error.log'
+$projectRootsFile = Join-Path $localDir 'web-chat-roots.json'
 $serverScript = Join-Path $appRoot 'server.js'
 $packageJsonFile = Join-Path $appRoot 'package.json'
 $packageLockFile = Join-Path $appRoot 'package-lock.json'
@@ -59,6 +65,147 @@ function Get-WebChatMetadataValue {
   }
 
   return [string]$property.Value
+}
+
+function Get-WebChatShortHash {
+  param([Parameter(Mandatory = $true)][string]$Value)
+
+  $sha256 = [System.Security.Cryptography.SHA256]::Create()
+  try {
+    $bytes = [System.Text.Encoding]::UTF8.GetBytes($Value)
+    $hash = $sha256.ComputeHash($bytes)
+    return ([System.BitConverter]::ToString($hash) -replace '-', '').Substring(0, 12).ToLowerInvariant()
+  } finally {
+    $sha256.Dispose()
+  }
+}
+
+function Get-WebChatFileHash {
+  param([Parameter(Mandatory = $true)][string]$Path)
+
+  if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+    return 'nolock'
+  }
+
+  $sha256 = [System.Security.Cryptography.SHA256]::Create()
+  $stream = $null
+  try {
+    $stream = [System.IO.File]::OpenRead($Path)
+    $hash = $sha256.ComputeHash($stream)
+    return ([System.BitConverter]::ToString($hash) -replace '-', '').Substring(0, 12).ToLowerInvariant()
+  } finally {
+    if ($null -ne $stream) {
+      $stream.Dispose()
+    }
+    $sha256.Dispose()
+  }
+}
+
+function Get-WebChatRuntimeRoot {
+  param([Parameter(Mandatory = $true)][string]$PackageVersion)
+
+  $sourceKey = Get-WebChatShortHash -Value ((Normalize-WebChatPath -Path $sourceAppRoot).ToLowerInvariant())
+  $lockKey = Get-WebChatFileHash -Path (Join-Path $sourceAppRoot 'package-lock.json')
+  $safeVersion = $PackageVersion -replace '[^0-9A-Za-z._-]', '_'
+  return Join-Path $runtimeBaseDir "$safeVersion-$sourceKey-$lockKey"
+}
+
+function Test-WebChatRuntimePath {
+  param([Parameter(Mandatory = $true)][string]$Path)
+
+  $normalizedBase = Normalize-WebChatPath -Path $runtimeBaseDir
+  $normalizedPath = Normalize-WebChatPath -Path $Path
+  if ([string]::IsNullOrWhiteSpace($normalizedBase) -or [string]::IsNullOrWhiteSpace($normalizedPath)) {
+    return $false
+  }
+
+  if ([string]::Equals($normalizedBase, $normalizedPath, [System.StringComparison]::OrdinalIgnoreCase)) {
+    return $false
+  }
+
+  $baseWithSeparator = $normalizedBase + [System.IO.Path]::DirectorySeparatorChar
+  return $normalizedPath.StartsWith($baseWithSeparator, [System.StringComparison]::OrdinalIgnoreCase)
+}
+
+function Test-WebChatMetadataRuntimePath {
+  param([string]$Path)
+
+  if ([string]::IsNullOrWhiteSpace($Path)) {
+    return $false
+  }
+
+  if (Test-WebChatPathEqual -Left $Path -Right $sourceAppRoot) {
+    return $true
+  }
+
+  return Test-WebChatRuntimePath -Path $Path
+}
+
+function Set-WebChatAppRoot {
+  param([Parameter(Mandatory = $true)][string]$Root)
+
+  $script:appRoot = $Root
+  $script:runtimeAppRoot = $Root
+  $script:runtimeLocalDir = Join-Path $Root '.local'
+  $script:depsCheckScriptFile = Join-Path $script:runtimeLocalDir 'web-chat-deps-check.mjs'
+  $script:serverScript = Join-Path $Root 'server.js'
+  $script:packageJsonFile = Join-Path $Root 'package.json'
+  $script:packageLockFile = Join-Path $Root 'package-lock.json'
+  $script:nodeModulesDir = Join-Path $Root 'node_modules'
+  $script:installedPackageLockFile = Join-Path $Root 'node_modules\.package-lock.json'
+}
+
+function Initialize-WebChatRuntimePath {
+  param([Parameter(Mandatory = $true)][string]$PackageVersion)
+
+  if ($sourceAppRoot.StartsWith('\\')) {
+    $runtimeRoot = Get-WebChatRuntimeRoot -PackageVersion $PackageVersion
+    if (-not (Test-WebChatRuntimePath -Path $runtimeRoot)) {
+      throw 'Локальная рабочая папка Web Chat не прошла защитную проверку пути.'
+    }
+    $script:usingRuntimeCopy = $true
+    Set-WebChatAppRoot -Root $runtimeRoot
+    return
+  }
+
+  $script:usingRuntimeCopy = $false
+  Set-WebChatAppRoot -Root $sourceAppRoot
+}
+
+function Sync-WebChatRuntimeFiles {
+  if (-not $usingRuntimeCopy) {
+    return
+  }
+
+  if (-not (Test-WebChatRuntimePath -Path $runtimeAppRoot)) {
+    throw 'Локальная рабочая папка Web Chat не прошла защитную проверку пути.'
+  }
+
+  New-Item -ItemType Directory -Force -Path $runtimeBaseDir | Out-Null
+  New-Item -ItemType Directory -Force -Path $runtimeAppRoot | Out-Null
+
+  $robocopyArgs = @(
+    $sourceAppRoot,
+    $runtimeAppRoot,
+    '/MIR',
+    '/XD',
+    'node_modules',
+    '.git',
+    '.local',
+    '/XF',
+    '*.log',
+    '/NFL',
+    '/NDL',
+    '/NJH',
+    '/NJS',
+    '/NP'
+  )
+
+  & robocopy @robocopyArgs | Out-Null
+  $robocopyExitCode = $LASTEXITCODE
+  if ($robocopyExitCode -gt 7) {
+    throw "Не удалось синхронизировать локальную рабочую копию Web Chat. robocopy завершился с кодом $robocopyExitCode."
+  }
 }
 
 function Read-WebChatPackageJson {
@@ -144,10 +291,6 @@ function Test-WebChatDependenciesReady {
     return $false
   }
 
-  if ($appRoot.StartsWith('\\')) {
-    return $true
-  }
-
   if (Test-Path -LiteralPath $packageLockFile -PathType Leaf) {
     if (-not (Test-Path -LiteralPath $installedPackageLockFile -PathType Leaf)) {
       return $false
@@ -184,11 +327,12 @@ function Test-WebChatRuntimeDependenciesResolvable {
   }
 
   try {
+    New-Item -ItemType Directory -Force -Path $runtimeLocalDir | Out-Null
     Set-Content -LiteralPath $depsCheckScriptFile -Value ($imports -join "`n") -Encoding UTF8
     $checkProcess = Start-Process `
       -FilePath $nodeCommand.Source `
       -ArgumentList @("`"$depsCheckScriptFile`"") `
-      -WorkingDirectory $appRoot `
+      -WorkingDirectory $runtimeAppRoot `
       -WindowStyle Hidden `
       -RedirectStandardOutput $depsCheckStdoutLog `
       -RedirectStandardError $depsCheckStderrLog `
@@ -245,7 +389,7 @@ function Invoke-WebChatDependencyInstall {
   $installProcess = Start-Process `
     -FilePath $InstallFile `
     -ArgumentList $InstallArguments `
-    -WorkingDirectory $appRoot `
+    -WorkingDirectory $runtimeAppRoot `
     -WindowStyle Hidden `
     -RedirectStandardOutput $depsStdoutLog `
     -RedirectStandardError $depsStderrLog `
@@ -273,7 +417,7 @@ function Install-WebChatDependencies {
   if (-not [string]::IsNullOrWhiteSpace($npmCliPath)) {
     $installFile = $nodeCommand.Source
     $installArguments = @("`"$npmCliPath`"", 'install', '--no-audit', '--no-fund')
-  } elseif ($appRoot.StartsWith('\\')) {
+  } elseif ($sourceAppRoot.StartsWith('\\')) {
     Show-WebChatPopup -Message 'npm найден, но не найден npm-cli.js. Для запуска с сетевого UNC-пути нужен обычный Node.js LTS с npm. Подробности смотрите в .local\web-chat-deps.error.log.' -Seconds 0 -Icon 16
     return $false
   }
@@ -388,11 +532,16 @@ function Test-WebChatMetadata {
     return $false
   }
 
-  if (-not (Test-WebChatPathEqual -Left $metadataAppRoot -Right $appRoot)) {
+  $metadataSourceAppRoot = Get-WebChatMetadataValue -Metadata $Metadata -Name 'sourceAppRoot'
+  if (-not [string]::IsNullOrWhiteSpace($metadataSourceAppRoot)) {
+    if (-not (Test-WebChatPathEqual -Left $metadataSourceAppRoot -Right $sourceAppRoot)) {
+      return $false
+    }
+  } elseif (-not (Test-WebChatPathEqual -Left $metadataAppRoot -Right $appRoot)) {
     return $false
   }
 
-  if (-not (Test-WebChatPathEqual -Left $metadataServerScript -Right $serverScript)) {
+  if (-not (Test-WebChatMetadataRuntimePath -Path $metadataAppRoot)) {
     return $false
   }
 
@@ -443,8 +592,13 @@ function Test-WebChatCommandLine {
     return $false
   }
 
+  $metadataServerScript = Get-WebChatMetadataValue -Metadata $Metadata -Name 'serverScript'
+  if ([string]::IsNullOrWhiteSpace($metadataServerScript)) {
+    return $false
+  }
+
   $normalizedCommandLine = $CommandLine.Replace('/', '\')
-  $normalizedServerScript = (Normalize-WebChatPath -Path $serverScript).Replace('/', '\')
+  $normalizedServerScript = (Normalize-WebChatPath -Path $metadataServerScript).Replace('/', '\')
   if ($normalizedCommandLine.IndexOf($normalizedServerScript, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) {
     return $true
   }
@@ -558,6 +712,7 @@ try {
   if ([string]::IsNullOrWhiteSpace($currentPackageVersion)) {
     throw 'В package.json не указана версия приложения.'
   }
+  Initialize-WebChatRuntimePath -PackageVersion $currentPackageVersion
 } catch {
   Show-WebChatPopup -Message ([string]$_) -Seconds 0 -Icon 16
   exit 1
@@ -588,6 +743,13 @@ if ($null -eq $nodeCommand) {
   exit 1
 }
 
+try {
+  Sync-WebChatRuntimeFiles
+} catch {
+  Show-WebChatPopup -Message ([string]$_) -Seconds 0 -Icon 16
+  exit 1
+}
+
 if (-not (Test-Path -LiteralPath $serverScript)) {
   Show-WebChatPopup -Message 'Не найден server.js рядом с приложением. Проверьте, что запускатель лежит в корне Web Chat.' -Seconds 0 -Icon 16
   exit 1
@@ -608,13 +770,15 @@ try {
 
 $url = "http://$hostName`:$port/"
 $oldPort = [System.Environment]::GetEnvironmentVariable('PORT', 'Process')
+$oldProjectRootsFile = [System.Environment]::GetEnvironmentVariable('WEB_CHAT_PROJECT_ROOTS_FILE', 'Process')
 
 try {
   [System.Environment]::SetEnvironmentVariable('PORT', [string]$port, 'Process')
+  [System.Environment]::SetEnvironmentVariable('WEB_CHAT_PROJECT_ROOTS_FILE', $projectRootsFile, 'Process')
   $serverProcess = Start-Process `
     -FilePath $nodeCommand.Source `
     -ArgumentList @('server.js') `
-    -WorkingDirectory $appRoot `
+    -WorkingDirectory $runtimeAppRoot `
     -WindowStyle Hidden `
     -RedirectStandardOutput $stdoutLog `
     -RedirectStandardError $stderrLog `
@@ -624,6 +788,7 @@ try {
   exit 1
 } finally {
   [System.Environment]::SetEnvironmentVariable('PORT', $oldPort, 'Process')
+  [System.Environment]::SetEnvironmentVariable('WEB_CHAT_PROJECT_ROOTS_FILE', $oldProjectRootsFile, 'Process')
 }
 
 Set-Content -LiteralPath $pidFile -Value ([string]$serverProcess.Id) -Encoding ASCII
@@ -635,12 +800,16 @@ $metadata = [ordered]@{
   port = $port
   packageVersion = $currentPackageVersion
   appRoot = $appRoot
+  sourceAppRoot = $sourceAppRoot
+  runtimeAppRoot = $runtimeAppRoot
+  usingRuntimeCopy = $usingRuntimeCopy
   nodePath = $nodeCommand.Source
   serverScript = $serverScript
   stdoutLog = $stdoutLog
   stderrLog = $stderrLog
   depsStdoutLog = $depsStdoutLog
   depsStderrLog = $depsStderrLog
+  projectRootsFile = $projectRootsFile
   processStartedAt = $serverProcess.StartTime.ToString('o')
   startedAt = (Get-Date).ToString('o')
 }

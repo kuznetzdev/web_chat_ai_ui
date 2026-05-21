@@ -56,11 +56,29 @@ for (const marker of [
   'web-chat-deps-check.mjs',
   'web-chat-deps-check.error.log',
   'web-chat.json',
+  'web-chat-roots.json',
   'package.json',
   'packageVersion',
   'appRoot',
+  'sourceAppRoot',
+  'runtimeAppRoot',
+  'usingRuntimeCopy',
   'serverScript',
   'processStartedAt',
+  'LocalApplicationData',
+  'WebChatAIUI\\runtime',
+  'Get-WebChatShortHash',
+  'Get-WebChatFileHash',
+  'Get-WebChatRuntimeRoot',
+  'Test-WebChatRuntimePath',
+  'Test-WebChatMetadataRuntimePath',
+  'Set-WebChatAppRoot',
+  'Initialize-WebChatRuntimePath',
+  'Sync-WebChatRuntimeFiles',
+  'robocopy',
+  '/MIR',
+  '/XD',
+  '.git',
   'Read-WebChatPackageJson',
   'Get-WebChatPackageVersion',
   'Get-WebChatRuntimeDependencyNames',
@@ -75,6 +93,7 @@ for (const marker of [
   'Get-Command npm.cmd',
   'npm-cli.js',
   'NODE_NO_WARNINGS',
+  'WEB_CHAT_PROJECT_ROOTS_FILE',
   'ENOTEMPTY',
   'npm install --no-audit --no-fund',
   'Get-WebChatMetadataValue',
@@ -96,7 +115,7 @@ for (const marker of [
 }
 requirePattern(startPs, /SetEnvironmentVariable\('PORT'/, 'start script must set PORT in child environment');
 assert.doesNotMatch(startPs, /FolderBrowserDialog|Select-ProjectRoot|ShowDialog\s*\(/, 'start script must not select a project folder at startup');
-assert.doesNotMatch(startPs, /WEB_CHAT_PROJECT_ROOTS|SetEnvironmentVariable\('WEB_CHAT_PROJECT_ROOTS'/, 'start script must not mutate project root environment at startup');
+assert.doesNotMatch(startPs, /WEB_CHAT_PROJECT_ROOTS(?!_FILE)|SetEnvironmentVariable\('WEB_CHAT_PROJECT_ROOTS'(?!_FILE)/, 'start script must not mutate project root environment at startup');
 requirePattern(startPs, /Start-Process\s+-FilePath\s+\$url/i, 'start script must open saved or new local URL');
 requirePattern(startPs, /if \(Test-WebChatProcess -ProcessId \$existingPid -Metadata \$existingMetadata\)[\s\S]*Open-WebChatUrl -Url \$savedUrl/, 'start script must validate metadata and process before opening saved URL');
 assert.doesNotMatch(startPs, /Open-WebChatUrl -Url \$savedUrl\s+Show-WebChatPopup -Message 'Web Chat [^']*'/, 'already-running branch must open URL without success popup');
@@ -105,28 +124,33 @@ requirePattern(startPs, /Show-WebChatPopup -Message 'Node\.js/, 'start script mu
 requirePattern(startPs, /Show-WebChatPopup -Message 'npm/, 'start script must show popup for npm errors');
 requirePattern(startPs, /Get-WebChatMetadataValue -Metadata \$Metadata -Name 'packageVersion'/, 'start script must read packageVersion through safe metadata helper');
 requirePattern(startPs, /Get-WebChatMetadataValue -Metadata \$Metadata -Name 'appRoot'/, 'start script must read appRoot through safe metadata helper');
+requirePattern(startPs, /Get-WebChatMetadataValue -Metadata \$Metadata -Name 'sourceAppRoot'/, 'start script must read sourceAppRoot through safe metadata helper');
 requirePattern(startPs, /Get-WebChatMetadataValue -Metadata \$Metadata -Name 'serverScript'/, 'start script must read serverScript through safe metadata helper');
 requirePattern(startPs, /Get-WebChatMetadataValue -Metadata \$Metadata -Name 'nodePath'/, 'start script must read nodePath through safe metadata helper');
 requirePattern(startPs, /Get-WebChatMetadataValue -Metadata \$Metadata -Name 'processStartedAt'/, 'start script must read processStartedAt through safe metadata helper');
 requirePattern(startPs, /\$metadataPackageVersion -ne \$currentPackageVersion/, 'start script must reject existing process from another package version');
-requirePattern(startPs, /Test-WebChatPathEqual -Left \$metadataAppRoot -Right \$appRoot/, 'start script must compare metadata appRoot with current appRoot');
-requirePattern(startPs, /Test-WebChatPathEqual -Left \$metadataServerScript -Right \$serverScript/, 'start script must compare metadata serverScript with current serverScript');
+requirePattern(startPs, /Test-WebChatPathEqual -Left \$metadataSourceAppRoot -Right \$sourceAppRoot/, 'start script must compare metadata sourceAppRoot with current source root');
+requirePattern(startPs, /Test-WebChatMetadataRuntimePath -Path \$metadataAppRoot/, 'start script must validate stored runtime root without orphaning older runtime processes');
 requirePattern(startPs, /Test-WebChatCommandLine[\s\S]*\$normalizedServerScript[\s\S]*server\\\.js/, 'start script must accept only current server script command lines');
 requirePattern(startPs, /Clear-WebChatRunState[\s\S]*Remove-Item -LiteralPath \$pidFile[\s\S]*Remove-Item -LiteralPath \$urlFile[\s\S]*Remove-Item -LiteralPath \$metaFile/, 'start script must clear stale pid/url/meta state');
 requirePattern(startPs, /\$packageLockFile = Join-Path \$appRoot 'package-lock\.json'[\s\S]*\$nodeModulesDir = Join-Path \$appRoot 'node_modules'[\s\S]*\$installedPackageLockFile = Join-Path \$appRoot 'node_modules\\\.package-lock\.json'/, 'start script must define dependency and npm metadata paths');
-requirePattern(startPs, /Test-WebChatRuntimeDependenciesResolvable[\s\S]*Get-WebChatRuntimeDependencyNames[\s\S]*await import\('\$dependencyName'\);[\s\S]*Start-Process[\s\S]*-FilePath \$nodeCommand\.Source[\s\S]*-ArgumentList @\("`"\$depsCheckScriptFile`""\)/s, 'start script must verify dependencies by resolving actual package entry points with Node');
+requirePattern(startPs, /LocalApplicationData[\s\S]*WebChatAIUI\\runtime[\s\S]*Get-WebChatRuntimeRoot[\s\S]*package-lock\.json/s, 'start script must derive a local runtime folder from source path, version, and lockfile');
+requirePattern(startPs, /Sync-WebChatRuntimeFiles[\s\S]*robocopy[\s\S]*\/MIR[\s\S]*\/XD[\s\S]*node_modules[\s\S]*\.git[\s\S]*\.local/s, 'start script must mirror source files to the local runtime without copying volatile folders');
+requirePattern(startPs, /Initialize-WebChatRuntimePath[\s\S]*\$sourceAppRoot\.StartsWith\('\\\\'\)[\s\S]*Set-WebChatAppRoot -Root \$runtimeRoot/s, 'start script must use the local runtime copy for UNC source folders');
+requirePattern(startPs, /Test-WebChatRuntimeDependenciesResolvable[\s\S]*Get-WebChatRuntimeDependencyNames[\s\S]*await import\('\$dependencyName'\);[\s\S]*Start-Process[\s\S]*-FilePath \$nodeCommand\.Source[\s\S]*-ArgumentList @\("`"\$depsCheckScriptFile`""\)[\s\S]*-WorkingDirectory \$runtimeAppRoot/s, 'start script must verify dependencies by resolving actual package entry points with Node from the runtime folder');
 requirePattern(startPs, /Test-WebChatDependenciesReady[\s\S]*\$nodeModulesDir[\s\S]*Get-WebChatRuntimeDependencyNames[\s\S]*Test-WebChatRuntimeDependenciesResolvable[\s\S]*\$packageLockFile[\s\S]*\$installedPackageLockFile/s, 'start script must validate installed runtime dependencies and npm metadata');
-requirePattern(startPs, /Test-WebChatDependenciesReady[\s\S]*Test-WebChatRuntimeDependenciesResolvable[\s\S]*\$appRoot\.StartsWith\('\\\\'\)[\s\S]*return \$true[\s\S]*\$installedPackageLockFile/s, 'start script must avoid repeated npm install on UNC only after dependencies resolve');
 requirePattern(startPs, /Test-WebChatNodeModulesRetryTarget[\s\S]*Join-Path \$appRoot 'node_modules'[\s\S]*GetFileName\(\$actualNodeModules\)/s, 'start script must guard node_modules cleanup target');
 requirePattern(startPs, /Clear-WebChatNodeModulesForRetry[\s\S]*Test-WebChatNodeModulesRetryTarget[\s\S]*Remove-Item -LiteralPath \$nodeModulesDir -Recurse -Force/s, 'start script must clean only guarded node_modules before retry');
 requirePattern(startPs, /Test-WebChatDependencyInstallRetryable[\s\S]*ENOTEMPTY\|directory not empty\|syscall rename/s, 'start script must retry npm install after partial node_modules rename failures');
-requirePattern(startPs, /Invoke-WebChatDependencyInstall[\s\S]*Start-Process[\s\S]*-ArgumentList \$InstallArguments[\s\S]*return \[int\]\$installProcess\.ExitCode/s, 'start script must wrap dependency install for retry');
+requirePattern(startPs, /Invoke-WebChatDependencyInstall[\s\S]*Start-Process[\s\S]*-ArgumentList \$InstallArguments[\s\S]*-WorkingDirectory \$runtimeAppRoot[\s\S]*return \[int\]\$installProcess\.ExitCode/s, 'start script must wrap dependency install for retry in the runtime folder');
 requirePattern(startPs, /Resolve-WebChatNpmCliPath[\s\S]*node_modules\\npm\\bin\\npm-cli\.js/s, 'start script must resolve npm cli without relying on cmd current directory');
 requirePattern(startPs, /Install-WebChatDependencies[\s\S]*\$installArguments = @\('install', '--no-audit', '--no-fund'\)[\s\S]*\$installArguments = @\("`"\$npmCliPath`"", 'install', '--no-audit', '--no-fund'\)[\s\S]*Invoke-WebChatDependencyInstall -InstallFile \$installFile -InstallArguments \$installArguments/s, 'start script must run npm install synchronously and quote npm-cli.js paths with spaces');
 requirePattern(startPs, /Test-WebChatDependencyInstallRetryable -ExitCode \$installExitCode[\s\S]*Clear-WebChatNodeModulesForRetry[\s\S]*Invoke-WebChatDependencyInstall -InstallFile \$installFile -InstallArguments \$installArguments/s, 'start script must retry install once after cleaning partial node_modules');
 requirePattern(startPs, /SetEnvironmentVariable\('NODE_NO_WARNINGS', '1', 'Process'\)[\s\S]*Invoke-WebChatDependencyInstall[\s\S]*SetEnvironmentVariable\('NODE_NO_WARNINGS', \$oldNodeNoWarnings, 'Process'\)/s, 'start script must suppress Node warnings only for dependency bootstrap and restore the process environment');
-requirePattern(startPs, /\$appRoot\.StartsWith\('\\\\'\)/, 'start script must guard UNC paths when npm-cli.js is unavailable');
+requirePattern(startPs, /\$sourceAppRoot\.StartsWith\('\\\\'\)/, 'start script must guard UNC source paths when npm-cli.js is unavailable');
 requirePattern(startPs, /if \(-not \(Test-WebChatDependenciesReady -PackageJson \$packageJson\)\)[\s\S]*Install-WebChatDependencies/s, 'start script must install dependencies before server startup when needed');
+requirePattern(startPs, /sourceAppRoot = \$sourceAppRoot[\s\S]*runtimeAppRoot = \$runtimeAppRoot[\s\S]*usingRuntimeCopy = \$usingRuntimeCopy/s, 'start script must persist source and runtime roots in metadata');
+requirePattern(startPs, /SetEnvironmentVariable\('WEB_CHAT_PROJECT_ROOTS_FILE', \$projectRootsFile, 'Process'\)[\s\S]*SetEnvironmentVariable\('WEB_CHAT_PROJECT_ROOTS_FILE', \$oldProjectRootsFile, 'Process'\)/s, 'start script must keep server project roots metadata under the source .local folder');
 
 const startAlreadyRunningIndex = startPs.indexOf('Open-WebChatUrl -Url $savedUrl');
 const startMetadataReadIndex = startPs.indexOf('$existingMetadata = Read-WebChatMetadata');
@@ -142,6 +166,9 @@ for (const marker of [
   'web-chat.pid',
   'web-chat.url',
   'web-chat.json',
+  'sourceAppRoot',
+  'runtimeAppRoot',
+  'Test-WebChatRuntimePath',
   'Get-WebChatMetadataValue',
   'Test-WebChatMetadata',
   'Test-WebChatProcessStart',
@@ -158,11 +185,14 @@ for (const marker of [
 requirePattern(stopPs, /if \(\$null -eq \$metadata\)[\s\S]*exit 1/, 'stop script must refuse to stop without metadata');
 requirePattern(stopPs, /if \(-not \(Test-WebChatMetadata -Metadata \$metadata\)\)[\s\S]*exit 1/, 'stop script must refuse metadata mismatches');
 requirePattern(stopPs, /Get-WebChatMetadataValue -Metadata \$Metadata -Name 'appRoot'/, 'stop script must read appRoot through safe metadata helper');
+requirePattern(stopPs, /Get-WebChatMetadataValue -Metadata \$Metadata -Name 'sourceAppRoot'/, 'stop script must read sourceAppRoot through safe metadata helper');
+requirePattern(stopPs, /Get-WebChatMetadataValue -Metadata \$Metadata -Name 'runtimeAppRoot'/, 'stop script must read runtimeAppRoot through safe metadata helper');
 requirePattern(stopPs, /Get-WebChatMetadataValue -Metadata \$Metadata -Name 'serverScript'/, 'stop script must read serverScript through safe metadata helper');
 requirePattern(stopPs, /Get-WebChatMetadataValue -Metadata \$Metadata -Name 'nodePath'/, 'stop script must read nodePath through safe metadata helper');
 requirePattern(stopPs, /Get-WebChatMetadataValue -Metadata \$Metadata -Name 'processStartedAt'/, 'stop script must read processStartedAt through safe metadata helper');
-requirePattern(stopPs, /Test-WebChatPathEqual -Left \$metadataAppRoot -Right \$appRoot/, 'stop script must compare metadata appRoot with current appRoot');
-requirePattern(stopPs, /Test-WebChatPathEqual -Left \$metadataServerScript -Right \$serverScript/, 'stop script must compare metadata serverScript with current serverScript');
+requirePattern(stopPs, /Test-WebChatPathEqual -Left \$metadataSourceAppRoot -Right \$sourceAppRoot/, 'stop script must compare metadata sourceAppRoot with current source root');
+requirePattern(stopPs, /Test-WebChatRuntimePath -Path \$metadataRuntimeAppRoot/, 'stop script must validate recorded runtime folder before trusting metadata');
+requirePattern(stopPs, /Join-Path \$metadataRuntimeAppRoot 'server\.js'[\s\S]*Test-WebChatPathEqual -Left \$metadataServerScript -Right \$expectedServerScript/, 'stop script must accept server script inside the recorded runtime folder');
 requirePattern(stopPs, /Test-WebChatCommandLine[\s\S]*\$normalizedServerScript[\s\S]*server\\\.js/, 'stop script must accept only current server script command lines');
 assert.doesNotMatch(stopPs, /\$Metadata\.(?:appRoot|serverScript|nodePath|processStartedAt)\b/, 'stop script must not directly access optional metadata properties under Set-StrictMode');
 
