@@ -51,6 +51,16 @@ const md = loadMarkdown();
 }
 
 {
+  const html = md.renderMarkdown('![](https://example.com/a.png)');
+  const fallbackLabel = 'Изображение';
+  const corruptedFallbackLabel = '\u0420\u0098\u0420\u00b7\u0420\u0455\u0420\u00b1\u0421\u0402\u0420\u00b0\u0420\u00b6\u0420\u00b5\u0420\u0405\u0420\u0451\u0420\u00b5';
+  assert.equal(markdownJs.includes(`'${fallbackLabel}'`), true, 'image fallback label must be readable in source');
+  assert.equal(markdownJs.includes(corruptedFallbackLabel), false, 'image fallback label source must not contain mojibake');
+  assert.equal(html.includes(`data-image-preview-alt="${fallbackLabel}"`), true, 'image without alt must use readable fallback label');
+  assert.equal(html.includes(corruptedFallbackLabel), false, 'image fallback label must not contain mojibake');
+}
+
+{
   const table = md.renderStreamingMarkdown('До таблицы\n\n| A | B |\n| --- |');
   assert.match(table, /data-stream-plain-tail/, 'unfinished table tail must be marked as plain streaming tail');
   assert.match(table, /\| A \| B \|/, 'unfinished table source must stay visible');

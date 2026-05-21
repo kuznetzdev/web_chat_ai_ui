@@ -25,6 +25,9 @@ const appScriptOrder = [
   'src/app_files.js',
   'src/app_compaction.js',
   'src/app_requests.js',
+  'src/app_view_markdown_preview.js',
+  'src/app_view_dialogs.js',
+  'src/app_view_export_import.js',
   'src/app_views.js',
   'src/app.js',
 ];

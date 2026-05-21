@@ -1,0 +1,50 @@
+import { fileURLToPath } from 'node:url';
+
+import { runBrowserAcceptanceSuite } from './browser_harness.mjs';
+import {
+  assertProjectFilesPanelToggleUx,
+  assertProjectRootSelectAndAutoSearch,
+  assertProjectRootSelectCancelledAndAutoSearchGuards,
+  assertProjectApiUnavailableMessage,
+  assertFileRegistryFlow,
+  assertFilesLibraryLabelsAndEmptyStates,
+  assertGeneratedImagePreviewsAndLightbox,
+  assertMarkdownImagePreviewSafety,
+  assertDropOverlayRecovery,
+  assertIndependentDraftFilesModesAndProjectSources,
+  assertProjectPathChangeClearsProjectFileSelections
+} from './browser_acceptance_checks.mjs';
+
+export async function runSuite() {
+  await runBrowserAcceptanceSuite('browser files and project sources', async ({ page, origin }) => {
+    await assertProjectFilesPanelToggleUx(page);
+    await assertProjectRootSelectAndAutoSearch(page);
+    await assertProjectRootSelectCancelledAndAutoSearchGuards(page);
+    await assertProjectApiUnavailableMessage(page);
+    await assertFileRegistryFlow(page);
+    await assertFilesLibraryLabelsAndEmptyStates(page);
+    await assertGeneratedImagePreviewsAndLightbox(page);
+    await assertMarkdownImagePreviewSafety(page);
+    await assertDropOverlayRecovery(page);
+    await assertIndependentDraftFilesModesAndProjectSources(page);
+    await assertProjectPathChangeClearsProjectFileSelections(page);
+
+    return [
+      'assertProjectFilesPanelToggleUx',
+      'assertProjectRootSelectAndAutoSearch',
+      'assertProjectRootSelectCancelledAndAutoSearchGuards',
+      'assertProjectApiUnavailableMessage',
+      'assertFileRegistryFlow',
+      'assertFilesLibraryLabelsAndEmptyStates',
+      'assertGeneratedImagePreviewsAndLightbox',
+      'assertMarkdownImagePreviewSafety',
+      'assertDropOverlayRecovery',
+      'assertIndependentDraftFilesModesAndProjectSources',
+      'assertProjectPathChangeClearsProjectFileSelections',
+    ];
+  });
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  await runSuite();
+}

@@ -4,6 +4,11 @@ import { resolve } from 'node:path';
 import vm from 'node:vm';
 
 const root = resolve(import.meta.dirname, '..');
+const viewHelperSources = [
+  'src/app_view_markdown_preview.js',
+  'src/app_view_dialogs.js',
+  'src/app_view_export_import.js',
+].map((file) => ({ file, source: readFileSync(resolve(root, file), 'utf8') }));
 const appViewsJs = readFileSync(resolve(root, 'src/app_views.js'), 'utf8');
 
 class FakeClassList {
@@ -124,6 +129,7 @@ const chat = {
 const context = {
   console,
   document,
+  window: { LocalChatAI: {} },
   Element: FakeElement,
   HTMLElement: FakeElement,
   CSS: { escape: (value) => String(value) },
@@ -137,7 +143,28 @@ const context = {
   },
   dom: {},
   $: (id) => document.getElementById(id),
+  escapeHtml: (value) => String(value),
+  renderMarkdown: (value) => String(value),
   getCurrentChat: () => chat,
+  downloadText: () => {},
+  safeFilename: (value) => String(value || 'chat'),
+  nowIso: () => '2026-05-21T00:00:00.000Z',
+  APP_VERSION: '0.16.2',
+  sanitizeSettingsForStorage: (value) => value || {},
+  readSettingsSnapshot: () => ({}),
+  clone: (value) => JSON.parse(JSON.stringify(value)),
+  toast: () => {},
+  uid: (prefix) => `${prefix}_test`,
+  DEFAULT_SETTINGS: {},
+  normalizeChatDraft: (value) => value || {},
+  rebuildChatSearchText: () => {},
+  saveDraft: () => {},
+  applySettings: () => {},
+  restoreDraft: () => {},
+  renderAll: () => {},
+  persistChat: () => Promise.resolve(),
+  projectName: () => 'Проект',
+  bytesToHuman: (value) => `${value} B`,
   getChatFavoriteCount: () => 1,
   getCompactStatus: () => null,
   persistMeta: () => Promise.resolve(),
@@ -145,6 +172,9 @@ const context = {
 };
 
 vm.createContext(context);
+for (const { file, source } of viewHelperSources) {
+  new vm.Script(source, { filename: file }).runInContext(context);
+}
 new vm.Script(`${appViewsJs}
 globalThis.__favoriteHintsTestApi = {
   collectDom,

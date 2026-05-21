@@ -102,13 +102,38 @@ try {
   const smallResult = await searchProject([projectRoot], { rootId: 'R1', query: 'Repository overview', limit: 5 });
   assert.equal(smallResult.chunks.length, 0);
   assert.equal(smallResult.meta.chunks, 0);
+  assert.equal(smallResult.meta.scanCacheHit, false);
+  assert.equal(typeof smallResult.meta.scanFingerprint, 'string');
+  assert.ok(smallResult.meta.scanFingerprint.length > 0);
   assert.equal(smallResult.meta.ranges, 1);
   assert.equal(smallResult.files[0].sourceId, 'P1');
   assert.equal(smallResult.files[0].path, 'README.md');
   assert.deepEqual(smallResult.files[0].ranges.map((range) => [range.startLine, range.endLine]), [[1, 2]]);
   assert.match(smallResult.files[0].text, /NeedleWidget is configured/);
 
+  const cachedSmallResult = await searchProject([projectRoot], { rootId: 'R1', query: 'Repository overview', limit: 5 });
+  assert.equal(cachedSmallResult.meta.scanCacheHit, true);
+  assert.equal(cachedSmallResult.meta.scanFingerprint, smallResult.meta.scanFingerprint);
+  assert.equal(cachedSmallResult.files[0].path, 'README.md');
+  assert.match(cachedSmallResult.files[0].text, /NeedleWidget is configured/);
+
+  await writeFile(join(projectTemp, 'README.md'), [
+    'Repository overview.',
+    'FreshNeedle is now configured here after cache invalidation.',
+  ].join('\n'));
+
+  const changedSmallResult = await searchProject([projectRoot], { rootId: 'R1', query: 'FreshNeedle', limit: 5 });
+  assert.equal(changedSmallResult.meta.scanCacheHit, false);
+  assert.notEqual(changedSmallResult.meta.scanFingerprint, smallResult.meta.scanFingerprint);
+  assert.equal(changedSmallResult.files[0].path, 'README.md');
+  assert.match(changedSmallResult.files[0].text, /FreshNeedle is now configured/);
+
+  const indexedAfterSearchCache = await createProjectIndex([projectRoot], { rootId: 'R1' });
+  assert.equal(indexedAfterSearchCache.meta.scanCacheHit, false);
+  assert.equal(indexedAfterSearchCache.meta.indexFingerprint, changedSmallResult.meta.scanFingerprint);
+
   const largeResult = await searchProject([projectRoot], { rootId: 'R1', query: 'NeedleWidget ranked-file-first', limit: 5 });
+  assert.equal(largeResult.meta.scanCacheHit, false);
   assert.equal(largeResult.files[0].sourceId, 'P1');
   assert.equal(largeResult.files[0].path, 'src/large.js');
   assert.ok(largeResult.files[0].ranges.some((range) => range.startLine <= 120 && range.endLine >= 120));
@@ -124,6 +149,7 @@ console.log(JSON.stringify({
     'agent file chunking with overlap',
     'lexical ranking with topK and threshold',
     'agent source formatting uses A ids',
-    'project file ranking returns file sources and line ranges'
+    'project file ranking returns file sources and line ranges',
+    'project file scan cache hit and invalidation'
   ],
 }, null, 2));

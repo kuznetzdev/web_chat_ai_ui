@@ -1,0 +1,65 @@
+import { fileURLToPath } from 'node:url';
+
+import { runBrowserAcceptanceSuite } from './browser_harness.mjs';
+import {
+  assertNoHorizontalOverflowAtViewports,
+  assertMobileTopbarCompact,
+  assertComposerIsCleanByDefault,
+  assertComposerToolbarLayout,
+  assertSidebarCloseButtonResponsive,
+  assertSettingsPanelLayout,
+  assertSettingsFocusTrap,
+  assertReleaseAuditAccessibility,
+  assertChatMenuAndProjectActionDialog,
+  assertChatListCollapseControls,
+  assertDialogsReturnFocusToOpeners,
+  assertResponsiveInteractiveLayout,
+  runViewportSmoke,
+  assertResponsiveCompareDialog
+} from './browser_acceptance_checks.mjs';
+
+export async function runSuite() {
+  await runBrowserAcceptanceSuite('browser layout and dialogs', async ({ page, origin }) => {
+    await assertNoHorizontalOverflowAtViewports(page);
+    await assertMobileTopbarCompact(page);
+    await assertComposerIsCleanByDefault(page);
+    await assertComposerToolbarLayout(page);
+    await assertSidebarCloseButtonResponsive(page);
+    await assertSettingsPanelLayout(page);
+    await assertSettingsFocusTrap(page);
+    await assertReleaseAuditAccessibility(page);
+    await assertChatMenuAndProjectActionDialog(page);
+    await assertChatListCollapseControls(page);
+    await assertDialogsReturnFocusToOpeners(page);
+    await assertResponsiveInteractiveLayout(page, origin);
+    await runViewportSmoke(page, origin, { width: 360, height: 740, mobile: true, deviceScaleFactor: 2 });
+    await runViewportSmoke(page, origin, { width: 768, height: 1024, mobile: true, deviceScaleFactor: 2 });
+    await runViewportSmoke(page, origin, { width: 1366, height: 768, mobile: false });
+    await runViewportSmoke(page, origin, { width: 1920, height: 1080, mobile: false });
+    await assertResponsiveCompareDialog(page);
+
+    return [
+      'assertNoHorizontalOverflowAtViewports',
+      'assertMobileTopbarCompact',
+      'assertComposerIsCleanByDefault',
+      'assertComposerToolbarLayout',
+      'assertSidebarCloseButtonResponsive',
+      'assertSettingsPanelLayout',
+      'assertSettingsFocusTrap',
+      'assertReleaseAuditAccessibility',
+      'assertChatMenuAndProjectActionDialog',
+      'assertChatListCollapseControls',
+      'assertDialogsReturnFocusToOpeners',
+      'assertResponsiveInteractiveLayout',
+      'runViewportSmoke',
+      'runViewportSmoke',
+      'runViewportSmoke',
+      'runViewportSmoke',
+      'assertResponsiveCompareDialog',
+    ];
+  });
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  await runSuite();
+}

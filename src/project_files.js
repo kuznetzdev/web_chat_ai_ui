@@ -27,8 +27,12 @@ const MAX_CHUNK_CHARS = 6000;
 const MAX_SEARCH_RANGE_LINES = 40;
 const DEFAULT_SEARCH_LIMIT = 20;
 const MAX_SEARCH_LIMIT = 100;
+const MAX_SCAN_CACHE_ENTRIES = 16;
 const MARKED_SECRET_PATTERN = /(?:api[_\-\s]*key|apikey|openai[_\-\s]*api[_\-\s]*key|aws[_\-\s]*access[_\-\s]*key[_\-\s]*id|aws[_\-\s]*secret[_\-\s]*access[_\-\s]*key|authorization\s*:\s*bearer|bearer\s+[a-z0-9._~+/-]+=*|token|password|secret|private\s+key)/i;
 const BARE_SECRET_TOKEN_PATTERN = /(?:\bsk-proj-[a-z0-9_-]{20,}\b|\bsk-ant-api03-[a-z0-9_-]{20,}\b|\bsk-[a-z0-9_-]{20,}\b|\bgithub_pat_[a-z0-9_]{20,}\b|\bgh[opusr]_[a-z0-9_]{20,}\b|\bnpm_[a-z0-9_-]{20,}\b|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|\bAIza[a-z0-9_-]{30,}\b|\bhf_[a-z0-9]{20,}\b|\bxox[baprs]-[a-z0-9-]{10,}\b|\b(?:sk|rk)_live_[a-z0-9]{20,}\b|\bxai-[a-z0-9_-]{20,}\b)/i;
+
+const scanCache = new Map();
+const activeScanCacheFingerprints = new Map();
 
 export class ProjectFileError extends Error {
   constructor(status, code, message) {
@@ -140,7 +144,7 @@ export function publicRoots(roots) {
 
 export async function createProjectIndex(roots, request = {}) {
   const selection = await resolveProjectTarget(roots, request);
-  const scan = await scanTarget(selection.root, selection.targetRealPath);
+  const scan = await getProjectScan(selection.root, selection.targetRealPath, { forceRefresh: true, cacheResult: false });
   const files = scan.files.map(publicIndexFile);
 
   return {
@@ -158,7 +162,9 @@ export async function createProjectIndex(roots, request = {}) {
       files: files.length,
       filesDeduped: scan.filesDeduped,
       chunks: scan.chunks.length,
-      indexFingerprint: buildIndexFingerprint(files),
+      indexFingerprint: scan.fingerprint,
+      scanFingerprint: scan.fingerprint,
+      scanCacheHit: scan.cacheHit,
     },
     files,
     chunks: [],
@@ -173,7 +179,7 @@ export async function searchProject(roots, request = {}) {
 
   const limit = normalizeLimit(request.limit);
   const selection = await resolveProjectTarget(roots, request);
-  const scan = await scanTarget(selection.root, selection.targetRealPath);
+  const scan = await getProjectScan(selection.root, selection.targetRealPath, { forceRefresh: isManualRefresh(request) });
   const fileResults = rankProjectFiles(scan, query, limit);
 
   return {
@@ -193,6 +199,8 @@ export async function searchProject(roots, request = {}) {
       filesDeduped: scan.filesDeduped,
       ranges: fileResults.reduce((sum, file) => sum + file.ranges.length, 0),
       chunks: 0,
+      scanFingerprint: scan.fingerprint,
+      scanCacheHit: scan.cacheHit,
     },
     files: assignFileSourceIds(fileResults),
     chunks: [],
@@ -271,7 +279,36 @@ async function selectRoot(roots, request) {
   throw new ProjectFileError(400, 'root_required', 'rootId is required when several project roots are configured');
 }
 
-async function scanTarget(root, targetRealPath) {
+async function getProjectScan(root, targetRealPath, { forceRefresh = false, cacheResult = true } = {}) {
+  const baseKey = buildScanCacheBaseKey(root, targetRealPath);
+  if (forceRefresh) {
+    clearScanCacheBase(baseKey);
+  } else {
+    const cachedFingerprint = activeScanCacheFingerprints.get(baseKey);
+    const cached = cachedFingerprint ? scanCache.get(buildScanCacheKey(baseKey, cachedFingerprint)) : null;
+    if (cached && await isCachedScanFresh(root, cached.scan)) {
+      return cloneCachedScan(cached.scan, { cacheHit: true });
+    }
+    if (cachedFingerprint) {
+      scanCache.delete(buildScanCacheKey(baseKey, cachedFingerprint));
+      activeScanCacheFingerprints.delete(baseKey);
+    }
+  }
+
+  const scan = await scanTargetUncached(root, targetRealPath);
+  scan.fingerprint = buildScanFingerprint(scan.files);
+  scan.cacheHit = false;
+  if (!cacheResult) {
+    return scan;
+  }
+  const cacheKey = buildScanCacheKey(baseKey, scan.fingerprint);
+  scanCache.set(cacheKey, { baseKey, fingerprint: scan.fingerprint, scan: cloneScanForCache(scan) });
+  activeScanCacheFingerprints.set(baseKey, scan.fingerprint);
+  pruneScanCache();
+  return scan;
+}
+
+async function scanTargetUncached(root, targetRealPath) {
   const targetStat = await stat(targetRealPath);
   const scan = {
     filesIndexed: 0,
@@ -282,6 +319,7 @@ async function scanTarget(root, targetRealPath) {
     entryLimitReached: false,
     files: [],
     chunks: [],
+    dirSignatures: [],
     fileByRealPathKey: new Map(),
     visitedDirKeys: new Set(),
   };
@@ -320,6 +358,19 @@ async function walkDirectory(root, dirPath, scan) {
     return;
   }
   scan.visitedDirKeys.add(dirKey);
+
+  let dirStat;
+  try {
+    dirStat = await stat(realDirPath);
+  } catch {
+    scan.filesSkipped += 1;
+    return;
+  }
+  if (!dirStat.isDirectory()) {
+    scan.filesSkipped += 1;
+    return;
+  }
+  scan.dirSignatures.push(makePathSignature(realDirPath, dirStat));
 
   let directory;
   try {
@@ -442,10 +493,12 @@ async function readProjectFile(root, filePath, scan) {
   const file = {
     fileId,
     path: relativePath,
+    realPath: realFilePath,
     realPathKey: hashString(key).slice(0, 16),
     size: fileStat.size,
     mtimeMs: Number(fileStat.mtimeMs) || 0,
     hash: hashBuffer(buffer).slice(0, 24),
+    contentHash: hashBuffer(buffer),
     language: detectLanguage(relativePath),
     ext: extname(relativePath).replace(/^\./, '').toLowerCase(),
     lineCount: countLines(text),
@@ -668,6 +721,10 @@ function normalizeLimit(value) {
   return Math.min(limit, MAX_SEARCH_LIMIT);
 }
 
+function isManualRefresh(request) {
+  return request?.refresh === true || request?.forceRefresh === true || request?.reindex === true;
+}
+
 function makeFileId(realPathKeyValue, fileStat) {
   return `PF${hashString(`${realPathKeyValue}\0${fileStat.size}\0${Number(fileStat.mtimeMs) || 0}`).slice(0, 14)}`;
 }
@@ -729,6 +786,126 @@ function buildIndexFingerprint(files) {
     .sort()
     .join('\n');
   return hashString(signature).slice(0, 24);
+}
+
+function buildScanFingerprint(files) {
+  const signature = files
+    .map((file) => `${file.path}\0${file.contentHash || file.hash}\0${file.size}\0${Number(file.mtimeMs) || 0}`)
+    .sort()
+    .join('\n');
+  return hashString(signature).slice(0, 24);
+}
+
+function buildScanCacheBaseKey(root, targetRealPath) {
+  return [
+    String(root.id || ''),
+    realPathKey(root.realPath),
+    realPathKey(targetRealPath),
+  ].join('\0');
+}
+
+function buildScanCacheKey(baseKey, fingerprint) {
+  return `${baseKey}\0${fingerprint}`;
+}
+
+function clearScanCacheBase(baseKey) {
+  activeScanCacheFingerprints.delete(baseKey);
+  for (const [cacheKey, entry] of scanCache.entries()) {
+    if (entry.baseKey === baseKey) {
+      scanCache.delete(cacheKey);
+    }
+  }
+}
+
+function pruneScanCache() {
+  while (scanCache.size > MAX_SCAN_CACHE_ENTRIES) {
+    const oldestKey = scanCache.keys().next().value;
+    const oldest = scanCache.get(oldestKey);
+    if (oldest) {
+      activeScanCacheFingerprints.delete(oldest.baseKey);
+    }
+    scanCache.delete(oldestKey);
+  }
+}
+
+function cloneScanForCache(scan) {
+  return {
+    filesIndexed: scan.filesIndexed,
+    filesSkipped: scan.filesSkipped,
+    filesDeduped: scan.filesDeduped,
+    bytesIndexed: scan.bytesIndexed,
+    entriesVisited: scan.entriesVisited,
+    entryLimitReached: scan.entryLimitReached,
+    fingerprint: scan.fingerprint,
+    files: scan.files.map((file) => ({ ...file })),
+    chunks: scan.chunks.map((chunk) => ({ ...chunk })),
+    dirSignatures: scan.dirSignatures.map((dir) => ({ ...dir })),
+  };
+}
+
+function cloneCachedScan(scan, { cacheHit }) {
+  return {
+    filesIndexed: scan.filesIndexed,
+    filesSkipped: scan.filesSkipped,
+    filesDeduped: scan.filesDeduped,
+    bytesIndexed: scan.bytesIndexed,
+    entriesVisited: scan.entriesVisited,
+    entryLimitReached: scan.entryLimitReached,
+    fingerprint: scan.fingerprint,
+    cacheHit,
+    files: scan.files.map((file) => ({ ...file })),
+    chunks: scan.chunks.map((chunk) => ({ ...chunk })),
+    dirSignatures: scan.dirSignatures.map((dir) => ({ ...dir })),
+  };
+}
+
+function makePathSignature(realPathValue, pathStat) {
+  return {
+    realPath: realPathValue,
+    mtimeMs: Number(pathStat.mtimeMs) || 0,
+  };
+}
+
+async function isCachedScanFresh(root, scan) {
+  for (const dir of scan.dirSignatures) {
+    let currentStat;
+    try {
+      currentStat = await stat(dir.realPath);
+    } catch {
+      return false;
+    }
+    if (!currentStat.isDirectory() || (Number(currentStat.mtimeMs) || 0) !== dir.mtimeMs) {
+      return false;
+    }
+  }
+
+  for (const file of scan.files) {
+    let realFilePath;
+    let fileStat;
+    let buffer;
+    try {
+      realFilePath = await realpath(resolve(root.realPath, file.path));
+      if (!isInside(root.realPath, realFilePath) || realPathKey(realFilePath) !== realPathKey(file.realPath)) {
+        return false;
+      }
+      fileStat = await stat(realFilePath);
+      buffer = await readFile(realFilePath);
+    } catch {
+      return false;
+    }
+
+    if (!fileStat.isFile()) {
+      return false;
+    }
+    if (fileStat.size !== file.size || (Number(fileStat.mtimeMs) || 0) !== file.mtimeMs) {
+      return false;
+    }
+    if (hashBuffer(buffer) !== file.contentHash) {
+      return false;
+    }
+  }
+
+  return true;
 }
 
 function isExcludedFileName(filePath) {

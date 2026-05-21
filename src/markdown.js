@@ -24,7 +24,7 @@ function safeUrl(url) {
 }
 
 function renderImagePreview(src, alt) {
-  const label = String(alt || 'РР·РѕР±СЂР°Р¶РµРЅРёРµ').trim() || 'РР·РѕР±СЂР°Р¶РµРЅРёРµ';
+  const label = String(alt || 'Изображение').trim() || 'Изображение';
   return `<button class="message-image-preview" type="button" role="listitem" data-image-preview-src="${mdEscapeHtml(src)}" data-image-preview-alt="${mdEscapeHtml(label)}" aria-label="Открыть изображение: ${mdEscapeHtml(label)}"><img src="${mdEscapeHtml(src)}" alt="${mdEscapeHtml(label)}" loading="lazy" decoding="async"></button>`;
 }
 

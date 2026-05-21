@@ -30,6 +30,9 @@ const expectedScriptSources = [
   'src/app_files.js',
   'src/app_compaction.js',
   'src/app_requests.js',
+  'src/app_view_markdown_preview.js',
+  'src/app_view_dialogs.js',
+  'src/app_view_export_import.js',
   'src/app_views.js',
   'src/app.js',
 ];
@@ -222,6 +225,7 @@ const stage11Fragments = [
   'normalizeImportPayload',
 ];
 for (const fragment of stage11Fragments) requireText(fragment, fragment);
+requireAnyText(['version:APP_VERSION', 'version: appVersion', 'version:appVersion'], 'export version marker');
 
 const uiAlignmentFragments = [
   'data-ui-align="project-context-toolbar"',
@@ -249,7 +253,6 @@ const stage12Fragments = [
 for (const fragment of stage12Fragments) requireText(fragment, fragment);
 
 const releaseAuditFragments = [
-  "version:APP_VERSION",
   "autocomplete=\"off\"",
   "id=\"renameTopBtn\" title=\"Переименовать чат\" aria-label=\"Переименовать чат\"",
   "id=\"attachBtn\" type=\"button\" title=\"Добавить файлы\" aria-label=\"Добавить файлы\"",

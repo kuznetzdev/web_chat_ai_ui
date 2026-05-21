@@ -1,0 +1,48 @@
+import { fileURLToPath } from 'node:url';
+
+import {
+  configureMockConnection,
+  runBrowserAcceptanceSuite,
+} from './browser_harness.mjs';
+import {
+  assertParallelChatRuntime,
+  assertModelPickerSearchAndCompareSelection,
+  assertSmartAutoTitleWithoutRealLlm,
+  assertTitleSanitizationAndPrompt,
+  uploadTextFixtures,
+  sendChatMessage,
+  assertOperationRouting,
+  assertNonChatRetryAndEditSafety,
+  assertComposerKeyboardShortcuts
+} from './browser_acceptance_checks.mjs';
+
+export async function runSuite() {
+  await runBrowserAcceptanceSuite('browser chat runtime', async ({ page, origin }) => {
+    await assertParallelChatRuntime(page, origin);
+    await configureMockConnection(page, origin);
+    await assertModelPickerSearchAndCompareSelection(page);
+    await assertSmartAutoTitleWithoutRealLlm(page);
+    await assertTitleSanitizationAndPrompt(page);
+    await uploadTextFixtures(page);
+    await sendChatMessage(page);
+    await assertOperationRouting(page);
+    await assertNonChatRetryAndEditSafety(page);
+    await assertComposerKeyboardShortcuts(page);
+
+    return [
+      'assertParallelChatRuntime',
+      'assertModelPickerSearchAndCompareSelection',
+      'assertSmartAutoTitleWithoutRealLlm',
+      'assertTitleSanitizationAndPrompt',
+      'uploadTextFixtures',
+      'sendChatMessage',
+      'assertOperationRouting',
+      'assertNonChatRetryAndEditSafety',
+      'assertComposerKeyboardShortcuts',
+    ];
+  });
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  await runSuite();
+}

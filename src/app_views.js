@@ -11,35 +11,25 @@ async function saveAndResend(){if(!state.editMode.active)return;const c=getChat(
 // =============================================================================
 // MARKDOWN PREVIEW (Stage 8C)
 // =============================================================================
-const previewState={enabled:false,lastRender:0,throttleMs:120};
-let previewTimer=null;
-function updateMarkdownPreview(){if(!previewState.enabled)return;clearTimeout(previewTimer);previewTimer=setTimeout(()=>{const text=dom.messageInput.value;const len=text.length;if(len>20000){dom.markdownPreviewBody.textContent='Текст слишком большой для preview (>20k символов)';return}if(len>5000){dom.markdownPreviewBody.innerHTML='<p>'+escapeHtml(text).replace(/\n/g,'<br>')+'</p>';return}previewState.lastRender=Date.now();dom.markdownPreviewBody.innerHTML=renderMarkdown(text,{allowFileArtifacts:false})},previewState.throttleMs)}
-function setMarkdownPreview(open){previewState.enabled=Boolean(open);dom.markdownPreviewContainer.classList.toggle('hidden',!previewState.enabled);dom.previewToggleBtn.classList.toggle('active',previewState.enabled);dom.previewToggleBtn.setAttribute('aria-pressed',String(previewState.enabled));if(previewState.enabled)updateMarkdownPreview();else clearTimeout(previewTimer)}
-function toggleMarkdownPreview(){setMarkdownPreview(!previewState.enabled)}
-function closeMarkdownPreview(){setMarkdownPreview(false);dom.previewToggleBtn?.focus({preventScroll:true})}
+const markdownPreview=window.LocalChatAI.viewMarkdownPreview.createMarkdownPreviewController({dom,escapeHtml,renderMarkdown});
+const previewState=markdownPreview.state;
+function updateMarkdownPreview(){markdownPreview.update()}
+function setMarkdownPreview(open){markdownPreview.setOpen(open)}
+function toggleMarkdownPreview(){markdownPreview.toggle()}
+function closeMarkdownPreview(){markdownPreview.close()}
 
-const FOCUSABLE_SELECTOR='button:not([disabled]),[href],input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
-const dialogFocusReturn=new WeakMap();
-let lastDialogOpener=null,lastDialogOpenerAt=0;
+const dialogController=window.LocalChatAI.viewDialogs.createDialogController({dom,document});
+const FOCUSABLE_SELECTOR=dialogController.focusableSelector;
 let settingsFocusReturn=null;
-function addSafeEventListener(target,type,listener,options){if(target&&typeof target.addEventListener==='function')target.addEventListener(type,listener,options)}
-function rememberPotentialDialogOpener(e){const target=e.target instanceof Element?e.target.closest(FOCUSABLE_SELECTOR):null;if(target instanceof HTMLElement){lastDialogOpener=target;lastDialogOpenerAt=Date.now()}}
-addSafeEventListener(typeof document==='undefined'?null:document,'pointerdown',rememberPotentialDialogOpener,true);
-addSafeEventListener(typeof document==='undefined'?null:document,'mousedown',rememberPotentialDialogOpener,true);
-addSafeEventListener(typeof document==='undefined'?null:document,'click',rememberPotentialDialogOpener,true);
-function isFocusableVisible(el){return el instanceof HTMLElement&&el.isConnected&&!el.closest('[inert]')&&el.getClientRects().length>0}
-function firstFocusableWithin(root){return Array.from(root?.querySelectorAll?.(FOCUSABLE_SELECTOR)||[]).find(isFocusableVisible)||null}
-function focusWithin(root,preferred){const target=isFocusableVisible(preferred)?preferred:firstFocusableWithin(root);if(target)setTimeout(()=>target.focus({preventScroll:true}),0)}
-function trapFocusWithin(root,event){const items=Array.from(root?.querySelectorAll?.(FOCUSABLE_SELECTOR)||[]).filter(isFocusableVisible);if(!items.length){event.preventDefault();return}const first=items[0],last=items[items.length-1],active=document.activeElement;if(event.shiftKey){if(active===first||!root.contains(active)){event.preventDefault();last.focus({preventScroll:true})}}else if(active===last||!root.contains(active)){event.preventDefault();first.focus({preventScroll:true})}}
-function activeDialogBackdrop(){const visible=Array.from(document.querySelectorAll('.dialog-backdrop.visible,.command-backdrop.visible')).filter(el=>el instanceof HTMLElement&&isFocusableVisible(el));return visible.at(-1)||null}
-function dialogOpenerCandidate(opener){return Date.now()-lastDialogOpenerAt<1000&&isFocusableVisible(lastDialogOpener)?lastDialogOpener:opener}
-function rememberDialogOpener(backdrop,opener=document.activeElement){if(backdrop&&opener instanceof HTMLElement&&!backdrop.contains(opener))dialogFocusReturn.set(backdrop,opener)}
-function showDialogBackdrop(backdrop,{focusTarget=null,opener=document.activeElement}={}){if(!backdrop)return;rememberDialogOpener(backdrop,dialogOpenerCandidate(opener));backdrop.classList.add('visible');focusWithin(backdrop,focusTarget)}
-function fallbackFocusAfterDialog(backdrop){const active=document.activeElement;if(active instanceof HTMLElement&&backdrop?.contains(active))active.blur();const target=Array.from(document.querySelectorAll(FOCUSABLE_SELECTOR)).find(el=>!backdrop?.contains(el)&&isFocusableVisible(el));if(target)target.focus({preventScroll:true})}
-function hideDialogBackdrop(backdrop,{returnFocus=true}={}){if(!backdrop)return;const wasVisible=backdrop.classList.contains('visible');backdrop.classList.remove('visible');if(!wasVisible)return;const target=dialogFocusReturn.get(backdrop);dialogFocusReturn.delete(backdrop);if(returnFocus){setTimeout(()=>{if(isFocusableVisible(target))target.focus({preventScroll:true});else fallbackFocusAfterDialog(backdrop)},0)}else fallbackFocusAfterDialog(backdrop)}
+function isFocusableVisible(el){return dialogController.isFocusableVisible(el)}
+function focusWithin(root,preferred){dialogController.focusWithin(root,preferred)}
+function trapFocusWithin(root,event){dialogController.trapFocusWithin(root,event)}
+function activeDialogBackdrop(){return dialogController.activeBackdrop()}
+function showDialogBackdrop(backdrop,options={}){dialogController.showBackdrop(backdrop,options)}
+function hideDialogBackdrop(backdrop,options={}){dialogController.hideBackdrop(backdrop,options)}
 function labelToggleInputs(){document.querySelectorAll('.toggle-row').forEach((row,i)=>{const input=row.querySelector('.toggle input[type="checkbox"]');const title=row.querySelector('.toggle-title');if(!input||!title)return;if(!title.id)title.id=`toggle-title-${input.id||i}`;input.setAttribute('aria-labelledby',title.id)})}
-function openImageLightbox(src,alt,opener=document.activeElement){if(!dom.imageLightboxBackdrop||!dom.imageLightboxImage)return;const label=String(alt||'Изображение').trim()||'Изображение';dom.imageLightboxImage.src=src;dom.imageLightboxImage.alt=label;if(dom.imageLightboxTitle)dom.imageLightboxTitle.textContent=label;showDialogBackdrop(dom.imageLightboxBackdrop,{focusTarget:dom.imageLightboxCloseBtn,opener})}
-function closeImageLightbox(){if(!dom.imageLightboxBackdrop)return;hideDialogBackdrop(dom.imageLightboxBackdrop);if(dom.imageLightboxImage)dom.imageLightboxImage.removeAttribute('src')}
+function openImageLightbox(src,alt,opener=document.activeElement){dialogController.openImageLightbox(src,alt,opener)}
+function closeImageLightbox(){dialogController.closeImageLightbox()}
 function closeAgentDialog(){hideDialogBackdrop(dom.agentDialogBackdrop)}
 function closeFileSearch(){hideDialogBackdrop(dom.fileSearchBackdrop)}
 function closeComparePanel(){hideDialogBackdrop(dom.compareBackdrop)}
@@ -117,13 +107,14 @@ function updatePayloadIndicator(){try{const s=readSettingsSnapshot();let payload
 // =============================================================================
 // EXPORT / IMPORT
 // =============================================================================
-function exportCurrentChat(){const c=getCurrentChat();if(!c)return;downloadText(safeFilename(c.title)+'.json',JSON.stringify({exportedAt:nowIso(),app:'web_chat_ai_ui',version:APP_VERSION,session:sanitizeSettingsForStorage(readSettingsSnapshot()),apiKey:{exported:false,configured:Boolean(readSettingsSnapshot().apiKey)},chat:clone(c)},null,2),'application/json;charset=utf-8');toast('JSON экспорт готов','success')}
-function findImportedChat(raw){if(!raw||typeof raw!=='object')return null;return raw.chat||raw.session?.chat||raw.data?.chat||raw.payload?.chat||(Array.isArray(raw.messages)?raw:null)}
-function normalizeImportedMessage(m){const role=['user','assistant','system','error'].includes(m?.role)?m.role:'user';return{id:uid('msg'),role,content:String(m?.content||''),attachments:Array.isArray(m?.attachments)?m.attachments.map(f=>({id:uid('file'),sourceId:String(f?.sourceId||''),fileId:String(f?.fileId||''),name:String(f?.name||'file'),type:String(f?.type||'application/octet-stream'),size:Number(f?.size)||0,text:String(f?.text||f?.snapshot?.text||''),truncated:Boolean(f?.truncated),warning:String(f?.warning||''),extractor:String(f?.extractor||'import'),createdAt:f?.createdAt||nowIso(),fingerprint:String(f?.fingerprint||''),snapshot:f?.snapshot&&typeof f.snapshot==='object'?{...f.snapshot}:undefined})):[],createdAt:m?.createdAt||nowIso(),status:m?.status||'complete',modelId:m?.modelId||'',favorite:Boolean(m?.favorite),variant:m?.variant||'',compare:Boolean(m?.compare)}}
-function normalizeImportedChat(raw){const src=findImportedChat(raw);if(!src||typeof src!=='object')throw new Error('JSON не содержит объект chat.');if(!Array.isArray(src.messages))throw new Error('Импортируемый chat должен содержать messages[].');const ts=nowIso();const compact=src.compact&&typeof src.compact==='object'?{summary:String(src.compact.summary||''),throughMessageId:src.compact.throughMessageId||null,updatedAt:src.compact.updatedAt||null,sourceCount:Number(src.compact.sourceCount)||0,method:String(src.compact.method||''),model:String(src.compact.model||''),fallbackReason:String(src.compact.fallbackReason||''),warning:String(src.compact.warning||''),metrics:src.compact.metrics&&typeof src.compact.metrics==='object'?{beforeTokens:Number(src.compact.metrics.beforeTokens)||0,afterTokens:Number(src.compact.metrics.afterTokens)||0,beforeBytes:Number(src.compact.metrics.beforeBytes)||0,afterBytes:Number(src.compact.metrics.afterBytes)||0,reductionPercent:Number(src.compact.metrics.reductionPercent)||0,summaryTokens:Number(src.compact.metrics.summaryTokens)||0}:null}:{summary:'',throughMessageId:null,updatedAt:null,sourceCount:0};const chat={id:uid('chat'),title:String(src.title||'Импортированный чат').slice(0,90),projectId:state.projects.some(p=>p.id===src.projectId)?src.projectId:'inbox',pinned:false,createdAt:src.createdAt||ts,updatedAt:ts,messages:src.messages.map(normalizeImportedMessage),compact,settings:sanitizeSettingsForStorage(src.settings||DEFAULT_SETTINGS)};chat.draft=normalizeChatDraft(src.draft||{},chat);rebuildChatSearchText(chat);return chat}
-async function importJsonChat(file){if(!file)return;try{const raw=JSON.parse(await file.text());const chat=normalizeImportedChat(raw);saveDraft(state.currentChatId);chat.draft=normalizeChatDraft(chat.draft||{},chat);state.chats.unshift(chat);state.currentChatId=chat.id;state.favoriteOnly=false;if(chat.settings)applySettings(chat.settings,{keepApiKey:true});restoreDraft(chat.id);renderAll();await persistChat(chat).catch(console.warn);await persistMeta().catch(console.warn);toast('Импортировано: '+chat.title,'success')}catch(e){toast('Импорт не выполнен: '+(e.message||e),'error',7000)}}
-function chatToMarkdown(c){const lines=[`# ${c.title||'Чат'}`,'',`- Проект: ${projectName(c.projectId)}`,`- Экспорт: ${nowIso()}`,`- Сообщений: ${(c.messages||[]).length}`,''];if(c.compact?.summary)lines.push('## Краткая сводка','',c.compact.summary,'');for(const m of c.messages||[]){lines.push(`## ${m.role==='user'?'Пользователь':m.role==='assistant'?`Ассистент${m.modelId?' · '+m.modelId:''}`:'Ошибка'}`,'',m.content||'');if(m.attachments?.length){lines.push('','### Файлы');for(const f of m.attachments)lines.push(`- [${f.sourceId}] ${f.name} (${bytesToHuman(f.size)})${f.truncated?', обрезан':''}`)}lines.push('')}return lines.join('\n')}
-function exportCurrentChatMarkdown(){const c=getCurrentChat();if(!c)return;downloadText(`${safeFilename(c.title)}.md`,chatToMarkdown(c),'text/markdown;charset=utf-8');toast('Markdown экспорт готов','success')}
+const exportImportController=window.LocalChatAI.viewExportImport.createExportImportController({getCurrentChat,downloadText,safeFilename,nowIso,appVersion:APP_VERSION,sanitizeSettingsForStorage,readSettingsSnapshot,clone,toast,uid,defaultSettings:DEFAULT_SETTINGS,state,normalizeChatDraft,rebuildChatSearchText,saveDraft,applySettings,restoreDraft,renderAll,persistChat,persistMeta,projectName,bytesToHuman});
+function exportCurrentChat(){exportImportController.exportCurrentChat()}
+function findImportedChat(raw){return exportImportController.findImportedChat(raw)}
+function normalizeImportedMessage(m){return exportImportController.normalizeImportedMessage(m)}
+function normalizeImportedChat(raw){return exportImportController.normalizeImportedChat(raw)}
+function importJsonChat(file){return exportImportController.importJsonChat(file)}
+function chatToMarkdown(c){return exportImportController.chatToMarkdown(c)}
+function exportCurrentChatMarkdown(){exportImportController.exportCurrentChatMarkdown()}
 
 // === ФИЧА 1: ТЕГИ ДЛЯ ЧАТОВ ===
 function normalizeChatTags(tags){const seen=new Set();const out=[];for(const raw of tags||[]){const tag=String(raw||'').trim().replace(/\s+/g,' ').slice(0,32);const key=tag.toLowerCase();if(!tag||seen.has(key))continue;seen.add(key);out.push(tag)}return out.slice(0,24)}

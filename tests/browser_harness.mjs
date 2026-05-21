@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
 
+import { createStaticServer } from '../server.js';
+
 const HOST = '127.0.0.1';
 
 export function findBrowserExecutable() {
@@ -381,5 +383,384 @@ export class BrowserController {
     if (!exited) this.browserProcess.kill();
     this.connection.close();
     await removeBrowserUserDataDir(this.userDataDir);
+  }
+}
+
+export const MOCK_MODELS = [
+  'browser-mock',
+  'builder-mock',
+  'compact-long',
+  'compare-alpha',
+  'compare-beta',
+  'deepseek-chat',
+  'vision-small',
+  'openrouter/anthropic-claude-3.5-sonnet',
+  'local/llama-3.1-70b-instruct',
+  'mistral-large-latest',
+  'qwen/qwen2.5-coder-32b-instruct',
+  'very-long-provider-name/model-with-extremely-long-name-for-layout-testing',
+];
+
+function mockApiInitScript() {
+  return String.raw`
+(() => {
+  const realFetch = window.fetch.bind(window);
+  const requests = [];
+  window.__browserAcceptance = { requests };
+
+  function jsonResponse(body, status = 200) {
+    return new Response(JSON.stringify(body), {
+      status,
+      headers: { 'Content-Type': 'application/json; charset=utf-8' },
+    });
+  }
+
+  function abortableDelay(ms, signal) {
+    if (!ms) {
+      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+      return Promise.resolve();
+    }
+    return new Promise((resolve, reject) => {
+      if (signal?.aborted) {
+        reject(new DOMException('Aborted', 'AbortError'));
+        return;
+      }
+      const timer = setTimeout(resolve, ms);
+      signal?.addEventListener('abort', () => {
+        clearTimeout(timer);
+        reject(new DOMException('Aborted', 'AbortError'));
+      }, { once: true });
+    });
+  }
+
+  function lastUserText(body) {
+    const messages = Array.isArray(body.messages) ? body.messages : [];
+    const last = [...messages].reverse().find((message) => message.role === 'user');
+    return String(last?.content || '');
+  }
+
+  function delayedStreamPlan(text) {
+    if (text.includes('parallel-A')) return { delay: 650, content: 'parallel-answer-A' };
+    if (text.includes('parallel-B')) return { delay: 250, content: 'parallel-answer-B' };
+    if (text.includes('stop-A')) return { delay: 650, content: 'stop-answer-A' };
+    if (text.includes('stop-B')) return { delay: 900, content: 'stop-answer-B' };
+    if (text.includes('race-old')) return { delay: 500, content: 'race-old-answer' };
+    if (text.includes('race-new')) return { delay: 650, content: 'race-new-answer' };
+    if (text.includes('delete-active')) return { delay: 500, content: 'deleted-answer' };
+    return null;
+  }
+
+  window.fetch = async (input, init = {}) => {
+    const rawUrl = typeof input === 'string' ? input : input?.url;
+    const url = new URL(rawUrl, location.href);
+
+    if (url.pathname === '/models') {
+      requests.push({ path: url.pathname, method: init.method || 'GET' });
+      return jsonResponse({ data: ${JSON.stringify(MOCK_MODELS.map((id) => ({ id })))} });
+    }
+
+    if (url.pathname === '/api/project-roots') {
+      requests.push({ path: url.pathname, method: init.method || 'GET' });
+      return jsonResponse({ ok: true, token: 'mock-root-token', roots: [{ id: 'R1', path: 'C:/mock/project', label: 'Mock Project' }] });
+    }
+
+    if (url.pathname === '/api/project-roots/select') {
+      const headers = new Headers(init.headers || {});
+      requests.push({
+        path: url.pathname,
+        method: init.method || 'POST',
+        token: headers.get('X-Web-Chat-Token') || '',
+      });
+      return jsonResponse({
+        ok: true,
+        token: 'mock-root-token',
+        root: { id: 'R1', path: 'C:/mock/project', label: 'Mock Project' },
+        roots: [{ id: 'R1', path: 'C:/mock/project', label: 'Mock Project' }],
+      });
+    }
+
+    if (url.pathname === '/api/project-index') {
+      const headers = new Headers(init.headers || {});
+      const body = JSON.parse(String(init.body || '{}'));
+      requests.push({ path: url.pathname, method: init.method || 'POST', body, token: headers.get('X-Web-Chat-Token') || '' });
+      return jsonResponse({
+        ok: true,
+        root: { id: body.rootId || 'R1', path: 'C:/mock/project', label: 'Mock Project' },
+        meta: { filesIndexed: 2, files: 2, indexFingerprint: 'mock-fingerprint' },
+        files: [
+          { fileId: 'PF-alpha', path: 'src/alpha.js', realPathKey: 'rk-alpha', hash: 'h-alpha', size: 120, lineCount: 8, language: 'javascript', textPreview: 'alpha project source text' },
+          { fileId: 'PF-beta', path: 'src/beta.js', realPathKey: 'rk-beta', hash: 'h-beta', size: 160, lineCount: 18, language: 'javascript', textPreview: 'beta project source text' },
+        ],
+        chunks: [],
+      });
+    }
+
+    if (url.pathname === '/api/project-search') {
+      const headers = new Headers(init.headers || {});
+      const body = JSON.parse(String(init.body || '{}'));
+      requests.push({ path: url.pathname, method: init.method || 'POST', body, token: headers.get('X-Web-Chat-Token') || '' });
+      return jsonResponse({
+        ok: true,
+        root: { id: body.rootId || 'R1', path: 'C:/mock/project', label: 'Mock Project' },
+        files: [
+          { sourceId: 'P1', fileId: 'PF-beta', path: 'src/beta.js', text: 'beta project source text ' + (body.query || ''), score: 9, startLine: 10, endLine: 18, ranges: [{ startLine: 10, endLine: 18, text: 'beta project source text ' + (body.query || ''), score: 9 }] },
+        ],
+        chunks: [],
+      });
+    }
+
+    if (url.pathname === '/chat/completions') {
+      const body = JSON.parse(String(init.body || '{}'));
+      requests.push({ path: url.pathname, method: init.method || 'POST', body });
+
+      const isAvailabilityCheck = lastUserText(body).includes('[model availability check]');
+      if (isAvailabilityCheck) {
+        await new Promise((resolve) => setTimeout(resolve, body.model === 'browser-mock' ? 180 : 35));
+        if (body.model === 'vision-small') {
+          return jsonResponse({ error: { message: 'model is not available for chat' } }, 404);
+        }
+        return jsonResponse({ choices: [{ message: { content: 'ok' } }] });
+      }
+
+      const isCompact = (body.messages || []).some((message) => String(message.content || '').includes('[CHAT COMPACT SOURCE]'));
+      if (isCompact) {
+        await new Promise((resolve) => setTimeout(resolve, body.model === 'browser-mock' ? 800 : 80));
+        if (body.model === 'compact-fail') {
+          return jsonResponse({ error: { message: 'compact model failed' } }, 500);
+        }
+        if (body.model === 'compact-long') {
+          return jsonResponse({
+            choices: [{
+              message: {
+                content: '## Слишком длинное summary\\n' + 'LONG_SUMMARY_SHOULD_NOT_BE_APPLIED '.repeat(2600),
+              },
+            }],
+          });
+        }
+        return jsonResponse({
+          choices: [{
+            message: {
+              content: [
+                '## Цель',
+                '- Сохранить смысл старой части чата для следующих запросов.',
+                '## Решения',
+                '- Использовать compact summary вместо старой истории.',
+                '## Факты',
+                '- Вложения переданы только как метаданные.',
+                '## Ограничения',
+                '- Не выдумывать отсутствующие сведения.',
+                '## Файлы и ссылки',
+                '- Учесть имена файлов и sourceId.',
+                '## Открытые вопросы',
+                '- Не указано.',
+                '## Текущий статус',
+                '- Контекст готов к использованию.',
+                '## Следующий шаг',
+                '- Продолжить работу с кратким контекстом.',
+              ].join('\\n'),
+            },
+          }],
+          usage: { prompt_tokens: 120, completion_tokens: 80, total_tokens: 200 },
+        });
+      }
+
+      const isBuilder = (body.messages || []).some((message) => String(message.content || '').includes('<agent-config>'));
+      if (isBuilder) {
+        return jsonResponse({
+          choices: [{
+            message: {
+              content: [
+                'Готово.',
+                '<agent-config>',
+                JSON.stringify({
+                  name: 'Browser Agent',
+                  systemPrompt: 'Отвечай только по проверенным данным из загруженных файлов.',
+                  temperature: 0.2,
+                  modes: {
+                    filesOnly: true,
+                    citeFiles: true,
+                    autoCompact: true,
+                    stream: false,
+                  },
+                  retrieval: {
+                    enabled: true,
+                    topK: 4,
+                    chunkSize: 800,
+                    chunkOverlap: 80,
+                    threshold: 0.2,
+                  },
+                  retryPolicy: {
+                    maxRetries: 2,
+                    timeoutMs: 45000,
+                  },
+                  outputStyle: {
+                    language: 'ru',
+                    verbosity: 'concise',
+                    format: 'markdown',
+                  },
+                }),
+                '</agent-config>',
+              ].join('\n'),
+            },
+          }],
+        });
+      }
+
+      if (body.stream) {
+        const plan = delayedStreamPlan(lastUserText(body));
+        if (plan) {
+          await abortableDelay(plan.delay, init.signal);
+          const chunks = [
+            'data: ' + JSON.stringify({ choices: [{ delta: { content: plan.content } }] }),
+            '',
+            'data: [DONE]',
+            '',
+          ].join('\n');
+          return new Response(chunks, {
+            status: 200,
+            headers: { 'Content-Type': 'text/event-stream; charset=utf-8' },
+          });
+        }
+
+        const chunks = [
+          'data: {"choices":[{"delta":{"reasoning_content":"Проверяю приложенные источники."}}]}',
+          '',
+          'data: {"choices":[{"delta":{"content":"Ответ из mock API по файлам [F1]."}}]}',
+          '',
+          'data: [DONE]',
+          '',
+        ].join('\n');
+
+        return new Response(chunks, {
+          status: 200,
+          headers: { 'Content-Type': 'text/event-stream; charset=utf-8' },
+        });
+      }
+
+      const titlePrompt = (body.messages || []).some((message) => String(message.content || '').includes('короткое русское название чата'));
+      if (titlePrompt) {
+        return jsonResponse({
+          choices: [{
+            message: {
+              content: 'Анализ загруженных файлов',
+            },
+          }],
+        });
+      }
+
+      return jsonResponse({
+        choices: [{
+          message: {
+            content: 'Нестриминговый ответ из mock API.',
+          },
+        }],
+      });
+    }
+
+    if (url.pathname === '/images/generations') {
+      const body = JSON.parse(String(init.body || '{}'));
+      requests.push({ path: url.pathname, method: init.method || 'POST', body });
+      const count = Math.max(1, Math.min(4, Number(body.n) || 1));
+      return jsonResponse({
+        data: Array.from({ length: count }, (_item, index) => ({
+          b64_json: 'iVBORw0KGgo=',
+          revised_prompt: 'mock image ' + (index + 1),
+        })),
+        usage: { prompt_tokens: 4, total_tokens: 4 },
+      });
+    }
+
+    if (url.pathname === '/embeddings') {
+      const body = JSON.parse(String(init.body || '{}'));
+      requests.push({ path: url.pathname, method: init.method || 'POST', body });
+      return jsonResponse({
+        model: body.model,
+        data: [{ index: 0, embedding: [0.11, -0.22, 0.33, 0.44] }],
+        usage: { prompt_tokens: 5, total_tokens: 5 },
+      });
+    }
+
+    return realFetch(input, init);
+  };
+})();
+`;
+}
+
+export async function openApp(page, origin, viewport) {
+  await page.setViewport(viewport);
+  await page.addInitScript(mockApiInitScript());
+  await page.navigate(`${origin}/`);
+  await waitForAppReady(page);
+}
+
+export async function waitForAppReady(page) {
+  await page.waitFor('window.LocalChatAI?.app && document.querySelector("#messageInput")', 10_000);
+  await page.waitFor('Boolean(window.LocalChatAI.app.state.currentChatId) && document.querySelector("#appStatus")?.textContent.trim().length > 0', 10_000);
+}
+
+export async function closeTransientUi(page) {
+  await page.evaluate(`(() => {
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    document.querySelector('#chatMenuDropdown')?.classList.add('hidden');
+    document.querySelectorAll('[data-chat-menu]').forEach((button) => button.setAttribute('aria-expanded', 'false'));
+    return true;
+  })()`);
+}
+
+export async function openSettingsPanel(page) {
+  await waitForAppReady(page);
+  await closeTransientUi(page);
+  await page.evaluate(`(() => {
+    const panel = document.querySelector('#settingsPanel');
+    if (!panel) throw new Error('Missing settings panel');
+    if (!panel.classList.contains('open')) document.querySelector('#openSettingsBtn')?.click();
+    return panel.classList.contains('open');
+  })()`);
+  await page.waitFor('document.querySelector("#settingsPanel")?.classList.contains("open") && document.querySelector("#settingsPanel")?.inert === false', 5_000);
+}
+
+export async function configureMockConnection(page, origin) {
+  await openSettingsPanel(page);
+  await page.fill('#baseUrl', origin);
+  await page.fill('#apiKey', 'test-key');
+  await page.fill('#modelInput', 'browser-mock');
+  await page.click('#loadModelsBtn');
+  await page.waitFor('Array.from(document.querySelector("#modelSelect").options).some((option) => option.value === "browser-mock")');
+  await page.setChecked('#thinkingToggle', true);
+}
+
+
+export async function runBrowserAcceptanceSuite(suiteName, runChecks) {
+  const executablePath = findBrowserExecutable();
+  if (!executablePath) {
+    console.log(JSON.stringify({
+      ok: true,
+      skipped: true,
+      suite: suiteName,
+      reason: 'Chromium-compatible browser executable was not found',
+    }, null, 2));
+    return;
+  }
+
+  const server = createStaticServer(resolve(import.meta.dirname, '..'));
+  const origin = await listen(server);
+  const browser = await BrowserController.launch(executablePath);
+
+  try {
+    const page = await browser.newPage();
+    await openApp(page, origin, { width: 1366, height: 900, mobile: false });
+    await configureMockConnection(page, origin);
+    const checks = await runChecks({ page, origin, executablePath });
+    page.assertNoBrowserErrors();
+    console.log(JSON.stringify({
+      ok: true,
+      suite: suiteName,
+      browser: executablePath,
+      origin,
+      checks,
+    }, null, 2));
+  } finally {
+    await browser.close();
+    await closeServer(server);
   }
 }
