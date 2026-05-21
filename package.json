@@ -1,6 +1,6 @@
 ﻿{
   "name": "local-chat-adapter-ai",
-  "version": "0.16.0",
+  "version": "0.16.1",
   "private": false,
   "description": "Локальный OpenAI-compatible чат-адаптер для некоммерческих рабочих задач.",
   "type": "module",
@@ -23,7 +23,8 @@
     "verify": "node tools/verify_ui.mjs local_chat_ui.html",
     "serve": "node server.js",
     "serve:windows": "powershell -NoProfile -ExecutionPolicy Bypass -STA -File tools/start-web-chat.ps1",
-    "stop:windows": "powershell -NoProfile -ExecutionPolicy Bypass -STA -File tools/stop-web-chat.ps1"
+    "stop:windows": "powershell -NoProfile -ExecutionPolicy Bypass -STA -File tools/stop-web-chat.ps1",
+    "package:windows": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/package-windows-app.ps1"
   },
   "keywords": [
     "local",

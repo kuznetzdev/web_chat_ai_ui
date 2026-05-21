@@ -273,6 +273,29 @@ function Resolve-WebChatNpmCliPath {
   return ''
 }
 
+function Resolve-WebChatNodeCommand {
+  $bundledNodeCandidates = @(
+    (Join-Path $sourceAppRoot 'runtime\node\node.exe'),
+    (Join-Path $sourceAppRoot 'node\node.exe')
+  )
+
+  foreach ($candidate in $bundledNodeCandidates) {
+    if (Test-Path -LiteralPath $candidate -PathType Leaf) {
+      return [pscustomobject]@{
+        Source = $candidate
+        Kind = 'bundled'
+      }
+    }
+  }
+
+  $systemNodeCommand = Get-Command node.exe -ErrorAction SilentlyContinue
+  if ($null -eq $systemNodeCommand) {
+    return $null
+  }
+
+  return $systemNodeCommand
+}
+
 function Test-WebChatDependenciesReady {
   param($PackageJson)
 
@@ -760,9 +783,9 @@ if ($null -ne $existingPid) {
   Clear-WebChatRunState
 }
 
-$nodeCommand = Get-Command node.exe -ErrorAction SilentlyContinue
+$nodeCommand = Resolve-WebChatNodeCommand
 if ($null -eq $nodeCommand) {
-  Show-WebChatPopup -Message 'Node.js не найден. Установите Node.js LTS с сайта nodejs.org и запустите Web Chat снова.' -Seconds 0 -Icon 16
+  Show-WebChatPopup -Message 'Node.js не найден. Для обычного запуска используйте переносимую сборку Web Chat с папкой runtime\node рядом с Web Chat.vbs. Если вы запускаете исходники для разработки, установите Node.js LTS.' -Seconds 0 -Icon 16
   exit 1
 }
 

@@ -24,11 +24,13 @@ const startVbs = readRequired('Start Web Chat.vbs');
 const stopVbs = readRequired('Stop Web Chat.vbs');
 const startPs = readRequired('tools/start-web-chat.ps1');
 const stopPs = readRequired('tools/stop-web-chat.ps1');
+const packageWindowsPs = readRequired('tools/package-windows-app.ps1');
 const gitignore = readRequired('.gitignore');
 
 assert.equal(packageJson.scripts['test:windows_launcher'], 'node tests/windows_launcher.test.mjs');
 assert.ok(packageJson.scripts.test.includes('test:windows_launcher'), 'npm test must include Windows launcher checks');
 assert.ok(packageJson.scripts['serve:windows'].includes('tools/start-web-chat.ps1'), 'serve:windows must call start script');
+assert.ok(packageJson.scripts['package:windows'].includes('tools/package-windows-app.ps1'), 'package:windows must build a portable Windows app');
 assert.deepEqual(packageJson.dependencies ?? {}, {}, 'user startup must not require npm packages');
 
 for (const launcher of [appVbs, startVbs, stopVbs]) {
@@ -46,6 +48,8 @@ requireText(stopVbs, 'tools\\stop-web-chat.ps1');
 for (const marker of [
   '$PSScriptRoot',
   'Get-Command node.exe',
+  'Resolve-WebChatNodeCommand',
+  'runtime\\node\\node.exe',
   'PORT',
   '127.0.0.1',
   '4173',
@@ -125,6 +129,7 @@ requirePattern(startPs, /if \(Test-WebChatProcess -ProcessId \$existingPid -Meta
 assert.doesNotMatch(startPs, /Open-WebChatUrl -Url \$savedUrl\s+Show-WebChatPopup -Message 'Web Chat [^']*'/, 'already-running branch must open URL without success popup');
 assert.doesNotMatch(startPs, /if \(\$ready\) \{[\s\S]*Show-WebChatPopup -Message 'Web Chat [^']*'/, 'successful fresh start must open URL without success popup');
 requirePattern(startPs, /Show-WebChatPopup -Message 'Node\.js/, 'start script must still show popup for Node.js errors');
+requirePattern(startPs, /Resolve-WebChatNodeCommand[\s\S]*runtime\\node\\node\.exe[\s\S]*Get-Command node\.exe/s, 'start script must prefer bundled portable Node.js and keep system Node.js as a developer fallback');
 requirePattern(startPs, /Show-WebChatPopup -Message 'npm/, 'start script must show popup for npm errors');
 requirePattern(startPs, /Get-WebChatMetadataValue -Metadata \$Metadata -Name 'packageVersion'/, 'start script must read packageVersion through safe metadata helper');
 requirePattern(startPs, /Get-WebChatMetadataValue -Metadata \$Metadata -Name 'appRoot'/, 'start script must read appRoot through safe metadata helper');
@@ -208,6 +213,21 @@ assert.ok(missingMetadataGuardIndex > 0 && missingMetadataGuardIndex < stopProce
 assert.ok(metadataMismatchGuardIndex > 0 && metadataMismatchGuardIndex < stopProcessIndex, 'metadata mismatch guard must run before Stop-Process');
 
 requirePattern(gitignore, /(^|\n)(\*\.local|\.local\/)(\r?\n|$)/, '.local files must be ignored by git');
+
+for (const marker of [
+  'NodeVersion',
+  'nodejs.org/dist',
+  'runtime\\node',
+  'Web Chat.vbs',
+  'Expand-Archive',
+  'Compress-Archive',
+  'WebChatAIUI-',
+  'Assert-PathInside',
+]) {
+  requireText(packageWindowsPs, marker, `windows package marker ${marker}`);
+}
+requirePattern(packageWindowsPs, /Copy-WebChatItem[\s\S]*'src'[\s\S]*'tools'[\s\S]*'Web Chat\.vbs'[\s\S]*'server\.js'[\s\S]*'local_chat_ui\.html'/s, 'package script must copy the app entry point and runtime files');
+requirePattern(packageWindowsPs, /nodejs\.org\/dist[\s\S]*Invoke-WebRequest[\s\S]*Expand-Archive[\s\S]*node\.exe[\s\S]*runtimeNodeRoot/s, 'package script must download and embed portable Node.js');
 
 for (const forbiddenPattern of [
   /Stop-Process\s+-Name\s+node/i,
