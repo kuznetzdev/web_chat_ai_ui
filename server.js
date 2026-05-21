@@ -3,7 +3,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { basename, dirname, extname, isAbsolute, posix, relative, resolve, sep } from 'node:path';
+import { basename, dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   buildProjectRoots,
@@ -13,8 +13,6 @@ import {
   publicRoots,
   searchProject,
 } from './src/project_files.js';
-import { generateDocx, generatePptx, generateXlsx } from './src/file_generator.js';
-import { createZip } from './src/zip_writer.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -80,29 +78,6 @@ const BLOCKED_STATIC_FILE_NAMES = new Set([
 const BLOCKED_STATIC_FILE_EXTENSIONS = new Set(['.key', '.pem', '.p12', '.pfx', '.ppk']);
 
 const MAX_JSON_BODY_BYTES = 64 * 1024;
-const GENERATE_FILE_MAX_JSON_BODY_BYTES = 512 * 1024;
-const MAX_GENERATED_SITE_FILES = 200;
-const MAX_GENERATED_SITE_FILE_BYTES = 256 * 1024;
-const MAX_GENERATED_SITE_TOTAL_BYTES = 1024 * 1024;
-const WINDOWS_RESERVED_SITE_SEGMENT = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?$/i;
-const GENERATOR_API_ROUTES = new Set(['/api/generate-file', '/api/build-website']);
-const GENERATED_FILE_TYPES = new Map([
-  ['docx', {
-    extension: '.docx',
-    contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-    generate: generateDocx,
-  }],
-  ['xlsx', {
-    extension: '.xlsx',
-    contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    generate: generateXlsx,
-  }],
-  ['pptx', {
-    extension: '.pptx',
-    contentType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-    generate: generatePptx,
-  }],
-]);
 
 export function safeResolve(root, reqPath) {
   const normalizedRoot = resolve(root);
@@ -648,211 +623,6 @@ async function handleProjectApi(req, res, projectRootStore) {
   }
 }
 
-// === ФИЧА A: СЕРВЕРНАЯ ГЕНЕРАЦИЯ ФАЙЛОВ И ZIP ===
-async function handleGeneratorApi(req, res, projectRootStore) {
-  const rawTarget = req.url ?? '/';
-  const routePath = rawTarget.split(/[?#]/, 1)[0] || '/';
-
-  try {
-    if (!GENERATOR_API_ROUTES.has(routePath)) {
-      sendJson(res, 404, { ok: false, error: { code: 'not_found', message: 'API route was not found' } }, req.method);
-      return;
-    }
-
-    if (req.method !== 'POST') {
-      sendMethodNotAllowed(res, 'POST', req.method);
-      return;
-    }
-
-    const guardError = validateProjectPostRequest(req, projectRootStore.token);
-    if (guardError) {
-      sendJson(res, guardError.status, { ok: false, error: { code: guardError.code, message: guardError.message } }, req.method);
-      return;
-    }
-
-    if (routePath === '/api/generate-file') {
-      const body = await readJsonBody(req, { maxBytes: GENERATE_FILE_MAX_JSON_BODY_BYTES });
-      const { type, content, filename } = normalizeGeneratedFileRequest(body);
-      const fileType = GENERATED_FILE_TYPES.get(type);
-      const buffer = await generateValidatedFile(fileType, content);
-      sendBinaryAttachment(res, 200, buffer, fileType.contentType, filename);
-      return;
-    }
-
-    const body = await readJsonBody(req);
-    const files = normalizeGeneratedWebsiteFiles(body);
-    const buffer = await createGeneratedWebsiteZip(files);
-    sendBinaryAttachment(res, 200, buffer, 'application/zip', 'site.zip');
-  } catch (error) {
-    if (error instanceof ProjectFileError) {
-      sendJson(res, error.status, { ok: false, error: { code: error.code, message: error.message } }, req.method);
-      return;
-    }
-
-    console.error('Generator API failed', error);
-    sendJson(res, 500, { ok: false, error: { code: 'internal_error', message: 'Internal Server Error' } }, req.method);
-  }
-}
-
-async function generateValidatedFile(fileType, content) {
-  try {
-    return await fileType.generate(content);
-  } catch (error) {
-    if (error instanceof TypeError) {
-      throw new ProjectFileError(400, 'invalid_file_content', 'Generated file content has an invalid structure');
-    }
-    if (error instanceof RangeError) {
-      throw new ProjectFileError(413, 'generated_file_too_large', 'Generated file content is too large');
-    }
-
-    throw error;
-  }
-}
-
-function normalizeGeneratedFileRequest(body) {
-  if (!body || typeof body !== 'object' || Array.isArray(body)) {
-    throw new ProjectFileError(400, 'invalid_json', 'request body must be a JSON object');
-  }
-
-  const type = typeof body.type === 'string' ? body.type.trim().toLowerCase() : '';
-  const fileType = GENERATED_FILE_TYPES.get(type);
-  if (!fileType) {
-    throw new ProjectFileError(400, 'invalid_file_type', 'type must be docx, xlsx or pptx');
-  }
-
-  if (!body.content || typeof body.content !== 'object' || Array.isArray(body.content)) {
-    throw new ProjectFileError(400, 'invalid_file_content', 'content must be a JSON object');
-  }
-
-  return {
-    type,
-    content: body.content,
-    filename: normalizeAttachmentFilename(body.filename, `generated${fileType.extension}`, fileType.extension),
-  };
-}
-
-function normalizeGeneratedWebsiteFiles(body) {
-  if (!body || typeof body !== 'object' || Array.isArray(body)) {
-    throw new ProjectFileError(400, 'invalid_json', 'request body must be a JSON object');
-  }
-
-  if (!Array.isArray(body.files) || body.files.length === 0) {
-    throw new ProjectFileError(400, 'invalid_site_files', 'files must be a non-empty array');
-  }
-
-  if (body.files.length > MAX_GENERATED_SITE_FILES) {
-    throw new ProjectFileError(400, 'too_many_site_files', 'too many website files');
-  }
-
-  let totalBytes = 0;
-  const usedPaths = new Set();
-  return body.files.map((file, index) => {
-    if (!file || typeof file !== 'object' || Array.isArray(file)) {
-      throw new ProjectFileError(400, 'invalid_site_files', `files[${index}] must be a JSON object`);
-    }
-
-    const safePath = normalizeGeneratedSitePath(file.path);
-    const pathKey = safePath.toLocaleLowerCase('en-US');
-    if (usedPaths.has(pathKey)) {
-      throw new ProjectFileError(400, 'duplicate_site_path', `${safePath} is duplicated`);
-    }
-    usedPaths.add(pathKey);
-
-    const content = file.content === undefined || file.content === null ? '' : String(file.content);
-    const byteLength = Buffer.byteLength(content, 'utf8');
-    if (byteLength > MAX_GENERATED_SITE_FILE_BYTES) {
-      throw new ProjectFileError(400, 'site_file_too_large', `${safePath} is too large`);
-    }
-
-    totalBytes += byteLength;
-    if (totalBytes > MAX_GENERATED_SITE_TOTAL_BYTES) {
-      throw new ProjectFileError(400, 'site_too_large', 'website files are too large');
-    }
-
-    return { path: safePath, content };
-  });
-}
-
-function normalizeGeneratedSitePath(value) {
-  if (typeof value !== 'string') {
-    throw new ProjectFileError(400, 'invalid_site_path', 'file path must be a string');
-  }
-
-  const rawPath = value;
-  const trimmedPath = rawPath.trim();
-  if (
-    !trimmedPath
-    || rawPath.includes('\0')
-    || /[\x00-\x1F\x7F]/.test(rawPath)
-    || rawPath.includes('\\')
-    || rawPath.startsWith('/')
-    || rawPath.startsWith('//')
-    || /^[a-zA-Z]:[\\/]/.test(rawPath)
-    || /^[a-zA-Z]:/.test(trimmedPath)
-  ) {
-    throw new ProjectFileError(400, 'invalid_site_path', 'file path must be a safe relative path');
-  }
-
-  const normalizedPath = posix.normalize(rawPath);
-  if (
-    normalizedPath === '.'
-    || /^[a-zA-Z]:/.test(normalizedPath)
-    || normalizedPath.startsWith('../')
-    || normalizedPath === '..'
-    || normalizedPath.split('/').includes('..')
-  ) {
-    throw new ProjectFileError(400, 'invalid_site_path', 'file path must not traverse directories');
-  }
-
-  const segments = normalizedPath.split('/');
-  if (segments.some((segment) => isUnsafeGeneratedSitePathSegment(segment))) {
-    throw new ProjectFileError(400, 'invalid_site_path', 'file path contains an unsafe segment');
-  }
-
-  return normalizedPath;
-}
-
-function isUnsafeGeneratedSitePathSegment(segment) {
-  return (
-    !segment
-    || /[. ]$/.test(segment)
-    || segment.includes(':')
-    || WINDOWS_RESERVED_SITE_SEGMENT.test(segment)
-  );
-}
-
-function normalizeAttachmentFilename(value, fallback, requiredExtension) {
-  const rawName = typeof value === 'string' ? value.trim() : '';
-  const withoutPath = basename(rawName || fallback).replaceAll('\0', '');
-  const safeBaseName = withoutPath.replace(/[<>:"/\\|?*\x00-\x1F]/g, '_').trim() || fallback;
-  const extension = extname(safeBaseName).toLowerCase();
-  const withExtension = extension === requiredExtension
-    ? safeBaseName
-    : `${safeBaseName.replace(/\.[^.]*$/, '')}${requiredExtension}`;
-
-  if (withExtension.length <= 160) {
-    return withExtension;
-  }
-
-  return `${withExtension.slice(0, 160 - requiredExtension.length)}${requiredExtension}`;
-}
-
-function sendBinaryAttachment(res, status, buffer, contentTypeValue, filename) {
-  sendHeaders(res, status, contentTypeValue);
-  res.setHeader('Content-Disposition', buildContentDisposition(filename));
-  res.setHeader('Content-Length', String(buffer.length));
-  res.end(buffer);
-}
-
-function buildContentDisposition(filename) {
-  const asciiName = filename.replace(/[^\x20-\x7E]/g, '_').replace(/["\\]/g, '_') || 'download.bin';
-  return `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(filename)}`;
-}
-
-async function createGeneratedWebsiteZip(files) {
-  return createZip(files.map((file) => ({ path: file.path, data: file.content })));
-}
-
 async function sendStaticFile(req, res, root) {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     sendHeaders(res, 405, 'text/plain; charset=utf-8');
@@ -947,15 +717,6 @@ export function createStaticServer(root = __dirname, options = {}) {
   return createServer((req, res) => {
     const rawTarget = req.url ?? '/';
     const rawPath = rawTarget.split(/[?#]/, 1)[0] || '/';
-    if (GENERATOR_API_ROUTES.has(rawPath)) {
-      if (!isLoopbackRequest(req)) {
-        sendJson(res, 403, { ok: false, error: { code: 'loopback_required', message: 'Generator API is available only from loopback.' } }, req.method);
-        return;
-      }
-      void handleGeneratorApi(req, res, projectRootStore);
-      return;
-    }
-
     if (rawPath.startsWith('/api/project-')) {
       if (!isLoopbackRequest(req)) {
         sendJson(res, 403, { ok: false, error: { code: 'loopback_required', message: 'Project API is available only from loopback.' } }, req.method);

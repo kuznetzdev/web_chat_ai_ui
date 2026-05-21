@@ -1,6 +1,6 @@
 'use strict';
 
-const OPERATION_MODES=Object.freeze(['chat','image','embeddings','web']);
+const OPERATION_MODES=Object.freeze(['chat','image','embeddings']);
 
 function normalizeText(value){return String(value||'').trim()}
 function normalizeLower(value){return normalizeText(value).toLowerCase()}
@@ -52,7 +52,6 @@ function operationSupport(mode,capabilities,unsupported){
   if(unsupportedSet.has(op))return{operation:op,supported:false,confidence:'high',reason:'marked_unsupported'};
   if(op==='image'){if(c.image)return{operation:op,supported:true,confidence:'high',reason:'supported'};if(isKnownNonImageModel(c.provider,c.modelId))return{operation:op,supported:false,confidence:'high',reason:'known_non_image_model'};return{operation:op,supported:true,confidence:'medium',reason:'unknown_endpoint'}}
   if(op==='embeddings'){if(c.embeddings)return{operation:op,supported:true,confidence:'high',reason:'supported'};if(isKnownNonEmbeddingModel(c.provider,c.modelId))return{operation:op,supported:false,confidence:'high',reason:'known_non_embedding_model'};return{operation:op,supported:true,confidence:'medium',reason:'unknown_endpoint'}}
-  if(op==='web'){if(c.image||c.embeddings)return{operation:op,supported:false,confidence:'high',reason:c.image?'image_model_in_chat':'embedding_model_in_chat'};return{operation:op,supported:true,confidence:c.confidence,reason:c.chat?'supported':'assumed_compatible'}}
   if(c.image)return{operation:op,supported:false,confidence:'high',reason:'image_model_in_chat'};
   if(c.embeddings)return{operation:op,supported:false,confidence:'high',reason:'embedding_model_in_chat'};
   return{operation:op,supported:true,confidence:c.confidence,reason:c.chat?'supported':'assumed_compatible'};

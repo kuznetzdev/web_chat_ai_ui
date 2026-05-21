@@ -724,8 +724,8 @@ async function assertComposerToolbarLayout(page) {
   assert.equal(desktop.contextInputInToolbar, true);
   assert.equal(desktop.fileInToolbar, true);
   assert.equal(desktop.fileActionsInToolbar, true);
-  assert.deepEqual(desktop.modeInputsInComposer, ['operationChatRadio', 'operationImageRadio', 'operationEmbeddingsRadio', 'operationWebRadio']);
-  assert.deepEqual(desktop.modeTexts, ['Чат', 'Изображение', 'Векторы', '🌐 Веб']);
+  assert.deepEqual(desktop.modeInputsInComposer, ['operationChatRadio', 'operationImageRadio', 'operationEmbeddingsRadio']);
+  assert.deepEqual(desktop.modeTexts, ['Чат', 'Изображение', 'Векторы']);
   assert.equal(desktop.operationModesInSettings, 0);
   assert.equal(desktop.modeHelpInComposer, false);
   assert.equal(desktop.imageOptionsInComposer, false);
@@ -780,27 +780,6 @@ async function assertComposerToolbarLayout(page) {
   });
 
   await page.click('#operationChatRadio');
-  await page.click('[data-file-prompt="xlsx"]');
-  const fileIntentOn = await page.evaluate(`(() => ({
-    intent: window.LocalChatAI?.app?.state?.fileGenerationIntent,
-    active: document.querySelector('[data-file-prompt="xlsx"]')?.dataset.fileIntentActive,
-    placeholder: document.querySelector('#messageInput')?.getAttribute('placeholder') || '',
-    hint: document.querySelector('#fileGenerationHint')?.textContent || '',
-    input: document.querySelector('#messageInput')?.value || '',
-  }))()`);
-  assert.equal(fileIntentOn.intent, 'xlsx');
-  assert.equal(fileIntentOn.active, 'true');
-  assert.match(fileIntentOn.placeholder, /XLSX/);
-  assert.match(fileIntentOn.hint, /XLSX/);
-  assert.equal(fileIntentOn.input, '');
-
-  await page.click('[data-file-prompt="xlsx"]');
-  const fileIntentOff = await page.evaluate(`(() => ({
-    intent: window.LocalChatAI?.app?.state?.fileGenerationIntent,
-    active: document.querySelector('[data-file-prompt="xlsx"]')?.dataset.fileIntentActive || '',
-  }))()`);
-  assert.equal(fileIntentOff.intent, '');
-  assert.equal(fileIntentOff.active, '');
 }
 
 async function assertProjectFilesPanelToggleUx(page) {
@@ -2264,7 +2243,6 @@ async function assertChatMenuAndProjectActionDialog(page) {
       boundedOverflow: Boolean(menu.style.maxHeight) && ['auto', 'scroll', 'visible'].includes(style.overflowY),
       fitsViewport: rect.top >= 0 && rect.left >= 0 && rect.right <= window.innerWidth + 1 && rect.bottom <= window.innerHeight + 1,
       hasTags: Boolean(menu.querySelector('[data-chat-menu-action="tags"]')),
-      hasExport: Boolean(menu.querySelector('[data-chat-menu-action="export-md"]')),
       hasMove: Boolean(menu.querySelector('[data-chat-menu-action="move"]')),
       hasCopy: Boolean(menu.querySelector('[data-chat-menu-action="copy"]')),
       focusedFirst: document.activeElement === menu.querySelector('[role="menuitem"]'),
@@ -2275,7 +2253,6 @@ async function assertChatMenuAndProjectActionDialog(page) {
     boundedOverflow: true,
     fitsViewport: true,
     hasTags: true,
-    hasExport: true,
     hasMove: true,
     hasCopy: true,
     focusedFirst: true,
@@ -3391,7 +3368,7 @@ async function assertResponsiveInteractiveLayout(page, origin) {
         composerToolbarFit: document.querySelector('.composer-toolbar').scrollWidth <= document.querySelector('.composer-toolbar').clientWidth + 1,
         fileButtonsSeparate: !overlaps(fileSearch, fileRegistry),
         fileButtonsClickable: receivesPointer('#fileSearchBtn') && receivesPointer('#fileRegistryBtn'),
-        modeChoicesSized: modeChoices.length === 4 && modeChoices.every((box) => box.width > 0 && box.height >= 40),
+        modeChoicesSized: modeChoices.length === 3 && modeChoices.every((box) => box.width > 0 && box.height >= 40),
         mainControlsClickable: ['#openSettingsBtn', '#commandMenuBtn', '#messageInput', '#sendBtn', '#projectFilesToggleBtn', '#fileSearchBtn', '#fileRegistryBtn']
           .every(receivesPointer),
         mobileSidebarClickable: window.innerWidth > 860 ? true : receivesPointer('#openSidebarBtn'),

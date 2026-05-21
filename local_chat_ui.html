@@ -207,7 +207,6 @@
               <label class="operation-choice"><input id="operationChatRadio" name="operationMode" type="radio" value="chat" checked><span>Чат</span></label>
               <label class="operation-choice"><input id="operationImageRadio" name="operationMode" type="radio" value="image"><span>Изображение</span></label>
               <label class="operation-choice"><input id="operationEmbeddingsRadio" name="operationMode" type="radio" value="embeddings"><span>Векторы</span></label>
-              <label class="operation-choice"><input id="operationWebRadio" name="operationMode" type="radio" value="web"><span>🌐 Веб</span></label>
             </fieldset>
             <div class="composer-file-actions">
               <button class="btn btn-secondary btn-sm project-files-toggle" id="projectFilesToggleBtn" type="button" title="Кодовая папка" aria-label="Открыть кодовую папку для ИИ" aria-expanded="false" aria-controls="projectFilesPanel"><span class="project-files-toggle-text">Код</span> <span class="project-files-toggle-badge" id="projectFilesToggleCount" hidden></span></button>
@@ -254,13 +253,6 @@
           <div class="project-source-list" id="projectSourcesList" data-project-sources-list></div>
         </section>
         <div class="pending-files" id="pendingFiles"></div>
-        <div class="file-generation-actions" id="fileGenerationActions" role="group" aria-labelledby="fileGenerationTitle">
-          <span class="file-generation-title" id="fileGenerationTitle">Создать файл</span>
-          <button class="btn btn-secondary btn-sm" type="button" data-file-prompt="xlsx" data-file-kind="xlsx" title="Создать или отредактировать таблицу XLSX" aria-label="Создать или отредактировать таблицу XLSX">Таблица</button>
-          <button class="btn btn-secondary btn-sm" type="button" data-file-prompt="pptx" data-file-kind="pptx" title="Создать или отредактировать презентацию PPTX" aria-label="Создать или отредактировать презентацию PPTX">Презентация</button>
-          <button class="btn btn-secondary btn-sm" type="button" data-file-prompt="docx" data-file-kind="docx" title="Создать или отредактировать Word DOCX" aria-label="Создать или отредактировать Word DOCX">Word</button>
-          <span class="file-generation-hint" id="fileGenerationHint" aria-live="polite">Обычный ответ</span>
-        </div>
         <div class="composer-box" id="composerBox">
           <button class="round-btn" id="attachBtn" type="button" title="Добавить файлы" aria-label="Добавить файлы"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.44 11.05 12.25 20.24a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66L9.64 17.2a2 2 0 0 1-2.83-2.83l8.49-8.49"/></svg></button>
           <input class="hidden" id="fileInput" type="file" multiple>
@@ -419,13 +411,6 @@
     <div class="image-lightbox-body">
       <img id="imageLightboxImage" alt="">
     </div>
-  </div>
-</div>
-
-<div class="dialog-backdrop" id="websitePreviewBackdrop">
-  <div class="dialog large website-preview-dialog" id="websitePreviewBox" role="dialog" aria-modal="true" aria-labelledby="websitePreviewTitle">
-    <div class="website-preview-head"><h2 id="websitePreviewTitle">Предпросмотр сайта</h2><button class="icon-btn" id="websitePreviewCloseBtn" type="button" aria-label="Закрыть предпросмотр">×</button></div>
-    <iframe id="websitePreviewFrame" class="website-preview-frame" sandbox="" title="Предпросмотр сайта"></iframe>
   </div>
 </div>
 
