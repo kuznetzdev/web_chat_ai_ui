@@ -137,6 +137,10 @@ function Test-WebChatDependenciesReady {
     }
   }
 
+  if ($appRoot.StartsWith('\\')) {
+    return $true
+  }
+
   if (Test-Path -LiteralPath $packageLockFile -PathType Leaf) {
     if (-not (Test-Path -LiteralPath $installedPackageLockFile -PathType Leaf)) {
       return $false
@@ -150,6 +154,60 @@ function Test-WebChatDependenciesReady {
   }
 
   return $true
+}
+
+function Test-WebChatNodeModulesRetryTarget {
+  $expectedNodeModules = Normalize-WebChatPath -Path (Join-Path $appRoot 'node_modules')
+  $actualNodeModules = Normalize-WebChatPath -Path $nodeModulesDir
+  if (-not (Test-WebChatPathEqual -Left $expectedNodeModules -Right $actualNodeModules)) {
+    return $false
+  }
+
+  return [string]::Equals(
+    [System.IO.Path]::GetFileName($actualNodeModules),
+    'node_modules',
+    [System.StringComparison]::OrdinalIgnoreCase
+  )
+}
+
+function Clear-WebChatNodeModulesForRetry {
+  if (-not (Test-WebChatNodeModulesRetryTarget)) {
+    throw 'Каталог node_modules не прошёл защитную проверку пути.'
+  }
+
+  if (Test-Path -LiteralPath $nodeModulesDir -PathType Container) {
+    Remove-Item -LiteralPath $nodeModulesDir -Recurse -Force -ErrorAction Stop
+  }
+}
+
+function Test-WebChatDependencyInstallRetryable {
+  param([int]$ExitCode)
+
+  if ($ExitCode -eq 0 -or -not (Test-Path -LiteralPath $depsStderrLog -PathType Leaf)) {
+    return $false
+  }
+
+  $stderr = Get-Content -LiteralPath $depsStderrLog -Raw -ErrorAction SilentlyContinue
+  return [regex]::IsMatch([string]$stderr, 'ENOTEMPTY|directory not empty|syscall rename', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+}
+
+function Invoke-WebChatDependencyInstall {
+  param(
+    [Parameter(Mandatory = $true)][string]$InstallFile,
+    [Parameter(Mandatory = $true)][string[]]$InstallArguments
+  )
+
+  $installProcess = Start-Process `
+    -FilePath $InstallFile `
+    -ArgumentList $InstallArguments `
+    -WorkingDirectory $appRoot `
+    -WindowStyle Hidden `
+    -RedirectStandardOutput $depsStdoutLog `
+    -RedirectStandardError $depsStderrLog `
+    -Wait `
+    -PassThru
+
+  return [int]$installProcess.ExitCode
 }
 
 function Install-WebChatDependencies {
@@ -178,15 +236,11 @@ function Install-WebChatDependencies {
   $oldNodeNoWarnings = [System.Environment]::GetEnvironmentVariable('NODE_NO_WARNINGS', 'Process')
   try {
     [System.Environment]::SetEnvironmentVariable('NODE_NO_WARNINGS', '1', 'Process')
-    $installProcess = Start-Process `
-      -FilePath $installFile `
-      -ArgumentList $installArguments `
-      -WorkingDirectory $appRoot `
-      -WindowStyle Hidden `
-      -RedirectStandardOutput $depsStdoutLog `
-      -RedirectStandardError $depsStderrLog `
-      -Wait `
-      -PassThru
+    $installExitCode = Invoke-WebChatDependencyInstall -InstallFile $installFile -InstallArguments $installArguments
+    if (Test-WebChatDependencyInstallRetryable -ExitCode $installExitCode) {
+      Clear-WebChatNodeModulesForRetry
+      $installExitCode = Invoke-WebChatDependencyInstall -InstallFile $installFile -InstallArguments $installArguments
+    }
   } catch {
     Show-WebChatPopup -Message 'Не удалось запустить npm install --no-audit --no-fund. Подробности смотрите в .local\web-chat-deps.error.log.' -Seconds 0 -Icon 16
     return $false
@@ -194,7 +248,7 @@ function Install-WebChatDependencies {
     [System.Environment]::SetEnvironmentVariable('NODE_NO_WARNINGS', $oldNodeNoWarnings, 'Process')
   }
 
-  if ($installProcess.ExitCode -ne 0) {
+  if ($installExitCode -ne 0) {
     Show-WebChatPopup -Message 'npm install --no-audit --no-fund завершился с ошибкой. Подробности смотрите в .local\web-chat-deps.error.log.' -Seconds 0 -Icon 16
     return $false
   }
