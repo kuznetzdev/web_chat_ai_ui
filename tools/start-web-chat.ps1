@@ -369,6 +369,24 @@ function Clear-WebChatNodeModulesForRetry {
   }
 }
 
+function Clear-WebChatRuntimeNodeModulesForFreshInstall {
+  if (-not $usingRuntimeCopy) {
+    return
+  }
+
+  if (-not (Test-WebChatRuntimePath -Path $runtimeAppRoot)) {
+    throw 'Локальная рабочая папка Web Chat не прошла защитную проверку пути.'
+  }
+
+  if (-not (Test-WebChatNodeModulesRetryTarget)) {
+    throw 'Каталог node_modules не прошёл защитную проверку пути.'
+  }
+
+  if (Test-Path -LiteralPath $nodeModulesDir -PathType Container) {
+    Remove-Item -LiteralPath $nodeModulesDir -Recurse -Force -ErrorAction Stop
+  }
+}
+
 function Test-WebChatDependencyInstallRetryable {
   param([int]$ExitCode)
 
@@ -756,6 +774,14 @@ if (-not (Test-Path -LiteralPath $serverScript)) {
 }
 
 if (-not (Test-WebChatDependenciesReady -PackageJson $packageJson)) {
+  try {
+    Clear-WebChatRuntimeNodeModulesForFreshInstall
+  } catch {
+    Set-Content -LiteralPath $depsStderrLog -Value ([string]$_) -Encoding UTF8 -ErrorAction SilentlyContinue
+    Show-WebChatPopup -Message 'Не удалось очистить повреждённые зависимости в локальной рабочей копии Web Chat. Подробности смотрите в .local\web-chat-deps.error.log.' -Seconds 0 -Icon 16
+    exit 1
+  }
+
   if (-not (Install-WebChatDependencies)) {
     exit 1
   }
