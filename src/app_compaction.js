@@ -56,47 +56,47 @@ const COMPACT_PAYLOAD_GUARD='Compact summary is older context. Newer chat messag
 const COMPACT_STALE_WARNING='Compact summary skipped: throughMessageId was not found in message history. Full history kept.';
 function markCompactBoundaryWarning(chat){if(chat?.compact)chat.compact={...chat.compact,warning:COMPACT_STALE_WARNING}}
 function buildPayloadMessages(chat,settings){
-  const messages=[];
+  const systemMessages=[],contextMessages=[],historyMessages=[];
   const filesOnly=Boolean(settings.filesOnly);
   const personaMemory=String((typeof getActivePersona==='function'?getActivePersona():null)?.memoryNotes||'').trim();
   if(settings.systemPromptEnabled!==false&&settings.systemPrompt){
     let systemPrompt=settings.systemPrompt;
     if(personaMemory)systemPrompt+='\n\nКонтекст пользователя: '+personaMemory;
-    messages.push({role:'system',content:systemPrompt});
+    systemMessages.push({role:'system',content:systemPrompt});
   }
-  if(chatUsesProjectMemory(chat)){
+  if(!filesOnly&&chatUsesProjectMemory(chat)){
     const pm=getProjectMemory(chat.projectId||'inbox');
-    pushUntrustedContextMessage(messages,'Project Memory',pm.raw);
+    pushUntrustedContextMessage(contextMessages,'Project Memory',pm.raw);
   }
   const projectSources=selectedProjectSources(chat);
   const projectSourcesContext=projectSources.length?formatProjectSourcesForModel(projectSources):'';
-  if(!filesOnly)pushUntrustedContextMessage(messages,'Project sources',projectSourcesContext);
+  if(!filesOnly)pushUntrustedContextMessage(contextMessages,'Project sources',projectSourcesContext);
   let history=(chat.messages||[]).filter(m=>(m.role==='user'||m.role==='assistant')&&m.status!=='streaming');
   const lastUser=[...history].reverse().find(m=>m.role==='user');
   const agentSources=selectAgentRetrievalSources(chat,settings);
   const agentSourcesContext=agentSources.length?formatAgentSourcesForModel(agentSources):'';
-  if(!filesOnly)pushUntrustedContextMessage(messages,'Agent sources',agentSourcesContext);
+  if(!filesOnly)pushUntrustedContextMessage(contextMessages,'Agent sources',agentSourcesContext);
   const citeKinds=['attached files as [F1], [F2]'];
   if(projectSources.length)citeKinds.push('repository files as [P1], [P2]');
   if(agentSources.length)citeKinds.push('agent sources as [A1], [A2]');
   if(filesOnly){
-    messages.push({role:'system',content:`FILES-ONLY MODE: answer only using file sources present in the conversation. If the answer is not supported by file sources, say that it is not found in the files. Cite ${citeKinds.join(', ')} after claims.`});
+    systemMessages.push({role:'system',content:`FILES-ONLY MODE: answer only using file sources present in the conversation. If the answer is not supported by file sources, say that it is not found in the files. Cite ${citeKinds.join(', ')} after claims.`});
   }else if(settings.citeFiles){
-    messages.push({role:'system',content:`When using sources, cite ${citeKinds.join(', ')}. Do not invent citations.`});
+    systemMessages.push({role:'system',content:`When using sources, cite ${citeKinds.join(', ')}. Do not invent citations.`});
   }
   const compactSummary=String(chat.compact?.summary||'').trim();
   const compactThroughMessageId=chat.compact?.throughMessageId||null;
   if(filesOnly){
     const sources=collectFileSources(chat);
     const content=[lastUser?.content||'Answer using attached files.',untrustedContextBlock('Attached files',formatAttachmentsForModel(sources)),untrustedContextBlock('Project sources',projectSourcesContext),untrustedContextBlock('Agent sources',agentSourcesContext)].filter(Boolean).join('\n\n');
-    messages.push({role:'user',content});
-    return messages;
+    historyMessages.push({role:'user',content});
+    return[...systemMessages,...contextMessages,...historyMessages];
   }
   if(compactSummary){
     const idx=compactThroughMessageId?history.findIndex(m=>m.id===compactThroughMessageId):-1;
     if(idx>=0){
-      messages.push({role:'system',content:COMPACT_PAYLOAD_GUARD});
-      pushUntrustedContextMessage(messages,'Compact summary',compactSummary);
+      systemMessages.push({role:'system',content:COMPACT_PAYLOAD_GUARD});
+      pushUntrustedContextMessage(contextMessages,'Compact summary',compactSummary);
       history=history.slice(idx+1);
     }else{
       markCompactBoundaryWarning(chat);
@@ -110,8 +110,8 @@ function buildPayloadMessages(chat,settings){
     if(chars>MAX_PAYLOAD_CHARS&&selected.length>4)break;
     selected.unshift({role:m.role,content});
   }
-  messages.push(...selected);
-  return messages;
+  historyMessages.push(...selected);
+  return[...systemMessages,...contextMessages,...historyMessages];
 }
 function buildJsonSchemaResponseFormat(s){const raw=String(s.jsonSchema||'').trim();if(!raw)throw new Error('JSON Schema пустая.');let schema;try{schema=JSON.parse(raw)}catch(e){throw new Error(`JSON Schema невалидна: ${e.message||e}`)}if(!schema||typeof schema!=='object'||Array.isArray(schema))throw new Error('JSON Schema должна быть объектом.');if(schema.type!=='object')throw new Error('Корневая schema должна иметь type: object.');const name=String(schema.title||'structured_result').toLowerCase().replace(/[^a-z0-9_]+/g,'_').replace(/^_+|_+$/g,'').slice(0,48)||'structured_result';return{type:'json_schema',json_schema:{name,strict:true,schema}}}
 function buildPayload(chat,settings,useStream){const p={model:settings.modelId,messages:buildPayloadMessages(chat,settings),temperature:settings.temperature,stream:Boolean(useStream)};if(Number.isInteger(settings.maxTokens)&&settings.maxTokens>0)p.max_tokens=settings.maxTokens;const policy=window.LocalChatAI?.core?.thinkingPayloadPolicy?window.LocalChatAI.core.thinkingPayloadPolicy(settings,settings):{enabled:false};if(policy.enabled&&policy.field)p[policy.field]=policy.payload;if(settings.structuredMode)p.response_format=buildJsonSchemaResponseFormat(settings);else if(settings.jsonMode)p.response_format={type:'json_object'};return p}

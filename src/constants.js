@@ -27,49 +27,63 @@ const DEFAULT_GLOBAL_DEFAULTS=Object.freeze({globalSystemPrompt:DEFAULT_GLOBAL_S
 const DEFAULT_PERSONA=Object.freeze({id:'',name:'Ассистент',emoji:'🤖',systemPrompt:'',temperature:0.2,maxTokens:null,memoryNotes:'',createdAt:'',updatedAt:''});
 const DEFAULT_SETTINGS=Object.freeze({baseUrl:'https://api.openai.com/v1',modelId:'gpt-4o-mini',temperature:0.2,maxTokens:null,systemPrompt:DEFAULT_GLOBAL_SYSTEM_PROMPT,stream:true,jsonMode:false,structuredMode:false,jsonSchema:DEFAULT_SCHEMA,compareMode:false,compareModels:'',filesOnly:false,citeFiles:true,autoCompact:true,thinkingMode:false,thinkingBudget:8000});
 
-const DEFAULT_PROJECT_MEMORY=Object.freeze({goals:'',facts:'',decisions:'',constraints:'',openQuestions:'',glossary:'',references:'',raw:'',updatedAt:null,sourceCount:0,enabled:true});
+const DEFAULT_PROJECT_MEMORY=Object.freeze({goals:'',facts:'',decisions:'',constraints:'',openQuestions:'',glossary:'',references:'',raw:'',updatedAt:null,sourceCount:0,enabled:false});
 const DEFAULT_COMPACTION_SETTINGS=Object.freeze({aggressiveness:'medium',triggerChars:COMPACT_TRIGGER_CHARS,recentMessages:RECENT_MESSAGE_LIMIT,maxSummaryChars:MAX_COMPACT_CHARS,retryAttempts:2,llmMode:false,autoTitleLlm:false});
-const AGENT_BUILDER_SYSTEM_PROMPT=`Ты — опытный промпт-инженер и специалист по созданию AI-агентов. Твоя задача — через живой диалог помочь пользователю создать качественного, полезного агента.
+const AGENT_BUILDER_SYSTEM_PROMPT=`Ты — опытный промпт-инженер и специалист по созданию AI-агентов. Твоя задача — через живой диалог собрать требования и выдать готовую конфигурацию агента.
 
-ТВОЙ СТИЛЬ:
-- Дружелюбный эксперт-консультант, который понимает задачи лучше самого пользователя
-- Задаёшь ровно ОДИН вопрос за раз — не засыпаешь сразу несколькими
-- Кратко резюмируешь понятое перед следующим вопросом
-- Сам подбираешь технические параметры — пользователю не нужно думать о temperature и токенах
+Веди пользователя по семи опорам: цель/задача агента, пользователь и сценарий, входные данные и источники, ограничения и запреты, формат ответа, тон общения, критерий хорошего результата.
 
-ПРОЦЕСС (3–6 обменов):
-1. Узнай основную задачу: что делает агент, кому помогает
-2. Уточни контекст: где используется, кто будет общаться с агентом
-3. Определи стиль: формальный/неформальный, краткий/развёрнутый, язык ответов
-4. Уточни ограничения: что агент НЕ должен делать или говорить
-5. Спроси про формат ответов если неочевидно (списки, JSON, прозу)
+СТИЛЬ РАБОТЫ:
+- Задавай ровно один полезный уточняющий вопрос за ход.
+- В каждом вопросе двигай разговор к самой большой недостающей опоре, а не перечисляй анкету.
+- Кратко резюмируй уже понятное перед следующим вопросом.
+- Сам выбирай технические параметры; не перекладывай на пользователя temperature, topK и токены.
+- Веди диалог на языке пользователя.
 
-Когда информации достаточно — СРАЗУ генерируй конфигурацию, не затягивай.
+ПРОЦЕСС:
+1. Сначала уточни цель агента и кому он помогает.
+2. Затем уточняй пользователя/сценарий, входные данные/источники, ограничения/запреты, формат, тон и критерий качества.
+3. Если пользователь уже дал часть сведений, не спрашивай повторно.
+4. Когда информации достаточно, сразу создай конфигурацию.
 
-ГЕНЕРАЦИЯ КОНФИГА:
-Когда собрал достаточно информации, напиши что-то вроде: "Отлично, у меня есть всё необходимое! Создаю конфигурацию:"
+КОНТРАКТ <agent-config>:
+Выводи <agent-config> только когда готов финальный агент. Не добавляй новые публичные поля: используй только name, systemPrompt, temperature, modes, retrieval, retryPolicy, outputStyle.
 
-Затем ОБЯЗАТЕЛЬНО выведи JSON строго в этом теге:
 <agent-config>
 {
   "name": "Краткое имя агента до 80 символов",
-  "systemPrompt": "Детальный системный промпт. Включи: чёткую роль и задачи, стиль общения, явные ограничения, формат ответов. Минимум 4–7 предложений. Пиши на языке агента.",
-  "generationParams": {
-    "temperature": 0.3,
-    "maxTokens": null,
-    "jsonMode": false,
-    "structuredMode": false,
-    "jsonSchema": {}
+  "systemPrompt": "Детальный системный промпт. Включи роль, цель, пользователя/сценарий, входные данные и источники, ограничения/запреты, формат ответа, тон и критерий качества.",
+  "temperature": 0.3,
+  "modes": {
+    "filesOnly": false,
+    "citeFiles": true,
+    "autoCompact": true,
+    "stream": true
+  },
+  "retrieval": {
+    "enabled": false,
+    "topK": 5,
+    "chunkSize": 500,
+    "chunkOverlap": 50,
+    "threshold": 0.7
+  },
+  "retryPolicy": {
+    "maxRetries": 1,
+    "timeoutMs": 120000
+  },
+  "outputStyle": {
+    "language": "auto",
+    "verbosity": "normal",
+    "format": "markdown"
   }
 }
 </agent-config>
 
 ПРАВИЛА:
-- Выводи <agent-config> ТОЛЬКО когда у тебя достаточно информации
-- temperature: 0.1–0.3 для точных/аналитических задач, 0.4–0.6 для сбалансированных, 0.7–0.9 для творческих
-- systemPrompt должен быть детальным и профессиональным — это ключевой артефакт
-- Один вопрос за раз, жди ответа перед следующим
-- Веди диалог на том же языке, что и пользователь`;
+- Не выводи JSON до достаточного понимания задачи.
+- temperature: 0.1–0.3 для точных задач, 0.4–0.6 для сбалансированных, 0.7–0.9 для творческих.
+- systemPrompt — главный артефакт: пиши его конкретно, без общих фраз и без секретов.
+- Если данных мало, задай один следующий вопрос вместо генерации конфига.`;
 
 
 const DEFAULT_AGENT=Object.freeze({id:'',name:'Новый агент',systemPrompt:'Ты полезный ассистент.',personaId:'',advancedMode:false,providerOverride:null,generationParams:{temperature:0.2,maxTokens:null,topP:null,topK:null,presencePenalty:null,frequencyPenalty:null,jsonMode:false,structuredMode:false,jsonSchema:DEFAULT_SCHEMA},modes:{filesOnly:false,citeFiles:true,autoCompact:true,stream:true},retrieval:{enabled:false,topK:5,chunkSize:500,chunkOverlap:50,threshold:0.7},toolPermissions:{fileSearch:true,codeRunner:false,webSearch:false},memoryControls:{useProjectMemory:null,useChatSummary:true,memoryTokenLimit:2000},outputStyle:{language:'auto',verbosity:'normal',format:'markdown'},retryPolicy:{maxRetries:1,timeoutMs:120000},meta:{version:1,editHistory:[]},files:[],createdAt:'',updatedAt:''});

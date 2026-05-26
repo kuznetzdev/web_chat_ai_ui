@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import vm from 'node:vm';
 
 const root = resolve(import.meta.dirname, '..');
+const appViewsSource = readFileSync(resolve(root, 'src/app_views.js'), 'utf8');
 
 function createBrowserSandbox() {
   const sandbox = { console };
@@ -26,6 +27,30 @@ const { constants, core } = context.LocalChatAI;
 assert.equal(constants.APP_VERSION, '0.17.0');
 assert.match(constants.AGENT_BUILDER_SYSTEM_PROMPT, /<agent-config>/);
 assert.doesNotMatch(constants.AGENT_BUILDER_SYSTEM_PROMPT, /API key.*<agent-config>/i);
+[
+  /цель|задач/i,
+  /пользовател|сценари/i,
+  /входн[ыех]+ данн|источник/i,
+  /огранич|запрет/i,
+  /формат/i,
+  /тон/i,
+  /критери|хорош(ий|его) результат/i,
+].forEach((pattern) => assert.match(constants.AGENT_BUILDER_SYSTEM_PROMPT, pattern));
+assert.match(constants.AGENT_BUILDER_SYSTEM_PROMPT, /не добавляй.*пол/i);
+const greetingMatch = appViewsSource.match(/const greeting=([`'"])([\s\S]*?)\1;/);
+assert.ok(greetingMatch, 'AI Builder greeting must stay statically readable');
+const builderGreeting = greetingMatch[2];
+assert.ok(builderGreeting.length <= 180, 'AI Builder greeting must stay short');
+assert.equal((builderGreeting.match(/\?/g) || []).length, 1, 'AI Builder greeting must ask exactly one question');
+assert.match(builderGreeting, /цель|задач/i);
+assert.match(builderGreeting, /пользовател|сценари/i);
+[
+  /входн[ыех]+ данн|источник/i,
+  /огранич|запрет/i,
+  /формат/i,
+  /тон/i,
+  /хорош(ий|его) результат|критери/i,
+].forEach((pattern) => assert.doesNotMatch(builderGreeting, pattern));
 assert.equal(typeof core.parseAgentConfigBlock, 'function');
 assert.equal(typeof core.validateAgentConfig, 'function');
 assert.equal(typeof core.buildAgentEditorPrefill, 'function');

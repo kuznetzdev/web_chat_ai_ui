@@ -5,6 +5,9 @@
   const ns=global.LocalChatAI=global.LocalChatAI||{};
   const buttonText=new WeakMap();
   const COPY_LABEL='\u041a\u043e\u043f\u0438\u0440\u043e\u0432\u0430\u0442\u044c \u0431\u043b\u043e\u043a';
+  const MIN_STABLE_BLOCK_CHARS=140;
+  const MIN_STABLE_BLOCK_LINES=2;
+  const MIN_STABLE_SINGLE_LINE_CHARS=260;
 
   function isPlainTail(node){
     return Boolean(node?.matches?.('[data-stream-plain-tail]')||node?.querySelector?.('[data-stream-plain-tail]'));
@@ -29,11 +32,79 @@
 
   function textForNode(node){
     const pre=node.matches?.('.code-block')?node.querySelector('pre'):null;
-    return String((pre||node).textContent||'').trim();
+    if(pre)return String(pre.textContent||'').trim();
+    const clone=node.cloneNode(true);
+    clone.querySelectorAll?.('br').forEach((br)=>br.replaceWith('\n'));
+    return String(clone.textContent||'').trim();
   }
 
-  function attachButton(node,index){
-    const text=textForNode(node);
+  function textForGroup(nodes){
+    return nodes.map(textForNode).filter(Boolean).join('\n\n').trim();
+  }
+
+  function isHeading(node){
+    return /^H[1-6]$/.test(String(node?.tagName||''));
+  }
+
+  function isStructuredBlock(node){
+    return Boolean(node?.matches?.('ul,ol,blockquote,.md-table-wrap,table,.code-block'));
+  }
+
+  function isLargeStableGroup(nodes){
+    const text=textForGroup(nodes);
+    if(text.length<MIN_STABLE_BLOCK_CHARS)return false;
+    const lines=text.split(/\r?\n/).map((line)=>line.trim()).filter(Boolean);
+    return lines.length>=MIN_STABLE_BLOCK_LINES||text.length>=MIN_STABLE_SINGLE_LINE_CHARS||nodes.some(isStructuredBlock);
+  }
+
+  function addIfLarge(groups,nodes){
+    if(nodes.length&&isLargeStableGroup(nodes))groups.push(nodes.slice());
+  }
+
+  function looseGroups(nodes){
+    const groups=[];
+    let pending=[];
+    nodes.forEach((node)=>{
+      pending.push(node);
+      if(isLargeStableGroup([node])||isLargeStableGroup(pending)){
+        groups.push(pending.slice());
+        pending=[];
+      }
+    });
+    if(!pending.length)return groups;
+    if(groups.length){
+      groups[groups.length-1]=groups.at(-1).concat(pending);
+      return groups;
+    }
+    addIfLarge(groups,pending);
+    return groups;
+  }
+
+  function headingGroups(nodes){
+    const groups=[];
+    let current=[];
+    let preface=[];
+    nodes.forEach((node)=>{
+      if(isHeading(node)){
+        addIfLarge(groups,current);
+        if(!current.length&&preface.length){
+          groups.push(...looseGroups(preface));
+          preface=[];
+        }
+        current=[node];
+        return;
+      }
+      if(current.length)current.push(node);
+      else preface.push(node);
+    });
+    addIfLarge(groups,current);
+    if(preface.length)groups.push(...looseGroups(preface));
+    return groups;
+  }
+
+  function attachButton(nodes,index){
+    const node=nodes[0];
+    const text=textForGroup(nodes);
     if(!text)return;
     const button=document.createElement('button');
     button.type='button';
@@ -58,10 +129,17 @@
     return children;
   }
 
+  function stableGroups(root,raw){
+    const nodes=stableNodes(root,raw);
+    if(!nodes.length)return [];
+    if(nodes.some(isHeading))return headingGroups(nodes);
+    return looseGroups(nodes);
+  }
+
   function enhance(root,raw){
     if(!root)return;
     clearExisting(root);
-    stableNodes(root,raw).forEach(attachButton);
+    stableGroups(root,raw).forEach(attachButton);
   }
 
   function copyTextForButton(button){

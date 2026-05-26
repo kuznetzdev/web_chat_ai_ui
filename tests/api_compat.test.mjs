@@ -64,6 +64,17 @@ function loadProviderAdapter() {
 const core = loadCore();
 const providerAdapter = loadProviderAdapter();
 
+function assertSystemMessagesFirst(messages, label) {
+  let seenNonSystem = false;
+  for (const [index, message] of messages.entries()) {
+    if (message.role !== 'system') {
+      seenNonSystem = true;
+      continue;
+    }
+    assert.equal(seenNonSystem, false, `${label}: system message at index ${index} follows non-system context/history`);
+  }
+}
+
 assert.equal(core.providerKind({ id: 'openrouter', baseUrl: 'https://openrouter.ai/api/v1' }), 'openrouter');
 assert.equal(core.providerKind('https://api.openai.com/v1'), 'openai');
 assert.equal(core.providerKind('http://localhost:11434/v1'), 'local');
@@ -107,6 +118,15 @@ assert.equal(core.httpKind(400, 'maximum context length exceeded'), 'context_len
 
 const appContext = loadApp();
 appContext.autoSearchProjectSources = async () => {};
+const memoryState = appContext.window.LocalChatAI.app.state;
+memoryState.projectMemories = {};
+assert.equal(appContext.getProjectMemory('new-project').enabled, false, 'new project memory defaults must be disabled');
+assert.equal(appContext.chatUsesProjectMemory({ projectId: 'inbox', useProjectMemory: null }), false);
+memoryState.projectMemories.inbox = { raw: 'legacy project memory', enabled: true, sourceCount: 1 };
+assert.equal(appContext.chatUsesProjectMemory({ projectId: 'inbox', useProjectMemory: null }), true);
+memoryState.projectMemories.inbox = { raw: 'stored but disabled project memory', enabled: false, sourceCount: 1 };
+assert.equal(appContext.chatUsesProjectMemory({ projectId: 'inbox', useProjectMemory: true }), true);
+assert.equal(appContext.chatUsesProjectMemory({ projectId: 'inbox', useProjectMemory: false }), false);
 const streamText = 'data: {"choices":[{"delta":{"content":"tail"}}]}\ndata: [DONE]';
 let streamRead = false;
 appContext.fetch = async () => ({
@@ -550,6 +570,37 @@ assert.equal(
   true,
   'valid compact summary must include a system guard that makes fresh messages authoritative',
 );
+assertSystemMessagesFirst(compactValidPayload.messages, 'compact payload');
+
+appContext.window.LocalChatAI.app.state.projectMemories.ordered_system = { raw: 'ordered project memory', enabled: true, sourceCount: 1 };
+const orderedSystemPayload = appContext.buildPayload({
+  id: 'ordered_system_chat',
+  projectId: 'ordered_system',
+  messages: [
+    { id: 'ou1', role: 'user', content: 'old user for order', status: 'complete' },
+    { id: 'oa1', role: 'assistant', content: 'old assistant boundary', status: 'complete' },
+    { id: 'ou2', role: 'user', content: 'fresh order question', status: 'complete' },
+  ],
+  compact: { summary: 'ordered compact summary', throughMessageId: 'oa1' },
+  projectIndex: {
+    enabled: true,
+    status: 'ready',
+    results: [{ sourceId: 'P1', path: 'src/order.js', text: 'ordered project source', score: 1, startLine: 1, endLine: 2 }],
+  },
+}, {
+  baseUrl: 'https://api.openai.com/v1',
+  modelId: 'gpt-4o-mini',
+  temperature: 0.2,
+  systemPromptEnabled: true,
+  systemPrompt: 'Primary system prompt',
+  stream: false,
+  filesOnly: false,
+  citeFiles: true,
+}, false);
+assertSystemMessagesFirst(orderedSystemPayload.messages, 'mixed context payload');
+assert.equal(JSON.stringify(orderedSystemPayload.messages).includes('ordered project memory'), true);
+assert.equal(JSON.stringify(orderedSystemPayload.messages).includes('ordered project source'), true);
+assert.equal(JSON.stringify(orderedSystemPayload.messages).includes('ordered compact summary'), true);
 
 const compactInvalidChat = {
   messages: [
@@ -581,8 +632,15 @@ assert.match(compactInvalidChat.compact.warning || '', /throughMessageId|history
 const filesOnlySourceChat = {
   id: 'files_only_sources',
   projectId: 'code',
+  useProjectMemory: true,
   messages: [
-    { id: 'fu1', role: 'user', content: 'alpha question', status: 'complete', attachments: [] },
+    {
+      id: 'fu1',
+      role: 'user',
+      content: 'alpha question',
+      status: 'complete',
+      attachments: [{ id: 'file_alpha', sourceId: 'F1', name: 'alpha.txt', type: 'text/plain', size: 24, text: 'alpha attached file body', extractor: 'text' }],
+    },
   ],
   compact: { summary: '', throughMessageId: null },
   projectIndex: {
@@ -590,6 +648,7 @@ const filesOnlySourceChat = {
     results: [{ sourceId: 'P1', path: 'src/alpha.js', text: 'alpha project source body', score: 1, startLine: 1, endLine: 1 }],
   },
 };
+appContext.window.LocalChatAI.app.state.projectMemories.code = { raw: 'alpha raw project memory forbidden', enabled: true, sourceCount: 1 };
 appContext.window.LocalChatAI.app.state.activeAgentId = 'agent_files_only';
 appContext.window.LocalChatAI.app.state.agents = [{
   id: 'agent_files_only',
@@ -607,6 +666,10 @@ const filesOnlyPayload = appContext.buildPayload(filesOnlySourceChat, {
   citeFiles: true,
 }, false);
 const filesOnlyPayloadText = JSON.stringify(filesOnlyPayload.messages);
+assertSystemMessagesFirst(filesOnlyPayload.messages, 'files-only source payload');
+assert.equal(filesOnlyPayloadText.includes('Project Memory'), false);
+assert.equal(filesOnlyPayloadText.includes('alpha raw project memory forbidden'), false);
+assert.equal((filesOnlyPayloadText.match(/alpha attached file body/g) || []).length, 1);
 assert.equal((filesOnlyPayloadText.match(/alpha project source body/g) || []).length, 1);
 assert.equal((filesOnlyPayloadText.match(/alpha agent source body/g) || []).length, 1);
 appContext.window.LocalChatAI.app.state.activeAgentId = '';

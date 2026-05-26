@@ -377,6 +377,18 @@ export async function assertCurrentStreamComposerDraftAndBlockCopy(page, origin)
       },
     });
 
+    const shortStable = app.createMessageNode({
+      id: 'copy-stream-short',
+      role: 'assistant',
+      modelId: 'browser-mock',
+      content: 'Короткий завершенный блок.\\n\\nОднострочный микро-блок.\\n\\n',
+      createdAt: new Date().toISOString(),
+      status: 'streaming',
+    });
+    document.querySelector('#messageList').appendChild(shortStable);
+    const microButtons = shortStable.querySelectorAll('[data-copy-stream-block]').length;
+    shortStable.remove();
+
     const stableAndTail = app.createMessageNode({
       id: 'copy-stream-tail',
       role: 'assistant',
@@ -386,14 +398,39 @@ export async function assertCurrentStreamComposerDraftAndBlockCopy(page, origin)
       status: 'streaming',
     });
     document.querySelector('#messageList').appendChild(stableAndTail);
-    const firstButton = stableAndTail.querySelector('[data-copy-stream-block]');
-    firstButton?.click();
-    await Promise.resolve();
-    const firstButtonRect = firstButton?.getBoundingClientRect();
     const tailNode = stableAndTail.querySelector('[data-message-content] > :last-child');
-    const stableButtons = stableAndTail.querySelectorAll('[data-copy-stream-block]').length;
-    const copied = window.__streamBlockCopied || '';
+    const tailButtons = stableAndTail.querySelectorAll('[data-copy-stream-block]').length;
     stableAndTail.remove();
+
+    const largeStable = app.createMessageNode({
+      id: 'copy-stream-large',
+      role: 'assistant',
+      modelId: 'browser-mock',
+      content: [
+        '## Первый раздел',
+        '',
+        'Первый крупный блок уже завершен, содержит несколько самостоятельных строк и достаточно текста, чтобы быть полезным при копировании во время генерации.',
+        'Он описывает один смысловой фрагмент, не является хвостом ответа и должен оставаться доступным пользователю до окончания stream.',
+        '',
+        '## Второй раздел',
+        '',
+        'Второй крупный блок отделен заголовком, содержит самостоятельную смысловую секцию и должен копироваться отдельно от первого раздела.',
+        'Эта секция нужна пользователю без текста предыдущего раздела и без незавершенного хвоста текущего ответа.',
+        '',
+        'Незавершенный хвост ответа',
+      ].join('\\n'),
+      createdAt: new Date().toISOString(),
+      status: 'streaming',
+    });
+    document.querySelector('#messageList').appendChild(largeStable);
+    const largeCopyButtons = Array.from(largeStable.querySelectorAll('[data-copy-stream-block]'));
+    const secondButton = largeCopyButtons[1];
+    secondButton?.click();
+    await Promise.resolve();
+    const secondButtonRect = secondButton?.getBoundingClientRect();
+    const largeButtons = largeCopyButtons.length;
+    const copied = window.__streamBlockCopied || '';
+    largeStable.remove();
 
     const openFence = app.createMessageNode({
       id: 'copy-stream-fence',
@@ -405,25 +442,32 @@ export async function assertCurrentStreamComposerDraftAndBlockCopy(page, origin)
     });
     document.querySelector('#messageList').appendChild(openFence);
     const fenceTail = openFence.querySelector('[data-stream-plain-tail]');
+    const fenceButtons = openFence.querySelectorAll('[data-copy-stream-block]').length;
     const fenceTailCopy = Boolean(fenceTail?.querySelector('[data-copy-stream-block]'));
     const fenceCodeCopies = openFence.querySelectorAll('.code-block [data-copy-stream-block]').length;
     openFence.remove();
 
     return {
-      stableButtons,
+      microButtons,
+      tailButtons,
+      largeButtons,
       copied,
       tailHasCopy: Boolean(tailNode?.querySelector('[data-copy-stream-block]')),
+      fenceButtons,
       fenceTailCopy,
       fenceCodeCopies,
-      touchTargetOk: Boolean(firstButtonRect && firstButtonRect.width >= 36 && firstButtonRect.height >= 36),
+      touchTargetOk: Boolean(secondButtonRect && secondButtonRect.width >= 36 && secondButtonRect.height >= 36),
     };
   })()`);
   await page.setViewport({ width: 1366, height: 900, mobile: false });
 
   assert.deepEqual(copyResult, {
-    stableButtons: 1,
-    copied: 'Stable block one.',
+    microButtons: 0,
+    tailButtons: 0,
+    largeButtons: 2,
+    copied: 'Второй раздел\n\nВторой крупный блок отделен заголовком, содержит самостоятельную смысловую секцию и должен копироваться отдельно от первого раздела.\nЭта секция нужна пользователю без текста предыдущего раздела и без незавершенного хвоста текущего ответа.',
     tailHasCopy: false,
+    fenceButtons: 0,
     fenceTailCopy: false,
     fenceCodeCopies: 0,
     touchTargetOk: true,
