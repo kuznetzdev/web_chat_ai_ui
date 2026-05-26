@@ -183,6 +183,117 @@ assert.equal(cachedCatalog.providerKey.includes('secret-key-must-not-be-cached')
 assert.equal(JSON.stringify(cachedCatalog).includes('secret-key-must-not-be-cached'), false);
 assert.equal(cachedCatalog.detailsById['catalog-model'].context_window, 8192);
 
+catalogFetchCount = 0;
+let catalogApiKey = 'bad-catalog-key';
+appContext.window.LocalChatAI.app.state.modelCatalog = null;
+appContext.readSettingsSnapshot = () => ({
+  ...modelTestBaseSettings,
+  baseUrl: 'https://catalog-auth.example/v1',
+  apiKey: catalogApiKey,
+  modelId: 'catalog-auth-model',
+});
+appContext.fetch = async (url, init = {}) => {
+  catalogFetchCount += 1;
+  assert.equal(new URL(url).pathname, '/v1/models');
+  const auth = init.headers?.Authorization || '';
+  return {
+    ok: true,
+    async text() {
+      return JSON.stringify({ data: [{ id: auth.endsWith('good-catalog-key') ? 'model-for-good-key' : 'model-for-bad-key' }] });
+    },
+  };
+};
+await appContext.requestModels();
+catalogApiKey = 'good-catalog-key';
+const refetchedCatalog = await appContext.requestModels();
+assert.equal(catalogFetchCount, 2, '/models cache must refetch after API key changes');
+assert.deepEqual(JSON.parse(JSON.stringify(refetchedCatalog.models)), ['model-for-good-key']);
+const sanitizedCatalog = appContext.sanitizeModelCatalogForStorage(appContext.window.LocalChatAI.app.state.modelCatalog);
+assert.equal(JSON.stringify(sanitizedCatalog).includes('good-catalog-key'), false);
+assert.equal(JSON.stringify(sanitizedCatalog).includes('bad-catalog-key'), false);
+assert.equal(JSON.stringify(sanitizedCatalog).includes('authFingerprint'), false);
+
+{
+  const appState = appContext.window.LocalChatAI.app.state;
+  const reloadBaseUrl = 'https://catalog-reload.example/v1';
+  const reloadProfileId = 'catalog-reload-profile';
+  const persistedCatalog = {
+    providerKey: `${reloadBaseUrl}|${reloadProfileId}`,
+    fetchedAt: '2026-05-26T00:00:00.000Z',
+    expiresAt: new Date(Date.now() + 60000).toISOString(),
+    models: ['stale-auth-bound-model'],
+    detailsById: { 'stale-auth-bound-model': { owned_by: 'old-key' } },
+  };
+  const reloadChat = {
+    id: 'reload-chat',
+    title: 'Reload',
+    messages: [],
+    settings: { baseUrl: reloadBaseUrl, modelId: 'manual-model', operationMode: 'chat' },
+    draft: { text: '', pendingFiles: [], operationMode: 'chat' },
+  };
+  const persistedMeta = {
+    key: 'app',
+    currentChatId: reloadChat.id,
+    currentProfileId: reloadProfileId,
+    profiles: [{ id: reloadProfileId, name: 'Reload profile', baseUrl: reloadBaseUrl, modelId: 'manual-model', saveKey: false, apiKey: '' }],
+    settings: { baseUrl: reloadBaseUrl, modelId: 'manual-model', operationMode: 'chat' },
+    modelCatalog: persistedCatalog,
+  };
+  let runtimeSettings = { ...modelTestBaseSettings, baseUrl: reloadBaseUrl, apiKey: '', modelId: 'manual-model' };
+  let reloadModelFetches = 0;
+  const originals = {
+    openDb: appContext.openDb,
+    idbAll: appContext.idbAll,
+    idbGet: appContext.idbGet,
+    idbAllFiles: appContext.idbAllFiles,
+    applyCompactionSettingsToControls: appContext.applyCompactionSettingsToControls,
+    applySettings: appContext.applySettings,
+    readSettingsSnapshot: appContext.readSettingsSnapshot,
+    setTheme: appContext.setTheme,
+    migrateLegacyAttachments: appContext.migrateLegacyAttachments,
+    restoreDraft: appContext.restoreDraft,
+    loadAgents: appContext.loadAgents,
+    setModelSearchStatus: appContext.setModelSearchStatus,
+    setConnectionStatus: appContext.setConnectionStatus,
+    renderModelOptions: appContext.renderModelOptions,
+    fetch: appContext.fetch,
+  };
+  try {
+    Object.assign(appState, { models: [], modelDetails: {}, modelCatalog: null, modelCheckCache: {}, chats: [], fileRegistry: [] });
+    appContext.openDb = async () => ({});
+    appContext.idbAll = async (store) => (store === 'chats' ? [reloadChat] : []);
+    appContext.idbGet = async () => persistedMeta;
+    appContext.idbAllFiles = async () => [];
+    appContext.applyCompactionSettingsToControls = () => {};
+    appContext.applySettings = (settings = {}, { keepApiKey = true } = {}) => {
+      runtimeSettings = { ...runtimeSettings, ...settings, apiKey: keepApiKey ? runtimeSettings.apiKey : '' };
+    };
+    appContext.readSettingsSnapshot = () => ({ ...runtimeSettings, profileId: appState.currentProfileId });
+    appContext.setTheme = () => {};
+    appContext.migrateLegacyAttachments = () => false;
+    appContext.restoreDraft = () => {};
+    appContext.loadAgents = async () => {};
+    await vm.runInContext('initStorage()', appContext);
+    appState.storage.enabled = false;
+    assert.deepEqual(JSON.parse(JSON.stringify(appState.models)), [], 'persisted modelCatalog without authFingerprint must not hydrate state.models');
+    assert.equal(appContext.validModelCatalog(appContext.readSettingsSnapshot()), null, 'persisted modelCatalog without authFingerprint must be invalid after reload');
+    runtimeSettings = { ...runtimeSettings, apiKey: 'new-runtime-key' };
+    appContext.fetch = async (url) => {
+      reloadModelFetches += 1;
+      assert.equal(new URL(url).pathname, '/v1/models');
+      return { ok: true, async text() { return JSON.stringify({ data: [{ id: 'fresh-runtime-model' }] }); } };
+    };
+    appContext.setModelSearchStatus = () => {};
+    appContext.setConnectionStatus = () => {};
+    appContext.renderModelOptions = () => {};
+    await appContext.silentLoadModels();
+    assert.equal(reloadModelFetches, 1, 'silentLoadModels must refetch when persisted catalog was not valid for the runtime key');
+    assert.deepEqual(JSON.parse(JSON.stringify(appState.models)), ['fresh-runtime-model']);
+  } finally {
+    Object.assign(appContext, originals);
+  }
+}
+
 const checkPaths = [];
 appContext.window.LocalChatAI.app.state.modelCheckCache = {};
 appContext.window.LocalChatAI.app.state.currentProfileId = 'profile-a';
@@ -225,6 +336,34 @@ assert.equal(checkPaths.filter((request) => request.path.endsWith('/chat/complet
 assert.equal(Object.keys(appContext.window.LocalChatAI.app.state.modelCheckCache).some((key) => key.includes('|profile-a|shared-model|chat')), true);
 assert.equal(Object.keys(appContext.window.LocalChatAI.app.state.modelCheckCache).some((key) => key.includes('|profile-b|shared-model|chat')), true);
 
+appContext.window.LocalChatAI.app.state.modelCheckCache = {};
+checkPaths.length = 0;
+appContext.window.LocalChatAI.app.state.currentProfileId = 'profile-auth';
+let availabilityApiKey = 'bad-check-key';
+appContext.fetch = async (url, init = {}) => {
+  const parsed = new URL(url);
+  const auth = init.headers?.Authorization || '';
+  checkPaths.push({ path: parsed.pathname, auth, body: JSON.parse(init.body || '{}') });
+  if (auth.endsWith('bad-check-key')) {
+    return { ok: false, status: 401, async text() { return JSON.stringify({ error: { message: 'bad key' } }); } };
+  }
+  return { ok: true, async text() { return JSON.stringify({ choices: [{ message: { content: 'ok' } }] }); } };
+};
+await appContext.checkModelAvailabilityOnce(['auth-model'], { ...modelTestBaseSettings, apiKey: availabilityApiKey, modelId: 'auth-model', operationMode: 'chat' }, { source: 'test' });
+availabilityApiKey = 'good-check-key';
+await appContext.checkModelAvailabilityOnce(['auth-model'], { ...modelTestBaseSettings, apiKey: availabilityApiKey, modelId: 'auth-model', operationMode: 'chat' }, { source: 'test' });
+assert.equal(
+  checkPaths.filter((request) => request.path.endsWith('/chat/completions') && request.body.model === 'auth-model').length,
+  2,
+  'failed availability check from old API key must not block retry after key change',
+);
+assert.equal(checkPaths.at(-1).auth, 'Bearer good-check-key');
+assert.equal(Object.keys(appContext.window.LocalChatAI.app.state.modelCheckCache).some((key) => key.includes('bad-check-key') || key.includes('good-check-key')), false);
+const sanitizedCheckCache = appContext.sanitizeModelCheckCacheForStorage(appContext.window.LocalChatAI.app.state.modelCheckCache);
+assert.equal(JSON.stringify(sanitizedCheckCache).includes('bad-check-key'), false);
+assert.equal(JSON.stringify(sanitizedCheckCache).includes('good-check-key'), false);
+assert.equal(JSON.stringify(sanitizedCheckCache).includes('authFingerprint'), false);
+
 const loadModelCheckRequests = [];
 const appDom = appContext.window.LocalChatAI.app.dom;
 appDom.loadModelsBtn = { disabled: false, textContent: '' };
@@ -263,6 +402,36 @@ const userAbort = appContext.normalizeThrown(new DOMException('Aborted by user',
 const timeoutAbort = appContext.normalizeThrown(Object.assign(new Error('Request timed out'), { name: 'TimeoutError' }), '/chat/completions');
 assert.equal(userAbort.kind, 'abort');
 assert.equal(timeoutAbort.kind, 'timeout');
+
+let idleTimerMs = null;
+let idleAbortFired = false;
+const idleCtrl = new appContext.AbortController();
+const realSetTimeoutForIdle = appContext.setTimeout;
+const realClearTimeoutForIdle = appContext.clearTimeout;
+appContext.setTimeout = (fn, ms) => {
+  idleTimerMs = ms;
+  fn();
+  return 1;
+};
+appContext.clearTimeout = () => {};
+idleCtrl.signal.addEventListener('abort', () => {
+  idleAbortFired = true;
+});
+try {
+  await assert.rejects(
+    appContext.readWithIdleTimeout({ read: () => new Promise(() => {}) }, 1234, idleCtrl),
+    (error) => {
+      assert.equal(error.kind, 'timeout');
+      assert.equal(idleTimerMs, 1234);
+      assert.equal(idleCtrl.signal.aborted, true);
+      assert.equal(idleAbortFired, true);
+      return true;
+    },
+  );
+} finally {
+  appContext.setTimeout = realSetTimeoutForIdle;
+  appContext.clearTimeout = realClearTimeoutForIdle;
+}
 
 const chat = { messages: [{ id: 'm1', role: 'user', content: 'hello', status: 'complete' }] };
 const sendValidationBase = {

@@ -364,6 +364,8 @@ export async function assertCurrentStreamComposerDraftAndBlockCopy(page, origin)
     inputText: 'draft typed during stream',
   });
 
+  await page.setViewport({ width: 390, height: 844, mobile: true, deviceScaleFactor: 2 });
+  await page.evaluate('new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
   const copyResult = await page.evaluate(`(async () => {
     const app = window.LocalChatAI.app;
     Object.defineProperty(navigator, 'clipboard', {
@@ -387,6 +389,7 @@ export async function assertCurrentStreamComposerDraftAndBlockCopy(page, origin)
     const firstButton = stableAndTail.querySelector('[data-copy-stream-block]');
     firstButton?.click();
     await Promise.resolve();
+    const firstButtonRect = firstButton?.getBoundingClientRect();
     const tailNode = stableAndTail.querySelector('[data-message-content] > :last-child');
     const stableButtons = stableAndTail.querySelectorAll('[data-copy-stream-block]').length;
     const copied = window.__streamBlockCopied || '';
@@ -412,8 +415,10 @@ export async function assertCurrentStreamComposerDraftAndBlockCopy(page, origin)
       tailHasCopy: Boolean(tailNode?.querySelector('[data-copy-stream-block]')),
       fenceTailCopy,
       fenceCodeCopies,
+      touchTargetOk: Boolean(firstButtonRect && firstButtonRect.width >= 36 && firstButtonRect.height >= 36),
     };
   })()`);
+  await page.setViewport({ width: 1366, height: 900, mobile: false });
 
   assert.deepEqual(copyResult, {
     stableButtons: 1,
@@ -421,6 +426,7 @@ export async function assertCurrentStreamComposerDraftAndBlockCopy(page, origin)
     tailHasCopy: false,
     fenceTailCopy: false,
     fenceCodeCopies: 0,
+    touchTargetOk: true,
   });
 
   await configureMockConnection(page, origin);
