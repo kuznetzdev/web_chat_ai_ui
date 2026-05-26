@@ -28,6 +28,7 @@ const appScriptOrder = [
   'src/app_view_markdown_preview.js',
   'src/app_view_dialogs.js',
   'src/app_view_export_import.js',
+  'src/app_view_stream_blocks.js',
   'src/app_views.js',
   'src/app.js',
 ];
@@ -140,7 +141,7 @@ const requiredSnippets = [
   'response_format',
   'Ctrl+Shift+K — команды',
   'MAX_FILES=15',
-  "APP_VERSION='0.16.2'",
+  "APP_VERSION='0.17.0'",
   'Продуктовый аналитик',
   'Новый чат: код-ревью',
   // Stage 10

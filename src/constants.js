@@ -10,6 +10,8 @@ const COMPACTION_SETTINGS_BOUNDS=Object.freeze({triggerChars:{min:4000,max:50000
 const DEFAULT_CONTEXT_WINDOW_TOKENS=32000;const COMPACT_CAN_RATIO=0.35;const COMPACT_RECOMMENDED_RATIO=0.70;const COMPACT_CAN_NEW_TOKENS=1200;const COMPACT_RECOMMENDED_NEW_TOKENS=4000;
 const STREAM_RENDER_INTERVAL_MS=80;const CHAT_TITLE_MAX_LENGTH=42;const PROJECT_MEMORY_MAX_CHARS=6000;
 const FILE_SEARCH_SNIPPET_RADIUS=110;
+const REQUEST_TIMEOUTS=Object.freeze({models:15000,modelCheck:20000,embeddings:120000,chat:600000,image:600000,streamIdle:90000});
+const MODEL_CATALOG_TTL_MS=5*60*1000;
 
 // ─── Defaults ─────────────────────────────────────────────────────────────────
 const DEFAULT_SCHEMA=`{\n  "type": "object",\n  "additionalProperties": false,\n  "properties": {\n    "summary": { "type": "string" },\n    "items": { "type": "array", "items": { "type": "string" } }\n  },\n  "required": ["summary", "items"]\n}`;
@@ -74,7 +76,7 @@ const DEFAULT_AGENT=Object.freeze({id:'',name:'Новый агент',systemProm
 
 
 // Stage 11/12 public constants for parser, retrieval and tests.
-const APP_VERSION='0.16.2';
+const APP_VERSION='0.17.0';
 const DEFAULT_SETTINGS_STAGE11=DEFAULT_SETTINGS;
 const DEFAULT_AGENT_CONFIG=DEFAULT_AGENT;
 const SUPPORTED_TEXT_EXTENSIONS=Object.freeze(['.txt','.md','.markdown','.mdx','.json','.jsonl','.ipynb','.csv','.tsv','.log','.html','.htm','.xml','.yaml','.yml','.toml','.ini','.cfg','.conf','.properties','.env','.sql']);
@@ -83,4 +85,4 @@ const SUPPORTED_CODE_FILENAMES=Object.freeze(['dockerfile','makefile','gnumakefi
 const SUPPORTED_OFFICE_EXTENSIONS=Object.freeze(['.docx','.xlsx','.xls','.xlsb','.csv','.ods']);
 const SUPPORTED_BINARY_DOC_EXTENSIONS=Object.freeze(['.pdf','.doc']);
 const STATIC_MIME_TYPES=Object.freeze({'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.md':'text/markdown; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.ico':'image/x-icon','.txt':'text/plain; charset=utf-8','.map':'application/json; charset=utf-8'});
-(function exposeConstants(global){const ns=global.LocalChatAI=global.LocalChatAI||{};ns.constants=Object.freeze({APP_VERSION,DEFAULT_SETTINGS_STAGE11,DEFAULT_SETTINGS,DEFAULT_GLOBAL_SYSTEM_PROMPT,DEFAULT_GLOBAL_DEFAULTS,DEFAULT_PERSONA,DEFAULT_AGENT_CONFIG,DEFAULT_AGENT,AGENT_BUILDER_SYSTEM_PROMPT,MAX_FILE_CHARS,MAX_TOTAL_FILE_CHARS,MAX_FILES,MAX_PAYLOAD_CHARS,DEFAULT_CONTEXT_WINDOW_TOKENS,COMPACT_CAN_RATIO,COMPACT_RECOMMENDED_RATIO,COMPACT_CAN_NEW_TOKENS,COMPACT_RECOMMENDED_NEW_TOKENS,COMPACTION_SETTINGS_BOUNDS,DEFAULT_COMPACTION_SETTINGS,SUPPORTED_TEXT_EXTENSIONS,SUPPORTED_CODE_EXTENSIONS,SUPPORTED_CODE_FILENAMES,SUPPORTED_OFFICE_EXTENSIONS,SUPPORTED_BINARY_DOC_EXTENSIONS,STATIC_MIME_TYPES,FILE_STORE});})(typeof window!=='undefined'?window:globalThis);
+(function exposeConstants(global){const ns=global.LocalChatAI=global.LocalChatAI||{};ns.constants=Object.freeze({APP_VERSION,DEFAULT_SETTINGS_STAGE11,DEFAULT_SETTINGS,DEFAULT_GLOBAL_SYSTEM_PROMPT,DEFAULT_GLOBAL_DEFAULTS,DEFAULT_PERSONA,DEFAULT_AGENT_CONFIG,DEFAULT_AGENT,AGENT_BUILDER_SYSTEM_PROMPT,MAX_FILE_CHARS,MAX_TOTAL_FILE_CHARS,MAX_FILES,MAX_PAYLOAD_CHARS,DEFAULT_CONTEXT_WINDOW_TOKENS,COMPACT_CAN_RATIO,COMPACT_RECOMMENDED_RATIO,COMPACT_CAN_NEW_TOKENS,COMPACT_RECOMMENDED_NEW_TOKENS,COMPACTION_SETTINGS_BOUNDS,DEFAULT_COMPACTION_SETTINGS,REQUEST_TIMEOUTS,MODEL_CATALOG_TTL_MS,SUPPORTED_TEXT_EXTENSIONS,SUPPORTED_CODE_EXTENSIONS,SUPPORTED_CODE_FILENAMES,SUPPORTED_OFFICE_EXTENSIONS,SUPPORTED_BINARY_DOC_EXTENSIONS,STATIC_MIME_TYPES,FILE_STORE});})(typeof window!=='undefined'?window:globalThis);

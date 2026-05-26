@@ -33,6 +33,7 @@ const expectedScriptSources = [
   'src/app_view_markdown_preview.js',
   'src/app_view_dialogs.js',
   'src/app_view_export_import.js',
+  'src/app_view_stream_blocks.js',
   'src/app_views.js',
   'src/app.js',
 ];
@@ -188,7 +189,7 @@ const requiredLifecycleFragments = [
 for (const fragment of requiredLifecycleFragments) requireText(fragment, fragment);
 
 const stage11Fragments = [
-  "APP_VERSION='0.16.2'",
+  "APP_VERSION='0.17.0'",
   'FILE_STORE',
   'DEFAULT_SETTINGS_STAGE11',
   'AGENT_BUILDER_SYSTEM_PROMPT',

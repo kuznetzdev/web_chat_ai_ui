@@ -271,6 +271,161 @@ export async function assertParallelChatRuntime(page, origin) {
   assert.deepEqual(persisted, { a: true, b: true });
 }
 
+export async function assertCurrentStreamComposerDraftAndBlockCopy(page, origin) {
+  await page.navigate(`${origin}/`);
+  await waitForAppReady(page);
+  await configureMockConnection(page, origin);
+
+  const streamResult = await page.evaluate(`(async () => {
+    const app = window.LocalChatAI.app;
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const waitUntil = async (fn, timeout = 5000) => {
+      const deadline = Date.now() + timeout;
+      while (Date.now() < deadline) {
+        if (fn()) return true;
+        await sleep(25);
+      }
+      throw new Error('Timed out in current stream composer assertion');
+    };
+    const settings = {
+      ...(app.state.chats[0]?.settings || {}),
+      baseUrl: location.origin,
+      apiKey: 'stream-key',
+      modelId: 'browser-mock',
+      operationMode: 'chat',
+      stream: true,
+      compareMode: false,
+      filesOnly: false,
+      thinkingMode: false,
+      autoCompact: false,
+      systemPromptEnabled: false,
+      systemPrompt: '',
+      temperature: 0.2,
+      maxTokens: 0,
+    };
+    const chat = await app.createChat({ switchTo: true });
+    chat.title = 'Stream Draft Persistence';
+    chat.projectId = 'inbox';
+    chat.settings = settings;
+    chat.messages = [{
+      id: 'stream-stabilize-user',
+      role: 'user',
+      content: 'stream-stabilize',
+      attachments: [],
+      createdAt: new Date().toISOString(),
+      status: 'complete',
+    }];
+    app.renderAll();
+    const request = app.startAssistantRequest(chat.id, settings);
+    await waitUntil(() => app._activeRequests.has(chat.id));
+    const input = document.querySelector('#messageInput');
+    input.value = 'draft typed during stream';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    const during = {
+      inputDisabled: input.disabled,
+      sendBlocked: document.querySelector('#sendBtn')?.disabled === true || document.querySelector('#sendBtn')?.classList.contains('hidden') === true,
+      stopAvailable: document.querySelector('#stopBtn')?.disabled === false && document.querySelector('#stopBtn')?.classList.contains('hidden') === false,
+      draftText: chat.draft?.text || '',
+    };
+    await request;
+    await waitUntil(() => !app._activeRequests.has(chat.id) && (chat.messages || []).some((message) => String(message.content || '').includes('stream-stabilized-answer')));
+    await sleep(250);
+    return {
+      chatId: chat.id,
+      during,
+      afterInput: document.querySelector('#messageInput')?.value || '',
+      afterDraft: chat.draft?.text || '',
+    };
+  })()`);
+
+  assert.deepEqual(streamResult.during, {
+    inputDisabled: false,
+    sendBlocked: true,
+    stopAvailable: true,
+    draftText: 'draft typed during stream',
+  });
+  assert.equal(streamResult.afterInput, 'draft typed during stream');
+  assert.equal(streamResult.afterDraft, 'draft typed during stream');
+
+  await page.navigate(`${origin}/`);
+  await waitForAppReady(page);
+  const persisted = await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    const chat = app.state.chats.find((item) => item.title === 'Stream Draft Persistence');
+    if (!chat) return null;
+    app.setCurrentChat(chat.id, { applyStoredSettings: true });
+    return {
+      draftText: chat.draft?.text || '',
+      inputText: document.querySelector('#messageInput')?.value || '',
+    };
+  })()`);
+  assert.deepEqual(persisted, {
+    draftText: 'draft typed during stream',
+    inputText: 'draft typed during stream',
+  });
+
+  const copyResult = await page.evaluate(`(async () => {
+    const app = window.LocalChatAI.app;
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: async (text) => {
+          window.__streamBlockCopied = text;
+        },
+      },
+    });
+
+    const stableAndTail = app.createMessageNode({
+      id: 'copy-stream-tail',
+      role: 'assistant',
+      modelId: 'browser-mock',
+      content: 'Stable block one.\\n\\nUnfinished tail text',
+      createdAt: new Date().toISOString(),
+      status: 'streaming',
+    });
+    document.querySelector('#messageList').appendChild(stableAndTail);
+    const firstButton = stableAndTail.querySelector('[data-copy-stream-block]');
+    firstButton?.click();
+    await Promise.resolve();
+    const tailNode = stableAndTail.querySelector('[data-message-content] > :last-child');
+    const stableButtons = stableAndTail.querySelectorAll('[data-copy-stream-block]').length;
+    const copied = window.__streamBlockCopied || '';
+    stableAndTail.remove();
+
+    const openFence = app.createMessageNode({
+      id: 'copy-stream-fence',
+      role: 'assistant',
+      modelId: 'browser-mock',
+      content: 'Stable before fence.\\n\\n' + '\`\`\`js\\nconst value = 1;',
+      createdAt: new Date().toISOString(),
+      status: 'streaming',
+    });
+    document.querySelector('#messageList').appendChild(openFence);
+    const fenceTail = openFence.querySelector('[data-stream-plain-tail]');
+    const fenceTailCopy = Boolean(fenceTail?.querySelector('[data-copy-stream-block]'));
+    const fenceCodeCopies = openFence.querySelectorAll('.code-block [data-copy-stream-block]').length;
+    openFence.remove();
+
+    return {
+      stableButtons,
+      copied,
+      tailHasCopy: Boolean(tailNode?.querySelector('[data-copy-stream-block]')),
+      fenceTailCopy,
+      fenceCodeCopies,
+    };
+  })()`);
+
+  assert.deepEqual(copyResult, {
+    stableButtons: 1,
+    copied: 'Stable block one.',
+    tailHasCopy: false,
+    fenceTailCopy: false,
+    fenceCodeCopies: 0,
+  });
+
+  await configureMockConnection(page, origin);
+}
+
 export async function assertComposerIsCleanByDefault(page) {
   const state = await page.evaluate(`(() => {
     const composer = document.querySelector('#composer');
@@ -1087,12 +1242,22 @@ export async function assertModelPickerSearchAndCompareSelection(page) {
   await page.click('#openSettingsBtn');
   await page.waitFor('document.querySelector("#settingsPanel")?.classList.contains("open")');
   await page.fill('#modelSearchInput', '');
-  await page.waitFor('document.querySelectorAll("#modelSearchResults .model-availability-dot.ok").length > 0 && document.querySelectorAll("#modelSearchResults .model-availability-dot.failed").length > 0 && (document.querySelector("#modelSearchStatus")?.textContent || "").includes("Доступность проверена")', 10_000);
+  await page.waitFor(`document.querySelectorAll("#modelSearchResults [data-model-pick]").length === ${MOCK_MODELS.length} && document.querySelectorAll("#modelSearchResults .model-availability-dot.checking").length === 0`, 10_000);
   const fullModelState = await page.evaluate(`(() => ({
     options: Array.from(document.querySelector('#modelSelect').options).map((option) => option.value).filter(Boolean),
     results: Array.from(document.querySelectorAll('#modelSearchResults [data-model-pick]')).map((button) => button.dataset.modelPick),
     okDots: document.querySelectorAll('#modelSearchResults .model-availability-dot.ok').length,
     failedDots: document.querySelectorAll('#modelSearchResults .model-availability-dot.failed').length,
+    unknownDots: document.querySelectorAll('#modelSearchResults .model-availability-dot.unknown').length,
+    checkingDots: document.querySelectorAll('#modelSearchResults .model-availability-dot.checking').length,
+    dotByModel: Object.fromEntries(Array.from(document.querySelectorAll('#modelSearchResults [data-model-pick]')).map((button) => [
+      button.dataset.modelPick,
+      button.querySelector('.model-availability-dot')?.className || '',
+    ])),
+    availabilityCheckModels: window.__browserAcceptance.requests
+      .filter((request) => request.path === '/chat/completions')
+      .filter((request) => JSON.stringify(request.body?.messages || []).includes('[model availability check]'))
+      .map((request) => request.body.model),
     statusText: document.querySelector('#modelSearchStatus')?.textContent || '',
     count: document.querySelector('#modelSearchCount')?.textContent || '',
     resultsScrollable: document.querySelector('#modelSearchResults')?.scrollHeight >= document.querySelector('#modelSearchResults')?.clientHeight,
@@ -1101,7 +1266,15 @@ export async function assertModelPickerSearchAndCompareSelection(page) {
   assert.deepEqual(fullModelState.results.sort(), [...MOCK_MODELS].sort());
   assert.equal(fullModelState.count.includes(String(MOCK_MODELS.length)), true);
   assert.equal(fullModelState.okDots > 0, true);
-  assert.equal(fullModelState.failedDots > 0, true);
+  assert.equal(fullModelState.failedDots, 0);
+  assert.equal(fullModelState.unknownDots >= MOCK_MODELS.length - 1, true);
+  assert.equal(fullModelState.checkingDots, 0);
+  assert.equal(fullModelState.dotByModel['browser-mock'].includes('ok'), true);
+  assert.equal(fullModelState.dotByModel['vision-small'].includes('unknown'), true);
+  assert.deepEqual(
+    [...new Set(fullModelState.availabilityCheckModels.filter((model) => model !== 'browser-mock'))].sort(),
+    [],
+  );
   assert.equal(fullModelState.statusText.includes('Доступность проверена'), true);
 
   await page.fill('#modelSearchInput', 'deepseek');
@@ -2833,6 +3006,31 @@ export async function assertLocalPersistenceAfterReload(page, origin) {
     await sleep(700);
 
     const app = window.LocalChatAI.app;
+    const chat = app.state.chats.find((item) => item.id === app.state.currentChatId);
+    if (!chat) throw new Error('Current chat missing');
+    const boundary = chat.messages.find((message) => message.role === 'assistant')?.id || chat.messages[0]?.id || null;
+    chat.compact = { summary: 'persistent compact summary', throughMessageId: boundary, sourceCount: chat.messages.length, updatedAt: new Date().toISOString() };
+    chat.updatedAt = new Date().toISOString();
+    app.markChatSearchDirty(chat);
+    const agent = {
+      id: 'persist-agent',
+      name: 'Persist Agent',
+      systemPrompt: 'Use persisted agent prompt.',
+      generationParams: { temperature: 0.3, maxTokens: null },
+      modes: { filesOnly: false, citeFiles: true, autoCompact: true, stream: true },
+      retrieval: { enabled: true, topK: 1, chunkSize: 500, chunkOverlap: 50, threshold: 0 },
+      files: [{ id: 'persist-agent-file', name: 'agent-persist.txt', text: 'persistent agent file text', size: 26 }],
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    app.state.agents = [agent];
+    app.state.activeAgentId = agent.id;
+    if (typeof idbPutAgent === 'function') await idbPutAgent(agent);
+    await persistChat(chat);
+    await persistMeta();
+    setValue('#messageInput', 'persistent draft text');
+    window.dispatchEvent(new Event('pagehide'));
+    await sleep(80);
     return {
       storageEnabled: app.state.storage.enabled,
       storageReason: app.state.storage.failedReason || '',
@@ -2846,6 +3044,10 @@ export async function assertLocalPersistenceAfterReload(page, origin) {
       files: app.state.fileRegistry.filter((file) => !file.deletedAt).map((file) => file.name),
       compareMode: document.querySelector('#compareToggle')?.checked,
       compareModels: document.querySelector('#compareModels')?.value,
+      compact: chat.compact?.summary || '',
+      draft: chat.draft?.text || '',
+      activeAgentId: app.state.activeAgentId,
+      agents: app.state.agents.map((item) => ({ id: item.id, files: (item.files || []).map((file) => file.name) })),
     };
   })()`);
 
@@ -2876,6 +3078,11 @@ export async function assertLocalPersistenceAfterReload(page, origin) {
       files: app.state.fileRegistry.filter((file) => !file.deletedAt).map((file) => file.name),
       compareMode: document.querySelector('#compareToggle')?.checked,
       compareModels: document.querySelector('#compareModels')?.value,
+      compact: app.state.chats.find((chat) => chat.id === app.state.currentChatId)?.compact?.summary || '',
+      draft: app.state.chats.find((chat) => chat.id === app.state.currentChatId)?.draft?.text || '',
+      inputDraft: document.querySelector('#messageInput')?.value || '',
+      activeAgentId: app.state.activeAgentId,
+      agents: app.state.agents.map((item) => ({ id: item.id, files: (item.files || []).map((file) => file.name) })),
     };
   })()`);
 
@@ -2891,6 +3098,11 @@ export async function assertLocalPersistenceAfterReload(page, origin) {
   assert.deepEqual(after.files, before.files);
   assert.equal(after.compareMode, true);
   assert.equal(after.compareModels, before.compareModels);
+  assert.equal(after.compact, before.compact);
+  assert.equal(after.draft, before.draft);
+  assert.equal(after.inputDraft, before.draft);
+  assert.equal(after.activeAgentId, 'persist-agent');
+  assert.deepEqual(after.agents, before.agents);
 }
 
 export async function runViewportSmoke(page, origin, viewport) {
@@ -3240,4 +3452,3 @@ export async function assertProjectPathChangeClearsProjectFileSelections(page) {
   assert.equal(result.payloadHasOldBeta, false);
   assert.equal(result.payloadHasProjectBlock, false);
 }
-

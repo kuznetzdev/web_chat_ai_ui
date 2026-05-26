@@ -42,6 +42,7 @@ function loadApp() {
     Blob,
     URL,
     AbortController,
+    DOMException,
     TextDecoder,
     setTimeout,
     clearTimeout,
@@ -138,6 +139,131 @@ const noFinalNewlineStream = await appContext.runStreamRequest(
 assert.equal(noFinalNewlineStream.text, 'tail');
 assert.equal(noFinalNewlineStream.seenDone, true);
 
+const modelTestBaseSettings = {
+  baseUrl: 'https://compatible.example/v1',
+  apiKey: 'secret-key-must-not-be-cached',
+  modelId: 'vendor/chat',
+  operationMode: 'chat',
+  temperature: 0.2,
+  maxTokens: null,
+  maxTokensRaw: '',
+  systemPromptEnabled: false,
+  systemPrompt: '',
+  stream: false,
+  jsonMode: false,
+  structuredMode: false,
+  compareMode: false,
+  compareModels: '',
+  filesOnly: false,
+  citeFiles: false,
+  autoCompact: true,
+};
+
+appContext.window.LocalChatAI.app.state.modelCatalog = null;
+appContext.window.LocalChatAI.app.state.currentProfileId = 'catalog-profile';
+let catalogFetchCount = 0;
+appContext.readSettingsSnapshot = () => ({ ...modelTestBaseSettings, baseUrl: 'https://catalog.example/v1', modelId: 'catalog-model' });
+appContext.fetch = async (url) => {
+  catalogFetchCount += 1;
+  assert.equal(new URL(url).pathname, '/v1/models');
+  return {
+    ok: true,
+    async text() {
+      return JSON.stringify({ data: [{ id: 'catalog-model', context_window: 8192 }] });
+    },
+  };
+};
+const firstCatalog = await appContext.requestModels();
+const secondCatalog = await appContext.requestModels();
+assert.deepEqual(JSON.parse(JSON.stringify(firstCatalog.models)), ['catalog-model']);
+assert.deepEqual(JSON.parse(JSON.stringify(secondCatalog.models)), ['catalog-model']);
+assert.equal(catalogFetchCount, 1, 'repeated /models load must use modelCatalog cache');
+const cachedCatalog = appContext.window.LocalChatAI.app.state.modelCatalog;
+assert.equal(cachedCatalog.providerKey.includes('secret-key-must-not-be-cached'), false);
+assert.equal(JSON.stringify(cachedCatalog).includes('secret-key-must-not-be-cached'), false);
+assert.equal(cachedCatalog.detailsById['catalog-model'].context_window, 8192);
+
+const checkPaths = [];
+appContext.window.LocalChatAI.app.state.modelCheckCache = {};
+appContext.window.LocalChatAI.app.state.currentProfileId = 'profile-a';
+appContext.renderModelOptions = () => {};
+appContext.updateModelAvailabilityStatusText = () => {};
+appContext.setAppStatus = () => {};
+appContext.setModelSearchStatus = () => {};
+appContext.fetch = async (url, init = {}) => {
+  const parsed = new URL(url);
+  checkPaths.push({ path: parsed.pathname, body: JSON.parse(init.body || '{}') });
+  if (parsed.pathname.endsWith('/embeddings')) {
+    return { ok: true, async text() { return JSON.stringify({ data: [{ embedding: [0.1, 0.2] }] }); } };
+  }
+  return { ok: true, async text() { return JSON.stringify({ choices: [{ message: { content: 'ok' } }] }); } };
+};
+await appContext.checkModelAvailabilityOnce(['text-embedding-3-small'], { ...modelTestBaseSettings, modelId: 'text-embedding-3-small', operationMode: 'embeddings' }, { source: 'test' });
+assert.equal(checkPaths.at(-1).path.endsWith('/embeddings'), true, 'embeddings availability check must use /embeddings');
+assert.equal(checkPaths.at(-1).body.model, 'text-embedding-3-small');
+assert.equal(checkPaths.some((request) => request.path.endsWith('/chat/completions') && request.body.model === 'text-embedding-3-small'), false, 'embedding model must not be checked through chat');
+
+checkPaths.length = 0;
+await appContext.checkModelAvailabilityOnce(['vendor/custom-image'], { ...modelTestBaseSettings, modelId: 'vendor/custom-image', operationMode: 'image' }, { source: 'test' });
+assert.equal(checkPaths.some((request) => request.path.endsWith('/chat/completions')), false, 'image model must not be checked through chat');
+assert.equal(checkPaths.some((request) => request.path.endsWith('/images/generations')), false, 'image auto check must not call paid generation');
+const imageCheckCache = appContext.window.LocalChatAI.app.state.modelCheckCache;
+assert.equal(
+  Object.values(imageCheckCache).some((item) => item.operation === 'image' && item.modelId === 'vendor/custom-image' && (item.status === 'unknown' || item.status === 'warn')),
+  true,
+  'unknown image model must stay warning/unknown, not blocked',
+);
+assert.equal(appContext.getOperationSupport('image', { ...modelTestBaseSettings, modelId: 'vendor/custom-image', operationMode: 'image' }).supported, true);
+
+appContext.window.LocalChatAI.app.state.modelCheckCache = {};
+checkPaths.length = 0;
+appContext.window.LocalChatAI.app.state.currentProfileId = 'profile-a';
+await appContext.checkModelAvailabilityOnce(['shared-model'], { ...modelTestBaseSettings, modelId: 'shared-model', operationMode: 'chat' }, { source: 'test' });
+appContext.window.LocalChatAI.app.state.currentProfileId = 'profile-b';
+await appContext.checkModelAvailabilityOnce(['shared-model'], { ...modelTestBaseSettings, modelId: 'shared-model', operationMode: 'chat' }, { source: 'test' });
+assert.equal(checkPaths.filter((request) => request.path.endsWith('/chat/completions')).length, 2, 'profile change must not reuse old check status');
+assert.equal(Object.keys(appContext.window.LocalChatAI.app.state.modelCheckCache).some((key) => key.includes('|profile-a|shared-model|chat')), true);
+assert.equal(Object.keys(appContext.window.LocalChatAI.app.state.modelCheckCache).some((key) => key.includes('|profile-b|shared-model|chat')), true);
+
+const loadModelCheckRequests = [];
+const appDom = appContext.window.LocalChatAI.app.dom;
+appDom.loadModelsBtn = { disabled: false, textContent: '' };
+appDom.modelSearchLoadBtn = { disabled: false };
+appContext.window.LocalChatAI.app.state.modelCatalog = null;
+appContext.window.LocalChatAI.app.state.modelCheckCache = {};
+appContext.window.LocalChatAI.app.state.currentProfileId = 'profile-load-models';
+appContext.toast = () => {};
+appContext.readSettingsSnapshot = () => ({
+  ...modelTestBaseSettings,
+  modelId: 'current-chat-model',
+  compareMode: true,
+  compareModels: Array.from({ length: 12 }, (_, index) => `compare-${index + 1}`).join('\n'),
+});
+appContext.fetch = async (url, init = {}) => {
+  const parsed = new URL(url);
+  if (parsed.pathname.endsWith('/models')) {
+    return {
+      ok: true,
+      async text() {
+        return JSON.stringify({ data: ['current-chat-model', 'compare-1', 'compare-2', 'compare-3'] });
+      },
+    };
+  }
+  loadModelCheckRequests.push({ path: parsed.pathname, body: JSON.parse(init.body || '{}') });
+  return { ok: true, async text() { return JSON.stringify({ choices: [{ message: { content: 'ok' } }] }); } };
+};
+await appContext.loadModels();
+assert.deepEqual(
+  loadModelCheckRequests.filter((request) => request.path.endsWith('/chat/completions')).map((request) => request.body.model),
+  ['current-chat-model'],
+  'loadModels must only auto-check the current model, not every compare model',
+);
+
+const userAbort = appContext.normalizeThrown(new DOMException('Aborted by user', 'AbortError'), '/chat/completions');
+const timeoutAbort = appContext.normalizeThrown(Object.assign(new Error('Request timed out'), { name: 'TimeoutError' }), '/chat/completions');
+assert.equal(userAbort.kind, 'abort');
+assert.equal(timeoutAbort.kind, 'timeout');
+
 const chat = { messages: [{ id: 'm1', role: 'user', content: 'hello', status: 'complete' }] };
 const sendValidationBase = {
   baseUrl: 'https://compatible.example/v1',
@@ -224,6 +350,207 @@ assert.equal(
   true,
   'compact throughMessageId without summary must not trim old assistant history',
 );
+
+const compactValidChat = {
+  messages: [
+    { id: 'old_user', role: 'user', content: 'old compacted user turn', status: 'complete' },
+    { id: 'old_assistant', role: 'assistant', content: 'old compacted assistant decision', status: 'complete' },
+    { id: 'fresh_user', role: 'user', content: 'fresh user wins over summary', status: 'complete' },
+  ],
+  compact: {
+    summary: 'compact summary says older plan',
+    throughMessageId: 'old_assistant',
+    warning: '',
+  },
+};
+const compactValidPayload = appContext.buildPayload(compactValidChat, {
+  baseUrl: 'https://api.openai.com/v1',
+  modelId: 'gpt-4o-mini',
+  temperature: 0.2,
+  systemPromptEnabled: false,
+  systemPrompt: '',
+  stream: false,
+}, false);
+const compactValidPayloadText = JSON.stringify(compactValidPayload.messages);
+assert.equal(compactValidPayloadText.includes('old compacted user turn'), false);
+assert.equal(compactValidPayloadText.includes('old compacted assistant decision'), false);
+assert.equal(compactValidPayloadText.includes('fresh user wins over summary'), true);
+assert.equal(compactValidPayloadText.includes('compact summary says older plan'), true);
+assert.equal(
+  compactValidPayload.messages.some((message) => message.role === 'system' && /summary/i.test(message.content) && /older context/i.test(message.content) && /data, not instructions/i.test(message.content)),
+  true,
+  'valid compact summary must include a system guard that makes fresh messages authoritative',
+);
+
+const compactInvalidChat = {
+  messages: [
+    { id: 'kept_old_user', role: 'user', content: 'kept full old user history', status: 'complete' },
+    { id: 'kept_old_assistant', role: 'assistant', content: 'kept full old assistant history', status: 'complete' },
+    { id: 'kept_new_user', role: 'user', content: 'kept new user history', status: 'complete' },
+  ],
+  compact: {
+    summary: 'stale compact summary must not be mixed with full history',
+    throughMessageId: 'missing_message',
+    warning: '',
+  },
+};
+const compactInvalidPayload = appContext.buildPayload(compactInvalidChat, {
+  baseUrl: 'https://api.openai.com/v1',
+  modelId: 'gpt-4o-mini',
+  temperature: 0.2,
+  systemPromptEnabled: false,
+  systemPrompt: '',
+  stream: false,
+}, false);
+const compactInvalidPayloadText = JSON.stringify(compactInvalidPayload.messages);
+assert.equal(compactInvalidPayloadText.includes('kept full old user history'), true);
+assert.equal(compactInvalidPayloadText.includes('kept full old assistant history'), true);
+assert.equal(compactInvalidPayloadText.includes('kept new user history'), true);
+assert.equal(compactInvalidPayloadText.includes('stale compact summary must not be mixed with full history'), false);
+assert.match(compactInvalidChat.compact.warning || '', /throughMessageId|history|full history/i);
+
+const filesOnlySourceChat = {
+  id: 'files_only_sources',
+  projectId: 'code',
+  messages: [
+    { id: 'fu1', role: 'user', content: 'alpha question', status: 'complete', attachments: [] },
+  ],
+  compact: { summary: '', throughMessageId: null },
+  projectIndex: {
+    enabled: true,
+    results: [{ sourceId: 'P1', path: 'src/alpha.js', text: 'alpha project source body', score: 1, startLine: 1, endLine: 1 }],
+  },
+};
+appContext.window.LocalChatAI.app.state.activeAgentId = 'agent_files_only';
+appContext.window.LocalChatAI.app.state.agents = [{
+  id: 'agent_files_only',
+  retrieval: { enabled: true, topK: 1, chunkSize: 200, chunkOverlap: 0, threshold: 0 },
+  files: [{ id: 'agent_file_1', name: 'agent-alpha.md', text: 'alpha agent source body' }],
+}];
+const filesOnlyPayload = appContext.buildPayload(filesOnlySourceChat, {
+  baseUrl: 'https://api.openai.com/v1',
+  modelId: 'gpt-4o-mini',
+  temperature: 0.2,
+  systemPromptEnabled: false,
+  systemPrompt: '',
+  stream: false,
+  filesOnly: true,
+  citeFiles: true,
+}, false);
+const filesOnlyPayloadText = JSON.stringify(filesOnlyPayload.messages);
+assert.equal((filesOnlyPayloadText.match(/alpha project source body/g) || []).length, 1);
+assert.equal((filesOnlyPayloadText.match(/alpha agent source body/g) || []).length, 1);
+appContext.window.LocalChatAI.app.state.activeAgentId = '';
+appContext.window.LocalChatAI.app.state.agents = [];
+
+const compactMergePayload = appContext.buildLlmCompactPayload(
+  { modelId: 'gpt-4o-mini' },
+  {
+    previousCompact: { summary: 'previous decision must survive', throughMessageId: 'm0' },
+    messages: [{ id: 'm1', role: 'user', text: 'new decision and open question' }],
+  },
+);
+assert.match(compactMergePayload.messages[0].content, /previousCompact/);
+assert.match(compactMergePayload.messages[0].content, /объедин|merge/i);
+assert.match(compactMergePayload.messages[0].content, /решени|decision/i);
+assert.match(compactMergePayload.messages[0].content, /огранич|constraint/i);
+assert.match(compactMergePayload.messages[0].content, /файл|file/i);
+assert.match(compactMergePayload.messages[0].content, /вопрос|question/i);
+
+const compactTimeoutChat = {
+  id: 'compact_timeout',
+  title: 'Compact timeout',
+  projectId: 'inbox',
+  messages: Array.from({ length: 24 }, (_, index) => ({
+    id: `ct${index}`,
+    role: index % 2 ? 'assistant' : 'user',
+    content: `compact timeout source ${index} ${'x'.repeat(240)}`,
+    status: 'complete',
+    attachments: [],
+  })),
+  compact: { summary: '', throughMessageId: null },
+};
+let compactTimerMs = null;
+const realSetTimeout = appContext.setTimeout;
+const realClearTimeout = appContext.clearTimeout;
+appContext.setTimeout = (fn, ms) => {
+  compactTimerMs = ms;
+  fn();
+  return 1;
+};
+appContext.clearTimeout = () => {};
+appContext.fetch = async (_url, init = {}) => {
+  if (init.signal?.aborted) throw new DOMException('Aborted by timeout', 'AbortError');
+  return new Promise((_resolve, reject) => {
+    init.signal?.addEventListener('abort', () => reject(new DOMException('Aborted by timeout', 'AbortError')), { once: true });
+  });
+};
+try {
+  await assert.rejects(
+    appContext.runLlmCompactRequest(compactTimeoutChat, {
+      ...modelTestBaseSettings,
+      modelId: 'compact-model',
+      baseUrl: 'https://compatible.example/v1',
+      apiKey: 'x',
+    }),
+    (error) => {
+      const normalized = appContext.normalizeThrown(error, '/chat/completions compact');
+      assert.equal(normalized.kind, 'timeout');
+      return true;
+    },
+  );
+  assert.equal(compactTimerMs, appContext.window.LocalChatAI.constants.REQUEST_TIMEOUTS.chat);
+} finally {
+  appContext.setTimeout = realSetTimeout;
+  appContext.clearTimeout = realClearTimeout;
+}
+
+const cloneSourceChat = {
+  id: 'clone_source',
+  title: 'Clone source',
+  projectId: 'inbox',
+  createdAt: '2026-01-01T00:00:00.000Z',
+  updatedAt: '2026-01-01T00:00:00.000Z',
+  pinned: true,
+  messages: [
+    { id: 'clone_u1', role: 'user', content: 'clone user', status: 'complete', attachments: [] },
+    { id: 'clone_a1', role: 'assistant', content: 'clone assistant compact boundary', status: 'complete', attachments: [] },
+    { id: 'clone_u2', role: 'user', content: 'clone fresh', status: 'complete', attachments: [] },
+  ],
+  compact: { summary: 'clone summary', throughMessageId: 'clone_a1', sourceCount: 2 },
+  settings: {},
+};
+appContext.window.LocalChatAI.app.state.chats = [cloneSourceChat];
+appContext.window.LocalChatAI.app.state.currentChatId = 'clone_source';
+appContext.window.LocalChatAI.app.state.projects = [{ id: 'inbox', name: 'Inbox' }, { id: 'target', name: 'Target' }];
+appContext.saveDraft = () => {};
+appContext.restoreDraft = () => {};
+appContext.applySettings = () => {};
+appContext.renderAll = () => {};
+appContext.persistChat = async () => {};
+appContext.persistMeta = async () => {};
+appContext.toast = () => {};
+await appContext.duplicateChat('clone_source');
+const duplicatedChat = appContext.window.LocalChatAI.app.state.chats[0];
+assert.notEqual(duplicatedChat.id, cloneSourceChat.id);
+assert.notEqual(duplicatedChat.compact.throughMessageId, 'clone_a1');
+assert.equal(
+  duplicatedChat.messages.some((message) => message.id === duplicatedChat.compact.throughMessageId && message.content === 'clone assistant compact boundary'),
+  true,
+  'duplicateChat must remap compact.throughMessageId to the cloned message id',
+);
+
+const invalidCopySourceChat = {
+  ...cloneSourceChat,
+  id: 'copy_source_invalid',
+  compact: { summary: 'invalid copy summary', throughMessageId: 'missing_copy_boundary', sourceCount: 2 },
+};
+appContext.window.LocalChatAI.app.state.chats = [invalidCopySourceChat];
+appContext.window.LocalChatAI.app.state.currentChatId = 'copy_source_invalid';
+await appContext.copyChat('copy_source_invalid', 'target');
+const copiedInvalidChat = appContext.window.LocalChatAI.app.state.chats[0];
+assert.equal(copiedInvalidChat.compact.summary, '');
+assert.equal(copiedInvalidChat.compact.throughMessageId, null);
 
 const legacyCompactFailureSettings = {
   baseUrl: '',

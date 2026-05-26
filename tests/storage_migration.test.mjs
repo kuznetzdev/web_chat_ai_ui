@@ -23,6 +23,8 @@ function loadStorageHelpers() {
   new vm.Script(readFileSync(resolve(root, 'src/constants.js'), 'utf8'), { filename: 'src/constants.js' }).runInContext(context);
   new vm.Script(readFileSync(resolve(root, 'src/core.js'), 'utf8'), { filename: 'src/core.js' }).runInContext(context);
   new vm.Script(readFileSync(resolve(root, 'src/db.js'), 'utf8'), { filename: 'src/db.js' }).runInContext(context);
+  new vm.Script(readFileSync(resolve(root, 'src/app_files.js'), 'utf8'), { filename: 'src/app_files.js' }).runInContext(context);
+  new vm.Script(readFileSync(resolve(root, 'src/app_state.js'), 'utf8'), { filename: 'src/app_state.js' }).runInContext(context);
   return { db: window.LocalChatAI.db, context, window };
 }
 
@@ -31,6 +33,40 @@ const { db, context, window } = loadStorageHelpers();
 assert.equal(db.WORKSPACE_SCHEMA_VERSION, 3);
 assert.equal(db.DB_SCHEMA_VERSION, 3);
 assert.equal(db.storageHealth().dbSchemaVersion, 3);
+
+{
+  const createdStores = [];
+  const fakeDb = {
+    objectStoreNames: { contains() { return false; } },
+    createObjectStore(name, options) {
+      createdStores.push([name, options.keyPath]);
+    },
+  };
+  const request = {};
+  const fakeIndexedDb = {
+    open(name, version) {
+      assert.equal(name, 'web-chat-ai-ui-v4');
+      assert.equal(version, 3);
+      request.result = fakeDb;
+      setTimeout(() => {
+        request.onupgradeneeded?.();
+        request.onsuccess?.();
+      }, 0);
+      return request;
+    },
+  };
+  window.indexedDB = fakeIndexedDb;
+  context.indexedDB = fakeIndexedDb;
+  await db.openDb({ timeoutMs: 100 });
+  assert.deepEqual(createdStores, [
+    ['chats', 'id'],
+    ['meta', 'key'],
+    ['agents', 'id'],
+    ['agentfiles', 'id'],
+    ['agentchunks', 'id'],
+    ['files', 'id'],
+  ]);
+}
 
 const backup = db.buildBackupPayload(
   {
@@ -54,6 +90,150 @@ assert.equal(backup.profiles[0].apiKey, '');
 assert.equal(backup.files[0].name, 'legacy.txt');
 assert.equal(backup.files[0].text, 'kept text');
 assert.doesNotMatch(JSON.stringify(backup), /settings-key|profile-key|agent-key|chat-token|project-secret|prompt-token/);
+
+{
+  const writes = [];
+  const appState = vm.runInContext('state', context);
+  Object.assign(appState, {
+    currentChatId: 'chat-persist',
+    theme: 'dark',
+    projects: [{ id: 'inbox', name: 'Inbox' }],
+    profiles: [{ id: 'profile-save-key', name: 'Saved', saveKey: true, apiKey: 'persisted-profile-key' }],
+    activeProjectId: 'inbox',
+    projectFilterId: 'all',
+    activeTagFilter: '',
+    favoriteOnly: false,
+    favoriteHintsHidden: true,
+    currentProfileId: 'profile-save-key',
+    activeAgentId: 'agent-1',
+    personas: [],
+    activePersonaId: null,
+    globalSystemPrompt: 'global',
+    globalSystemPromptEnabled: true,
+    promptProfiles: [],
+    projectMemories: {},
+    compactionSettings: { triggerChars: 4000, recentMessages: 4, maxSummaryChars: 1000, retryAttempts: 1 },
+    modelCatalog: { providerKey: 'provider', fetchedAt: '2026-05-26T00:00:00.000Z', expiresAt: '2026-05-26T00:05:00.000Z', models: ['gpt-test'], detailsById: { 'gpt-test': { contextWindow: 8192 } } },
+    modelCheckCache: { 'https://api.example/v1|profile-save-key|gpt-test|chat': { status: 'ok', modelId: 'gpt-test', operation: 'chat', apiKey: 'hidden' } },
+    storage: {
+      enabled: true,
+      db: {
+        transaction(store) {
+          return {
+            objectStore() {
+              return {
+                put(value) {
+                  writes.push([store, value]);
+                  const request = {};
+                  setTimeout(() => request.onsuccess?.(), 0);
+                  return request;
+                },
+              };
+            },
+          };
+        },
+      },
+    },
+  });
+  context.readSettingsSnapshot = () => ({ baseUrl: 'https://api.example/v1', modelId: 'gpt-test', apiKey: 'settings-key' });
+  context.nowIso = () => '2026-05-26T10:00:00.000Z';
+  await context.persistMeta();
+  const [, savedMeta] = writes.find(([store]) => store === 'meta');
+  assert.equal(savedMeta.key, 'app');
+  assert.equal(savedMeta.settings.apiKeyConfigured, true);
+  assert.equal(savedMeta.settings.apiKey, undefined);
+  assert.equal(savedMeta.profiles[0].saveKey, true);
+  assert.equal(savedMeta.profiles[0].apiKey, 'persisted-profile-key');
+  assert.equal(savedMeta.modelCatalog.models[0], 'gpt-test');
+  assert.equal(savedMeta.modelCheckCache['https://api.example/v1|profile-save-key|gpt-test|chat'].status, 'ok');
+  assert.doesNotMatch(JSON.stringify(savedMeta.modelCheckCache), /hidden|settings-key/);
+}
+
+{
+  const persisted = [];
+  const chat = {
+    id: 'chat-guard',
+    title: 'Guard',
+    messages: [{ id: 'm1', role: 'user', content: 'history survives reload', attachments: [{ id: 'att-1', name: 'note.txt', text: 'file text' }] }],
+    compact: { summary: 'compact survives reload', throughMessageId: 'm1', sourceCount: 1 },
+    draft: { text: 'draft survives reload', pendingFiles: [{ id: 'pending-1', name: 'pending.txt', text: 'pending text' }], operationMode: 'chat' },
+    settings: {},
+  };
+  const appState = vm.runInContext('state', context);
+  appState.chats = [chat];
+  appState.currentChatId = chat.id;
+  appState.storage = {
+    enabled: true,
+    db: {
+      transaction(store) {
+        return {
+          objectStore() {
+            return {
+              put(value) {
+                persisted.push([store, value]);
+                const request = {};
+                setTimeout(() => request.onsuccess?.(), 0);
+                return request;
+              },
+            };
+          },
+        };
+      },
+    },
+  };
+  context.getChat = (id) => appState.chats.find((item) => item.id === id) || null;
+  context.getCurrentChat = () => context.getChat(appState.currentChatId);
+  context.getChatSearchText = () => '';
+  await context.persistChat(chat);
+  const [, savedChat] = persisted.find(([store]) => store === 'chats');
+  assert.equal(savedChat.messages[0].content, 'history survives reload');
+  assert.equal(savedChat.messages[0].attachments[0].text, 'file text');
+  assert.equal(savedChat.compact.summary, 'compact survives reload');
+  assert.equal(savedChat.draft.text, 'draft survives reload');
+  assert.equal(savedChat.draft.pendingFiles[0].name, 'pending.txt');
+}
+
+{
+  const persisted = [];
+  const chat = { id: 'chat-flush', title: 'Flush', messages: [], settings: { operationMode: 'chat' }, draft: { text: '' } };
+  const appState = vm.runInContext('state', context);
+  const appDom = vm.runInContext('dom', context);
+  appState.chats = [chat];
+  appState.currentChatId = chat.id;
+  appState.pendingFiles = [{ id: 'flush-file', name: 'flush.txt', text: 'flush file text' }];
+  appState.editMode = { active: false, messageId: null, originalContent: '', turnId: null, originalFiles: [], chatId: null };
+  appDom.messageInput = { value: 'draft typed before pagehide' };
+  context.getOperationMode = () => 'chat';
+  context.readSettingsSnapshot = () => ({ operationMode: 'chat', apiKey: 'flush-secret' });
+  context.getChat = (id) => appState.chats.find((item) => item.id === id) || null;
+  context.getCurrentChat = () => context.getChat(appState.currentChatId);
+  context.getChatSearchText = () => '';
+  appState.storage = {
+    enabled: true,
+    db: {
+      transaction(store) {
+        return {
+          objectStore() {
+            return {
+              put(value) {
+                persisted.push([store, value]);
+                const request = {};
+                setTimeout(() => request.onsuccess?.(), 0);
+                return request;
+              },
+            };
+          },
+        };
+      },
+    },
+  };
+  await context.flushCurrentDraftNow({ reason: 'pagehide-test' });
+  const [, savedChat] = persisted.find(([store]) => store === 'chats');
+  assert.equal(savedChat.draft.text, 'draft typed before pagehide');
+  assert.equal(savedChat.draft.pendingFiles[0].name, 'flush.txt');
+  assert.equal(savedChat.draft.settings.apiKeyConfigured, true);
+  assert.equal(savedChat.draft.settings.apiKey, undefined);
+}
 
 const imported = db.normalizeImportPayload({
   schemaVersion: 1,
@@ -154,4 +334,4 @@ assert.doesNotMatch(JSON.stringify(singleChatBackup), /single-key/);
   );
 }
 
-console.log(JSON.stringify({ ok: true, checks: ['schema versions', 'backup secret stripping', 'safe import migration', 'IndexedDB blocked fallback', 'IndexedDB v3 normal open', 'IndexedDB transient blocked recovery', 'IndexedDB open timeout'] }, null, 2));
+console.log(JSON.stringify({ ok: true, checks: ['schema versions', 'IndexedDB store contract', 'optional meta persistence', 'chat draft and compact persistence', 'draft flush', 'backup secret stripping', 'safe import migration', 'IndexedDB blocked fallback', 'IndexedDB v3 normal open', 'IndexedDB transient blocked recovery', 'IndexedDB open timeout'] }, null, 2));

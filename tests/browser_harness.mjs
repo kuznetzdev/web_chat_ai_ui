@@ -9,6 +9,10 @@ import { spawn } from 'node:child_process';
 import { createStaticServer } from '../server.js';
 
 const HOST = '127.0.0.1';
+const BLOCKED_BROWSER_TEST_URLS = [
+  'https://fonts.googleapis.com/*',
+  'https://fonts.gstatic.com/*',
+];
 
 export function findBrowserExecutable() {
   const candidates = [
@@ -215,6 +219,8 @@ export class BrowserPage {
   }
 
   async enable() {
+    await this.connection.send('Network.enable', {}, this.sessionId);
+    await this.connection.send('Network.setBlockedURLs', { urls: BLOCKED_BROWSER_TEST_URLS }, this.sessionId);
     await this.connection.send('Runtime.enable', {}, this.sessionId);
     await this.connection.send('Page.enable', {}, this.sessionId);
   }
@@ -233,8 +239,31 @@ export class BrowserPage {
   }
 
   async navigate(url) {
-    await this.connection.send('Page.navigate', { url }, this.sessionId);
-    await this.waitFor('document.readyState === "interactive" || document.readyState === "complete"', 10_000);
+    const frameNavigated = this.waitForPageEvent(
+      'Page.frameNavigated',
+      (message) => message.params.frame.parentId === undefined && message.params.frame.url === url,
+      10_000,
+      `main frame navigation to ${url}`,
+    );
+    let result;
+    try {
+      result = await this.connection.send('Page.navigate', { url }, this.sessionId);
+    } catch (error) {
+      frameNavigated.cancel();
+      throw error;
+    }
+
+    if (result.errorText) {
+      frameNavigated.cancel();
+      throw new Error(`Navigation failed for ${url}: ${result.errorText}`);
+    }
+
+    try {
+      await frameNavigated.promise;
+    } catch (error) {
+      frameNavigated.cancel();
+      throw error;
+    }
   }
 
   async evaluate(expression) {
@@ -251,6 +280,45 @@ export class BrowserPage {
     }
 
     return result.result?.value;
+  }
+
+  waitForPageEvent(method, predicate, timeoutMs, label) {
+    let timeoutId;
+    let settled = false;
+    let cleanup = () => {};
+
+    const promise = new Promise((resolveEvent, rejectEvent) => {
+      cleanup = () => {
+        clearTimeout(timeoutId);
+        this.connection.off(method, onMessage);
+      };
+      const settle = (callback, value) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        callback(value);
+      };
+      const onMessage = (message) => {
+        if (message.sessionId !== this.sessionId) return;
+        if (!predicate(message)) return;
+        settle(resolveEvent, message);
+      };
+
+      timeoutId = setTimeout(() => {
+        settle(rejectEvent, new Error(`Timed out waiting for page event: ${label}`));
+      }, timeoutMs);
+
+      this.connection.on(method, onMessage);
+    });
+
+    return {
+      promise,
+      cancel: () => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+      },
+    };
   }
 
   async waitFor(expression, timeoutMs = 5_000) {
@@ -447,6 +515,7 @@ function mockApiInitScript() {
     if (text.includes('race-old')) return { delay: 500, content: 'race-old-answer' };
     if (text.includes('race-new')) return { delay: 650, content: 'race-new-answer' };
     if (text.includes('delete-active')) return { delay: 500, content: 'deleted-answer' };
+    if (text.includes('stream-stabilize')) return { delay: 650, content: 'stream-stabilized-answer' };
     return null;
   }
 

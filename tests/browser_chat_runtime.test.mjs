@@ -13,13 +13,15 @@ import {
   sendChatMessage,
   assertOperationRouting,
   assertNonChatRetryAndEditSafety,
-  assertComposerKeyboardShortcuts
+  assertComposerKeyboardShortcuts,
+  assertCurrentStreamComposerDraftAndBlockCopy
 } from './browser_acceptance_checks.mjs';
 
 export async function runSuite() {
   await runBrowserAcceptanceSuite('browser chat runtime', async ({ page, origin }) => {
     await assertParallelChatRuntime(page, origin);
     await configureMockConnection(page, origin);
+    await assertCurrentStreamComposerDraftAndBlockCopy(page, origin);
     await assertModelPickerSearchAndCompareSelection(page);
     await assertSmartAutoTitleWithoutRealLlm(page);
     await assertTitleSanitizationAndPrompt(page);
@@ -31,6 +33,7 @@ export async function runSuite() {
 
     return [
       'assertParallelChatRuntime',
+      'assertCurrentStreamComposerDraftAndBlockCopy',
       'assertModelPickerSearchAndCompareSelection',
       'assertSmartAutoTitleWithoutRealLlm',
       'assertTitleSanitizationAndPrompt',
