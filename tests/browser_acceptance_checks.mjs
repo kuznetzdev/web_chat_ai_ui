@@ -828,7 +828,7 @@ export async function assertProjectApiUnavailableMessage(page) {
   assert.match(result.message, /локальный сервер кодовой папки недоступен/);
   assert.match(result.message, /WEB_CHAT_PROJECT_ROOTS/);
   assert.match(result.message, /npm\.cmd run serve/);
-  assert.match(result.message, /Код|Start Web Chat/);
+  assert.match(result.message, /Код|Web Chat/);
   assert.doesNotMatch(result.message, /^\/api\/project-index: сетевой запрос не выполнен/);
 }
 

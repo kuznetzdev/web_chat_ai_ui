@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const root = resolve(import.meta.dirname, '..');
@@ -20,20 +20,25 @@ function requirePattern(source, pattern, label) {
 
 const packageJson = JSON.parse(readRequired('package.json'));
 const appVbs = readRequired('Web Chat.vbs');
-const startVbs = readRequired('Start Web Chat.vbs');
-const stopVbs = readRequired('Stop Web Chat.vbs');
 const startPs = readRequired('tools/start-web-chat.ps1');
 const stopPs = readRequired('tools/stop-web-chat.ps1');
 const packageWindowsPs = readRequired('tools/package-windows-app.ps1');
 const gitignore = readRequired('.gitignore');
+const rootVbsLaunchers = readdirSync(root).filter((name) => name.toLowerCase().endsWith('.vbs')).sort();
+const legacyRootLaunchers = ['Start', 'Stop'].map((verb) => `${verb} Web Chat.vbs`);
+assert.deepEqual(rootVbsLaunchers, ['Web Chat.vbs'], 'root must contain only the production VBS launcher');
+for (const legacyLauncher of legacyRootLaunchers) {
+  assert.equal(existsSync(resolve(root, legacyLauncher)), false, `${legacyLauncher} must not exist in the repository root`);
+}
 
 assert.equal(packageJson.scripts['test:windows_launcher'], 'node tests/windows_launcher.test.mjs');
 assert.ok(packageJson.scripts.test.includes('test:windows_launcher'), 'npm test must include Windows launcher checks');
 assert.ok(packageJson.scripts['serve:windows'].includes('tools/start-web-chat.ps1'), 'serve:windows must call start script');
+assert.ok(packageJson.scripts['stop:windows'].includes('tools/stop-web-chat.ps1'), 'stop:windows must call stop script');
 assert.ok(packageJson.scripts['package:windows'].includes('tools/package-windows-app.ps1'), 'package:windows must build a portable Windows app');
 assert.deepEqual(packageJson.dependencies ?? {}, {}, 'user startup must not require npm packages');
 
-for (const launcher of [appVbs, startVbs, stopVbs]) {
+for (const launcher of [appVbs]) {
   requireText(launcher, 'WScript.Shell', 'VBS must use WScript.Shell');
   requireText(launcher, 'powershell.exe', 'VBS must launch PowerShell');
   requireText(launcher, '-NoProfile', 'VBS must avoid profile scripts');
@@ -42,8 +47,6 @@ for (const launcher of [appVbs, startVbs, stopVbs]) {
   requirePattern(launcher, /\.Run\s+.*,\s*0\s*,\s*False/is, 'VBS must run without visible terminal window');
 }
 requireText(appVbs, 'tools\\start-web-chat.ps1');
-requireText(startVbs, 'tools\\start-web-chat.ps1');
-requireText(stopVbs, 'tools\\stop-web-chat.ps1');
 
 for (const marker of [
   '$PSScriptRoot',
@@ -228,6 +231,7 @@ for (const marker of [
 }
 requirePattern(packageWindowsPs, /Copy-WebChatItem[\s\S]*'src'[\s\S]*'tools'[\s\S]*'Web Chat\.vbs'[\s\S]*'server\.js'[\s\S]*'local_chat_ui\.html'/s, 'package script must copy the app entry point and runtime files');
 requirePattern(packageWindowsPs, /nodejs\.org\/dist[\s\S]*Invoke-WebRequest[\s\S]*Expand-Archive[\s\S]*node\.exe[\s\S]*runtimeNodeRoot/s, 'package script must download and embed portable Node.js');
+assert.doesNotMatch(packageWindowsPs, /'(?:Start|Stop) Web Chat\.vbs'/, 'portable package must not include legacy root VBS launchers');
 
 for (const forbiddenPattern of [
   /Stop-Process\s+-Name\s+node/i,

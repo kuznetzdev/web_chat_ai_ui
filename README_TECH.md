@@ -2,7 +2,7 @@
 
 Техническая документация для разработчика Local Chat Adapter AI.
 
-Текущая версия интерфейса: `0.14.9`.
+Текущая версия интерфейса: `0.17.1`.
 
 ## Архитектурная модель
 
@@ -39,7 +39,7 @@ flowchart LR
 | `src/provider_adapter.js` | определение provider, capabilities, payload для image/embeddings, разбор ответов |
 | `src/app.js` | состояние UI, события, отправка запросов, чаты, проекты, файлы, compare, lightbox, AI Builder |
 | `server.js` | локальная HTTP-раздача приложения и файлов кодовой папки из разрешённых корней с проверкой путей |
-| `Start Web Chat.vbs`, `Stop Web Chat.vbs` | Windows-запуск и остановка без видимого терминала |
+| `Web Chat.vbs` | единственная пользовательская Windows-точка входа без видимого терминала |
 | `tools/start-web-chat.ps1`, `tools/stop-web-chat.ps1` | запуск без выбора папки при старте, свободный порт, запуск/остановка `node server.js`, pid/url/log files в `.local` |
 | `tools/verify_ui.mjs` | статическая проверка DOM, порядка скриптов, маркеров версии и запрещённого storage |
 | `tests/*.test.mjs` | модульные, статические и браузерные проверки |
@@ -118,7 +118,7 @@ Compact context использует отдельные `state.compactingChats` 
 
 Файлы кодовой папки обслуживаются через `server.js`, но только при явном allowlist корней:
 
-Для обычного Windows-запуска используйте `Start Web Chat.vbs`: он скрыто запускает PowerShell с `-NoProfile -ExecutionPolicy Bypass -STA`, выбирает свободный `PORT` начиная с `4173`, записывает pid/url/log files в `.local` и сразу открывает `http://127.0.0.1:<порт>/`. Кодовая папка выбирается позже через кнопку "Код" и защищённый серверный маршрут.
+Для обычного Windows-запуска используйте `Web Chat.vbs`: он скрыто запускает PowerShell с `-NoProfile -ExecutionPolicy Bypass -STA`, выбирает свободный `PORT` начиная с `4173`, записывает pid/url/log files в `.local` и сразу открывает `http://127.0.0.1:<порт>/`. Кодовая папка выбирается позже через кнопку "Код" и защищённый серверный маршрут.
 
 ```powershell
 $env:WEB_CHAT_PROJECT_ROOTS="C:\work\project-a;D:\docs"
