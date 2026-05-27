@@ -8,6 +8,7 @@ import {
   assertProjectApiUnavailableMessage,
   assertFileRegistryFlow,
   assertFilesLibraryLabelsAndEmptyStates,
+  assertFileRegistryNoMatchState,
   assertGeneratedImagePreviewsAndLightbox,
   assertMarkdownImagePreviewSafety,
   assertDropOverlayRecovery,
@@ -23,6 +24,7 @@ export async function runSuite() {
     await assertProjectApiUnavailableMessage(page);
     await assertFileRegistryFlow(page);
     await assertFilesLibraryLabelsAndEmptyStates(page);
+    await assertFileRegistryNoMatchState(page);
     await assertGeneratedImagePreviewsAndLightbox(page);
     await assertMarkdownImagePreviewSafety(page);
     await assertDropOverlayRecovery(page);
@@ -36,6 +38,7 @@ export async function runSuite() {
       'assertProjectApiUnavailableMessage',
       'assertFileRegistryFlow',
       'assertFilesLibraryLabelsAndEmptyStates',
+      'assertFileRegistryNoMatchState',
       'assertGeneratedImagePreviewsAndLightbox',
       'assertMarkdownImagePreviewSafety',
       'assertDropOverlayRecovery',

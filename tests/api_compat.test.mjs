@@ -203,6 +203,66 @@ assert.equal(cachedCatalog.providerKey.includes('secret-key-must-not-be-cached')
 assert.equal(JSON.stringify(cachedCatalog).includes('secret-key-must-not-be-cached'), false);
 assert.equal(cachedCatalog.detailsById['catalog-model'].context_window, 8192);
 
+{
+  const appState = appContext.window.LocalChatAI.app.state;
+  const appDom = appContext.window.LocalChatAI.app.dom;
+  const originals = {
+    readSettingsSnapshot: appContext.readSettingsSnapshot,
+    fetch: appContext.fetch,
+    renderModelOptions: appContext.renderModelOptions,
+    checkModelAvailabilityOnce: appContext.checkModelAvailabilityOnce,
+    setConnectionStatus: appContext.setConnectionStatus,
+    setAppStatus: appContext.setAppStatus,
+    setModelSearchStatus: appContext.setModelSearchStatus,
+    toast: appContext.toast,
+  };
+  try {
+    Object.assign(appState, { models: [], modelDetails: {}, modelCatalog: null });
+    appState.currentProfileId = 'manual-force-profile';
+    appDom.checkBtn = { disabled: false };
+    appDom.loadModelsBtn = { disabled: false, textContent: '' };
+    appDom.modelSearchLoadBtn = { disabled: false };
+    appContext.renderModelOptions = () => {};
+    appContext.checkModelAvailabilityOnce = async () => {};
+    appContext.setConnectionStatus = () => {};
+    appContext.setAppStatus = () => {};
+    appContext.setModelSearchStatus = () => {};
+    appContext.toast = () => {};
+    appContext.readSettingsSnapshot = () => ({
+      ...modelTestBaseSettings,
+      baseUrl: 'https://manual-force.example/v1',
+      apiKey: 'manual-force-key',
+      modelId: 'manual-force-model',
+      operationMode: 'chat',
+    });
+    const modelResponses = ['cached-model', 'manual-load-model', 'manual-check-model'];
+    const modelFetches = [];
+    appContext.fetch = async (url) => {
+      const parsed = new URL(url);
+      assert.equal(parsed.pathname, '/v1/models');
+      modelFetches.push(parsed.pathname);
+      const id = modelResponses[Math.min(modelFetches.length - 1, modelResponses.length - 1)];
+      return { ok: true, async text() { return JSON.stringify({ data: [{ id }] }); } };
+    };
+
+    const first = await appContext.requestModels();
+    const cached = await appContext.requestModels();
+    assert.deepEqual(JSON.parse(JSON.stringify(first.models)), ['cached-model']);
+    assert.deepEqual(JSON.parse(JSON.stringify(cached.models)), ['cached-model']);
+    assert.equal(modelFetches.length, 1, 'requestModels must keep using valid catalog cache by default');
+
+    await appContext.loadModels();
+    assert.equal(modelFetches.length, 2, 'manual loadModels must force a fresh /models request');
+    assert.deepEqual(JSON.parse(JSON.stringify(appState.models)), ['manual-load-model']);
+
+    await appContext.checkConnection();
+    assert.equal(modelFetches.length, 3, 'manual checkConnection must force a fresh /models request');
+    assert.deepEqual(JSON.parse(JSON.stringify(appState.models)), ['manual-check-model']);
+  } finally {
+    Object.assign(appContext, originals);
+  }
+}
+
 catalogFetchCount = 0;
 let catalogApiKey = 'bad-catalog-key';
 appContext.window.LocalChatAI.app.state.modelCatalog = null;

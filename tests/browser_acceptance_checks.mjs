@@ -1722,6 +1722,53 @@ export async function assertFilesLibraryLabelsAndEmptyStates(page) {
   await page.waitFor('!document.querySelector("#fileRegistryBackdrop")?.classList.contains("visible")');
 }
 
+export async function assertFileRegistryNoMatchState(page) {
+  await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    const now = new Date().toISOString();
+    app.state.fileRegistry = [
+      ...app.state.fileRegistry.filter((item) => item.id !== 'registry-no-match-active'),
+      {
+        id: 'registry-no-match-active',
+        name: 'registry-no-match-active.txt',
+        type: 'text/plain',
+        size: 32,
+        text: 'Active file text that should not match the query.',
+        extractor: 'text',
+        fingerprint: 'registry-no-match-active-fp',
+        projectId: 'inbox',
+        createdAt: now,
+        updatedAt: now,
+        deletedAt: null,
+      },
+    ];
+    app.renderFileRegistry();
+  })()`);
+  await page.click('#fileRegistryBtn');
+  await page.waitFor('document.querySelector("#fileRegistryBackdrop")?.classList.contains("visible")');
+  await page.fill('#fileRegistrySearchInput', 'query-without-any-match');
+  const result = await page.evaluate(`(() => ({
+    count: Number(document.querySelector('#fileRegistryCount')?.textContent || 0),
+    emptyHidden: document.querySelector('#fileRegistryEmpty')?.classList.contains('hidden'),
+    emptyText: document.querySelector('#fileRegistryEmpty')?.textContent || '',
+    listText: document.querySelector('#fileRegistryList')?.textContent || '',
+    activeRecords: window.LocalChatAI.app.state.fileRegistry.filter((item) => !item.deletedAt).length,
+  }))()`);
+  assert.equal(result.activeRecords > 0, true);
+  assert.equal(result.count > 0, true);
+  assert.equal(result.emptyHidden, false);
+  assert.match(result.emptyText, /Ничего не найдено/i);
+  assert.doesNotMatch(result.emptyText, /Библиотека пуста/i);
+  assert.equal(result.listText.includes('registry-no-match-active.txt'), false);
+  await page.click('#fileRegistryCloseBtn');
+  await page.waitFor('!document.querySelector("#fileRegistryBackdrop")?.classList.contains("visible")');
+  await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    app.state.fileRegistry = app.state.fileRegistry.filter((item) => item.id !== 'registry-no-match-active');
+    app.renderFileRegistry();
+  })()`);
+}
+
 export async function assertGeneratedImagePreviewsAndLightbox(page) {
   await page.click('#newChatBtn');
   await page.waitFor('document.querySelector("#currentChatTitle")?.textContent.includes("Новый чат")');
@@ -2033,6 +2080,51 @@ export async function inspectContext(page) {
     hasPayload: true,
     hasUploadedFile: true,
   });
+  await page.click('#dialogOk');
+  await page.waitFor('!document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
+}
+
+export async function assertContextInspectorStaleCompactExcluded(page) {
+  await closeTransientUi(page);
+  await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    const chat = app.state.chats.find((item) => item.id === app.state.currentChatId) || app.state.chats[0];
+    app.state.currentChatId = chat.id;
+    chat.projectId = 'inbox';
+    chat.messages = [
+      { id: 'stale-u1', role: 'user', content: 'old stale user history', attachments: [], createdAt: new Date().toISOString(), status: 'complete' },
+      { id: 'stale-a1', role: 'assistant', content: 'old stale assistant history', attachments: [], createdAt: new Date().toISOString(), status: 'complete' },
+      { id: 'stale-u2', role: 'user', content: 'fresh stale user history', attachments: [], createdAt: new Date().toISOString(), status: 'complete' },
+    ];
+    chat.compact = {
+      summary: 'STALE_COMPACT_SUMMARY_SHOULD_NOT_BE_REPORTED_AS_INCLUDED',
+      throughMessageId: 'missing-stale-boundary',
+      sourceCount: 2,
+      updatedAt: new Date().toISOString(),
+      warning: '',
+    };
+    document.querySelector('#messageInput').value = '';
+    const filesOnly = document.querySelector('#filesOnlyToggle');
+    if (filesOnly?.checked) filesOnly.click();
+    const systemPromptToggle = document.querySelector('#systemPromptToggle');
+    if (systemPromptToggle?.checked) systemPromptToggle.click();
+    app.renderAll();
+  })()`);
+  await page.click('#contextInspectorBtn');
+  await page.waitFor('document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
+  const inspector = await page.evaluate(`(() => {
+    const raw = document.querySelector('#dialogExtra textarea')?.value || '{}';
+    const view = JSON.parse(raw);
+    const payloadText = JSON.stringify(view.payload?.messages || []);
+    return {
+      includedInPayload: Boolean(view.compact?.includedInPayload),
+      payloadHasSummary: payloadText.includes('STALE_COMPACT_SUMMARY_SHOULD_NOT_BE_REPORTED_AS_INCLUDED'),
+      warning: view.compact?.warning || '',
+    };
+  })()`);
+  assert.equal(inspector.includedInPayload, false);
+  assert.equal(inspector.payloadHasSummary, false);
+  assert.match(inspector.warning, /throughMessageId|history|full history/i);
   await page.click('#dialogOk');
   await page.waitFor('!document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
 }
@@ -2622,6 +2714,139 @@ export async function runAiBuilder(page) {
   })()`);
 }
 
+export async function assertAiBuilderFollowUpClearsDraft(page) {
+  await page.evaluate(`(() => {
+    const originalFetch = window.fetch;
+    window.__restoreBuilderFollowupFetch = () => {
+      window.fetch = originalFetch;
+      delete window.__restoreBuilderFollowupFetch;
+    };
+    window.fetch = async (input, init = {}) => {
+      const url = new URL(String(input), location.origin);
+      if (url.pathname === '/chat/completions') {
+        const body = JSON.parse(String(init.body || '{}'));
+        const messages = body.messages || [];
+        const isBuilder = messages.some((message) => String(message.content || '').includes('<agent-config>'));
+        const text = messages.map((message) => String(message.content || '')).join('\\n');
+        if (isBuilder && text.includes('__builder_followup_text__')) {
+          return new Response(JSON.stringify({
+            choices: [{ message: { content: 'Нужно уточнить аудиторию. JSON пока не готов.' } }],
+          }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+        if (isBuilder && text.includes('__builder_valid_cfg__')) {
+          return new Response(JSON.stringify({
+            choices: [{
+              message: {
+                content: [
+                  'Готово.',
+                  '<agent-config>',
+                  JSON.stringify({ name: 'Followup Draft Agent', systemPrompt: 'Followup draft prompt.' }),
+                  '</agent-config>',
+                ].join('\\n'),
+              },
+            }],
+          }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+      }
+      return originalFetch(input, init);
+    };
+  })()`);
+  try {
+    await page.click('#agentBuilderBtn');
+    await page.waitFor('document.querySelector("#builderBackdrop")?.classList.contains("visible")');
+    await page.fill('#builderInput', '__builder_valid_cfg__');
+    await page.click('#builderSendBtn');
+    await page.waitFor('!document.querySelector("#builderApplyBtn")?.classList.contains("hidden")', 8_000);
+    await page.waitFor('!document.querySelector("#builderSendBtn")?.disabled', 8_000);
+
+    await page.fill('#builderInput', '__builder_followup_text__');
+    await page.click('#builderSendBtn');
+    await page.waitFor('document.querySelector("#builderMessages")?.textContent.includes("JSON пока не готов")', 8_000);
+    const result = await page.evaluate(`(() => {
+      const button = document.querySelector('#builderApplyBtn');
+      const beforeClickVisible = document.querySelector('#agentDialogBackdrop')?.classList.contains('visible');
+      button?.click();
+      return {
+        applyHidden: button?.classList.contains('hidden'),
+        beforeClickVisible,
+        afterClickVisible: document.querySelector('#agentDialogBackdrop')?.classList.contains('visible'),
+        messages: document.querySelector('#builderMessages')?.textContent || '',
+      };
+    })()`);
+    assert.equal(result.applyHidden, true);
+    assert.equal(result.beforeClickVisible, false);
+    assert.equal(result.afterClickVisible, false);
+    assert.match(result.messages, /JSON пока не готов/);
+    await page.click('#builderCancelBtn');
+    await page.waitFor('!document.querySelector("#builderBackdrop")?.classList.contains("visible")');
+  } finally {
+    await page.evaluate('window.__restoreBuilderFollowupFetch?.()');
+    await closeTransientUi(page);
+  }
+}
+
+export async function assertAiBuilderLateResponseIgnored(page) {
+  await page.evaluate(`(() => {
+    const originalFetch = window.fetch;
+    window.__restoreBuilderLateFetch = () => {
+      window.fetch = originalFetch;
+      delete window.__restoreBuilderLateFetch;
+    };
+    window.fetch = async (input, init = {}) => {
+      const url = new URL(String(input), location.origin);
+      if (url.pathname === '/chat/completions') {
+        const body = JSON.parse(String(init.body || '{}'));
+        const messages = body.messages || [];
+        const isBuilder = messages.some((message) => String(message.content || '').includes('<agent-config>'));
+        const text = messages.map((message) => String(message.content || '')).join('\\n');
+        if (isBuilder && text.includes('__builder_slow_old__')) {
+          await new Promise((resolve) => setTimeout(resolve, 650));
+          return new Response(JSON.stringify({
+            choices: [{
+              message: {
+                content: [
+                  'Поздний ответ.',
+                  '<agent-config>',
+                  JSON.stringify({ name: 'Late Builder Agent', systemPrompt: 'Late response prompt.' }),
+                  '</agent-config>',
+                ].join('\\n'),
+              },
+            }],
+          }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+      }
+      return originalFetch(input, init);
+    };
+  })()`);
+  try {
+    await page.click('#agentBuilderBtn');
+    await page.waitFor('document.querySelector("#builderBackdrop")?.classList.contains("visible")');
+    await page.fill('#builderInput', '__builder_slow_old__');
+    await page.click('#builderSendBtn');
+    await page.waitFor('document.querySelector("#builderSendBtn")?.disabled', 2_000);
+    await page.click('#builderCloseBtn');
+    await page.waitFor('!document.querySelector("#builderBackdrop")?.classList.contains("visible")');
+    await page.click('#agentBuilderBtn');
+    await page.waitFor('document.querySelector("#builderBackdrop")?.classList.contains("visible")');
+    await page.evaluate('new Promise((resolve) => setTimeout(resolve, 900))');
+    const result = await page.evaluate(`(() => ({
+      messages: document.querySelector('#builderMessages')?.textContent || '',
+      applyHidden: document.querySelector('#builderApplyBtn')?.classList.contains('hidden'),
+      sendDisabled: document.querySelector('#builderSendBtn')?.disabled,
+      typingHidden: document.querySelector('#builderTyping')?.classList.contains('hidden'),
+    }))()`);
+    assert.doesNotMatch(result.messages, /Late Builder Agent|Поздний ответ/);
+    assert.equal(result.applyHidden, true);
+    assert.equal(result.sendDisabled, false);
+    assert.equal(result.typingHidden, true);
+    await page.click('#builderCancelBtn');
+    await page.waitFor('!document.querySelector("#builderBackdrop")?.classList.contains("visible")');
+  } finally {
+    await page.evaluate('window.__restoreBuilderLateFetch?.()');
+    await closeTransientUi(page);
+  }
+}
+
 export async function assertAiBuilderInvalidConfigMessage(page) {
   await page.evaluate(`(() => {
     const originalFetch = window.fetch;
@@ -2832,6 +3057,180 @@ export async function assertEndpointAndAgentSafety(page, origin) {
   assert.equal(result.after.filesOnly, true);
   assert.equal(result.after.citeFiles, false);
   assert.equal(result.after.autoCompact, false);
+}
+
+export async function assertSaveAgentIdbFailureIsHonest(page) {
+  await closeTransientUi(page);
+  await page.evaluate(`(() => {
+    const originalPut = idbPutAgent;
+    window.__restoreFailingAgentPut = () => {
+      idbPutAgent = originalPut;
+      delete window.__restoreFailingAgentPut;
+    };
+    idbPutAgent = async () => {
+      throw new Error('mock IndexedDB write failed');
+    };
+  })()`);
+  try {
+    const beforeCount = await page.evaluate('window.LocalChatAI.app.state.agents.length');
+    await page.click('#newAgentBtn');
+    await page.waitFor('document.querySelector("#agentDialogBackdrop")?.classList.contains("visible")');
+    await page.fill('#agentNameInput', 'IDB Failure Agent');
+    await page.fill('#agentSystemPrompt', 'This agent must not report success when persistence fails.');
+    await page.click('#agentDialogSave');
+    await page.waitFor('document.querySelector("#toastBox .toast") || !document.querySelector("#agentDialogBackdrop")?.classList.contains("visible")', 5_000);
+    const result = await page.evaluate(`((beforeCount) => {
+      const toast = document.querySelector('#toastBox .toast:last-child');
+      return {
+        dialogVisible: document.querySelector('#agentDialogBackdrop')?.classList.contains('visible'),
+        count: window.LocalChatAI.app.state.agents.length,
+        toastText: toast?.textContent || '',
+        toastClass: toast?.className || '',
+      };
+    })(${beforeCount})`);
+    assert.equal(result.dialogVisible, true);
+    assert.equal(result.count, beforeCount + 1);
+    assert.match(result.toastText, /IndexedDB|памят|ошиб|не удалось/i);
+    assert.doesNotMatch(result.toastClass, /\bsuccess\b/);
+    const toastCount = await page.evaluate('document.querySelectorAll("#toastBox .toast").length');
+    await page.click('#agentDialogSave');
+    await page.waitFor(`document.querySelectorAll('#toastBox .toast').length > ${toastCount}`, 5_000);
+    const retryResult = await page.evaluate(`(() => ({
+      dialogVisible: document.querySelector('#agentDialogBackdrop')?.classList.contains('visible'),
+      count: window.LocalChatAI.app.state.agents.length,
+    }))()`);
+    assert.equal(retryResult.dialogVisible, true);
+    assert.equal(retryResult.count, beforeCount + 1);
+  } finally {
+    await page.evaluate(`(() => {
+      window.__restoreFailingAgentPut?.();
+      const app = window.LocalChatAI.app;
+      app.state.agents = app.state.agents.filter((agent) => agent.name !== 'IDB Failure Agent');
+      app.state.activeAgentId = '';
+      app.renderAll();
+      document.querySelector('#agentDialogCancel')?.click();
+    })()`);
+    await closeTransientUi(page);
+  }
+}
+
+export async function assertAgentPersonaPayloadOnSend(page) {
+  await closeTransientUi(page);
+  const before = await page.evaluate('window.__browserAcceptance.requests.length');
+  await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    const setValue = (selector, value) => {
+      const element = document.querySelector(selector);
+      if (!element) throw new Error('Missing element: ' + selector);
+      element.value = value;
+      element.dispatchEvent(new Event('input', { bubbles: true }));
+      element.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    const setChecked = (selector, checked) => {
+      const element = document.querySelector(selector);
+      if (!element) throw new Error('Missing element: ' + selector);
+      if (element.checked !== checked) {
+        element.checked = checked;
+        element.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    };
+    const chat = app.state.chats.find((item) => item.id === app.state.currentChatId) || app.state.chats[0];
+    app.state.currentChatId = chat.id;
+    chat.title = 'Agent persona payload';
+    chat.manualTitle = true;
+    chat.projectId = 'inbox';
+    chat.messages = [];
+    chat.compact = { summary: '', throughMessageId: null, sourceCount: 0, updatedAt: null };
+    app.state.pendingFiles = [];
+    app.state.personas = [{
+      id: 'persona-payload',
+      name: 'Payload Persona',
+      systemPrompt: 'PERSONA_PAYLOAD_PROMPT',
+      memoryNotes: '',
+      temperature: 0.4,
+      maxTokens: null,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    }];
+    app.state.activePersonaId = null;
+    app.state.agents = [{
+      id: 'agent-persona-payload',
+      name: 'Agent Persona Payload',
+      systemPrompt: 'AGENT_PAYLOAD_PROMPT',
+      personaId: 'persona-payload',
+      generationParams: { temperature: 0.66, maxTokens: 123 },
+      providerOverride: { modelId: 'agent-persona-model' },
+      outputStyle: { language: 'ru', verbosity: 'concise', format: 'markdown' },
+      modes: { stream: false, filesOnly: false, citeFiles: true, autoCompact: false },
+      retrieval: { enabled: false, topK: 1, chunkSize: 500, chunkOverlap: 50, threshold: 0 },
+      files: [],
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    }];
+    app.state.activeAgentId = 'agent-persona-payload';
+    setValue('#baseUrl', location.origin);
+    setValue('#apiKey', 'agent-persona-key');
+    setValue('#modelInput', 'browser-mock');
+    setValue('#systemPrompt', 'BASE_PAYLOAD_PROMPT');
+    setChecked('#systemPromptToggle', false);
+    setChecked('#streamToggle', false);
+    setChecked('#filesOnlyToggle', false);
+    setChecked('#citeFilesToggle', true);
+    setChecked('#autoCompactToggle', false);
+    setChecked('#compareToggle', false);
+    document.querySelector('input[name="operationMode"][value="chat"]')?.click();
+    app.renderAll();
+  })()`);
+  await page.fill('#messageInput', 'agent persona payload check');
+  await page.waitFor('!document.querySelector("#sendBtn")?.disabled', 5_000);
+  await page.click('#sendBtn');
+  await page.waitFor(`window.__browserAcceptance.requests.slice(${before}).some((request) => request.path === '/chat/completions' && request.body?.model === 'agent-persona-model')`, 8_000);
+  const result = await page.evaluate(`((before) => {
+    const request = window.__browserAcceptance.requests
+      .slice(before)
+      .find((item) => item.path === '/chat/completions' && item.body?.model === 'agent-persona-model');
+    const messages = request?.body?.messages || [];
+    let seenNonSystem = false;
+    const systemMessagesFirst = messages.every((message) => {
+      if (message.role !== 'system') {
+        seenNonSystem = true;
+        return true;
+      }
+      return !seenNonSystem;
+    });
+    const systemMessages = messages.filter((message) => message.role === 'system');
+    const systemText = systemMessages.map((message) => String(message.content || '')).join('\\n');
+    return {
+      model: request?.body?.model || '',
+      temperature: request?.body?.temperature,
+      maxTokens: request?.body?.max_tokens,
+      stream: request?.body?.stream,
+      systemCount: systemMessages.length,
+      firstRole: messages[0]?.role || '',
+      systemMessagesFirst,
+      systemText,
+    };
+  })(${before})`);
+  assert.equal(result.model, 'agent-persona-model');
+  assert.equal(result.temperature, 0.66);
+  assert.equal(result.maxTokens, 123);
+  assert.equal(result.stream, false);
+  assert.equal(result.firstRole, 'system');
+  assert.equal(result.systemCount > 0, true);
+  assert.equal(result.systemMessagesFirst, true);
+  assert.match(result.systemText, /PERSONA_PAYLOAD_PROMPT/);
+  assert.match(result.systemText, /AGENT_PAYLOAD_PROMPT/);
+  assert.match(result.systemText, /Отвечай на языке: ru/);
+  assert.match(result.systemText, /Краткость: concise/);
+  await page.waitFor('window.LocalChatAI.app._activeRequests.size === 0', 8_000);
+  await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    app.state.activeAgentId = '';
+    app.state.activePersonaId = null;
+    app.state.agents = app.state.agents.filter((agent) => agent.id !== 'agent-persona-payload');
+    app.state.personas = app.state.personas.filter((persona) => persona.id !== 'persona-payload');
+    app.renderAll();
+  })()`);
 }
 
 export async function assertAiCompactContext(page, origin) {

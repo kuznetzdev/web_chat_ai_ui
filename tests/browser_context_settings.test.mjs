@@ -3,9 +3,14 @@ import { fileURLToPath } from 'node:url';
 import { runBrowserAcceptanceSuite } from './browser_harness.mjs';
 import {
   inspectContext,
+  assertContextInspectorStaleCompactExcluded,
   assertPromptAndProjectContextToggles,
   runAiBuilder,
+  assertAiBuilderFollowUpClearsDraft,
+  assertAiBuilderLateResponseIgnored,
   assertAiBuilderInvalidConfigMessage,
+  assertSaveAgentIdbFailureIsHonest,
+  assertAgentPersonaPayloadOnSend,
   assertEndpointAndAgentSafety,
   assertDesktopAndPayload,
   assertAiCompactContext,
@@ -19,9 +24,14 @@ export async function runSuite() {
     await uploadTextFixtures(page);
     await sendChatMessage(page);
     await inspectContext(page);
+    await assertContextInspectorStaleCompactExcluded(page);
     await assertPromptAndProjectContextToggles(page);
     await runAiBuilder(page);
+    await assertAiBuilderFollowUpClearsDraft(page);
+    await assertAiBuilderLateResponseIgnored(page);
     await assertAiBuilderInvalidConfigMessage(page);
+    await assertSaveAgentIdbFailureIsHonest(page);
+    await assertAgentPersonaPayloadOnSend(page);
     await assertEndpointAndAgentSafety(page, origin);
     await assertDesktopAndPayload(page);
     await assertAiCompactContext(page, origin);
@@ -31,9 +41,14 @@ export async function runSuite() {
       'uploadTextFixtures',
       'sendChatMessage',
       'inspectContext',
+      'assertContextInspectorStaleCompactExcluded',
       'assertPromptAndProjectContextToggles',
       'runAiBuilder',
+      'assertAiBuilderFollowUpClearsDraft',
+      'assertAiBuilderLateResponseIgnored',
       'assertAiBuilderInvalidConfigMessage',
+      'assertSaveAgentIdbFailureIsHonest',
+      'assertAgentPersonaPayloadOnSend',
       'assertEndpointAndAgentSafety',
       'assertDesktopAndPayload',
       'assertAiCompactContext',

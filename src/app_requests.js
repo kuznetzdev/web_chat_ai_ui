@@ -145,7 +145,53 @@ function addErrorMessage(chat,n){chat.messages.push({id:uid('msg'),role:'error',
 
 function insertComposerNewline(target=dom.messageInput){if(!target)return;const start=target.selectionStart??target.value.length;const end=target.selectionEnd??start;target.value=target.value.slice(0,start)+'\n'+target.value.slice(end);target.selectionStart=target.selectionEnd=start+1;target.dispatchEvent(new Event('input',{bubbles:true}))}
 function handleComposerKeydown(e){if(e.key!=='Enter'||e.isComposing)return;if(e.ctrlKey||e.metaKey){e.preventDefault();insertComposerNewline(e.currentTarget);return}if(!e.shiftKey&&!e.altKey){e.preventDefault();sendMessageFromComposer()}}
-async function sendMessageFromComposer(){if(isBusy()||isCompacting())return;if(state.editMode.active){await saveAndResend();return}const chat=getCurrentChat()||await createChat({switchTo:true});const text=dom.messageInput.value.trim();let files=assignSourceIds(chat,cloneAttachments(state.pendingFiles));let settings=readSettingsSnapshot();const mode=settings.operationMode||getOperationMode();const activeAgent=state.activeAgentId?state.agents.find(a=>a.id===state.activeAgentId):null;if(activeAgent&&mode==='chat'){settings={...settings,systemPrompt:activeAgent.systemPrompt||settings.systemPrompt,temperature:Number.isFinite(activeAgent.generationParams?.temperature)?activeAgent.generationParams.temperature:settings.temperature,maxTokens:Number.isInteger(activeAgent.generationParams?.maxTokens)?activeAgent.generationParams.maxTokens:settings.maxTokens};if(activeAgent.providerOverride?.modelId)settings.modelId=activeAgent.providerOverride.modelId;if(activeAgent.outputStyle?.language&&activeAgent.outputStyle.language!=='auto')settings.systemPrompt=(settings.systemPrompt||'')+`\n\nОтвечай на языке: ${activeAgent.outputStyle.language}.`;if(activeAgent.outputStyle?.verbosity)settings.systemPrompt=(settings.systemPrompt||'')+`\nКраткость: ${activeAgent.outputStyle.verbosity}.`}const errs=validateForSend(settings,text,files,chat);if(errs.length){toast(errs[0],'error');updateCapabilityUi();return}saveSettingsToCurrentChat();const turnId=uid('turn');const fallback=mode==='image'?'Сгенерируй изображение.':mode==='embeddings'?'Рассчитай embeddings.':'Проанализируй прикреплённые файлы.';const user={id:uid('msg'),role:'user',content:text||fallback,attachments:files,createdAt:nowIso(),status:'complete',turnId,operationMode:mode};chat.messages.push(user);let localTitle='';if((chat.title==='Новый чат'||!chat.title.trim())&&!chat.manualTitle){localTitle=autoTitleFromText(user.content||files[0]?.name,{mode,files});chat.title=localTitle}chat.updatedAt=nowIso();markChatSearchDirty(chat);dom.messageInput.value='';autoResizeComposer();clearPendingFiles();renderAll();if(localTitle&&mode==='chat')maybeGenerateSmartTitle(chat.id,user.content,settings,localTitle);if(mode==='image')await runImageGenerationRequest(chat.id,settings,user.content);else if(mode==='embeddings')await runEmbeddingRequest(chat.id,settings,buildEmbeddingInput(text,files));else await startAssistantRequest(chat.id,settings)}
+async function sendMessageFromComposer(){
+  if(isBusy()||isCompacting())return;
+  if(state.editMode.active){await saveAndResend();return}
+  const chat=getCurrentChat()||await createChat({switchTo:true});
+  const text=dom.messageInput.value.trim();
+  let files=assignSourceIds(chat,cloneAttachments(state.pendingFiles));
+  let settings=readSettingsSnapshot();
+  const mode=settings.operationMode||getOperationMode();
+  const activeAgent=state.activeAgentId?state.agents.find(a=>a.id===state.activeAgentId):null;
+  if(activeAgent&&mode==='chat'){
+    const systemPrompt=typeof agentSystemPrompt==='function'
+      ?agentSystemPrompt(activeAgent,settings.systemPrompt)
+      :(activeAgent.systemPrompt||settings.systemPrompt);
+    settings={
+      ...settings,
+      systemPrompt,
+      systemPromptEnabled:true,
+      temperature:Number.isFinite(activeAgent.generationParams?.temperature)?activeAgent.generationParams.temperature:settings.temperature,
+      maxTokens:Number.isInteger(activeAgent.generationParams?.maxTokens)?activeAgent.generationParams.maxTokens:settings.maxTokens
+    };
+    if(activeAgent.providerOverride?.modelId)settings.modelId=activeAgent.providerOverride.modelId;
+    if(activeAgent.outputStyle?.language&&activeAgent.outputStyle.language!=='auto')settings.systemPrompt=(settings.systemPrompt||'')+`\n\nОтвечай на языке: ${activeAgent.outputStyle.language}.`;
+    if(activeAgent.outputStyle?.verbosity)settings.systemPrompt=(settings.systemPrompt||'')+`\nКраткость: ${activeAgent.outputStyle.verbosity}.`;
+  }
+  const errs=validateForSend(settings,text,files,chat);
+  if(errs.length){toast(errs[0],'error');updateCapabilityUi();return}
+  saveSettingsToCurrentChat();
+  const turnId=uid('turn');
+  const fallback=mode==='image'?'Сгенерируй изображение.':mode==='embeddings'?'Рассчитай embeddings.':'Проанализируй прикреплённые файлы.';
+  const user={id:uid('msg'),role:'user',content:text||fallback,attachments:files,createdAt:nowIso(),status:'complete',turnId,operationMode:mode};
+  chat.messages.push(user);
+  let localTitle='';
+  if((chat.title==='Новый чат'||!chat.title.trim())&&!chat.manualTitle){
+    localTitle=autoTitleFromText(user.content||files[0]?.name,{mode,files});
+    chat.title=localTitle;
+  }
+  chat.updatedAt=nowIso();
+  markChatSearchDirty(chat);
+  dom.messageInput.value='';
+  autoResizeComposer();
+  clearPendingFiles();
+  renderAll();
+  if(localTitle&&mode==='chat')maybeGenerateSmartTitle(chat.id,user.content,settings,localTitle);
+  if(mode==='image')await runImageGenerationRequest(chat.id,settings,user.content);
+  else if(mode==='embeddings')await runEmbeddingRequest(chat.id,settings,buildEmbeddingInput(text,files));
+  else await startAssistantRequest(chat.id,settings);
+}
 
 
 
