@@ -14,6 +14,7 @@ import {
   assertOperationRouting,
   assertNonChatRetryAndEditSafety,
   assertComposerKeyboardShortcuts,
+  assertComposerHeightResetsAfterProgrammaticClear,
   assertCurrentStreamComposerDraftAndBlockCopy
 } from './browser_acceptance_checks.mjs';
 
@@ -30,6 +31,7 @@ export async function runSuite() {
     await assertOperationRouting(page);
     await assertNonChatRetryAndEditSafety(page);
     await assertComposerKeyboardShortcuts(page);
+    await assertComposerHeightResetsAfterProgrammaticClear(page);
 
     return [
       'assertParallelChatRuntime',
@@ -42,6 +44,7 @@ export async function runSuite() {
       'assertOperationRouting',
       'assertNonChatRetryAndEditSafety',
       'assertComposerKeyboardShortcuts',
+      'assertComposerHeightResetsAfterProgrammaticClear',
     ];
   });
 }

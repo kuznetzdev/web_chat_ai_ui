@@ -4,6 +4,8 @@ import { runBrowserAcceptanceSuite } from './browser_harness.mjs';
 import {
   assertNoHorizontalOverflowAtViewports,
   assertMobileTopbarCompact,
+  assertTopbarStatusIsCompact,
+  assertTopbarLongStatusLayoutStress,
   assertComposerIsCleanByDefault,
   assertComposerToolbarLayout,
   assertSidebarCloseButtonResponsive,
@@ -22,6 +24,8 @@ export async function runSuite() {
   await runBrowserAcceptanceSuite('browser layout and dialogs', async ({ page, origin }) => {
     await assertNoHorizontalOverflowAtViewports(page);
     await assertMobileTopbarCompact(page);
+    await assertTopbarStatusIsCompact(page);
+    await assertTopbarLongStatusLayoutStress(page);
     await assertComposerIsCleanByDefault(page);
     await assertComposerToolbarLayout(page);
     await assertSidebarCloseButtonResponsive(page);
@@ -41,6 +45,8 @@ export async function runSuite() {
     return [
       'assertNoHorizontalOverflowAtViewports',
       'assertMobileTopbarCompact',
+      'assertTopbarStatusIsCompact',
+      'assertTopbarLongStatusLayoutStress',
       'assertComposerIsCleanByDefault',
       'assertComposerToolbarLayout',
       'assertSidebarCloseButtonResponsive',

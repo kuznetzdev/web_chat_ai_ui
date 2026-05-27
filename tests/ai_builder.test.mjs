@@ -24,7 +24,7 @@ runBrowserScript(context, 'src/core.js');
 
 const { constants, core } = context.LocalChatAI;
 
-assert.equal(constants.APP_VERSION, '0.17.1');
+assert.equal(constants.APP_VERSION, '0.17.2');
 assert.match(constants.AGENT_BUILDER_SYSTEM_PROMPT, /<agent-config>/);
 assert.doesNotMatch(constants.AGENT_BUILDER_SYSTEM_PROMPT, /API key.*<agent-config>/i);
 [
@@ -62,6 +62,64 @@ assert.equal(parsedMissing.config, null);
 const parsedInvalid = core.parseAgentConfigBlock('<agent-config>{bad json}</agent-config>');
 assert.equal(parsedInvalid.ok, false);
 assert.match(parsedInvalid.error, /JSON/);
+
+const minimalConfig = {
+  name: 'Fence Agent',
+  systemPrompt: 'Answer carefully.',
+};
+
+const parsedPureJson = core.parseAgentConfigBlock(JSON.stringify(minimalConfig));
+assert.equal(parsedPureJson.ok, true);
+assert.equal(parsedPureJson.config.name, 'Fence Agent');
+
+const parsedFencedJson = core.parseAgentConfigBlock([
+  'Готово.',
+  '```json',
+  JSON.stringify(minimalConfig),
+  '```',
+].join('\n'));
+assert.equal(parsedFencedJson.ok, true);
+assert.equal(parsedFencedJson.config.systemPrompt, 'Answer carefully.');
+
+const parsedAfterInvalidJsonFence = core.parseAgentConfigBlock([
+  'First draft:',
+  '```json',
+  '{bad json}',
+  '```',
+  'Corrected draft:',
+  '```json',
+  JSON.stringify({ ...minimalConfig, name: 'Recovered Fence Agent' }),
+  '```',
+].join('\n'));
+assert.equal(parsedAfterInvalidJsonFence.ok, true);
+assert.equal(parsedAfterInvalidJsonFence.config.name, 'Recovered Fence Agent');
+
+const parsedAfterPlainFence = core.parseAgentConfigBlock([
+  '```',
+  'not an agent config',
+  '```',
+  '```json',
+  JSON.stringify(minimalConfig),
+  '```',
+].join('\n'));
+assert.equal(parsedAfterPlainFence.ok, true);
+assert.equal(parsedAfterPlainFence.config.name, 'Fence Agent');
+
+const parsedPlainFenceOnly = core.parseAgentConfigBlock([
+  '```',
+  'not an agent config',
+  '```',
+].join('\n'));
+assert.equal(parsedPlainFenceOnly.ok, false);
+assert.match(parsedPlainFenceOnly.error, /not found/);
+
+const parsedJson5FenceOnly = core.parseAgentConfigBlock([
+  '```json5',
+  JSON.stringify(minimalConfig),
+  '```',
+].join('\n'));
+assert.equal(parsedJson5FenceOnly.ok, false);
+assert.match(parsedJson5FenceOnly.error, /not found/);
 
 const parsed = core.parseAgentConfigBlock(`
   Готово.
@@ -155,6 +213,7 @@ console.log(JSON.stringify({
     'browser IIFE sandbox',
     'AI Builder system prompt markers',
     'agent-config parsing',
+    'agent-config fenced and pure JSON parsing without plain fence false positives',
     'agent config validation and clamping',
     'agent editor prefill',
     'secret stripping',

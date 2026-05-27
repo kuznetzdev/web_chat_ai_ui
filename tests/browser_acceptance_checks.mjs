@@ -1243,6 +1243,116 @@ export async function assertMobileTopbarCompact(page) {
   await page.setViewport({ width: 1366, height: 900, mobile: false });
 }
 
+export async function assertTopbarStatusIsCompact(page) {
+  await page.setViewport({ width: 1366, height: 740, mobile: false });
+  await closeTransientUi(page);
+  await page.fill('#messageInput', 'stream-stabilize topbar status path');
+  await page.click('#sendBtn');
+  await page.waitFor('window.LocalChatAI.app._activeRequests.size > 0 && document.querySelector("#appStatus")?.textContent.trim().length > 0', 5_000);
+  const result = await page.evaluate(`(() => {
+    const status = document.querySelector('.top-actions .status-pill');
+    const statusText = document.querySelector('#appStatus');
+    const theme = document.querySelector('#themeBtn');
+    const actions = document.querySelector('.top-actions');
+    const statusRect = status?.getBoundingClientRect();
+    const themeRect = theme?.getBoundingClientRect();
+    const actionsRect = actions?.getBoundingClientRect();
+    const text = statusText?.textContent || '';
+    return {
+      text,
+      title: status?.getAttribute('title') || '',
+      ariaLabel: status?.getAttribute('aria-label') || '',
+      textTitle: statusText?.getAttribute('title') || '',
+      dotClass: document.querySelector('#appDot')?.className || '',
+      themeVisible: Boolean(themeRect && themeRect.width >= 32 && themeRect.height >= 32),
+      statusBeforeTheme: Boolean(statusRect && themeRect && statusRect.right <= themeRect.left + 1),
+      actionsNoOverflow: Boolean(actionsRect && actions.scrollWidth <= actions.clientWidth + 1),
+      pageNoOverflow: document.documentElement.scrollWidth <= window.innerWidth + 1,
+    };
+  })()`);
+  assert.equal(result.title, result.text);
+  assert.equal(result.ariaLabel, result.text);
+  assert.equal(result.textTitle, result.text);
+  assert.match(result.dotClass, /streaming|sending/);
+  assert.equal(result.themeVisible, true);
+  assert.equal(result.statusBeforeTheme, true);
+  assert.equal(result.actionsNoOverflow, true);
+  assert.equal(result.pageNoOverflow, true);
+  await page.waitFor('window.LocalChatAI.app._activeRequests.size === 0', 10_000);
+  await page.setViewport({ width: 1366, height: 900, mobile: false });
+}
+
+export async function assertTopbarLongStatusLayoutStress(page) {
+  await page.setViewport({ width: 1366, height: 740, mobile: false });
+  await closeTransientUi(page);
+  const longText = [
+    'Проверка очень длинного состояния приложения',
+    'с подробным описанием фоновой генерации, проверки модели, очереди и сохранения результата',
+    'без сдвига кнопки темы и без горизонтального переполнения верхней панели',
+  ].join(' ');
+  const result = await page.evaluate(`((longText) => {
+    const topbar = document.querySelector('.topbar');
+    const actions = document.querySelector('.top-actions');
+    const status = document.querySelector('.top-actions .status-pill');
+    const statusText = document.querySelector('#appStatus');
+    const theme = document.querySelector('#themeBtn');
+    const previous = {
+      text: statusText?.textContent || '',
+      textTitle: statusText?.getAttribute('title') || '',
+      title: status?.getAttribute('title') || '',
+      ariaLabel: status?.getAttribute('aria-label') || '',
+    };
+    statusText.textContent = longText;
+    statusText.title = longText;
+    status.title = longText;
+    status.setAttribute('aria-label', longText);
+    const topbarRect = topbar?.getBoundingClientRect();
+    const actionsRect = actions?.getBoundingClientRect();
+    const statusRect = status?.getBoundingClientRect();
+    const themeRect = theme?.getBoundingClientRect();
+    const output = {
+      title: status?.getAttribute('title') || '',
+      ariaLabel: status?.getAttribute('aria-label') || '',
+      textTitle: statusText?.getAttribute('title') || '',
+      statusVisible: Boolean(statusRect && statusRect.width > 0 && statusRect.height > 0),
+      themeVisible: Boolean(themeRect && themeRect.width >= 32 && themeRect.height >= 32),
+      statusInsideTopbar: Boolean(topbarRect && statusRect &&
+        statusRect.left >= topbarRect.left - 1 &&
+        statusRect.right <= topbarRect.right + 1 &&
+        statusRect.top >= topbarRect.top - 1 &&
+        statusRect.bottom <= topbarRect.bottom + 1),
+      themeInsideTopbar: Boolean(topbarRect && themeRect &&
+        themeRect.left >= topbarRect.left - 1 &&
+        themeRect.right <= topbarRect.right + 1 &&
+        themeRect.top >= topbarRect.top - 1 &&
+        themeRect.bottom <= topbarRect.bottom + 1),
+      statusBeforeTheme: Boolean(statusRect && themeRect && statusRect.right <= themeRect.left + 1),
+      actionsNoOverflow: Boolean(actions && actionsRect && actions.scrollWidth <= actions.clientWidth + 1),
+      pageNoOverflow: document.documentElement.scrollWidth <= window.innerWidth + 1 &&
+        document.body.scrollWidth <= window.innerWidth + 1,
+    };
+    statusText.textContent = previous.text;
+    if (previous.textTitle) statusText.setAttribute('title', previous.textTitle);
+    else statusText.removeAttribute('title');
+    if (previous.title) status.setAttribute('title', previous.title);
+    else status.removeAttribute('title');
+    if (previous.ariaLabel) status.setAttribute('aria-label', previous.ariaLabel);
+    else status.removeAttribute('aria-label');
+    return output;
+  })(${JSON.stringify(longText)})`);
+  assert.equal(result.title, longText);
+  assert.equal(result.ariaLabel, longText);
+  assert.equal(result.textTitle, longText);
+  assert.equal(result.statusVisible, true);
+  assert.equal(result.themeVisible, true);
+  assert.equal(result.statusInsideTopbar, true);
+  assert.equal(result.themeInsideTopbar, true);
+  assert.equal(result.statusBeforeTheme, true);
+  assert.equal(result.actionsNoOverflow, true);
+  assert.equal(result.pageNoOverflow, true);
+  await page.setViewport({ width: 1366, height: 900, mobile: false });
+}
+
 export async function assertSidebarCloseButtonResponsive(page) {
   await page.setViewport({ width: 1366, height: 900, mobile: false });
   const desktop = await page.evaluate(`(() => {
@@ -2457,6 +2567,14 @@ export async function runAiBuilder(page) {
   await page.fill('#builderInput', 'Собери агента для анализа локальных документов.');
   await page.click('#builderSendBtn');
   await page.waitFor('document.querySelector("#builderMessages")?.textContent.includes("Browser Agent")', 8_000);
+  const beforeOpen = await page.evaluate(`(() => ({
+    count: window.LocalChatAI.app.state.agents.length,
+    buttonText: document.querySelector('#builderApplyBtn')?.textContent || '',
+    chatText: document.querySelector('#builderMessages')?.textContent || '',
+  }))()`);
+  assert.match(beforeOpen.buttonText, /Открыть редактор/);
+  assert.doesNotMatch(beforeOpen.buttonText, /Сохранить/);
+  assert.match(beforeOpen.chatText, /Проверьте настройки/);
   await page.click('#builderApplyBtn');
   await page.waitFor('document.querySelector("#agentDialogBackdrop")?.classList.contains("visible")');
   const prefill = await page.evaluate(`(() => ({
@@ -2469,6 +2587,8 @@ export async function runAiBuilder(page) {
     timeoutMs: document.querySelector('#agentTimeoutMs')?.value,
     outputLang: document.querySelector('#agentOutputLang')?.value,
     verbosity: document.querySelector('#agentVerbosity')?.value,
+    agentCount: window.LocalChatAI.app.state.agents.length,
+    toastText: document.querySelector('#toastBox')?.textContent || '',
   }))()`);
   assert.equal(prefill.name, 'Browser Agent');
   assert.equal(prefill.prompt.length > 20, true);
@@ -2479,7 +2599,156 @@ export async function runAiBuilder(page) {
   assert.equal(prefill.timeoutMs, '45000');
   assert.equal(prefill.outputLang, 'ru');
   assert.equal(prefill.verbosity, 'concise');
-  await page.click('#agentDialogCancel');
+  assert.equal(prefill.agentCount, beforeOpen.count);
+  assert.match(prefill.toastText, /ещ[её] не сохран/);
+  await page.click('#agentDialogSave');
+  await page.waitFor('!document.querySelector("#agentDialogBackdrop")?.classList.contains("visible")');
+  const saved = await page.evaluate(`(() => ({
+    count: window.LocalChatAI.app.state.agents.length,
+    listText: document.querySelector('#agentList')?.textContent || '',
+    toastText: document.querySelector('#toastBox')?.textContent || '',
+  }))()`);
+  assert.equal(saved.count, beforeOpen.count + 1);
+  assert.match(saved.listText, /Browser Agent/);
+  assert.match(saved.toastText, /сохран/);
+  await page.evaluate(`(async () => {
+    const app = window.LocalChatAI.app;
+    const savedAgent = app.state.agents.find((agent) => agent.name === 'Browser Agent');
+    if (savedAgent) {
+      app.state.agents = app.state.agents.filter((agent) => agent.id !== savedAgent.id);
+      if (typeof idbDeleteAgent === 'function') await idbDeleteAgent(savedAgent.id);
+      app.renderAll();
+    }
+  })()`);
+}
+
+export async function assertAiBuilderInvalidConfigMessage(page) {
+  await page.evaluate(`(() => {
+    const originalFetch = window.fetch;
+    window.__restoreBuilderFetch = () => {
+      window.fetch = originalFetch;
+      delete window.__restoreBuilderFetch;
+    };
+    window.fetch = async (input, init = {}) => {
+      const url = new URL(String(input), location.origin);
+      if (url.pathname === '/chat/completions') {
+        const body = JSON.parse(String(init.body || '{}'));
+        const isBuilder = (body.messages || []).some((message) => String(message.content || '').includes('<agent-config>'));
+        const asksInvalid = (body.messages || []).some((message) => String(message.content || '').includes('__invalid_json__'));
+        const asksPlainFence = (body.messages || []).some((message) => String(message.content || '').includes('__plain_fence__'));
+        const asksMalformedJsonFence = (body.messages || []).some((message) => String(message.content || '').includes('__malformed_json_fence__'));
+        if (isBuilder && asksInvalid) {
+          return new Response(JSON.stringify({
+            choices: [{ message: { content: 'Done.\\n<agent-config>{bad json}</agent-config>' } }],
+          }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+        if (isBuilder && asksPlainFence) {
+          const fence = String.fromCharCode(96).repeat(3);
+          return new Response(JSON.stringify({
+            choices: [{ message: { content: ['Here is an example:', fence, 'not an agent config', fence].join('\\n') } }],
+          }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+        if (isBuilder && asksMalformedJsonFence) {
+          const fence = String.fromCharCode(96).repeat(3);
+          return new Response(JSON.stringify({
+            choices: [{ message: { content: ['Draft:', fence + 'json', '{bad json}', fence].join('\\n') } }],
+          }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+      }
+      return originalFetch(input, init);
+    };
+  })()`);
+  try {
+    await page.click('#agentBuilderBtn');
+    await page.waitFor('document.querySelector("#builderBackdrop")?.classList.contains("visible")');
+    await page.fill('#builderInput', '__invalid_json__');
+    await page.click('#builderSendBtn');
+    await page.waitFor('document.querySelector("#builderMessages")?.textContent.includes("JSON parse error")', 8_000);
+    const result = await page.evaluate(`(() => ({
+      messages: document.querySelector('#builderMessages')?.textContent || '',
+      applyHidden: document.querySelector('#builderApplyBtn')?.classList.contains('hidden'),
+      agentDialogVisible: document.querySelector('#agentDialogBackdrop')?.classList.contains('visible'),
+    }))()`);
+    assert.match(result.messages, /JSON parse error/);
+    assert.equal(result.applyHidden, true);
+    assert.equal(result.agentDialogVisible, false);
+    await page.click('#builderCancelBtn');
+    await page.waitFor('!document.querySelector("#builderBackdrop")?.classList.contains("visible")');
+
+    await page.click('#agentBuilderBtn');
+    await page.waitFor('document.querySelector("#builderBackdrop")?.classList.contains("visible")');
+    await page.fill('#builderInput', '__plain_fence__');
+    await page.click('#builderSendBtn');
+    await page.waitFor('document.querySelector("#builderMessages")?.textContent.includes("Here is an example")', 8_000);
+    const plainFence = await page.evaluate(`(() => ({
+      messages: document.querySelector('#builderMessages')?.textContent || '',
+      applyHidden: document.querySelector('#builderApplyBtn')?.classList.contains('hidden'),
+      agentDialogVisible: document.querySelector('#agentDialogBackdrop')?.classList.contains('visible'),
+    }))()`);
+    assert.doesNotMatch(plainFence.messages, /JSON parse error/);
+    assert.equal(plainFence.applyHidden, true);
+    assert.equal(plainFence.agentDialogVisible, false);
+    await page.click('#builderCancelBtn');
+    await page.waitFor('!document.querySelector("#builderBackdrop")?.classList.contains("visible")');
+
+    await page.click('#agentBuilderBtn');
+    await page.waitFor('document.querySelector("#builderBackdrop")?.classList.contains("visible")');
+    await page.fill('#builderInput', '__malformed_json_fence__');
+    await page.click('#builderSendBtn');
+    await page.waitFor('document.querySelector("#builderMessages")?.textContent.includes("JSON parse error")', 8_000);
+    const malformedJsonFence = await page.evaluate(`(() => ({
+      messages: document.querySelector('#builderMessages')?.textContent || '',
+      applyHidden: document.querySelector('#builderApplyBtn')?.classList.contains('hidden'),
+      agentDialogVisible: document.querySelector('#agentDialogBackdrop')?.classList.contains('visible'),
+    }))()`);
+    assert.match(malformedJsonFence.messages, /JSON parse error/);
+    assert.equal(malformedJsonFence.applyHidden, true);
+    assert.equal(malformedJsonFence.agentDialogVisible, false);
+    await page.click('#builderCancelBtn');
+    await page.waitFor('!document.querySelector("#builderBackdrop")?.classList.contains("visible")');
+  } finally {
+    await page.evaluate('window.__restoreBuilderFetch?.()');
+  }
+}
+
+export async function assertComposerHeightResetsAfterProgrammaticClear(page) {
+  await page.fill('#messageInput', '');
+  const baseHeight = await page.evaluate('Math.round(document.querySelector("#messageInput").getBoundingClientRect().height)');
+  await page.fill('#messageInput', ['line 1', 'line 2', 'line 3', 'line 4', 'line 5'].join('\n'));
+  const grownHeight = await page.evaluate('Math.round(document.querySelector("#messageInput").getBoundingClientRect().height)');
+  await page.fill('#messageInput', '');
+  const resetHeight = await page.evaluate('Math.round(document.querySelector("#messageInput").getBoundingClientRect().height)');
+
+  await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    const chat = app.state.chats.find((item) => item.id === app.state.currentChatId);
+    if (!chat) throw new Error('current chat not found');
+    chat.messages.push({
+      id: 'edit-height',
+      role: 'user',
+      content: ['line a', 'line b', 'line c', 'line d', 'line e', 'line f'].join('\\n'),
+      attachments: [],
+      createdAt: new Date().toISOString(),
+      status: 'complete',
+    });
+    app.renderAll();
+  })()`);
+  await page.click('[data-edit-message="edit-height"]');
+  const editHeight = await page.evaluate('Math.round(document.querySelector("#messageInput").getBoundingClientRect().height)');
+  await page.click('#editCancelBtn');
+  const result = await page.evaluate(`(() => ({
+    baseHeight: ${baseHeight},
+    grownHeight: ${grownHeight},
+    resetHeight: ${resetHeight},
+    editHeight: ${editHeight},
+    cancelHeight: Math.round(document.querySelector('#messageInput').getBoundingClientRect().height),
+    value: document.querySelector('#messageInput').value,
+  }))()`);
+  assert.equal(result.grownHeight > result.baseHeight, true);
+  assert.equal(result.resetHeight <= result.baseHeight + 2, true);
+  assert.equal(result.editHeight > result.baseHeight, true);
+  assert.equal(result.cancelHeight <= result.baseHeight + 2, true);
+  assert.equal(result.value, '');
 }
 
 export async function assertDesktopAndPayload(page) {

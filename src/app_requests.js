@@ -132,7 +132,7 @@ function isBusy(chatId=state.currentChatId){return activeRequests.has(chatId)}
 // =============================================================================
 // GENERATION
 // =============================================================================
-function setAppStatus(phase,text){state.request.phase=phase;dom.appDot.className=`dot ${phase}`;dom.appStatus.textContent=text}
+function setAppStatus(phase,text){state.request.phase=phase;const value=String(text||'');dom.appDot.className=`dot ${phase}`;dom.appStatus.textContent=value;dom.appStatus.title=value;const pill=dom.appStatus.closest('.status-pill');if(pill){pill.title=value;pill.setAttribute('aria-label',value)}}
 function setChatStatusIfCurrent(chatId,phase,text){if(chatId===state.currentChatId)setAppStatus(phase,text)}
 function setConnectionStatus(phase,text){dom.connDot.className=`dot ${phase}`;dom.connText.textContent=text}
 function setBusy(b,{keepStatus=false,chatId=state.currentChatId}={}){const currentChatId=state.currentChatId;const currentBusy=isBusy(currentChatId);state.request.busy=activeRequests.size>0;dom.sendBtn.classList.toggle('hidden',currentBusy);dom.stopBtn.classList.toggle('hidden',!currentBusy);syncComposerCompactState();updateTopActions();renderChatList();if(!b&&!keepStatus&&!currentBusy&&!isCompacting(currentChatId)){if(activeRequests.size)setAppStatus('sending','Фоновая генерация…');else setAppStatus('ready','Готово')}}

@@ -5,6 +5,7 @@ import {
   inspectContext,
   assertPromptAndProjectContextToggles,
   runAiBuilder,
+  assertAiBuilderInvalidConfigMessage,
   assertEndpointAndAgentSafety,
   assertDesktopAndPayload,
   assertAiCompactContext,
@@ -20,6 +21,7 @@ export async function runSuite() {
     await inspectContext(page);
     await assertPromptAndProjectContextToggles(page);
     await runAiBuilder(page);
+    await assertAiBuilderInvalidConfigMessage(page);
     await assertEndpointAndAgentSafety(page, origin);
     await assertDesktopAndPayload(page);
     await assertAiCompactContext(page, origin);
@@ -31,6 +33,7 @@ export async function runSuite() {
       'inspectContext',
       'assertPromptAndProjectContextToggles',
       'runAiBuilder',
+      'assertAiBuilderInvalidConfigMessage',
       'assertEndpointAndAgentSafety',
       'assertDesktopAndPayload',
       'assertAiCompactContext',
