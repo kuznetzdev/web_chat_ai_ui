@@ -6,3 +6,6 @@ Thumbs.db
 *.tmp
 dist/
 coverage/
+
+# Local project vault
+docs/vault/
