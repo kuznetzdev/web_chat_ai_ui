@@ -198,6 +198,51 @@ assert.equal(prefill.retrieval.chunkSize, 300);
 assert.equal(prefill.retryPolicy.timeoutMs, 45000);
 assert.equal(prefill.outputStyle.verbosity, 'concise');
 
+const advancedParsed = core.parseAgentConfigBlock(JSON.stringify({
+  name: 'Advanced folder agent',
+  systemPrompt: 'Read selected project files only when needed.',
+  generationParams: {
+    temperature: 0.4,
+    topP: 0.75,
+    maxTokens: 2048,
+    presencePenalty: 0.2,
+    frequencyPenalty: 0.1,
+  },
+  retrieval: {
+    enabled: true,
+    topK: 8,
+    chunkSize: 900,
+    chunkOverlap: 90,
+    threshold: 0.35,
+    folderRead: {
+      enabled: true,
+      maxDepth: 5,
+      maxFiles: 80,
+      maxFileBytes: 65536,
+      maxResults: 12,
+    },
+  },
+  outputStyle: {
+    language: 'ru',
+    verbosity: 'brief',
+    format: 'markdown',
+  },
+}));
+assert.equal(advancedParsed.ok, true);
+const advancedValidated = core.validateAgentConfig(advancedParsed.config);
+assert.equal(advancedValidated.ok, true);
+assert.equal(advancedValidated.config.generationParams.topP, 0.75);
+assert.equal(advancedValidated.config.generationParams.maxTokens, 2048);
+assert.equal(advancedValidated.config.generationParams.presencePenalty, 0.2);
+assert.equal(advancedValidated.config.generationParams.frequencyPenalty, 0.1);
+assert.equal(advancedValidated.config.retrieval.folderRead.enabled, true);
+assert.equal(advancedValidated.config.retrieval.folderRead.maxDepth, 5);
+assert.equal(advancedValidated.config.retrieval.folderRead.maxFileBytes, 65536);
+const advancedPrefill = core.buildAgentEditorPrefill(advancedValidated.config);
+assert.equal(advancedPrefill.generationParams.topP, 0.75);
+assert.equal(advancedPrefill.generationParams.maxTokens, 2048);
+assert.equal(advancedPrefill.retrieval.folderRead.maxResults, 12);
+
 const redacted = core.stripSecretFields({
   apiKey: 'secret',
   nested: {
@@ -215,6 +260,7 @@ console.log(JSON.stringify({
     'agent-config parsing',
     'agent-config fenced and pure JSON parsing without plain fence false positives',
     'agent config validation and clamping',
+    'agent advanced optional config compatibility',
     'agent editor prefill',
     'secret stripping',
   ],

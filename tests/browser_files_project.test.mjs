@@ -4,6 +4,7 @@ import { runBrowserAcceptanceSuite } from './browser_harness.mjs';
 import {
   assertProjectFilesPanelToggleUx,
   assertProjectRootSelectAndAutoSearch,
+  assertAgentFolderReadModeUsesProjectRead,
   assertProjectRootSelectCancelledAndAutoSearchGuards,
   assertProjectApiUnavailableMessage,
   assertFileRegistryFlow,
@@ -20,6 +21,7 @@ export async function runSuite() {
   await runBrowserAcceptanceSuite('browser files and project sources', async ({ page, origin }) => {
     await assertProjectFilesPanelToggleUx(page);
     await assertProjectRootSelectAndAutoSearch(page);
+    await assertAgentFolderReadModeUsesProjectRead(page);
     await assertProjectRootSelectCancelledAndAutoSearchGuards(page);
     await assertProjectApiUnavailableMessage(page);
     await assertFileRegistryFlow(page);
@@ -34,6 +36,7 @@ export async function runSuite() {
     return [
       'assertProjectFilesPanelToggleUx',
       'assertProjectRootSelectAndAutoSearch',
+      'assertAgentFolderReadModeUsesProjectRead',
       'assertProjectRootSelectCancelledAndAutoSearchGuards',
       'assertProjectApiUnavailableMessage',
       'assertFileRegistryFlow',

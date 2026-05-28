@@ -147,6 +147,9 @@ for (const [fileName, value] of bareTokenFixtures) {
 await writeFile(join(projectRoot, 'node_modules', 'hidden', 'module.js'), 'needle from dependency', 'utf8');
 await writeFile(join(projectRoot, 'binary.bin'), Buffer.from([0x00, 0x01, 0x02, 0x6e, 0x65, 0x65, 0x64, 0x6c, 0x65]));
 await writeFile(join(projectRoot, 'large.txt'), `${'needle '.repeat(120000)}`, 'utf8');
+const deepProjectDir = join(projectRoot, 'deep', 'a', 'b', 'c', 'd', 'e');
+await mkdir(deepProjectDir, { recursive: true });
+await writeFile(join(deepProjectDir, 'too-deep.txt'), 'needle in deep file', 'utf8');
 await writeFile(join(outsideRoot, 'outside.txt'), 'needle outside allowlist', 'utf8');
 
 const entryLimitRoot = join(cliProjectRoot, 'entry-limit');
@@ -634,6 +637,52 @@ try {
     assert.ok(searchPayload.files.every((file) => !file.text.includes(value)));
   }
 
+  async function postProjectRead(body) {
+    return fetch(`${projectOrigin}/api/project-read`, {
+      method: 'POST',
+      headers: projectPostHeaders(projectOrigin, projectToken),
+      body: JSON.stringify(body),
+    });
+  }
+
+  async function assertProjectReadError(body, status, code) {
+    const response = await postProjectRead(body);
+    assert.equal(response.status, status, `${code} HTTP status`);
+    const payload = await response.json();
+    assert.equal(payload.ok, false, `${code} ok flag`);
+    assert.equal(payload.error.code, code);
+    assert.equal(typeof payload.error.message, 'string');
+    assert.doesNotMatch(JSON.stringify(payload), /needle-secret|SHOULD_NOT_LEAK|PRIVATE KEY|outside allowlist/i);
+  }
+
+  const readResponse = await postProjectRead({ rootId: envRoot.id, path: 'docs/readme.md', maxBytes: 4096 });
+  assert.equal(readResponse.status, 200);
+  const readPayload = await readResponse.json();
+  assert.equal(readPayload.ok, true);
+  assert.equal(readPayload.file.path, 'docs/readme.md');
+  assert.match(readPayload.file.text, /Alpha needle/);
+  assert.equal(readPayload.readOnly, true);
+  assert.ok(readPayload.meta && Number.isFinite(readPayload.meta.bytesRead));
+
+  await assertProjectReadError({ rootId: 'R999', path: 'docs/readme.md' }, 403, 'not_allowed');
+  await assertProjectReadError({ rootId: envRoot.id, path: '../outside-project/outside.txt' }, 403, 'not_allowed');
+  await assertProjectReadError({ rootId: envRoot.id, path: 'missing.md' }, 404, 'not_found');
+  await assertProjectReadError({ rootId: envRoot.id, path: 'large.txt', maxBytes: 4096 }, 413, 'too_large');
+  await assertProjectReadError({ rootId: envRoot.id, path: 'binary.bin' }, 415, 'binary_or_secret');
+  await assertProjectReadError({ rootId: envRoot.id, path: '.env.local' }, 415, 'binary_or_secret');
+  await assertProjectReadError({ rootId: envRoot.id, path: 'private.pem' }, 415, 'binary_or_secret');
+  await assertProjectReadError({ rootId: envRoot.id, path: 'deep/a/b/c/d/e/too-deep.txt', maxDepth: 3 }, 403, 'depth_limit');
+
+  const readOnlyBefore = await readFile(join(projectRoot, 'docs', 'readme.md'), 'utf8');
+  await assertProjectReadError({
+    rootId: envRoot.id,
+    path: 'docs/readme.md',
+    write: true,
+    content: 'MUST_NOT_WRITE',
+  }, 403, 'not_allowed');
+  const readOnlyAfter = await readFile(join(projectRoot, 'docs', 'readme.md'), 'utf8');
+  assert.equal(readOnlyAfter, readOnlyBefore);
+
   const emptyQueryResponse = await fetch(`${projectOrigin}/api/project-search`, {
     method: 'POST',
     headers: projectPostHeaders(projectOrigin, projectToken),
@@ -698,6 +747,8 @@ console.log(JSON.stringify({
     'project index metadata and deduplicated files',
     'project index modern code file extensions',
     'project search scores and file ranges',
+    'project read-on-demand read-only file contract',
+    'project read-on-demand structured safe errors',
     'project API traversal block',
     'project API symlink escape block',
     'project API secret, binary and large file exclusions',

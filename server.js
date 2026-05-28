@@ -11,6 +11,7 @@ import {
   ProjectFileError,
   publicRoot,
   publicRoots,
+  readProjectFileOnDemand,
   searchProject,
 } from './src/project_files.js';
 
@@ -586,7 +587,7 @@ async function handleProjectApi(req, res, projectRootStore) {
       return;
     }
 
-    if (routePath === '/api/project-index' || routePath === '/api/project-search') {
+    if (routePath === '/api/project-index' || routePath === '/api/project-search' || routePath === '/api/project-read') {
       if (req.method !== 'POST') {
         sendMethodNotAllowed(res, 'POST', req.method);
         return;
@@ -606,7 +607,9 @@ async function handleProjectApi(req, res, projectRootStore) {
       const roots = await projectRootStore.getRoots();
       const payload = routePath === '/api/project-index'
         ? await createProjectIndex(roots, body)
-        : await searchProject(roots, body);
+        : routePath === '/api/project-search'
+          ? await searchProject(roots, body)
+          : await readProjectFileOnDemand(roots, body);
       sendJson(res, 200, payload, req.method);
       return;
     }

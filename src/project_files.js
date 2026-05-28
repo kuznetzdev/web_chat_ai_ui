@@ -28,8 +28,11 @@ const MAX_SEARCH_RANGE_LINES = 40;
 const DEFAULT_SEARCH_LIMIT = 20;
 const MAX_SEARCH_LIMIT = 100;
 const MAX_SCAN_CACHE_ENTRIES = 16;
+const DEFAULT_READ_MAX_DEPTH = 16;
+const MAX_READ_MAX_DEPTH = 32;
 const MARKED_SECRET_PATTERN = /(?:api[_\-\s]*key|apikey|openai[_\-\s]*api[_\-\s]*key|aws[_\-\s]*access[_\-\s]*key[_\-\s]*id|aws[_\-\s]*secret[_\-\s]*access[_\-\s]*key|authorization\s*:\s*bearer|bearer\s+[a-z0-9._~+/-]+=*|token|password|secret|private\s+key)/i;
 const BARE_SECRET_TOKEN_PATTERN = /(?:\bsk-proj-[a-z0-9_-]{20,}\b|\bsk-ant-api03-[a-z0-9_-]{20,}\b|\bsk-[a-z0-9_-]{20,}\b|\bgithub_pat_[a-z0-9_]{20,}\b|\bgh[opusr]_[a-z0-9_]{20,}\b|\bnpm_[a-z0-9_-]{20,}\b|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|\bAIza[a-z0-9_-]{30,}\b|\bhf_[a-z0-9]{20,}\b|\bxox[baprs]-[a-z0-9-]{10,}\b|\b(?:sk|rk)_live_[a-z0-9]{20,}\b|\bxai-[a-z0-9_-]{20,}\b)/i;
+const SECRET_LIKE_FILE_NAME_PATTERN = /(^|[._-])(?:auth|credential|credentials|passwd|password|secret|token)([._-]|$)/i;
 
 const scanCache = new Map();
 const activeScanCacheFingerprints = new Map();
@@ -207,6 +210,89 @@ export async function searchProject(roots, request = {}) {
   };
 }
 
+export async function readProjectFileOnDemand(roots, request = {}) {
+  if (!request || typeof request !== 'object' || Array.isArray(request)) {
+    throw new ProjectFileError(400, 'invalid_json', 'request body must be a JSON object');
+  }
+
+  if (hasOwnRequestKey(request, 'write') || hasOwnRequestKey(request, 'content')) {
+    throw new ProjectFileError(403, 'not_allowed', 'project files are read-only');
+  }
+
+  const selection = await resolveProjectReadTarget(roots, request);
+  const projectPath = toProjectPath(selection.root.realPath, selection.targetRealPath);
+  const maxDepth = normalizeReadDepth(request.maxDepth);
+  const depth = projectPathDepth(projectPath);
+  if (depth > maxDepth) {
+    throw new ProjectFileError(403, 'depth_limit', 'project file path exceeds the configured depth limit');
+  }
+
+  if (isBlockedReadPath(projectPath)) {
+    throw new ProjectFileError(415, 'binary_or_secret', 'project file is not readable by this endpoint');
+  }
+
+  let fileStat;
+  try {
+    fileStat = await stat(selection.targetRealPath);
+  } catch (error) {
+    if (isMissingPathError(error)) {
+      throw new ProjectFileError(404, 'not_found', 'project file was not found');
+    }
+    throw error;
+  }
+
+  if (!fileStat.isFile()) {
+    throw new ProjectFileError(404, 'not_found', 'project file was not found');
+  }
+
+  const maxBytes = normalizeReadByteLimit(request);
+  if (fileStat.size > maxBytes) {
+    throw new ProjectFileError(413, 'too_large', 'project file is too large to read');
+  }
+
+  let buffer;
+  try {
+    buffer = await readFile(selection.targetRealPath);
+  } catch (error) {
+    if (isMissingPathError(error)) {
+      throw new ProjectFileError(404, 'not_found', 'project file was not found');
+    }
+    throw error;
+  }
+
+  if (isBinaryBuffer(buffer)) {
+    throw new ProjectFileError(415, 'binary_or_secret', 'project file is not readable by this endpoint');
+  }
+
+  const text = buffer.toString('utf8');
+  if (containsSecret(text)) {
+    throw new ProjectFileError(415, 'binary_or_secret', 'project file is not readable by this endpoint');
+  }
+
+  const scan = await getProjectScan(selection.root, selection.targetRealPath, { forceRefresh: isManualRefresh(request) });
+  const indexedFile = scan.files.find((file) => realPathKey(file.realPath) === realPathKey(selection.targetRealPath));
+
+  return {
+    ok: true,
+    readOnly: true,
+    root: publicRoot(selection.root),
+    file: {
+      path: projectPath,
+      text,
+      size: fileStat.size,
+    },
+    meta: {
+      bytesRead: buffer.length,
+      maxBytes,
+      depth,
+      maxDepth,
+      indexed: Boolean(indexedFile),
+      scanFingerprint: scan.fingerprint,
+      scanCacheHit: scan.cacheHit,
+    },
+  };
+}
+
 async function resolveProjectTarget(roots, request) {
   if (!Array.isArray(roots) || roots.length === 0) {
     throw new ProjectFileError(403, 'no_project_roots', 'project roots are not configured');
@@ -238,6 +324,20 @@ async function resolveProjectTarget(roots, request) {
     root,
     targetRealPath,
   };
+}
+
+async function resolveProjectReadTarget(roots, request) {
+  try {
+    return await resolveProjectTarget(roots, request);
+  } catch (error) {
+    if (
+      error instanceof ProjectFileError
+      && ['outside_allowlist', 'root_not_allowed', 'unsafe_path'].includes(error.code)
+    ) {
+      throw new ProjectFileError(403, 'not_allowed', 'project file path is not allowed');
+    }
+    throw error;
+  }
 }
 
 async function selectRoot(roots, request) {
@@ -721,6 +821,26 @@ function normalizeLimit(value) {
   return Math.min(limit, MAX_SEARCH_LIMIT);
 }
 
+function normalizeReadByteLimit(request) {
+  const rawLimit = Number(request.maxBytes ?? request.maxFileBytes ?? MAX_FILE_BYTES);
+  if (!Number.isInteger(rawLimit) || rawLimit < 1) {
+    return MAX_FILE_BYTES;
+  }
+  return Math.min(rawLimit, MAX_FILE_BYTES);
+}
+
+function normalizeReadDepth(value) {
+  if (value === undefined || value === null) {
+    return DEFAULT_READ_MAX_DEPTH;
+  }
+
+  const depth = Number(value);
+  if (!Number.isInteger(depth) || depth < 0) {
+    return DEFAULT_READ_MAX_DEPTH;
+  }
+  return Math.min(depth, MAX_READ_MAX_DEPTH);
+}
+
 function isManualRefresh(request) {
   return request?.refresh === true || request?.forceRefresh === true || request?.reindex === true;
 }
@@ -920,6 +1040,16 @@ function isExcludedFileName(filePath) {
   );
 }
 
+function isBlockedReadPath(projectPath) {
+  const segments = String(projectPath || '').replaceAll('\\', '/').split('/').filter(Boolean);
+  if (segments.some((segment) => EXCLUDED_DIR_NAMES.has(segment.toLowerCase()))) {
+    return true;
+  }
+
+  const name = segments.at(-1) || '';
+  return isExcludedFileName(name) || SECRET_LIKE_FILE_NAME_PATTERN.test(name);
+}
+
 function containsSecret(text) {
   return MARKED_SECRET_PATTERN.test(text) || BARE_SECRET_TOKEN_PATTERN.test(text);
 }
@@ -948,6 +1078,13 @@ function hasTraversalSegment(pathValue) {
   return pathValue.replaceAll('\\', '/').split('/').includes('..');
 }
 
+function projectPathDepth(projectPath) {
+  if (!projectPath || projectPath === '.') {
+    return 0;
+  }
+  return projectPath.split('/').filter(Boolean).length;
+}
+
 function toProjectPath(rootRealPath, fileRealPath) {
   const pathFromRoot = relative(rootRealPath, fileRealPath);
   return pathFromRoot.replaceAll(sep, '/') || '.';
@@ -964,6 +1101,10 @@ function normalizeKey(value) {
 
 function stringOrEmpty(value) {
   return typeof value === 'string' ? value.trim() : '';
+}
+
+function hasOwnRequestKey(value, key) {
+  return Object.prototype.hasOwnProperty.call(value, key);
 }
 
 async function safeRealPath(filePath) {

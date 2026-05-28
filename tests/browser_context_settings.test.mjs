@@ -5,6 +5,7 @@ import {
   inspectContext,
   assertContextInspectorStaleCompactExcluded,
   assertPromptAndProjectContextToggles,
+  assertAgentBuilderScrollContainment,
   runAiBuilder,
   assertAiBuilderFollowUpClearsDraft,
   assertAiBuilderLateResponseIgnored,
@@ -26,6 +27,7 @@ export async function runSuite() {
     await inspectContext(page);
     await assertContextInspectorStaleCompactExcluded(page);
     await assertPromptAndProjectContextToggles(page);
+    await assertAgentBuilderScrollContainment(page);
     await runAiBuilder(page);
     await assertAiBuilderFollowUpClearsDraft(page);
     await assertAiBuilderLateResponseIgnored(page);
@@ -43,6 +45,7 @@ export async function runSuite() {
       'inspectContext',
       'assertContextInspectorStaleCompactExcluded',
       'assertPromptAndProjectContextToggles',
+      'assertAgentBuilderScrollContainment',
       'runAiBuilder',
       'assertAiBuilderFollowUpClearsDraft',
       'assertAiBuilderLateResponseIgnored',

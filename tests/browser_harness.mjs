@@ -578,6 +578,26 @@ function mockApiInitScript() {
       });
     }
 
+    if (url.pathname === '/api/project-read') {
+      const headers = new Headers(init.headers || {});
+      const body = JSON.parse(String(init.body || '{}'));
+      requests.push({ path: url.pathname, method: init.method || 'POST', body, token: headers.get('X-Web-Chat-Token') || '' });
+      if (String(body.path || '').includes('.env')) {
+        return jsonResponse({ ok: false, error: { code: 'binary_or_secret', message: 'project file is not readable by this endpoint' } }, { status: 415 });
+      }
+      return jsonResponse({
+        ok: true,
+        readOnly: true,
+        root: { id: body.rootId || 'R1', path: 'C:/mock/project', label: 'Mock Project' },
+        file: {
+          path: body.path || 'src/beta.js',
+          text: 'full beta project read content from /api/project-read',
+          size: 57,
+        },
+        meta: { bytesRead: 57, maxBytes: body.maxBytes || body.maxFileBytes || 65536, depth: 2, maxDepth: body.maxDepth || 3, indexed: true, scanCacheHit: true },
+      });
+    }
+
     if (url.pathname === '/chat/completions') {
       const body = JSON.parse(String(init.body || '{}'));
       requests.push({ path: url.pathname, method: init.method || 'POST', body });

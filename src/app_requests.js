@@ -33,7 +33,7 @@ function normalizeContentParts(c){if(typeof c==='string')return c;if(Array.isArr
 function extractNonStreamContent(raw){const choices=raw?.choices;if(!Array.isArray(choices)||!choices.length)throw apiError({kind:'missing_choices',message:'Ответ не содержит choices.'});const f=choices[0];const content=f?.message?.content??f?.delta?.content??f?.text??f?.content;const rawText=normalizeContentParts(content);if(!rawText.trim())throw apiError({kind:'empty_response',message:'Ответ модели пустой или не содержит текст.'});const apiThinking=normalizeContentParts(f?.message?.reasoning_content??f?.message?.thinking??'');const{content:text,thinking:tagThinking}=stripThinkTags(rawText);return{text,thinking:apiThinking||(tagThinking||''),usage:raw.usage||null}}
 function extractStreamDelta(j){const c=j?.choices?.[0];if(!c)return{text:'',thinking:''};const thinking=normalizeContentParts(c.delta?.reasoning_content??c.delta?.thinking??'');const text=normalizeContentParts(c.delta?.content??'')||normalizeContentParts(c.text??c.message?.content??c.content??'');return{text,thinking}}
 function requestSignalFor(chatId){const entry=activeRequests.get(chatId);if(entry?.controller)return entry.controller.signal;return new AbortController().signal}
-async function runNonStreamRequest(chat,s){const signal=requestSignalFor(chat.id);await autoSearchProjectSources(chat,s,{signal});const payload=buildPayload(chat,s,false);const endpoint=buildEndpointUrl(s.baseUrl,'chat');const r=await fetchWithTimeout(endpoint,{method:'POST',headers:headersFor(s),body:JSON.stringify(payload),signal},requestTimeouts().chat,'/chat/completions');await ensureOk(r,'/chat/completions');const json=await parseJsonStrict(r,'/chat/completions');const{text,thinking,usage}=extractNonStreamContent(json);return{text,thinking,usage}}
+async function runNonStreamRequest(chat,s){const signal=requestSignalFor(chat.id);await autoSearchProjectSources(chat,s,{signal});const transientProjectReadSources=await prepareAgentFolderReadSources(chat,s,{signal});const payload=buildPayload(chat,{...s,transientProjectReadSources},false);const endpoint=buildEndpointUrl(s.baseUrl,'chat');const r=await fetchWithTimeout(endpoint,{method:'POST',headers:headersFor(s),body:JSON.stringify(payload),signal},requestTimeouts().chat,'/chat/completions');await ensureOk(r,'/chat/completions');const json=await parseJsonStrict(r,'/chat/completions');const{text,thinking,usage}=extractNonStreamContent(json);return{text,thinking,usage}}
 async function runStreamRequest(chat,s,onPartial){
   const reqEntry=activeRequests.get(chat.id);
   const requestId=reqEntry?.requestId;
@@ -42,7 +42,9 @@ async function runStreamRequest(chat,s,onPartial){
   const assertCurrent=()=>{if(requestId&&!isActiveRequest(chat.id,requestId))throw apiError({kind:'abort',message:'Request superseded.'})};
   await autoSearchProjectSources(chat,s,{signal:ctrl.signal});
   assertCurrent();
-  const payload=buildPayload(chat,s,true);
+  const transientProjectReadSources=await prepareAgentFolderReadSources(chat,s,{signal:ctrl.signal});
+  assertCurrent();
+  const payload=buildPayload(chat,{...s,transientProjectReadSources},true);
   const endpoint=buildEndpointUrl(s.baseUrl,'chat');
   assertCurrent();
   const r=await fetchWithTimeout(endpoint,{method:'POST',headers:headersFor(s),body:JSON.stringify(payload),signal:ctrl.signal},requestTimeouts().chat,'/chat/completions stream');

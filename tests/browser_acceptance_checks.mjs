@@ -927,6 +927,100 @@ export async function assertProjectRootSelectAndAutoSearch(page) {
   assert.equal(switchResult.secondFiles, 0);
 }
 
+export async function assertAgentFolderReadModeUsesProjectRead(page) {
+  const result = await page.evaluate(`(async () => {
+    const app = window.LocalChatAI.app;
+    const chat = await app.createChat({ switchTo: true });
+    chat.title = 'Agent Folder Read';
+    chat.messages = [{
+      id: 'folder-read-user',
+      role: 'user',
+      content: 'Use selected repo source with full file read',
+      attachments: [],
+      createdAt: new Date().toISOString(),
+      status: 'complete',
+    }];
+    chat.projectIndex = {
+      projectId: chat.projectId,
+      enabled: true,
+      rootId: 'R1',
+      rootPath: 'C:/mock/project',
+      rootLabel: 'Mock Project',
+      status: 'ready',
+      message: 'ready',
+      chunks: [],
+      results: [],
+      fileResults: [],
+      lastSearchResults: [],
+      selectedSourceIds: [],
+      query: '',
+      panelOpen: false,
+      updatedAt: new Date().toISOString(),
+    };
+    const agent = {
+      id: 'folder-read-agent',
+      name: 'Folder Read Agent',
+      systemPrompt: 'Read found project files only when needed.',
+      temperature: 0.2,
+      modes: { filesOnly: false, citeFiles: true, autoCompact: false, stream: false },
+      retrieval: {
+        enabled: true,
+        topK: 5,
+        chunkSize: 500,
+        chunkOverlap: 50,
+        threshold: 0.7,
+        folderRead: { enabled: true, maxResults: 1, maxFileBytes: 1234, maxDepth: 4 },
+      },
+      files: [],
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    app.state.agents = [agent];
+    app.state.activeAgentId = agent.id;
+    const settings = {
+      ...(chat.settings || {}),
+      baseUrl: location.origin,
+      apiKey: 'x',
+      modelId: 'browser-mock',
+      operationMode: 'chat',
+      stream: false,
+      compareMode: false,
+      filesOnly: false,
+      citeFiles: true,
+      systemPromptEnabled: true,
+      systemPrompt: 'folder read system prompt',
+      autoCompact: false,
+    };
+    chat.settings = settings;
+    const before = window.__browserAcceptance.requests.length;
+    await app.startAssistantRequest(chat.id, settings);
+    const requests = window.__browserAcceptance.requests.slice(before);
+    const readRequests = requests.filter((request) => request.path === '/api/project-read');
+    const chatRequests = requests.filter((request) => request.path === '/chat/completions');
+    const payloadText = JSON.stringify(chatRequests.at(-1)?.body?.messages || []);
+    return {
+      readCount: readRequests.length,
+      readBody: readRequests[0]?.body || null,
+      readToken: readRequests[0]?.token || '',
+      payloadHasFullRead: payloadText.includes('full beta project read content from /api/project-read'),
+      payloadHasReadBlock: payloadText.includes('Repository file reads'),
+      persistedHasFullRead: JSON.stringify(chat).includes('full beta project read content from /api/project-read'),
+      selected: app.selectedProjectSources(chat).map((item) => item.path),
+    };
+  })()`);
+
+  assert.equal(result.readCount, 1);
+  assert.equal(result.readToken, 'mock-root-token');
+  assert.equal(result.readBody.path, 'src/beta.js');
+  assert.equal(result.readBody.maxBytes, 1234);
+  assert.equal(result.readBody.maxFileBytes, 1234);
+  assert.equal(result.readBody.maxDepth, 4);
+  assert.equal(result.payloadHasFullRead, true);
+  assert.equal(result.payloadHasReadBlock, true);
+  assert.equal(result.persistedHasFullRead, false);
+  assert.deepEqual(result.selected, ['src/beta.js']);
+}
+
 export async function assertProjectRootSelectCancelledAndAutoSearchGuards(page) {
   const cancelResult = await page.evaluate(`(async () => {
     const app = window.LocalChatAI.app;
@@ -2653,6 +2747,163 @@ export async function assertDialogsReturnFocusToOpeners(page) {
   assert.equal(confirmFocus, 'clearChatBtn');
 }
 
+async function dispatchWheelAtCenter(page, selector, deltaY = 720) {
+  const point = await page.evaluate(`(() => {
+    const element = document.querySelector(${JSON.stringify(selector)});
+    if (!element) throw new Error('Missing element: ${selector}');
+    const rect = element.getBoundingClientRect();
+    return {
+      x: Math.max(1, Math.round(rect.left + rect.width / 2)),
+      y: Math.max(1, Math.round(rect.top + rect.height / 2)),
+    };
+  })()`);
+  await page.connection.send('Input.dispatchMouseEvent', {
+    type: 'mouseWheel',
+    x: point.x,
+    y: point.y,
+    deltaX: 0,
+    deltaY,
+  }, page.sessionId);
+  await page.evaluate('new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+}
+
+async function dispatchTouchMoveAtCenter(page, selector, deltaY = 180) {
+  const point = await page.evaluate(`(() => {
+    const element = document.querySelector(${JSON.stringify(selector)});
+    if (!element) throw new Error('Missing element: ${selector}');
+    const rect = element.getBoundingClientRect();
+    return {
+      x: Math.max(8, Math.round(rect.left + rect.width / 2)),
+      y: Math.max(80, Math.round(rect.top + rect.height / 2)),
+    };
+  })()`);
+  await page.connection.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 }, page.sessionId);
+  await page.connection.send('Input.dispatchTouchEvent', {
+    type: 'touchStart',
+    touchPoints: [{ x: point.x, y: point.y, radiusX: 4, radiusY: 4, id: 1 }],
+  }, page.sessionId);
+  await page.connection.send('Input.dispatchTouchEvent', {
+    type: 'touchMove',
+    touchPoints: [{ x: point.x, y: Math.max(8, point.y - deltaY), radiusX: 4, radiusY: 4, id: 1 }],
+  }, page.sessionId);
+  await page.connection.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }, page.sessionId);
+  await page.connection.send('Emulation.setTouchEmulationEnabled', { enabled: false }, page.sessionId);
+  await page.evaluate('new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+}
+
+async function dispatchKey(page, key) {
+  const keyMap = {
+    ArrowDown: { code: 'ArrowDown', windowsVirtualKeyCode: 40 },
+    PageDown: { code: 'PageDown', windowsVirtualKeyCode: 34 },
+    Space: { key: ' ', code: 'Space', windowsVirtualKeyCode: 32 },
+    Escape: { code: 'Escape', windowsVirtualKeyCode: 27 },
+  };
+  const spec = keyMap[key] || { code: key, windowsVirtualKeyCode: 0 };
+  const keyValue = spec.key || key;
+  await page.connection.send('Input.dispatchKeyEvent', {
+    type: 'keyDown',
+    key: keyValue,
+    code: spec.code,
+    windowsVirtualKeyCode: spec.windowsVirtualKeyCode,
+    nativeVirtualKeyCode: spec.windowsVirtualKeyCode,
+  }, page.sessionId);
+  await page.connection.send('Input.dispatchKeyEvent', {
+    type: 'keyUp',
+    key: keyValue,
+    code: spec.code,
+    windowsVirtualKeyCode: spec.windowsVirtualKeyCode,
+    nativeVirtualKeyCode: spec.windowsVirtualKeyCode,
+  }, page.sessionId);
+  await page.evaluate('new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+}
+
+async function assertBackgroundScrollLocked(page, action, label) {
+  const before = await page.evaluate(`(() => {
+    const chatScroll = document.querySelector('#chatScroll');
+    if (!chatScroll) throw new Error('Missing chatScroll');
+    return chatScroll.scrollTop;
+  })()`);
+  await action();
+  const after = await page.evaluate(`document.querySelector('#chatScroll')?.scrollTop ?? -1`);
+  assert.equal(after, before, `${label} must not scroll #chatScroll behind the modal`);
+}
+
+export async function assertAgentBuilderScrollContainment(page) {
+  await closeTransientUi(page);
+  const setup = await page.evaluate(`(() => {
+    const chatScroll = document.querySelector('#chatScroll');
+    if (!chatScroll) throw new Error('Missing chat surface');
+    document.querySelector('#scrollContainmentFixture')?.remove();
+    chatScroll.dataset.scrollContainmentStyle = chatScroll.getAttribute('style') || '';
+    chatScroll.style.height = '320px';
+    chatScroll.style.maxHeight = '320px';
+    chatScroll.style.overflow = 'auto';
+    chatScroll.style.scrollBehavior = 'auto';
+    const fixture = document.createElement('div');
+    fixture.id = 'scrollContainmentFixture';
+    fixture.style.cssText = 'display:block;height:2600px;min-height:2600px;padding:8px;box-sizing:border-box;';
+    fixture.textContent = 'scroll containment background fixture';
+    chatScroll.appendChild(fixture);
+    chatScroll.scrollTop = 180;
+    return {
+      scrollTop: chatScroll.scrollTop,
+      scrollHeight: chatScroll.scrollHeight,
+      clientHeight: chatScroll.clientHeight,
+    };
+  })()`);
+  assert.equal(setup.scrollHeight > setup.clientHeight, true);
+  assert.equal(setup.scrollTop > 0, true);
+
+  await page.click('#agentBuilderBtn');
+  await page.waitFor('document.querySelector("#builderBackdrop")?.classList.contains("visible")');
+  await page.evaluate(`(() => {
+    const messages = document.querySelector('#builderMessages');
+    if (!messages) throw new Error('Missing builder messages');
+    messages.insertAdjacentHTML('beforeend', '<div style="height:1500px">builder scroll fixture</div>');
+    messages.scrollTop = messages.scrollHeight;
+    messages.setAttribute('tabindex', '-1');
+    messages.focus({ preventScroll: true });
+  })()`);
+  await assertBackgroundScrollLocked(page, () => dispatchWheelAtCenter(page, '#builderMessages'), 'builder wheel');
+  await assertBackgroundScrollLocked(page, () => dispatchTouchMoveAtCenter(page, '#builderMessages'), 'builder touch');
+  for (const key of ['PageDown', 'Space', 'ArrowDown']) {
+    await page.evaluate(`document.querySelector('#builderMessages')?.focus({ preventScroll: true })`);
+    await assertBackgroundScrollLocked(page, () => dispatchKey(page, key), `builder ${key}`);
+  }
+  await dispatchKey(page, 'Escape');
+  await page.waitFor('!document.querySelector("#builderBackdrop")?.classList.contains("visible")');
+
+  await page.click('#newAgentBtn');
+  await page.waitFor('document.querySelector("#agentDialogBackdrop")?.classList.contains("visible")');
+  await page.evaluate(`(() => {
+    const dialog = document.querySelector('#agentDialogBox');
+    const fields = dialog?.querySelector('.fields');
+    if (!dialog || !fields) throw new Error('Missing agent dialog');
+    fields.insertAdjacentHTML('beforeend', '<div style="height:1500px">agent dialog scroll fixture</div>');
+    dialog.scrollTop = dialog.scrollHeight;
+    dialog.setAttribute('tabindex', '-1');
+    dialog.focus({ preventScroll: true });
+  })()`);
+  await assertBackgroundScrollLocked(page, () => dispatchWheelAtCenter(page, '#agentDialogBox'), 'agent dialog wheel');
+  await assertBackgroundScrollLocked(page, () => dispatchTouchMoveAtCenter(page, '#agentDialogBox'), 'agent dialog touch');
+  for (const key of ['PageDown', 'Space', 'ArrowDown']) {
+    await page.evaluate(`document.querySelector('#agentDialogBox')?.focus({ preventScroll: true })`);
+    await assertBackgroundScrollLocked(page, () => dispatchKey(page, key), `agent dialog ${key}`);
+  }
+  await page.click('#agentDialogCloseBtn');
+  await page.waitFor('!document.querySelector("#agentDialogBackdrop")?.classList.contains("visible")');
+  await page.evaluate(`(() => {
+    document.querySelector('#scrollContainmentFixture')?.remove();
+    const chatScroll = document.querySelector('#chatScroll');
+    if (chatScroll) {
+      const original = chatScroll.dataset.scrollContainmentStyle || '';
+      if (original) chatScroll.setAttribute('style', original);
+      else chatScroll.removeAttribute('style');
+      delete chatScroll.dataset.scrollContainmentStyle;
+    }
+  })()`);
+}
+
 export async function runAiBuilder(page) {
   await page.click('#agentBuilderBtn');
   await page.waitFor('document.querySelector("#builderBackdrop")?.classList.contains("visible")');
@@ -2702,6 +2953,35 @@ export async function runAiBuilder(page) {
   }))()`);
   assert.equal(saved.count, beforeOpen.count + 1);
   assert.match(saved.listText, /Browser Agent/);
+  await page.evaluate(`(() => {
+    const button = Array.from(document.querySelectorAll('[data-agent-select]'))
+      .find((item) => item.textContent?.includes('Browser Agent'));
+    if (!button) throw new Error('Saved Browser Agent selector was not rendered');
+    if (!button.closest('.active-agent')) button.click();
+  })()`);
+  const activeMarker = await page.evaluate(`(() => {
+    const badge = document.querySelector('#activeAgentBadge');
+    const rect = badge?.getBoundingClientRect();
+    const text = (badge?.textContent || '').trim();
+    const className = badge?.className || '';
+    return {
+      text,
+      title: badge?.getAttribute('title') || '',
+      ariaLabel: badge?.getAttribute('aria-label') || '',
+      className,
+      visible: Boolean(rect && rect.width > 0 && rect.height > 0),
+    };
+  })()`);
+  assert.notEqual(activeMarker.text, '1');
+  assert.equal(/^\d+$/.test(activeMarker.text), false);
+  assert.equal(Boolean(activeMarker.title || activeMarker.ariaLabel), true);
+  assert.equal(
+    activeMarker.visible && (
+      activeMarker.text.length > 0 ||
+      /\b(active|marker|dot|indicator)\b/i.test(activeMarker.className)
+    ),
+    true,
+  );
   assert.match(saved.toastText, /сохран/);
   await page.evaluate(`(async () => {
     const app = window.LocalChatAI.app;

@@ -33,7 +33,7 @@
         <div id="chatList" class="chat-list" role="list"></div>
       </section>
       <section style="margin-top:.6rem">
-        <div class="section-title">Агенты <span id="activeAgentBadge" class="count-pill" style="color:var(--primary)"></span></div>
+        <div class="section-title">Агенты <span id="activeAgentBadge" class="count-pill active-agent-marker" style="color:var(--primary)" hidden></span></div>
         <div id="agentList" class="chat-list" role="list"></div>
         <div class="grid-2">
           <button class="btn btn-secondary btn-sm" id="newAgentBtn" type="button" style="width:100%;margin-top:.4rem">+ Новый агент</button>
@@ -291,7 +291,7 @@
 <div class="toast-box" id="toastBox" aria-live="polite"></div>
 
 <div class="dialog-backdrop" id="agentDialogBackdrop">
-  <div class="dialog large" id="agentDialogBox" role="dialog" aria-modal="true" aria-labelledby="agentDialogTitle">
+  <div class="dialog large" id="agentDialogBox" role="dialog" aria-modal="true" aria-labelledby="agentDialogTitle" tabindex="-1" style="max-height:calc(100dvh - 2rem);overflow:auto;overscroll-behavior:contain">
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:.55rem"><h2 id="agentDialogTitle">Агент</h2><button class="icon-btn" id="agentDialogCloseBtn" type="button" aria-label="Закрыть диалог агента">×</button></div>
     <div class="fields">
       <div class="grid-2">
@@ -318,10 +318,17 @@
           <div class="field"><label for="agentMaxOutputTokens">Max output tokens</label><input class="input" id="agentMaxOutputTokens" type="number" min="1" step="128" placeholder="auto"></div>
         </div>
         <div class="grid-2">
+          <div class="field"><label for="agentPresencePenalty">presence penalty</label><input class="input" id="agentPresencePenalty" type="number" min="-2" max="2" step="0.1" placeholder="auto"></div>
+          <div class="field"><label for="agentFrequencyPenalty">frequency penalty</label><input class="input" id="agentFrequencyPenalty" type="number" min="-2" max="2" step="0.1" placeholder="auto"></div>
+        </div>
+        <div class="grid-2">
           <div class="field"><label for="agentTimeoutMs">Timeout ms</label><input class="input" id="agentTimeoutMs" type="number" min="1000" step="500" value="120000"></div>
           <div class="field"><label for="agentOutputLang">Язык ответа</label><input class="input" id="agentOutputLang" placeholder="ru / en / auto" value="auto"></div>
         </div>
-        <div class="field"><label for="agentVerbosity">Краткость</label><select class="select" id="agentVerbosity"><option value="brief">brief</option><option value="normal" selected>normal</option><option value="detailed">detailed</option></select></div>
+        <div class="grid-2">
+          <div class="field"><label for="agentVerbosity">Краткость</label><select class="select" id="agentVerbosity"><option value="brief">brief</option><option value="normal" selected>normal</option><option value="detailed">detailed</option><option value="concise">concise</option></select></div>
+          <div class="field"><label for="agentOutputFormat">Формат</label><select class="select" id="agentOutputFormat"><option value="markdown" selected>markdown</option><option value="plain">plain</option><option value="json">json</option></select></div>
+        </div>
       </div>
       <div class="toggle-row"><div class="toggle-copy"><span class="toggle-title">Retrieval по файлам</span><span class="toggle-desc">Искать релевантные чанки в файлах агента перед ответом.</span></div><label class="toggle"><input id="agentRetrievalToggle" type="checkbox"><span></span></label></div>
       <div class="field" id="agentRetrievalParams" style="display:none">
@@ -450,7 +457,7 @@
       <span id="builderTitle">Конструктор ИИ — создание агента</span>
       <button class="icon-btn" id="builderCloseBtn" type="button" aria-label="Закрыть" style="font-size:1.2rem;width:32px;height:32px">×</button>
     </div>
-    <div class="builder-messages" id="builderMessages"></div>
+    <div class="builder-messages" id="builderMessages" role="log" aria-live="polite" tabindex="-1"></div>
     <div class="builder-typing hidden" id="builderTyping">
       <span class="typing-dot"></span><span class="typing-dot"></span><span class="typing-dot"></span>
       <span style="font-size:.78rem;color:var(--muted);margin-left:.3rem">Думает…</span>
