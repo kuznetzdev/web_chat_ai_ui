@@ -57,7 +57,8 @@ const retrievalScript = scripts.get('src/retrieval.js') || '';
 const stylesheetSources = [...html.matchAll(/<link\s+[^>]*rel="stylesheet"[^>]*href="([^"]+)"[^>]*>/g)].map((match) => match[1]);
 const stylesheets = new Map();
 for (const stylesheetSource of stylesheetSources) {
-  const stylesheetPath = resolve(root, stylesheetSource);
+  const stylesheetLocalSource = stylesheetSource.split(/[?#]/, 1)[0];
+  const stylesheetPath = resolve(root, stylesheetLocalSource);
   if (existsSync(stylesheetPath)) stylesheets.set(stylesheetSource, readFileSync(stylesheetPath, 'utf8'));
 }
 searchText = [html, ...scripts.values(), ...stylesheets.values()].join('\n');
