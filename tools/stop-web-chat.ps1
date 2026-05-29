@@ -352,14 +352,14 @@ function Clear-WebChatRunState {
   Remove-Item -LiteralPath $metaFile -Force -ErrorAction SilentlyContinue
 }
 
-$pid = Read-WebChatPid
-if ($null -eq $pid) {
+$webChatPid = Read-WebChatPid
+if ($null -eq $webChatPid) {
   Show-WebChatPopup -Message 'Web Chat сейчас не запущен.' -Seconds 5 -Icon 64
   exit 0
 }
 
 try {
-  [void](Get-Process -Id $pid -ErrorAction Stop)
+  [void](Get-Process -Id $webChatPid -ErrorAction Stop)
 } catch {
   Remove-Item -LiteralPath $pidFile -Force -ErrorAction SilentlyContinue
   Show-WebChatPopup -Message 'Сохранённый процесс Web Chat уже не работает. Pid-файл удалён.' -Seconds 5 -Icon 64
@@ -373,9 +373,9 @@ if ($null -eq $metadata) {
 }
 
 if (Test-WebChatMetadata -Metadata $metadata) {
-  $processVerified = Test-WebChatProcess -ProcessId $pid -Metadata $metadata
+  $processVerified = Test-WebChatProcess -ProcessId $webChatPid -Metadata $metadata
 } elseif (Test-WebChatLegacyMetadata -Metadata $metadata) {
-  $processVerified = Test-WebChatLegacyProcess -ProcessId $pid
+  $processVerified = Test-WebChatLegacyProcess -ProcessId $webChatPid
 } else {
   Show-WebChatPopup -Message 'Метаданные запуска Web Chat не совпадают с этой папкой приложения. Остановка отменена, чужие процессы не затронуты.' -Seconds 0 -Icon 48
   exit 1
@@ -388,9 +388,9 @@ if (-not $processVerified) {
 }
 
 try {
-  Stop-Process -Id $pid -ErrorAction Stop
+  Stop-Process -Id $webChatPid -ErrorAction Stop
   try {
-    Wait-Process -Id $pid -Timeout 5 -ErrorAction SilentlyContinue
+    Wait-Process -Id $webChatPid -Timeout 5 -ErrorAction SilentlyContinue
   } catch {
     # Process may already be gone after Stop-Process.
   }

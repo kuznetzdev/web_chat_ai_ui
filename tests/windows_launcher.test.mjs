@@ -43,6 +43,14 @@ function assertServerScriptArgumentContract(source, label) {
   assert.equal(fullPathPattern.test(String.raw`node "C:\Users\Kuznetz\Desktop\proga\web_chat_ai_ui\server.js.bak"`), false, `${label} must reject quoted Windows server.js.bak paths`);
 }
 
+function assertNoWritableReservedPowerShellVariables(source, label) {
+  const reservedVariables = ['pid'];
+  for (const variableName of reservedVariables) {
+    const assignmentPattern = new RegExp(String.raw`^\s*\$${variableName}\s*(?:=|\+=|-=|\*=|/=|%=)`, 'im');
+    assert.doesNotMatch(source, assignmentPattern, `${label} must not assign to PowerShell reserved variable $${variableName.toUpperCase()}`);
+  }
+}
+
 const packageJson = JSON.parse(readRequired('package.json'));
 const appVbs = readRequired('Web Chat.vbs');
 const stopVbs = readRequired('Stop Web Chat.vbs');
@@ -52,6 +60,8 @@ const packageWindowsPs = readRequired('tools/package-windows-app.ps1');
 const gitignore = readRequired('.gitignore');
 const rootVbsLaunchers = readdirSync(root).filter((name) => name.toLowerCase().endsWith('.vbs')).sort();
 assert.deepEqual(rootVbsLaunchers, ['Stop Web Chat.vbs', 'Web Chat.vbs'], 'root must contain start and stop production VBS launchers');
+assertNoWritableReservedPowerShellVariables(startPs, 'start script');
+assertNoWritableReservedPowerShellVariables(stopPs, 'stop script');
 
 assert.equal(packageJson.scripts['test:windows_launcher'], 'node tests/windows_launcher.test.mjs');
 assert.ok(packageJson.scripts.test.includes('test:windows_launcher'), 'npm test must include Windows launcher checks');
@@ -254,8 +264,8 @@ for (const marker of [
   requireText(stopPs, marker, `stop script marker ${marker}`);
 }
 requirePattern(stopPs, /if \(\$null -eq \$metadata\)[\s\S]*exit 1/, 'stop script must refuse to stop without metadata');
-requirePattern(stopPs, /if \(Test-WebChatMetadata -Metadata \$metadata\)[\s\S]*Test-WebChatProcess -ProcessId \$pid -Metadata \$metadata/s, 'stop script must use strict metadata and process verification first');
-requirePattern(stopPs, /elseif \(Test-WebChatLegacyMetadata -Metadata \$metadata\)[\s\S]*Test-WebChatLegacyProcess -ProcessId \$pid/s, 'stop script must use legacy metadata fallback only after strict verification fails');
+requirePattern(stopPs, /if \(Test-WebChatMetadata -Metadata \$metadata\)[\s\S]*Test-WebChatProcess -ProcessId \$webChatPid -Metadata \$metadata/s, 'stop script must use strict metadata and process verification first');
+requirePattern(stopPs, /elseif \(Test-WebChatLegacyMetadata -Metadata \$metadata\)[\s\S]*Test-WebChatLegacyProcess -ProcessId \$webChatPid/s, 'stop script must use legacy metadata fallback only after strict verification fails');
 requirePattern(stopPs, /else \{[\s\S]*Метаданные запуска Web Chat не совпадают[\s\S]*exit 1/s, 'stop script must refuse metadata mismatches');
 requireText(stopPs, 'Test-WebChatLegacyMetadata', 'stop script must support strict legacy metadata fallback');
 requireText(stopPs, 'Test-WebChatLegacyProcess', 'stop script must verify legacy process command line before stopping');
