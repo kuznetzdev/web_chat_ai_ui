@@ -649,7 +649,8 @@ function Test-WebChatProcessStart {
 function Test-WebChatCommandLineServerScript {
   param(
     [Parameter(Mandatory = $true)][string]$CommandLine,
-    [Parameter(Mandatory = $true)][string]$ServerScript
+    [Parameter(Mandatory = $true)][string]$ServerScript,
+    [switch]$AllowRelativeServerScript
   )
 
   if ([string]::IsNullOrWhiteSpace($CommandLine) -or [string]::IsNullOrWhiteSpace($ServerScript)) {
@@ -662,6 +663,10 @@ function Test-WebChatCommandLineServerScript {
   $fullPathPattern = "(^|\s)`"?$escapedServerScript`"?(\s|$)"
   if ([regex]::IsMatch($normalizedCommandLine, $fullPathPattern, [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)) {
     return $true
+  }
+
+  if (-not $AllowRelativeServerScript) {
+    return $false
   }
 
   return [regex]::IsMatch($CommandLine, '(^|\s)"?server\.js"?(\s|$)', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
@@ -692,7 +697,7 @@ function Test-WebChatCommandLine {
     return $false
   }
 
-  return Test-WebChatCommandLineServerScript -CommandLine $CommandLine -ServerScript $metadataServerScript
+  return Test-WebChatCommandLineServerScript -CommandLine $CommandLine -ServerScript $metadataServerScript -AllowRelativeServerScript
 }
 
 function Test-WebChatProcess {
@@ -740,12 +745,12 @@ function Clear-WebChatRunState {
 function Get-WebChatOccupiedPortMessage {
   param([bool]$ExistingWebChatStatePreserved)
 
-  $prefix = 'Порт 127.0.0.1:4173 занят процессом без нового marker header Web Chat.'
+  $prefix = 'Порт 127.0.0.1:4173 занят.'
   if ($ExistingWebChatStatePreserved) {
-    $prefix = 'Порт 127.0.0.1:4173 занят ранее запущенным Web Chat без нового marker header.'
+    $prefix = 'Порт 127.0.0.1:4173 занят ранее запущенным Web Chat.'
   }
 
-  return "$prefix`n`nОстановите Web Chat командой npm.cmd run stop:windows или через Stop Web Chat.vbs, затем запустите Web Chat снова.`n`nЕсли процесс уже завершён, очистите stale state: .local\web-chat.pid, .local\web-chat.url, .local\web-chat.json.`n`nЧужой процесс на 4173 launcher не откроет и не остановит."
+  return "$prefix`n`nЗапустите Stop Web Chat.vbs и затем Web Chat.vbs снова.`n`nЕсли порт занят чужой программой, launcher её не остановит."
 }
 
 function Open-WebChatUrl {
@@ -822,7 +827,7 @@ function Test-WebChatLegacyProcess {
       return $false
     }
 
-    if (-not (Test-WebChatCommandLineServerScript -CommandLine ([string]$cimProcess.CommandLine) -ServerScript $serverScript)) {
+    if (-not (Test-WebChatCommandLineServerScript -CommandLine ([string]$cimProcess.CommandLine) -ServerScript $serverScript -AllowRelativeServerScript)) {
       return $false
     }
 

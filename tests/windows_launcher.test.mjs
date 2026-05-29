@@ -24,11 +24,12 @@ function escapeRegex(source) {
 
 function assertServerScriptArgumentContract(source, label) {
   requireText(source, 'Test-WebChatCommandLineServerScript', `${label} must centralize server script command-line matching`);
+  requireText(source, '[switch]$AllowRelativeServerScript', `${label} must make relative server.js matching an explicit metadata-only mode`);
   requireText(source, '$escapedServerScript = [regex]::Escape($normalizedServerScript)', `${label} must escape the normalized server.js path`);
   requireText(source, '$fullPathPattern = "(^|\\s)`"?$escapedServerScript`"?(\\s|$)"', `${label} must require token boundaries around full server.js paths`);
-  requirePattern(source, /server\\\.js"\?\(\\s\|\$\)/, `${label} must keep relative server.js matching bounded`);
-  requirePattern(source, /Test-WebChatCommandLine[\s\S]*Test-WebChatCommandLineServerScript -CommandLine \$CommandLine -ServerScript \$metadataServerScript/, `${label} strict verification must use bounded server.js argument matching`);
-  requirePattern(source, /Test-WebChatLegacyProcess[\s\S]*Test-WebChatCommandLineServerScript -CommandLine \(\[string\]\$cimProcess\.CommandLine\) -ServerScript \$serverScript[\s\S]*return \$false/s, `${label} legacy fallback must use bounded current server.js argument matching`);
+  requirePattern(source, /if \(-not \$AllowRelativeServerScript\) \{[\s\S]*return \$false[\s\S]*server\\\.js"\?\(\\s\|\$\)/, `${label} must reject relative server.js unless metadata mode is explicit`);
+  requirePattern(source, /Test-WebChatCommandLine[\s\S]*Test-WebChatCommandLineServerScript -CommandLine \$CommandLine -ServerScript \$metadataServerScript -AllowRelativeServerScript/, `${label} saved-pid verification may allow bounded relative server.js after metadata binding`);
+  requirePattern(source, /Test-WebChatLegacyProcess[\s\S]*Test-WebChatCommandLineServerScript -CommandLine \(\[string\]\$cimProcess\.CommandLine\) -ServerScript \$serverScript -AllowRelativeServerScript[\s\S]*return \$false/s, `${label} legacy saved-pid fallback must keep bounded relative server.js after metadata binding`);
   assert.doesNotMatch(source, /\$normalizedCommandLine\.IndexOf\(\$normalized(?:Current)?ServerScript/, `${label} must not trust server.js by raw substring search`);
 
   const relativePattern = /(^|\s)"?server\.js"?(\s|$)/i;
@@ -40,7 +41,9 @@ function assertServerScriptArgumentContract(source, label) {
   const escapedFullPath = escapeRegex(String.raw`C:\Users\Kuznetz\Desktop\proga\web_chat_ai_ui\server.js`);
   const fullPathPattern = new RegExp(String.raw`(^|\s)"?${escapedFullPath}"?(\s|$)`, 'i');
   assert.equal(fullPathPattern.test(String.raw`node "C:\Users\Kuznetz\Desktop\proga\web_chat_ai_ui\server.js"`), true, `${label} must accept quoted Windows server.js paths`);
+  assert.equal(fullPathPattern.test(String.raw`node C:\Users\Kuznetz\Desktop\proga\web_chat_ai_ui\server.js`), true, `${label} must accept unquoted Windows server.js paths`);
   assert.equal(fullPathPattern.test(String.raw`node "C:\Users\Kuznetz\Desktop\proga\web_chat_ai_ui\server.js.bak"`), false, `${label} must reject quoted Windows server.js.bak paths`);
+  assert.equal(fullPathPattern.test('node server.js'), false, `${label} strict full-path pattern must reject relative server.js`);
 }
 
 function assertNoWritableReservedPowerShellVariables(source, label) {
@@ -49,6 +52,36 @@ function assertNoWritableReservedPowerShellVariables(source, label) {
     const assignmentPattern = new RegExp(String.raw`^\s*\$${variableName}\s*(?:=|\+=|-=|\*=|/=|%=)`, 'im');
     assert.doesNotMatch(source, assignmentPattern, `${label} must not assign to PowerShell reserved variable $${variableName.toUpperCase()}`);
   }
+}
+
+function assertStopNoPopupVbsEncodingContract(source) {
+  requirePattern(source, /if \(\$NoPopup\) \{[\s\S]*\[Console\]::OutputEncoding = \[System\.Text\.Encoding\]::Default[\s\S]*\}/, 'stop NoPopup output must use the default ANSI console encoding expected by VBS MsgBox');
+  const noPopupEncodingIndex = source.indexOf('[Console]::OutputEncoding = [System.Text.Encoding]::Default');
+  const firstWriteOutputIndex = source.indexOf('Write-Output $Message');
+  assert.ok(noPopupEncodingIndex > 0 && noPopupEncodingIndex < firstWriteOutputIndex, 'stop NoPopup encoding must be configured before captured output is written');
+}
+
+function assertStopPortOwnerFallbackContract(source) {
+  for (const marker of [
+    'Get-WebChatCanonicalPortOwnerPid',
+    'Get-NetTCPConnection',
+    'netstat',
+    'OwningProcess',
+    'LocalPort',
+    'Listen',
+    'Test-WebChatPortOwnerProcess',
+  ]) {
+    requireText(source, marker, `stop fallback marker ${marker}`);
+  }
+
+  requirePattern(source, /Get-WebChatCanonicalPortOwnerPid[\s\S]*Get-NetTCPConnection[\s\S]*-LocalAddress \$hostName[\s\S]*-LocalPort \$startPort[\s\S]*OwningProcess/s, 'stop fallback must resolve the owner of 127.0.0.1:4173 through the TCP listener owner pid');
+  requirePattern(source, /Get-WebChatCanonicalPortOwnerPid[\s\S]*\$endpoint = "\$hostName`:\$startPort"[\s\S]*netstat -ano -p tcp[\s\S]*LISTENING/s, 'stop fallback must keep a netstat owner-pid fallback for older Windows hosts');
+  requirePattern(source, /function Test-WebChatPortOwnerProcess[\s\S]*Get-CimInstance[\s\S]*Test-WebChatCommandLineServerScript -CommandLine \(\[string\]\$cimProcess\.CommandLine\) -ServerScript \$serverScript(?!\s+-AllowRelativeServerScript)/s, 'stop fallback must verify the port owner through strict full-path server.js command-line matching');
+  requirePattern(source, /if \(\$null -eq \$verifiedStopPid -and \$savedPidIsStaleOrMissing\) \{[\s\S]*\$portOwnerPid = Get-WebChatCanonicalPortOwnerPid[\s\S]*if \(Test-WebChatPortOwnerProcess -ProcessId \$portOwnerPid\) \{[\s\S]*\$verifiedStopPid = \$portOwnerPid/s, 'stop script must use the 4173 owner fallback only when saved pid is stale or missing');
+  requirePattern(source, /Stop-Process -Id \$verifiedStopPid/, 'stop script must stop only the verified pid selected by metadata or port-owner fallback');
+  assert.doesNotMatch(source, /Stop-Process -Id \$portOwnerPid(?!\w)/, 'stop script must not stop a raw port owner before verification');
+  assert.doesNotMatch(source, /Stop-Process\s+-Name\s+node/i, 'stop fallback must not stop node processes by name');
+  assert.doesNotMatch(source, /taskkill/i, 'stop fallback must not use taskkill');
 }
 
 const packageJson = JSON.parse(readRequired('package.json'));
@@ -89,6 +122,7 @@ requirePattern(stopVbs, /\.ExitCode\b/is, 'stop VBS must inspect the stop script
 requirePattern(stopVbs, /MsgBox\s+message,\s*icon,\s*"Web Chat"/is, 'stop VBS must show the user a result message');
 assert.doesNotMatch(stopVbs, /\.Run\s+command,\s*0\s*,\s*False/is, 'stop VBS must not silently fire-and-forget hidden PowerShell');
 assert.doesNotMatch(stopVbs, /cmd(?:\.exe)?|taskkill/i, 'stop VBS must not use cmd or taskkill');
+assertStopNoPopupVbsEncodingContract(stopPs);
 
 for (const marker of [
   '$PSScriptRoot',
@@ -178,7 +212,7 @@ requirePattern(startPs, /SetEnvironmentVariable\('PORT'/, 'start script must set
 requirePattern(startPs, /\$port = \$startPort/, 'start script must keep the browser origin pinned to the canonical port');
 requirePattern(startPs, /Invoke-WebRequest -Uri \$Url -Method Head[\s\S]*\$response\.Headers\[\$webChatServerHeader\][\s\S]*\$webChatServerMarker/s, 'start script must trust only the canonical server header marker');
 requirePattern(startPs, /Open-WebChatCanonicalUrlIfAvailable[\s\S]*exit 0/s, 'start script must reuse an already-running canonical app server when pid metadata is missing');
-requirePattern(startPs, /Get-WebChatOccupiedPortMessage[\s\S]*127\.0\.0\.1:4173[\s\S]*npm\.cmd run stop:windows[\s\S]*Stop Web Chat\.vbs[\s\S]*\.local\\web-chat\.pid[\s\S]*\.local\\web-chat\.url[\s\S]*\.local\\web-chat\.json/s, 'start script occupied-port message must explain stop commands and stale state cleanup');
+requirePattern(startPs, /Get-WebChatOccupiedPortMessage[\s\S]*127\.0\.0\.1:4173[\s\S]*Stop Web Chat\.vbs[\s\S]*Web Chat\.vbs[\s\S]*launcher её не остановит/s, 'start script occupied-port message must tell the user to run Stop Web Chat.vbs and then Web Chat.vbs without promising to stop foreign processes');
 requirePattern(startPs, /if \(-not \(Test-WebChatCanonicalPortAvailable\)\)[\s\S]*Show-WebChatPopup -Message \(Get-WebChatOccupiedPortMessage -ExistingWebChatStatePreserved \$existingWebChatStatePreserved\)/s, 'start script must refuse a non-canonical fallback port with an actionable message');
 assert.doesNotMatch(startPs, /Get-FreeLocalPort|for \(\$port = \$startPort; \$port -le 65535; \$port \+= 1\)/, 'start script must not silently fall back to another port because that creates an empty IndexedDB origin');
 assert.doesNotMatch(startPs, /Content\)\.Contains\('src\/app\.js'\)/, 'start script must not trust a process by static HTML markers only');
@@ -263,12 +297,13 @@ for (const marker of [
 ]) {
   requireText(stopPs, marker, `stop script marker ${marker}`);
 }
-requirePattern(stopPs, /if \(\$null -eq \$metadata\)[\s\S]*exit 1/, 'stop script must refuse to stop without metadata');
+requirePattern(stopPs, /if \(\$null -eq \$metadata\)[\s\S]*Остановка по сохранённому pid отменена[\s\S]*exit 1/, 'stop script must refuse saved-pid stopping without metadata');
 requirePattern(stopPs, /if \(Test-WebChatMetadata -Metadata \$metadata\)[\s\S]*Test-WebChatProcess -ProcessId \$webChatPid -Metadata \$metadata/s, 'stop script must use strict metadata and process verification first');
 requirePattern(stopPs, /elseif \(Test-WebChatLegacyMetadata -Metadata \$metadata\)[\s\S]*Test-WebChatLegacyProcess -ProcessId \$webChatPid/s, 'stop script must use legacy metadata fallback only after strict verification fails');
 requirePattern(stopPs, /else \{[\s\S]*Метаданные запуска Web Chat не совпадают[\s\S]*exit 1/s, 'stop script must refuse metadata mismatches');
 requireText(stopPs, 'Test-WebChatLegacyMetadata', 'stop script must support strict legacy metadata fallback');
 requireText(stopPs, 'Test-WebChatLegacyProcess', 'stop script must verify legacy process command line before stopping');
+assertStopPortOwnerFallbackContract(stopPs);
 assertServerScriptArgumentContract(stopPs, 'stop script');
 requirePattern(stopPs, /Get-WebChatMetadataValue -Metadata \$Metadata -Name 'appRoot'/, 'stop script must read appRoot through safe metadata helper');
 requirePattern(stopPs, /Get-WebChatMetadataValue -Metadata \$Metadata -Name 'sourceAppRoot'/, 'stop script must read sourceAppRoot through safe metadata helper');
@@ -281,7 +316,7 @@ requirePattern(stopPs, /Test-WebChatRuntimePath -Path \$metadataRuntimeAppRoot/,
 requirePattern(stopPs, /Join-Path \$metadataRuntimeAppRoot 'server\.js'[\s\S]*Test-WebChatPathEqual -Left \$metadataServerScript -Right \$expectedServerScript/, 'stop script must accept server script inside the recorded runtime folder');
 assert.doesNotMatch(stopPs, /\$Metadata\.(?:appRoot|serverScript|nodePath|processStartedAt)\b/, 'stop script must not directly access optional metadata properties under Set-StrictMode');
 
-const stopProcessIndex = stopPs.indexOf('Stop-Process -Id');
+const stopProcessIndex = stopPs.indexOf('Stop-Process -Id $verifiedStopPid');
 const missingMetadataGuardIndex = stopPs.indexOf('if ($null -eq $metadata)');
 const metadataMismatchGuardIndex = stopPs.indexOf('Метаданные запуска Web Chat не совпадают');
 assert.ok(missingMetadataGuardIndex > 0 && missingMetadataGuardIndex < stopProcessIndex, 'missing metadata guard must run before Stop-Process');

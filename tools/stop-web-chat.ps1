@@ -5,6 +5,10 @@
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 
+if ($NoPopup) {
+  [Console]::OutputEncoding = [System.Text.Encoding]::Default
+}
+
 $scriptRoot = $PSScriptRoot
 $sourceAppRoot = Split-Path -Parent $scriptRoot
 $appRoot = $sourceAppRoot
@@ -13,6 +17,8 @@ $pidFile = Join-Path $localDir 'web-chat.pid'
 $urlFile = Join-Path $localDir 'web-chat.url'
 $metaFile = Join-Path $localDir 'web-chat.json'
 $serverScript = Join-Path $appRoot 'server.js'
+$hostName = '127.0.0.1'
+$startPort = 4173
 
 function Normalize-WebChatPath {
   param([string]$Path)
@@ -239,7 +245,8 @@ function Test-WebChatProcessStart {
 function Test-WebChatCommandLineServerScript {
   param(
     [Parameter(Mandatory = $true)][string]$CommandLine,
-    [Parameter(Mandatory = $true)][string]$ServerScript
+    [Parameter(Mandatory = $true)][string]$ServerScript,
+    [switch]$AllowRelativeServerScript
   )
 
   if ([string]::IsNullOrWhiteSpace($CommandLine) -or [string]::IsNullOrWhiteSpace($ServerScript)) {
@@ -252,6 +259,10 @@ function Test-WebChatCommandLineServerScript {
   $fullPathPattern = "(^|\s)`"?$escapedServerScript`"?(\s|$)"
   if ([regex]::IsMatch($normalizedCommandLine, $fullPathPattern, [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)) {
     return $true
+  }
+
+  if (-not $AllowRelativeServerScript) {
+    return $false
   }
 
   return [regex]::IsMatch($CommandLine, '(^|\s)"?server\.js"?(\s|$)', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
@@ -282,7 +293,7 @@ function Test-WebChatCommandLine {
     return $false
   }
 
-  return Test-WebChatCommandLineServerScript -CommandLine $CommandLine -ServerScript $metadataServerScript
+  return Test-WebChatCommandLineServerScript -CommandLine $CommandLine -ServerScript $metadataServerScript -AllowRelativeServerScript
 }
 
 function Test-WebChatProcess {
@@ -336,11 +347,83 @@ function Test-WebChatLegacyProcess {
       return $false
     }
 
-    if (-not (Test-WebChatCommandLineServerScript -CommandLine ([string]$cimProcess.CommandLine) -ServerScript $serverScript)) {
+    if (-not (Test-WebChatCommandLineServerScript -CommandLine ([string]$cimProcess.CommandLine) -ServerScript $serverScript -AllowRelativeServerScript)) {
       return $false
     }
 
     return $true
+  } catch {
+    return $false
+  }
+}
+
+function Get-WebChatCanonicalPortOwnerPid {
+  try {
+    $connection = Get-NetTCPConnection `
+      -LocalAddress $hostName `
+      -LocalPort $startPort `
+      -State Listen `
+      -ErrorAction Stop |
+      Select-Object -First 1
+
+    if ($null -ne $connection -and $null -ne $connection.OwningProcess -and [int]$connection.OwningProcess -gt 0) {
+      return [int]$connection.OwningProcess
+    }
+  } catch {
+    # Older Windows/PowerShell hosts may not expose Get-NetTCPConnection.
+  }
+
+  $endpoint = "$hostName`:$startPort"
+  $escapedEndpoint = [regex]::Escape($endpoint)
+  try {
+    $netstatLines = & netstat -ano -p tcp 2>$null
+    foreach ($line in $netstatLines) {
+      $lineText = [string]$line
+      $match = [regex]::Match(
+        $lineText,
+        "^\s*TCP\s+$escapedEndpoint\s+\S+\s+LISTENING\s+(\d+)\s*$",
+        [System.Text.RegularExpressions.RegexOptions]::IgnoreCase
+      )
+      if ($match.Success) {
+        return [int]$match.Groups[1].Value
+      }
+    }
+  } catch {
+    # If owner detection fails, fallback remains disabled.
+  }
+
+  return $null
+}
+
+function Test-WebChatPortOwnerProcess {
+  param($ProcessId)
+
+  if ($null -eq $ProcessId) {
+    return $false
+  }
+
+  $portOwnerPid = 0
+  if (-not [int]::TryParse([string]$ProcessId, [ref]$portOwnerPid) -or $portOwnerPid -le 0) {
+    return $false
+  }
+
+  try {
+    $process = Get-Process -Id $portOwnerPid -ErrorAction Stop
+  } catch {
+    return $false
+  }
+
+  if ($process.ProcessName -notmatch '^node') {
+    return $false
+  }
+
+  try {
+    $cimProcess = Get-CimInstance -ClassName Win32_Process -Filter "ProcessId = $portOwnerPid" -ErrorAction Stop
+    if ($null -eq $cimProcess -or [string]::IsNullOrWhiteSpace([string]$cimProcess.CommandLine)) {
+      return $false
+    }
+
+    return Test-WebChatCommandLineServerScript -CommandLine ([string]$cimProcess.CommandLine) -ServerScript $serverScript
   } catch {
     return $false
   }
@@ -352,45 +435,62 @@ function Clear-WebChatRunState {
   Remove-Item -LiteralPath $metaFile -Force -ErrorAction SilentlyContinue
 }
 
+$verifiedStopPid = $null
+$savedPidIsStaleOrMissing = $false
 $webChatPid = Read-WebChatPid
 if ($null -eq $webChatPid) {
-  Show-WebChatPopup -Message 'Web Chat сейчас не запущен.' -Seconds 5 -Icon 64
-  exit 0
-}
-
-try {
-  [void](Get-Process -Id $webChatPid -ErrorAction Stop)
-} catch {
-  Remove-Item -LiteralPath $pidFile -Force -ErrorAction SilentlyContinue
-  Show-WebChatPopup -Message 'Сохранённый процесс Web Chat уже не работает. Pid-файл удалён.' -Seconds 5 -Icon 64
-  exit 0
-}
-
-$metadata = Read-WebChatMetadata
-if ($null -eq $metadata) {
-  Show-WebChatPopup -Message 'Метаданные запуска Web Chat отсутствуют. Остановка отменена, чужие процессы не затронуты.' -Seconds 0 -Icon 48
-  exit 1
-}
-
-if (Test-WebChatMetadata -Metadata $metadata) {
-  $processVerified = Test-WebChatProcess -ProcessId $webChatPid -Metadata $metadata
-} elseif (Test-WebChatLegacyMetadata -Metadata $metadata) {
-  $processVerified = Test-WebChatLegacyProcess -ProcessId $webChatPid
+  $savedPidIsStaleOrMissing = $true
 } else {
-  Show-WebChatPopup -Message 'Метаданные запуска Web Chat не совпадают с этой папкой приложения. Остановка отменена, чужие процессы не затронуты.' -Seconds 0 -Icon 48
-  exit 1
+  try {
+    [void](Get-Process -Id $webChatPid -ErrorAction Stop)
+  } catch {
+    Remove-Item -LiteralPath $pidFile -Force -ErrorAction SilentlyContinue
+    $savedPidIsStaleOrMissing = $true
+  }
+
+  if (-not $savedPidIsStaleOrMissing) {
+    $metadata = Read-WebChatMetadata
+    if ($null -eq $metadata) {
+      Show-WebChatPopup -Message 'Метаданные запуска Web Chat отсутствуют. Остановка по сохранённому pid отменена, чужие процессы не затронуты.' -Seconds 0 -Icon 48
+      exit 1
+    }
+
+    if (Test-WebChatMetadata -Metadata $metadata) {
+      $processVerified = Test-WebChatProcess -ProcessId $webChatPid -Metadata $metadata
+    } elseif (Test-WebChatLegacyMetadata -Metadata $metadata) {
+      $processVerified = Test-WebChatLegacyProcess -ProcessId $webChatPid
+    } else {
+      Show-WebChatPopup -Message 'Метаданные запуска Web Chat не совпадают с этой папкой приложения. Остановка отменена, чужие процессы не затронуты.' -Seconds 0 -Icon 48
+      exit 1
+    }
+
+    if (-not $processVerified) {
+      Remove-Item -LiteralPath $pidFile -Force -ErrorAction SilentlyContinue
+      Show-WebChatPopup -Message 'Сохранённый pid не похож на процесс Web Chat из этой папки. Остановка отменена, чужие процессы не затронуты. Если процесс уже завершён, запустите Stop Web Chat.vbs ещё раз для проверки владельца порта.' -Seconds 0 -Icon 48
+      exit 1
+    }
+
+    $verifiedStopPid = $webChatPid
+  }
 }
 
-if (-not $processVerified) {
-  Remove-Item -LiteralPath $pidFile -Force -ErrorAction SilentlyContinue
-  Show-WebChatPopup -Message 'Сохранённый pid не похож на процесс Web Chat из этой папки. Остановка отменена, чужие процессы не затронуты. Если процесс уже завершён, очистите stale state: .local\web-chat.pid, .local\web-chat.url, .local\web-chat.json.' -Seconds 0 -Icon 48
-  exit 1
+if ($null -eq $verifiedStopPid -and $savedPidIsStaleOrMissing) {
+  $portOwnerPid = Get-WebChatCanonicalPortOwnerPid
+  if (Test-WebChatPortOwnerProcess -ProcessId $portOwnerPid) {
+    $verifiedStopPid = $portOwnerPid
+  }
+}
+
+if ($null -eq $verifiedStopPid) {
+  Clear-WebChatRunState
+  Show-WebChatPopup -Message 'Web Chat сейчас не запущен или порт 127.0.0.1:4173 занят чужим процессом. Чужие процессы не затронуты.' -Seconds 5 -Icon 64
+  exit 0
 }
 
 try {
-  Stop-Process -Id $webChatPid -ErrorAction Stop
+  Stop-Process -Id $verifiedStopPid -ErrorAction Stop
   try {
-    Wait-Process -Id $webChatPid -Timeout 5 -ErrorAction SilentlyContinue
+    Wait-Process -Id $verifiedStopPid -Timeout 5 -ErrorAction SilentlyContinue
   } catch {
     # Process may already be gone after Stop-Process.
   }
