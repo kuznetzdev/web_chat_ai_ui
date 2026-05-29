@@ -278,3 +278,183 @@ body{background:var(--bg);color:var(--text)}
 .model-search-option.active,.model-search-option:hover,.project-action-item:hover,.project-action-item:focus-visible{background:var(--primary-soft2);border-color:color-mix(in srgb,var(--primary) 36%,var(--border))}
 [data-theme="dark"] .topbar,[data-theme="dark"] .sidebar,[data-theme="dark"] .settings-panel{box-shadow:none}
 [data-theme="dark"] .msg-user .bubble,[data-theme="dark"] .builder-msg--user{color:var(--text)}
+
+/* MTS normalization: визуальная консистентность и премиум-подача */
+:root,[data-theme="light"],[data-theme="dark"]{
+  --mts-soft-red: color-mix(in srgb,var(--primary-soft2) 60%, var(--surface2));
+  --mts-panel-edge: color-mix(in srgb,var(--primary) 14%, var(--border));
+  --mts-glow-soft: color-mix(in srgb,var(--primary) 12%, transparent);
+}
+
+*{
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb,var(--primary) 18%, var(--muted)) transparent;
+}
+
+*::-webkit-scrollbar{
+  width: 9px;
+  height: 9px;
+}
+
+*::-webkit-scrollbar-track{
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb{
+  background: color-mix(in srgb,var(--primary) 20%, var(--muted));
+  border-radius: 9px;
+}
+
+*::-webkit-scrollbar-thumb:hover{
+  background: color-mix(in srgb,var(--primary) 36%, var(--muted));
+}
+
+::selection{
+  color: #fff;
+  background: color-mix(in srgb,var(--primary) 56%, transparent);
+}
+
+.main{
+  min-height: 100dvh;
+  position: relative;
+  isolation: isolate;
+  background:
+    radial-gradient(circle at 0% 0%, color-mix(in srgb,var(--primary) 7%, transparent) 0, transparent 45%),
+    radial-gradient(circle at 96% 12%, color-mix(in srgb,var(--primary) 9%, transparent) 0, transparent 42%),
+    linear-gradient(180deg,color-mix(in srgb,var(--bg) 90%,var(--primary-soft2)) 0%, var(--bg) 52%);
+}
+
+.sidebar{
+  box-shadow: inset -1px 0 0 var(--mts-panel-edge), 1px 0 0 rgba(0,0,0,0.06);
+}
+
+.sidebar-head{
+  padding-top: .78rem;
+  padding-bottom: .78rem;
+  backdrop-filter: blur(9px);
+}
+
+.brand{
+  min-width: 0;
+}
+
+.brand-sub{
+  font-weight: 600;
+}
+
+.chat-inner,
+.settings-box,
+.project-files-panel,
+.settings-help-block{
+  position: relative;
+}
+
+.chat-inner,
+.settings-box{
+  padding-bottom: 1.15rem;
+}
+
+.chat-row,
+.agent-row,
+.command-item{
+  border-color: var(--mts-panel-edge);
+}
+
+.chat-row.active,
+.agent-row.active-agent{
+  background: linear-gradient(92deg,color-mix(in srgb,var(--primary-soft) 82%,#fff),var(--primary-soft2));
+  box-shadow: inset 6px 0 0 color-mix(in srgb,var(--primary) 74%,var(--primary-strong));
+}
+
+.chat-row:hover,
+.agent-row:hover{
+  border-color: color-mix(in srgb,var(--mts-panel-edge) 62%,var(--primary));
+}
+
+.card{
+  border-color: color-mix(in srgb,var(--border) 78%,var(--primary));
+}
+
+.msg-assistant .bubble{
+  position: relative;
+  overflow: hidden;
+}
+
+.msg-assistant .bubble:after{
+  content:'';
+  position:absolute;
+  right: -18px;
+  top: -18px;
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb,var(--primary) 24%, transparent), transparent 70%);
+  pointer-events:none;
+}
+
+.msg-user .bubble{
+  background: linear-gradient(120deg,var(--user-bg),var(--primary-soft2));
+}
+
+.composer{
+  padding-top: .78rem;
+  padding-bottom: .9rem;
+}
+
+.composer-box{
+  border-radius: calc(var(--r-md) + 2px);
+}
+
+.composer-box:focus-within{
+  transform: translateY(-1px);
+}
+
+.send-btn{
+  box-shadow:
+    0 0 0 1px var(--mts-panel-edge),
+    0 8px 22px color-mix(in srgb,var(--primary) 20%, transparent);
+}
+
+.status-pill,
+.payload-pill{
+  border-radius: var(--r-md);
+}
+
+.project-files-subtitle,
+.settings-subtitle,
+.mini-help{
+  line-height: 1.45;
+}
+
+.project-file-name{
+  font-weight: 600;
+}
+
+.project-source-list > .project-source-item{
+  border-color: color-mix(in srgb,var(--border) 84%,var(--primary));
+}
+
+.project-files-extra{
+  border-radius: var(--r-md);
+}
+
+.dialog{
+  box-shadow:
+    var(--shadow-lg),
+    0 0 0 1px var(--mts-panel-edge),
+    0 12px 40px color-mix(in srgb,var(--primary) 16%, transparent);
+}
+
+.dialog-actions{
+  backdrop-filter: blur(8px);
+}
+
+.toast{
+  border-radius: var(--r-md);
+}
+
+@media (max-width: 860px){
+  .chat-scroll{
+    background: linear-gradient(180deg, var(--surface) 0%, color-mix(in srgb,var(--bg) 96%, transparent) 35%, var(--bg) 100%);
+  }
+}
