@@ -9,3 +9,7 @@ coverage/
 
 # Local project vault
 docs/vault/
+
+# Local agent instructions/workspace
+AGENTS.local.md
+.agents/
