@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import vm from 'node:vm';
 
 const root = resolve(import.meta.dirname, '..');
@@ -25,7 +26,35 @@ function loadStorageHelpers() {
   new vm.Script(readFileSync(resolve(root, 'src/db.js'), 'utf8'), { filename: 'src/db.js' }).runInContext(context);
   new vm.Script(readFileSync(resolve(root, 'src/app_files.js'), 'utf8'), { filename: 'src/app_files.js' }).runInContext(context);
   new vm.Script(readFileSync(resolve(root, 'src/app_state.js'), 'utf8'), { filename: 'src/app_state.js' }).runInContext(context);
+  new vm.Script(readFileSync(resolve(root, 'src/app_view_export_import.js'), 'utf8'), { filename: 'src/app_view_export_import.js' }).runInContext(context);
   return { db: window.LocalChatAI.db, context, window };
+}
+
+function listFilesRecursive(dir, limit = 300) {
+  if (!existsSync(dir)) return [];
+  const out = [];
+  const stack = [dir];
+  while (stack.length && out.length < limit) {
+    const current = stack.pop();
+    for (const entry of readdirSync(current, { withFileTypes: true })) {
+      const fullPath = join(current, entry.name);
+      if (entry.isDirectory()) {
+        stack.push(fullPath);
+      } else if (entry.isFile()) {
+        out.push(fullPath);
+        if (out.length >= limit) break;
+      }
+    }
+  }
+  return out;
+}
+
+function assertFilesDoNotContain(needle, files, label) {
+  for (const file of files) {
+    const size = statSync(file).size;
+    if (size > 512 * 1024) continue;
+    assert.equal(readFileSync(file, 'utf8').includes(needle), false, `${label} must not contain API key: ${file}`);
+  }
 }
 
 const { db, context, window } = loadStorageHelpers();
@@ -267,6 +296,106 @@ assert.equal(singleChatBackup.settings.apiKeyConfigured, false);
 assert.doesNotMatch(JSON.stringify(singleChatBackup), /single-key/);
 
 {
+  const enteredKey = `sk-proj-${'Z'.repeat(48)}`;
+  const workspace = {
+    chats: [{
+      title: 'Secret guard',
+      messages: [{ role: 'assistant', content: 'ok' }],
+      settings: { apiKey: enteredKey, apiKeyConfigured: true },
+      draft: { settings: { apiKey: enteredKey, apiKeyConfigured: true } },
+      compact: { summary: `summary with ${enteredKey}` },
+    }],
+    projects: [{ id: 'p-secret', note: `project ${enteredKey}` }],
+    promptProfiles: [{ id: 'prompt-secret', text: `prompt ${enteredKey}` }],
+    agents: [{ id: 'agent-secret', systemPrompt: `agent ${enteredKey}`, apiKey: enteredKey }],
+    files: [{ id: 'file-secret', name: 'note.txt', text: `file ${enteredKey}` }],
+    profiles: [{ id: 'profile-secret', name: 'Secret profile', saveKey: true, apiKey: enteredKey }],
+    modelCatalog: { providerKey: enteredKey, detailsById: { model: { owned_by: enteredKey } } },
+    modelCheckCache: { [`${enteredKey}|model|chat`]: { status: 'ok', note: enteredKey } },
+  };
+  const backupWithSecret = db.buildBackupPayload(workspace, {
+    baseUrl: 'https://api.example/v1',
+    modelId: 'secret-model',
+    apiKey: enteredKey,
+  });
+  assert.equal(backupWithSecret.apiKey.configured, true);
+  assert.equal(backupWithSecret.apiKey.exported, false);
+  assert.equal(backupWithSecret.settings.apiKeyConfigured, true);
+  assert.equal(backupWithSecret.profiles[0].saveKey, false);
+  assert.equal(backupWithSecret.profiles[0].apiKey, '');
+  assert.equal(JSON.stringify(backupWithSecret).includes(enteredKey), false, 'workspace backup must not contain the entered API key');
+
+  const normalizedImport = db.normalizeImportPayload({
+    settings: { apiKey: enteredKey, apiKeyConfigured: true },
+    profiles: [{ id: 'import-profile', saveKey: true, apiKey: enteredKey }],
+    modelCatalog: { providerKey: enteredKey },
+    modelCheckCache: { [`cache-${enteredKey}`]: { status: 'ok', note: enteredKey } },
+    chats: [{ title: 'Imported', messages: [{ role: 'user', content: `body ${enteredKey}` }] }],
+  });
+  assert.equal(normalizedImport.settings.apiKeyConfigured, false);
+  assert.equal(normalizedImport.profiles[0].saveKey, false);
+  assert.equal(normalizedImport.profiles[0].apiKey, '');
+  assert.equal(JSON.stringify(normalizedImport).includes(enteredKey), false, 'import normalization must strip the entered API key');
+
+  const sanitizedCatalog = context.sanitizeModelCatalogForStorage({
+    providerKey: enteredKey,
+    fetchedAt: '2026-05-29T00:00:00.000Z',
+    expiresAt: '2026-05-29T00:05:00.000Z',
+    models: ['secret-model'],
+    detailsById: { 'secret-model': { owned_by: enteredKey, nested: { text: `seen ${enteredKey}` } } },
+  });
+  assert.equal(JSON.stringify(sanitizedCatalog).includes(enteredKey), false, 'model catalog storage must not contain the entered API key');
+
+  const sanitizedCheckCache = context.sanitizeModelCheckCacheForStorage({
+    [`https://api.example/v1|profile|secret-model|chat|${enteredKey}`]: { status: 'ok', modelId: 'secret-model' },
+    'https://api.example/v1|profile|safe-model|chat': { status: 'ok', modelId: 'safe-model', detail: enteredKey },
+  });
+  assert.equal(Object.keys(sanitizedCheckCache).some((key) => key.includes(enteredKey)), false);
+  assert.equal(JSON.stringify(sanitizedCheckCache).includes(enteredKey), false, 'model check cache storage must not contain the entered API key');
+
+  const downloads = [];
+  const exportController = window.LocalChatAI.viewExportImport.createExportImportController({
+    getCurrentChat: () => ({
+      id: 'chat-export-secret',
+      title: 'Export Secret',
+      messages: [{ role: 'assistant', content: 'ok' }],
+      settings: { apiKey: enteredKey, apiKeyConfigured: true },
+      draft: { settings: { apiKey: enteredKey, apiKeyConfigured: true } },
+      compact: { summary: `compact ${enteredKey}` },
+    }),
+    downloadText: (_name, text) => downloads.push(text),
+    safeFilename: (name) => name,
+    nowIso: () => '2026-05-29T00:00:00.000Z',
+    appVersion: 'test',
+    sanitizeSettingsForStorage: context.sanitizeSettingsForStorage,
+    readSettingsSnapshot: () => ({ apiKey: enteredKey, baseUrl: 'https://api.example/v1', modelId: 'secret-model' }),
+    clone: (value) => JSON.parse(JSON.stringify(value)),
+    toast: () => {},
+    uid: (prefix) => `${prefix}_1`,
+    defaultSettings: {},
+    state: { projects: [] },
+    normalizeChatDraft: (draft) => draft,
+    rebuildChatSearchText: () => {},
+    saveDraft: () => {},
+    applySettings: () => {},
+    restoreDraft: () => {},
+    renderAll: () => {},
+    persistChat: async () => {},
+    persistMeta: async () => {},
+    projectName: () => 'Inbox',
+    bytesToHuman: () => '0 B',
+  });
+  exportController.exportCurrentChat();
+  assert.equal(downloads.length, 1);
+  assert.equal(downloads[0].includes(enteredKey), false, 'JSON export must not contain the entered API key');
+
+  const tracked = execFileSync('git', ['ls-files', '-z'], { cwd: root }).toString('utf8').split('\0').filter(Boolean).map((file) => resolve(root, file));
+  assertFilesDoNotContain(enteredKey, tracked, 'git-tracked files');
+  assertFilesDoNotContain(enteredKey, listFilesRecursive(resolve(root, 'docs', 'vault')), 'vault files');
+  assertFilesDoNotContain(enteredKey, listFilesRecursive(resolve(root, '.local')), 'local logs and runtime metadata');
+}
+
+{
   const request = {};
   const fakeIndexedDb = {
     open(name, version) {
@@ -334,4 +463,4 @@ assert.doesNotMatch(JSON.stringify(singleChatBackup), /single-key/);
   );
 }
 
-console.log(JSON.stringify({ ok: true, checks: ['schema versions', 'IndexedDB store contract', 'optional meta persistence', 'chat draft and compact persistence', 'draft flush', 'backup secret stripping', 'safe import migration', 'IndexedDB blocked fallback', 'IndexedDB v3 normal open', 'IndexedDB transient blocked recovery', 'IndexedDB open timeout'] }, null, 2));
+console.log(JSON.stringify({ ok: true, checks: ['schema versions', 'IndexedDB store contract', 'optional meta persistence', 'chat draft and compact persistence', 'draft flush', 'backup secret stripping', 'safe import migration', 'model cache secret stripping', 'export secret stripping', 'public file secret scan', 'IndexedDB blocked fallback', 'IndexedDB v3 normal open', 'IndexedDB transient blocked recovery', 'IndexedDB open timeout'] }, null, 2));

@@ -24,6 +24,8 @@ for (const marker of [
   '.local/web-chat-roots.json',
   '/api/project-roots/select',
   'X-Web-Chat-Token',
+  'X-Web-Chat-Server',
+  'web-chat-ai-ui',
   'FolderBrowserDialog',
 ]) {
   assert.ok(serverSource.includes(marker), `server route marker must exist: ${marker}`);
@@ -512,6 +514,7 @@ try {
   assert.equal(headResponse.headers.get('pragma'), 'no-cache');
   assert.equal(headResponse.headers.get('expires'), '0');
   assert.equal(headResponse.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(headResponse.headers.get('x-web-chat-server'), 'web-chat-ai-ui');
   assert.equal(await headResponse.text(), '');
 
   const postResponse = await fetch(`http://127.0.0.1:${port}/`, { method: 'POST' });

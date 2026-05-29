@@ -30,6 +30,7 @@ function createExportImportController(deps) {
     const chat = getCurrentChat();
     if (!chat) return;
     const settings = readSettingsSnapshot();
+    const cleanChat = typeof redactWorkspaceSecrets === 'function' ? redactWorkspaceSecrets(clone(chat)) : clone(chat);
     downloadText(
       safeFilename(chat.title) + '.json',
       JSON.stringify({
@@ -38,7 +39,7 @@ function createExportImportController(deps) {
         version: appVersion,
         session: sanitizeSettingsForStorage(settings),
         apiKey: { exported: false, configured: Boolean(settings.apiKey) },
-        chat: clone(chat),
+        chat: cleanChat,
       }, null, 2),
       'application/json;charset=utf-8',
     );
@@ -141,6 +142,8 @@ function createExportImportController(deps) {
   }
 
   function chatToMarkdown(chat) {
+    const cleanChat = typeof redactWorkspaceSecrets === 'function' ? redactWorkspaceSecrets(chat) : chat;
+    chat = cleanChat;
     const lines = [
       `# ${chat.title || 'Чат'}`,
       '',

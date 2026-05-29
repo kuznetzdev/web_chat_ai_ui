@@ -121,14 +121,25 @@ for (const marker of [
   'WScript.Shell',
   'кнопкой "Код"',
   'TcpListener',
+  'Test-WebChatCanonicalPortAvailable',
+  'Test-WebChatCanonicalAppServer',
+  'Open-WebChatCanonicalUrlIfAvailable',
+  'X-Web-Chat-Server',
+  'web-chat-ai-ui',
 ]) {
   requireText(startPs, marker, `start script marker ${marker}`);
 }
 requirePattern(startPs, /SetEnvironmentVariable\('PORT'/, 'start script must set PORT in child environment');
+requirePattern(startPs, /\$port = \$startPort/, 'start script must keep the browser origin pinned to the canonical port');
+requirePattern(startPs, /Invoke-WebRequest -Uri \$Url -Method Head[\s\S]*\$response\.Headers\[\$webChatServerHeader\][\s\S]*\$webChatServerMarker/s, 'start script must trust only the canonical server header marker');
+requirePattern(startPs, /Open-WebChatCanonicalUrlIfAvailable[\s\S]*exit 0/s, 'start script must reuse an already-running canonical app server when pid metadata is missing');
+requirePattern(startPs, /if \(-not \(Test-WebChatCanonicalPortAvailable\)\)[\s\S]*Show-WebChatPopup[\s\S]*127\.0\.0\.1:4173/s, 'start script must refuse a non-canonical fallback port with an actionable message');
+assert.doesNotMatch(startPs, /Get-FreeLocalPort|for \(\$port = \$startPort; \$port -le 65535; \$port \+= 1\)/, 'start script must not silently fall back to another port because that creates an empty IndexedDB origin');
+assert.doesNotMatch(startPs, /Content\)\.Contains\('src\/app\.js'\)/, 'start script must not trust a process by static HTML markers only');
 assert.doesNotMatch(startPs, /FolderBrowserDialog|Select-ProjectRoot|ShowDialog\s*\(/, 'start script must not select a project folder at startup');
 assert.doesNotMatch(startPs, /WEB_CHAT_PROJECT_ROOTS(?!_FILE)|SetEnvironmentVariable\('WEB_CHAT_PROJECT_ROOTS'(?!_FILE)/, 'start script must not mutate project root environment at startup');
 requirePattern(startPs, /Start-Process\s+-FilePath\s+\$url/i, 'start script must open saved or new local URL');
-requirePattern(startPs, /if \(Test-WebChatProcess -ProcessId \$existingPid -Metadata \$existingMetadata\)[\s\S]*Open-WebChatUrl -Url \$savedUrl/, 'start script must validate metadata and process before opening saved URL');
+requirePattern(startPs, /if \(Test-WebChatProcess -ProcessId \$existingPid -Metadata \$existingMetadata\)[\s\S]*if \(Test-WebChatCanonicalAppServer -Url \$savedUrl\) \{[\s\S]*Open-WebChatUrl -Url \$savedUrl/, 'start script must validate metadata, process and saved URL marker before opening saved URL');
 assert.doesNotMatch(startPs, /Open-WebChatUrl -Url \$savedUrl\s+Show-WebChatPopup -Message 'Web Chat [^']*'/, 'already-running branch must open URL without success popup');
 assert.doesNotMatch(startPs, /if \(\$ready\) \{[\s\S]*Show-WebChatPopup -Message 'Web Chat [^']*'/, 'successful fresh start must open URL without success popup');
 requirePattern(startPs, /Show-WebChatPopup -Message 'Node\.js/, 'start script must still show popup for Node.js errors');
@@ -168,8 +179,10 @@ requirePattern(startPs, /SetEnvironmentVariable\('WEB_CHAT_PROJECT_ROOTS_FILE', 
 const startAlreadyRunningIndex = startPs.indexOf('Open-WebChatUrl -Url $savedUrl');
 const startMetadataReadIndex = startPs.indexOf('$existingMetadata = Read-WebChatMetadata');
 const startProcessGuardIndex = startPs.indexOf('if (Test-WebChatProcess -ProcessId $existingPid -Metadata $existingMetadata)');
+const startSavedUrlMarkerGuardIndex = startPs.indexOf('if (Test-WebChatCanonicalAppServer -Url $savedUrl)');
 assert.ok(startMetadataReadIndex > 0 && startMetadataReadIndex < startAlreadyRunningIndex, 'start script must read metadata before already-running branch');
 assert.ok(startProcessGuardIndex > 0 && startProcessGuardIndex < startAlreadyRunningIndex, 'start script must validate process before already-running branch');
+assert.ok(startSavedUrlMarkerGuardIndex > startProcessGuardIndex && startSavedUrlMarkerGuardIndex < startAlreadyRunningIndex, 'start script must validate saved URL HEAD marker before opening saved URL');
 assert.doesNotMatch(startPs, /if \(\$null -ne \$existingPid -and \(Test-ProcessIsAlive -ProcessId \$existingPid\)\)/, 'start script must not trust only Get-Process for existing pid');
 assert.doesNotMatch(startPs, /\$Metadata\.(?:packageVersion|appRoot|serverScript|nodePath|processStartedAt)\b/, 'start script must not directly access optional metadata properties under Set-StrictMode');
 

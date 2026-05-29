@@ -27,6 +27,8 @@ $nodeModulesDir = Join-Path $appRoot 'node_modules'
 $installedPackageLockFile = Join-Path $appRoot 'node_modules\.package-lock.json'
 $hostName = '127.0.0.1'
 $startPort = 4173
+$webChatServerHeader = 'X-Web-Chat-Server'
+$webChatServerMarker = 'web-chat-ai-ui'
 
 function Normalize-WebChatPath {
   param([string]$Path)
@@ -722,14 +724,34 @@ function Test-LocalPortFree {
   }
 }
 
-function Get-FreeLocalPort {
-  for ($port = $startPort; $port -le 65535; $port += 1) {
-    if (Test-LocalPortFree -Port $port) {
-      return $port
+function Test-WebChatCanonicalPortAvailable {
+  return Test-LocalPortFree -Port $startPort
+}
+
+function Test-WebChatCanonicalAppServer {
+  param([Parameter(Mandatory = $true)][string]$Url)
+
+  try {
+    $response = Invoke-WebRequest -Uri $Url -Method Head -UseBasicParsing -TimeoutSec 1
+    if ($response.StatusCode -lt 200 -or $response.StatusCode -ge 500) {
+      return $false
     }
+
+    $marker = [string]$response.Headers[$webChatServerHeader]
+    return $marker -eq $webChatServerMarker
+  } catch {
+    return $false
+  }
+}
+
+function Open-WebChatCanonicalUrlIfAvailable {
+  $canonicalUrl = "http://$hostName`:$startPort/"
+  if (Test-WebChatCanonicalAppServer -Url $canonicalUrl) {
+    Open-WebChatUrl -Url $canonicalUrl
+    return $true
   }
 
-  throw 'No free local port was found.'
+  return $false
 }
 
 function Wait-WebChatServer {
@@ -776,11 +798,15 @@ if ($null -ne $existingPid) {
       $savedUrl = "http://$hostName`:$startPort/"
     }
 
-    Open-WebChatUrl -Url $savedUrl
-    exit 0
-  }
+    if (Test-WebChatCanonicalAppServer -Url $savedUrl) {
+      Open-WebChatUrl -Url $savedUrl
+      exit 0
+    }
 
-  Clear-WebChatRunState
+    Clear-WebChatRunState
+  } else {
+    Clear-WebChatRunState
+  }
 }
 
 $nodeCommand = Resolve-WebChatNodeCommand
@@ -815,12 +841,16 @@ if (-not (Test-WebChatDependenciesReady -PackageJson $packageJson)) {
   }
 }
 
-try {
-  $port = Get-FreeLocalPort
-} catch {
-  Show-WebChatPopup -Message 'Не удалось найти свободный локальный порт для Web Chat.' -Seconds 0 -Icon 16
+if (-not (Test-WebChatCanonicalPortAvailable)) {
+  if (Open-WebChatCanonicalUrlIfAvailable) {
+    exit 0
+  }
+
+  Show-WebChatPopup -Message 'Порт 127.0.0.1:4173 занят другим процессом. Освободите этот порт или остановите старый Web Chat через Stop Web Chat, чтобы сохранить тот же браузерный origin и IndexedDB с настройками.' -Seconds 0 -Icon 16
   exit 1
 }
+
+$port = $startPort
 
 $url = "http://$hostName`:$port/"
 $oldPort = [System.Environment]::GetEnvironmentVariable('PORT', 'Process')

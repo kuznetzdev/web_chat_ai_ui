@@ -13,6 +13,7 @@ import {
   assertSaveAgentIdbFailureIsHonest,
   assertAgentPersonaPayloadOnSend,
   assertEndpointAndAgentSafety,
+  assertBrowserExportDoesNotLeakSavedApiKey,
   assertDesktopAndPayload,
   assertAiCompactContext,
   assertLocalPersistenceAfterReload,
@@ -38,6 +39,7 @@ export async function runSuite() {
     await assertDesktopAndPayload(page);
     await assertAiCompactContext(page, origin);
     await assertLocalPersistenceAfterReload(page, origin);
+    await assertBrowserExportDoesNotLeakSavedApiKey(page, origin);
 
     return [
       'uploadTextFixtures',
@@ -56,6 +58,7 @@ export async function runSuite() {
       'assertDesktopAndPayload',
       'assertAiCompactContext',
       'assertLocalPersistenceAfterReload',
+      'assertBrowserExportDoesNotLeakSavedApiKey',
     ];
   });
 }

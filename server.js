@@ -21,6 +21,8 @@ const DEFAULT_PORT = 4173;
 const HOST = '127.0.0.1';
 const DEFAULT_PROJECT_ROOTS_FILE = '.local/web-chat-roots.json';
 const WEB_CHAT_TOKEN_HEADER = 'X-Web-Chat-Token';
+const WEB_CHAT_SERVER_HEADER = 'X-Web-Chat-Server';
+const WEB_CHAT_SERVER_MARKER = 'web-chat-ai-ui';
 
 const WINDOWS_FOLDER_DIALOG_SCRIPT = `
 $ErrorActionPreference = 'Stop'
@@ -159,6 +161,7 @@ export function sendHeaders(res, status, type) {
   for (const [name, value] of Object.entries(NO_CACHE_HEADERS)) {
     res.setHeader(name, value);
   }
+  res.setHeader(WEB_CHAT_SERVER_HEADER, WEB_CHAT_SERVER_MARKER);
   res.setHeader('Content-Type', type);
 }
 

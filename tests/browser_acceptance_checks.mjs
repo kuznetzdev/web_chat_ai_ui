@@ -3621,7 +3621,7 @@ export async function assertAiCompactContext(page, origin) {
       model: chat.compact?.model,
       sourceCount: chat.compact?.sourceCount,
       throughMessageId: chat.compact?.throughMessageId,
-      metrics: chat.compact?.metrics,
+      metrics: { ...(chat.compact?.metrics || {}) },
       messagesLeft: chat.messages.length,
       summary: chat.compact?.summary || '',
       requestModel: compactRequest?.body?.model || '',
@@ -3640,7 +3640,7 @@ export async function assertAiCompactContext(page, origin) {
   assert.equal(compactState.requestModel, 'browser-mock');
   assert.equal(compactState.sourceCount, 6);
   assert.equal(compactState.throughMessageId, 'compact-msg-5');
-  assert.equal(compactState.metrics.afterTokens < compactState.metrics.beforeTokens, true);
+  assert.equal(compactState.metrics.afterTokens < compactState.metrics.beforeTokens, true, `compact metrics must shrink: ${JSON.stringify(compactState.metrics)}`);
   assert.equal(compactState.metrics.reductionPercent > 0, true);
   assert.equal(compactState.metrics.summaryTokens > 0, true);
   assert.equal(compactState.eligibility.status, 'safe');
@@ -3745,7 +3745,7 @@ export async function assertAiCompactContext(page, origin) {
       compactRequestCount: compactRequests.length,
       increased: compactRequests.length > previousCount,
       throughMessageId: chat.compact?.throughMessageId || '',
-      metrics: chat.compact?.metrics || null,
+      metrics: { ...(chat.compact?.metrics || {}) },
       state: window.LocalChatAI.app.getCompactState(chat, { ...chat.settings, baseUrl: location.origin, apiKey: 'compact-key', modelId: 'browser-mock', operationMode: 'chat', stream: false, compareMode: false, filesOnly: false, autoCompact: false }),
     };
   })(${compactState.compactRequestCount}, ${JSON.stringify(setup.chatId)})`);
@@ -3761,7 +3761,7 @@ export async function assertAiCompactContext(page, origin) {
     return {
       method: chat?.compact?.method || '',
       summary: chat?.compact?.summary || '',
-      metrics: chat?.compact?.metrics || null,
+      metrics: { ...(chat?.compact?.metrics || {}) },
       messages: chat?.messages?.length || 0,
     };
   })(${JSON.stringify(setup.chatId)})`);
@@ -3809,7 +3809,7 @@ export async function assertAiCompactContext(page, origin) {
       model: chat.compact?.model,
       sourceCount: chat.compact?.sourceCount,
       fallbackReason: chat.compact?.fallbackReason || '',
-      metrics: chat.compact?.metrics || null,
+      metrics: { ...(chat.compact?.metrics || {}) },
       messages: chat.messages.length,
       summary: chat.compact?.summary || '',
     };
@@ -3866,7 +3866,7 @@ export async function assertAiCompactContext(page, origin) {
       fallbackReason: chat.compact?.fallbackReason || '',
       warning: chat.compact?.warning || '',
       summary: chat.compact?.summary || '',
-      metrics: chat.compact?.metrics || null,
+      metrics: { ...(chat.compact?.metrics || {}) },
       requestText: JSON.stringify(request?.body || {}),
       messages: chat.messages.length,
     };
@@ -4101,6 +4101,115 @@ export async function assertLocalPersistenceAfterReload(page, origin) {
   assert.equal(after.inputDraft, before.draft);
   assert.equal(after.activeAgentId, 'persist-agent');
   assert.deepEqual(after.agents, before.agents);
+}
+
+export async function assertBrowserExportDoesNotLeakSavedApiKey(page, origin) {
+  await page.setViewport({ width: 1366, height: 900, mobile: false });
+  await page.navigate(`${origin}/`);
+  await page.waitFor('window.LocalChatAI?.app && document.querySelector("#messageInput")', 10_000);
+
+  const result = await page.evaluate(`(async () => {
+    const enteredKey = 'sk-proj-' + 'E'.repeat(48);
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const setValue = (selector, value) => {
+      const element = document.querySelector(selector);
+      if (!element) throw new Error('Missing element: ' + selector);
+      element.value = value;
+      element.dispatchEvent(new Event('input', { bubbles: true }));
+      element.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+
+    if (!document.querySelector('#settingsPanel')?.classList.contains('open')) {
+      document.querySelector('#openSettingsBtn')?.click();
+      await sleep(50);
+    }
+    setValue('#profileName', 'Export secret guard');
+    setValue('#baseUrl', location.origin);
+    setValue('#apiKey', enteredKey);
+    setValue('#modelInput', 'browser-mock');
+    const saveKey = document.querySelector('#profileSaveKeyToggle');
+    if (!saveKey.checked) {
+      saveKey.checked = true;
+      saveKey.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    document.querySelector('#saveProfileBtn')?.click();
+    await sleep(200);
+
+    const app = window.LocalChatAI.app;
+    const chat = app.state.chats.find((item) => item.id === app.state.currentChatId);
+    if (!chat) throw new Error('Current chat missing');
+    chat.title = 'Export secret guard';
+    chat.settings = { ...(chat.settings || {}), apiKey: enteredKey, apiKeyConfigured: true };
+    chat.draft = { ...(chat.draft || {}), settings: { apiKey: enteredKey, apiKeyConfigured: true } };
+    chat.compact = { summary: 'compact contains ' + enteredKey, throughMessageId: null, sourceCount: 0 };
+    app.state.modelCatalog = {
+      providerKey: enteredKey,
+      models: ['browser-mock'],
+      detailsById: { 'browser-mock': { owned_by: enteredKey } },
+    };
+    app.state.modelCheckCache = {
+      [enteredKey + '|browser-mock|chat']: { status: 'ok', note: enteredKey },
+    };
+    app.state.promptProfiles = [{ id: 'prompt-secret', text: 'prompt ' + enteredKey }];
+    app.markChatSearchDirty(chat);
+
+    const downloads = [];
+    const controller = window.LocalChatAI.viewExportImport.createExportImportController({
+      getCurrentChat: () => chat,
+      downloadText: (name, text) => downloads.push({ name, text }),
+      safeFilename: (name) => name,
+      nowIso: () => new Date().toISOString(),
+      appVersion: 'browser-test',
+      sanitizeSettingsForStorage,
+      readSettingsSnapshot,
+      clone,
+      toast: () => {},
+      uid: (prefix) => prefix + '_browser',
+      defaultSettings: window.LocalChatAI.constants.DEFAULT_SETTINGS || {},
+      state: app.state,
+      normalizeChatDraft,
+      rebuildChatSearchText: app.rebuildChatSearchText,
+      saveDraft,
+      applySettings: app.applySettings,
+      restoreDraft,
+      renderAll: app.renderAll,
+      persistChat,
+      persistMeta,
+      projectName,
+      bytesToHuman,
+    });
+    controller.exportCurrentChat();
+    await sleep(100);
+    return {
+      enteredKey,
+      apiKeyStillLocal: document.querySelector('#apiKey')?.value === enteredKey,
+      exportName: downloads[0]?.name || '',
+      exportText: downloads[0]?.text || '',
+      profileValue: app.state.profiles.find((profile) => profile.id === app.state.currentProfileId)?.apiKey || '',
+      directChatSettingsKey: chat.settings.apiKey || '',
+      directDraftSettingsKey: chat.draft.settings.apiKey || '',
+      directCatalogProviderKey: app.state.modelCatalog.providerKey || '',
+      directCatalogDetailOwner: app.state.modelCatalog.detailsById['browser-mock'].owned_by || '',
+      directModelCheckKeys: Object.keys(app.state.modelCheckCache),
+      directModelCheckNote: app.state.modelCheckCache[enteredKey + '|browser-mock|chat']?.note || '',
+      directPromptProfileText: app.state.promptProfiles[0]?.text || '',
+      publicStateText: JSON.stringify(app.state),
+    };
+  })()`);
+
+  assert.equal(result.apiKeyStillLocal, true);
+  assert.equal(result.profileValue, '');
+  assert.equal(result.directChatSettingsKey, '');
+  assert.equal(result.directDraftSettingsKey, '');
+  assert.equal(result.directCatalogProviderKey.includes(result.enteredKey), false);
+  assert.equal(result.directCatalogDetailOwner.includes(result.enteredKey), false);
+  assert.deepEqual(result.directModelCheckKeys, []);
+  assert.equal(result.directModelCheckNote, '');
+  assert.equal(result.directPromptProfileText.includes(result.enteredKey), false);
+  assert.equal(result.publicStateText.includes(result.enteredKey), false);
+  assert.match(result.exportName, /\.json$/);
+  assert.equal(result.exportText.includes(result.enteredKey), false);
+  assert.equal(JSON.parse(result.exportText).apiKey.exported, false);
 }
 
 export async function runViewportSmoke(page, origin, viewport) {
