@@ -1,4 +1,8 @@
-﻿Set-StrictMode -Version 2.0
+﻿param(
+  [switch]$NoPopup
+)
+
+Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 
 $scriptRoot = $PSScriptRoot
@@ -78,6 +82,11 @@ function Show-WebChatPopup {
     [int]$Seconds = 0,
     [int]$Icon = 64
   )
+
+  if ($NoPopup) {
+    Write-Output $Message
+    return
+  }
 
   try {
     $shell = New-Object -ComObject WScript.Shell

@@ -66,10 +66,19 @@ for (const launcher of [appVbs, stopVbs]) {
   requireText(launcher, '-NoProfile', 'VBS must avoid profile scripts');
   requireText(launcher, '-ExecutionPolicy Bypass', 'VBS must bypass local execution policy for this script');
   requireText(launcher, '-STA', 'VBS must use STA for Windows folder dialogs');
-  requirePattern(launcher, /\.Run\s+.*,\s*0\s*,\s*False/is, 'VBS must run without visible terminal window');
 }
+requirePattern(appVbs, /\.Run\s+.*,\s*0\s*,\s*False/is, 'start VBS must run without visible terminal window');
 requireText(appVbs, 'tools\\start-web-chat.ps1');
 requireText(stopVbs, 'tools\\stop-web-chat.ps1');
+requireText(stopVbs, '-NoPopup', 'stop VBS must let PowerShell return text instead of showing its own popup');
+requireText(stopVbs, '-WindowStyle Hidden', 'stop VBS must keep the PowerShell terminal hidden while waiting');
+requirePattern(stopVbs, /\.Exec\(\s*command\s*\)/is, 'stop VBS must execute PowerShell with captured output');
+requirePattern(stopVbs, /\.StdOut\.ReadAll\(\)/is, 'stop VBS must read stdout from the stop script');
+requirePattern(stopVbs, /\.StdErr\.ReadAll\(\)/is, 'stop VBS must read stderr from the stop script');
+requirePattern(stopVbs, /\.ExitCode\b/is, 'stop VBS must inspect the stop script exit code');
+requirePattern(stopVbs, /MsgBox\s+message,\s*icon,\s*"Web Chat"/is, 'stop VBS must show the user a result message');
+assert.doesNotMatch(stopVbs, /\.Run\s+command,\s*0\s*,\s*False/is, 'stop VBS must not silently fire-and-forget hidden PowerShell');
+assert.doesNotMatch(stopVbs, /cmd(?:\.exe)?|taskkill/i, 'stop VBS must not use cmd or taskkill');
 
 for (const marker of [
   '$PSScriptRoot',
@@ -239,6 +248,8 @@ for (const marker of [
   'server.js',
   'WScript.Shell',
   'Popup',
+  'NoPopup',
+  'Write-Output $Message',
 ]) {
   requireText(stopPs, marker, `stop script marker ${marker}`);
 }
