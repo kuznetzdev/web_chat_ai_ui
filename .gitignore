@@ -13,3 +13,4 @@ docs/vault/
 # Local agent instructions/workspace
 AGENTS.local.md
 .agents/
+.codex/session-memory.md
