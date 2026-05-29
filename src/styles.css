@@ -652,6 +652,22 @@ body{background:var(--bg);color:var(--text)}
   --user-bg:#242f3f;
 }
 
+[data-theme="light"][data-theme-mode="minimal"]{
+  --primary:#e30613;
+  --primary-hover:#c9000b;
+  --primary-strong:#a9000a;
+  --primary-soft:#ffe2e5;
+  --primary-soft2:#fff2f3;
+}
+
+[data-theme="dark"][data-theme-mode="minimal"]{
+  --primary:#ff5a66;
+  --primary-hover:#ff7680;
+  --primary-strong:#ff9199;
+  --primary-soft:#27161c;
+  --primary-soft2:#1f1319;
+}
+
 [data-theme-mode="minimal"] .main,
 [data-theme-mode="minimal"] .sidebar,
 [data-theme-mode="minimal"] .settings-panel,
@@ -686,9 +702,10 @@ body{background:var(--bg);color:var(--text)}
   background:var(--surface2);
   border-color:color-mix(in srgb,var(--border) 70%,transparent);
   box-shadow:none;
+  background-image:none;
 }
 
-[data-theme-mode="minimal"] .msg-user .bubble{background:var(--user-bg)}
+[data-theme-mode="minimal"] .msg-user .bubble{background:var(--user-bg);background-image:none}
 [data-theme-mode="minimal"] .msg-assistant .bubble{background:var(--surface2)}
 
 [data-theme-mode="minimal"] .msg-user .bubble::after,
@@ -703,6 +720,26 @@ body{background:var(--bg);color:var(--text)}
 
 [data-theme-mode="minimal"] .brand-mark{
   box-shadow:none;
+}
+
+[data-theme-mode="minimal"] .theme-mode-btn{
+  width:22px;
+  min-width:22px;
+  height:22px;
+  min-height:22px;
+  padding:0;
+  border-radius:999px;
+  border-color:color-mix(in srgb,var(--border) 70%,transparent);
+  font-size:10px;
+  line-height:1;
+  background:transparent;
+  color:var(--muted);
+  opacity:1;
+}
+
+[data-theme-mode="minimal"] .theme-mode-btn:hover,
+[data-theme-mode="minimal"] .theme-mode-btn:focus-visible{
+  color:var(--text);
 }
 
 [data-theme-mode="minimal"] .main,
@@ -720,5 +757,6 @@ body{background:var(--bg);color:var(--text)}
 [data-theme-mode="minimal"] .composer textarea,
 [data-theme-mode="minimal"] .composer .input,
 [data-theme-mode="minimal"] .composer-box{
-  background:var(--bg);
+  background:var(--surface);
+  background-image:none;
 }
