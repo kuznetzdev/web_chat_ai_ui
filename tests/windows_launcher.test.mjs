@@ -18,18 +18,40 @@ function requirePattern(source, pattern, label) {
   assert.match(source, pattern, `Missing required pattern: ${label}`);
 }
 
+function escapeRegex(source) {
+  return source.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function assertServerScriptArgumentContract(source, label) {
+  requireText(source, 'Test-WebChatCommandLineServerScript', `${label} must centralize server script command-line matching`);
+  requireText(source, '$escapedServerScript = [regex]::Escape($normalizedServerScript)', `${label} must escape the normalized server.js path`);
+  requireText(source, '$fullPathPattern = "(^|\\s)`"?$escapedServerScript`"?(\\s|$)"', `${label} must require token boundaries around full server.js paths`);
+  requirePattern(source, /server\\\.js"\?\(\\s\|\$\)/, `${label} must keep relative server.js matching bounded`);
+  requirePattern(source, /Test-WebChatCommandLine[\s\S]*Test-WebChatCommandLineServerScript -CommandLine \$CommandLine -ServerScript \$metadataServerScript/, `${label} strict verification must use bounded server.js argument matching`);
+  requirePattern(source, /Test-WebChatLegacyProcess[\s\S]*Test-WebChatCommandLineServerScript -CommandLine \(\[string\]\$cimProcess\.CommandLine\) -ServerScript \$serverScript[\s\S]*return \$false/s, `${label} legacy fallback must use bounded current server.js argument matching`);
+  assert.doesNotMatch(source, /\$normalizedCommandLine\.IndexOf\(\$normalized(?:Current)?ServerScript/, `${label} must not trust server.js by raw substring search`);
+
+  const relativePattern = /(^|\s)"?server\.js"?(\s|$)/i;
+  assert.equal(relativePattern.test('node server.js'), true, `${label} must accept ordinary node server.js`);
+  assert.equal(relativePattern.test('node "server.js"'), true, `${label} must accept quoted relative server.js`);
+  assert.equal(relativePattern.test('node server.js.bak'), false, `${label} must reject server.js.bak`);
+  assert.equal(relativePattern.test('node random-server.js-token'), false, `${label} must reject random server.js substrings`);
+
+  const escapedFullPath = escapeRegex(String.raw`C:\Users\Kuznetz\Desktop\proga\web_chat_ai_ui\server.js`);
+  const fullPathPattern = new RegExp(String.raw`(^|\s)"?${escapedFullPath}"?(\s|$)`, 'i');
+  assert.equal(fullPathPattern.test(String.raw`node "C:\Users\Kuznetz\Desktop\proga\web_chat_ai_ui\server.js"`), true, `${label} must accept quoted Windows server.js paths`);
+  assert.equal(fullPathPattern.test(String.raw`node "C:\Users\Kuznetz\Desktop\proga\web_chat_ai_ui\server.js.bak"`), false, `${label} must reject quoted Windows server.js.bak paths`);
+}
+
 const packageJson = JSON.parse(readRequired('package.json'));
 const appVbs = readRequired('Web Chat.vbs');
+const stopVbs = readRequired('Stop Web Chat.vbs');
 const startPs = readRequired('tools/start-web-chat.ps1');
 const stopPs = readRequired('tools/stop-web-chat.ps1');
 const packageWindowsPs = readRequired('tools/package-windows-app.ps1');
 const gitignore = readRequired('.gitignore');
 const rootVbsLaunchers = readdirSync(root).filter((name) => name.toLowerCase().endsWith('.vbs')).sort();
-const legacyRootLaunchers = ['Start', 'Stop'].map((verb) => `${verb} Web Chat.vbs`);
-assert.deepEqual(rootVbsLaunchers, ['Web Chat.vbs'], 'root must contain only the production VBS launcher');
-for (const legacyLauncher of legacyRootLaunchers) {
-  assert.equal(existsSync(resolve(root, legacyLauncher)), false, `${legacyLauncher} must not exist in the repository root`);
-}
+assert.deepEqual(rootVbsLaunchers, ['Stop Web Chat.vbs', 'Web Chat.vbs'], 'root must contain start and stop production VBS launchers');
 
 assert.equal(packageJson.scripts['test:windows_launcher'], 'node tests/windows_launcher.test.mjs');
 assert.ok(packageJson.scripts.test.includes('test:windows_launcher'), 'npm test must include Windows launcher checks');
@@ -38,7 +60,7 @@ assert.ok(packageJson.scripts['stop:windows'].includes('tools/stop-web-chat.ps1'
 assert.ok(packageJson.scripts['package:windows'].includes('tools/package-windows-app.ps1'), 'package:windows must build a portable Windows app');
 assert.deepEqual(packageJson.dependencies ?? {}, {}, 'user startup must not require npm packages');
 
-for (const launcher of [appVbs]) {
+for (const launcher of [appVbs, stopVbs]) {
   requireText(launcher, 'WScript.Shell', 'VBS must use WScript.Shell');
   requireText(launcher, 'powershell.exe', 'VBS must launch PowerShell');
   requireText(launcher, '-NoProfile', 'VBS must avoid profile scripts');
@@ -47,6 +69,7 @@ for (const launcher of [appVbs]) {
   requirePattern(launcher, /\.Run\s+.*,\s*0\s*,\s*False/is, 'VBS must run without visible terminal window');
 }
 requireText(appVbs, 'tools\\start-web-chat.ps1');
+requireText(stopVbs, 'tools\\stop-web-chat.ps1');
 
 for (const marker of [
   '$PSScriptRoot',
@@ -110,8 +133,11 @@ for (const marker of [
   'Get-WebChatMetadataValue',
   'Read-WebChatMetadata',
   'Test-WebChatMetadata',
+  'Test-WebChatLegacyMetadata',
+  'Test-WebChatLegacyProcess',
   'Test-WebChatProcessStart',
   'Test-WebChatCommandLine',
+  'Test-WebChatCommandLineServerScript',
   'Normalize-WebChatPath',
   'Clear-WebChatRunState',
   'Get-CimInstance',
@@ -133,13 +159,14 @@ requirePattern(startPs, /SetEnvironmentVariable\('PORT'/, 'start script must set
 requirePattern(startPs, /\$port = \$startPort/, 'start script must keep the browser origin pinned to the canonical port');
 requirePattern(startPs, /Invoke-WebRequest -Uri \$Url -Method Head[\s\S]*\$response\.Headers\[\$webChatServerHeader\][\s\S]*\$webChatServerMarker/s, 'start script must trust only the canonical server header marker');
 requirePattern(startPs, /Open-WebChatCanonicalUrlIfAvailable[\s\S]*exit 0/s, 'start script must reuse an already-running canonical app server when pid metadata is missing');
-requirePattern(startPs, /if \(-not \(Test-WebChatCanonicalPortAvailable\)\)[\s\S]*Show-WebChatPopup[\s\S]*127\.0\.0\.1:4173/s, 'start script must refuse a non-canonical fallback port with an actionable message');
+requirePattern(startPs, /Get-WebChatOccupiedPortMessage[\s\S]*127\.0\.0\.1:4173[\s\S]*npm\.cmd run stop:windows[\s\S]*Stop Web Chat\.vbs[\s\S]*\.local\\web-chat\.pid[\s\S]*\.local\\web-chat\.url[\s\S]*\.local\\web-chat\.json/s, 'start script occupied-port message must explain stop commands and stale state cleanup');
+requirePattern(startPs, /if \(-not \(Test-WebChatCanonicalPortAvailable\)\)[\s\S]*Show-WebChatPopup -Message \(Get-WebChatOccupiedPortMessage -ExistingWebChatStatePreserved \$existingWebChatStatePreserved\)/s, 'start script must refuse a non-canonical fallback port with an actionable message');
 assert.doesNotMatch(startPs, /Get-FreeLocalPort|for \(\$port = \$startPort; \$port -le 65535; \$port \+= 1\)/, 'start script must not silently fall back to another port because that creates an empty IndexedDB origin');
 assert.doesNotMatch(startPs, /Content\)\.Contains\('src\/app\.js'\)/, 'start script must not trust a process by static HTML markers only');
 assert.doesNotMatch(startPs, /FolderBrowserDialog|Select-ProjectRoot|ShowDialog\s*\(/, 'start script must not select a project folder at startup');
 assert.doesNotMatch(startPs, /WEB_CHAT_PROJECT_ROOTS(?!_FILE)|SetEnvironmentVariable\('WEB_CHAT_PROJECT_ROOTS'(?!_FILE)/, 'start script must not mutate project root environment at startup');
 requirePattern(startPs, /Start-Process\s+-FilePath\s+\$url/i, 'start script must open saved or new local URL');
-requirePattern(startPs, /if \(Test-WebChatProcess -ProcessId \$existingPid -Metadata \$existingMetadata\)[\s\S]*if \(Test-WebChatCanonicalAppServer -Url \$savedUrl\) \{[\s\S]*Open-WebChatUrl -Url \$savedUrl/, 'start script must validate metadata, process and saved URL marker before opening saved URL');
+requirePattern(startPs, /\$existingProcessVerified = Test-WebChatProcess -ProcessId \$existingPid -Metadata \$existingMetadata[\s\S]*Test-WebChatLegacyProcess -ProcessId \$existingPid -Metadata \$existingMetadata[\s\S]*if \(\$existingProcessVerified\) \{[\s\S]*if \(Test-WebChatCanonicalAppServer -Url \$savedUrl\) \{[\s\S]*Open-WebChatUrl -Url \$savedUrl/, 'start script must validate metadata, process and saved URL marker before opening saved URL');
 assert.doesNotMatch(startPs, /Open-WebChatUrl -Url \$savedUrl\s+Show-WebChatPopup -Message 'Web Chat [^']*'/, 'already-running branch must open URL without success popup');
 assert.doesNotMatch(startPs, /if \(\$ready\) \{[\s\S]*Show-WebChatPopup -Message 'Web Chat [^']*'/, 'successful fresh start must open URL without success popup');
 requirePattern(startPs, /Show-WebChatPopup -Message 'Node\.js/, 'start script must still show popup for Node.js errors');
@@ -154,7 +181,8 @@ requirePattern(startPs, /Get-WebChatMetadataValue -Metadata \$Metadata -Name 'pr
 requirePattern(startPs, /\$metadataPackageVersion -ne \$currentPackageVersion/, 'start script must reject existing process from another package version');
 requirePattern(startPs, /Test-WebChatPathEqual -Left \$metadataSourceAppRoot -Right \$sourceAppRoot/, 'start script must compare metadata sourceAppRoot with current source root');
 requirePattern(startPs, /Test-WebChatMetadataRuntimePath -Path \$metadataAppRoot/, 'start script must validate stored runtime root without orphaning older runtime processes');
-requirePattern(startPs, /Test-WebChatCommandLine[\s\S]*\$normalizedServerScript[\s\S]*server\\\.js/, 'start script must accept only current server script command lines');
+assertServerScriptArgumentContract(startPs, 'start script');
+requirePattern(startPs, /Test-WebChatProcess -ProcessId \$existingPid -Metadata \$existingMetadata[\s\S]*Test-WebChatLegacyProcess -ProcessId \$existingPid -Metadata \$existingMetadata[\s\S]*if \(\$existingProcessVerified\)/s, 'start script must preserve old own Web Chat state through a strict legacy process check');
 requirePattern(startPs, /Clear-WebChatRunState[\s\S]*Remove-Item -LiteralPath \$pidFile[\s\S]*Remove-Item -LiteralPath \$urlFile[\s\S]*Remove-Item -LiteralPath \$metaFile/, 'start script must clear stale pid/url/meta state');
 requirePattern(startPs, /\$packageLockFile = Join-Path \$appRoot 'package-lock\.json'[\s\S]*\$nodeModulesDir = Join-Path \$appRoot 'node_modules'[\s\S]*\$installedPackageLockFile = Join-Path \$appRoot 'node_modules\\\.package-lock\.json'/, 'start script must define dependency and npm metadata paths');
 requirePattern(startPs, /LocalApplicationData[\s\S]*WebChatAIUI\\runtime[\s\S]*Get-WebChatRuntimeRoot[\s\S]*package-lock\.json/s, 'start script must derive a local runtime folder from source path, version, and lockfile');
@@ -178,11 +206,16 @@ requirePattern(startPs, /SetEnvironmentVariable\('WEB_CHAT_PROJECT_ROOTS_FILE', 
 
 const startAlreadyRunningIndex = startPs.indexOf('Open-WebChatUrl -Url $savedUrl');
 const startMetadataReadIndex = startPs.indexOf('$existingMetadata = Read-WebChatMetadata');
-const startProcessGuardIndex = startPs.indexOf('if (Test-WebChatProcess -ProcessId $existingPid -Metadata $existingMetadata)');
+const startProcessGuardIndex = startPs.indexOf('$existingProcessVerified = Test-WebChatProcess -ProcessId $existingPid -Metadata $existingMetadata');
 const startSavedUrlMarkerGuardIndex = startPs.indexOf('if (Test-WebChatCanonicalAppServer -Url $savedUrl)');
 assert.ok(startMetadataReadIndex > 0 && startMetadataReadIndex < startAlreadyRunningIndex, 'start script must read metadata before already-running branch');
 assert.ok(startProcessGuardIndex > 0 && startProcessGuardIndex < startAlreadyRunningIndex, 'start script must validate process before already-running branch');
 assert.ok(startSavedUrlMarkerGuardIndex > startProcessGuardIndex && startSavedUrlMarkerGuardIndex < startAlreadyRunningIndex, 'start script must validate saved URL HEAD marker before opening saved URL');
+assert.doesNotMatch(
+  startPs,
+  /if \(\$existingProcessVerified\) \{[\s\S]*if \(Test-WebChatCanonicalAppServer -Url \$savedUrl\) \{[\s\S]*\}\s*Clear-WebChatRunState\s*\} else \{/,
+  'start script must keep pid/url/meta when an existing own process lacks the new header and the canonical port is occupied',
+);
 assert.doesNotMatch(startPs, /if \(\$null -ne \$existingPid -and \(Test-ProcessIsAlive -ProcessId \$existingPid\)\)/, 'start script must not trust only Get-Process for existing pid');
 assert.doesNotMatch(startPs, /\$Metadata\.(?:packageVersion|appRoot|serverScript|nodePath|processStartedAt)\b/, 'start script must not directly access optional metadata properties under Set-StrictMode');
 
@@ -199,6 +232,7 @@ for (const marker of [
   'Test-WebChatMetadata',
   'Test-WebChatProcessStart',
   'Test-WebChatCommandLine',
+  'Test-WebChatCommandLineServerScript',
   'Normalize-WebChatPath',
   'Stop-Process -Id',
   'Get-CimInstance',
@@ -209,7 +243,12 @@ for (const marker of [
   requireText(stopPs, marker, `stop script marker ${marker}`);
 }
 requirePattern(stopPs, /if \(\$null -eq \$metadata\)[\s\S]*exit 1/, 'stop script must refuse to stop without metadata');
-requirePattern(stopPs, /if \(-not \(Test-WebChatMetadata -Metadata \$metadata\)\)[\s\S]*exit 1/, 'stop script must refuse metadata mismatches');
+requirePattern(stopPs, /if \(Test-WebChatMetadata -Metadata \$metadata\)[\s\S]*Test-WebChatProcess -ProcessId \$pid -Metadata \$metadata/s, 'stop script must use strict metadata and process verification first');
+requirePattern(stopPs, /elseif \(Test-WebChatLegacyMetadata -Metadata \$metadata\)[\s\S]*Test-WebChatLegacyProcess -ProcessId \$pid/s, 'stop script must use legacy metadata fallback only after strict verification fails');
+requirePattern(stopPs, /else \{[\s\S]*Метаданные запуска Web Chat не совпадают[\s\S]*exit 1/s, 'stop script must refuse metadata mismatches');
+requireText(stopPs, 'Test-WebChatLegacyMetadata', 'stop script must support strict legacy metadata fallback');
+requireText(stopPs, 'Test-WebChatLegacyProcess', 'stop script must verify legacy process command line before stopping');
+assertServerScriptArgumentContract(stopPs, 'stop script');
 requirePattern(stopPs, /Get-WebChatMetadataValue -Metadata \$Metadata -Name 'appRoot'/, 'stop script must read appRoot through safe metadata helper');
 requirePattern(stopPs, /Get-WebChatMetadataValue -Metadata \$Metadata -Name 'sourceAppRoot'/, 'stop script must read sourceAppRoot through safe metadata helper');
 requirePattern(stopPs, /Get-WebChatMetadataValue -Metadata \$Metadata -Name 'runtimeAppRoot'/, 'stop script must read runtimeAppRoot through safe metadata helper');
@@ -219,12 +258,11 @@ requirePattern(stopPs, /Get-WebChatMetadataValue -Metadata \$Metadata -Name 'pro
 requirePattern(stopPs, /Test-WebChatPathEqual -Left \$metadataSourceAppRoot -Right \$sourceAppRoot/, 'stop script must compare metadata sourceAppRoot with current source root');
 requirePattern(stopPs, /Test-WebChatRuntimePath -Path \$metadataRuntimeAppRoot/, 'stop script must validate recorded runtime folder before trusting metadata');
 requirePattern(stopPs, /Join-Path \$metadataRuntimeAppRoot 'server\.js'[\s\S]*Test-WebChatPathEqual -Left \$metadataServerScript -Right \$expectedServerScript/, 'stop script must accept server script inside the recorded runtime folder');
-requirePattern(stopPs, /Test-WebChatCommandLine[\s\S]*\$normalizedServerScript[\s\S]*server\\\.js/, 'stop script must accept only current server script command lines');
 assert.doesNotMatch(stopPs, /\$Metadata\.(?:appRoot|serverScript|nodePath|processStartedAt)\b/, 'stop script must not directly access optional metadata properties under Set-StrictMode');
 
 const stopProcessIndex = stopPs.indexOf('Stop-Process -Id');
 const missingMetadataGuardIndex = stopPs.indexOf('if ($null -eq $metadata)');
-const metadataMismatchGuardIndex = stopPs.indexOf('if (-not (Test-WebChatMetadata -Metadata $metadata))');
+const metadataMismatchGuardIndex = stopPs.indexOf('Метаданные запуска Web Chat не совпадают');
 assert.ok(missingMetadataGuardIndex > 0 && missingMetadataGuardIndex < stopProcessIndex, 'missing metadata guard must run before Stop-Process');
 assert.ok(metadataMismatchGuardIndex > 0 && metadataMismatchGuardIndex < stopProcessIndex, 'metadata mismatch guard must run before Stop-Process');
 
@@ -243,8 +281,9 @@ for (const marker of [
   requireText(packageWindowsPs, marker, `windows package marker ${marker}`);
 }
 requirePattern(packageWindowsPs, /Copy-WebChatItem[\s\S]*'src'[\s\S]*'tools'[\s\S]*'Web Chat\.vbs'[\s\S]*'server\.js'[\s\S]*'local_chat_ui\.html'/s, 'package script must copy the app entry point and runtime files');
+requirePattern(packageWindowsPs, /Copy-WebChatItem[\s\S]*'Web Chat\.vbs'[\s\S]*'Stop Web Chat\.vbs'/s, 'package script must copy start and stop root VBS launchers');
 requirePattern(packageWindowsPs, /nodejs\.org\/dist[\s\S]*Invoke-WebRequest[\s\S]*Expand-Archive[\s\S]*node\.exe[\s\S]*runtimeNodeRoot/s, 'package script must download and embed portable Node.js');
-assert.doesNotMatch(packageWindowsPs, /'(?:Start|Stop) Web Chat\.vbs'/, 'portable package must not include legacy root VBS launchers');
+assert.doesNotMatch(packageWindowsPs, /'Start Web Chat\.vbs'/, 'portable package must not include legacy start VBS launchers');
 
 for (const forbiddenPattern of [
   /Stop-Process\s+-Name\s+node/i,

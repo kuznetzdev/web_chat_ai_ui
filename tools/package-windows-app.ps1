@@ -83,6 +83,7 @@ foreach ($directory in @('src', 'tools')) {
 
 foreach ($file in @(
   'Web Chat.vbs',
+  'Stop Web Chat.vbs',
   'server.js',
   'local_chat_ui.html',
   'package.json',

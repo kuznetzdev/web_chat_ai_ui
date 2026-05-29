@@ -596,6 +596,32 @@ function Test-WebChatMetadata {
   return $true
 }
 
+function Test-WebChatLegacyMetadata {
+  param($Metadata)
+
+  if ($null -eq $Metadata) {
+    return $false
+  }
+
+  $metadataAppRoot = Get-WebChatMetadataValue -Metadata $Metadata -Name 'appRoot'
+  $metadataSourceAppRoot = Get-WebChatMetadataValue -Metadata $Metadata -Name 'sourceAppRoot'
+  $metadataServerScript = Get-WebChatMetadataValue -Metadata $Metadata -Name 'serverScript'
+
+  if (-not [string]::IsNullOrWhiteSpace($metadataSourceAppRoot)) {
+    if (-not (Test-WebChatPathEqual -Left $metadataSourceAppRoot -Right $sourceAppRoot)) {
+      return $false
+    }
+  } elseif (-not (Test-WebChatPathEqual -Left $metadataAppRoot -Right $appRoot)) {
+    return $false
+  }
+
+  if ([string]::IsNullOrWhiteSpace($metadataServerScript)) {
+    return $false
+  }
+
+  return Test-WebChatPathEqual -Left $metadataServerScript -Right $serverScript
+}
+
 function Test-WebChatProcessStart {
   param(
     [Parameter(Mandatory = $true)]$Process,
@@ -618,6 +644,27 @@ function Test-WebChatProcessStart {
   } catch {
     return $false
   }
+}
+
+function Test-WebChatCommandLineServerScript {
+  param(
+    [Parameter(Mandatory = $true)][string]$CommandLine,
+    [Parameter(Mandatory = $true)][string]$ServerScript
+  )
+
+  if ([string]::IsNullOrWhiteSpace($CommandLine) -or [string]::IsNullOrWhiteSpace($ServerScript)) {
+    return $false
+  }
+
+  $normalizedCommandLine = $CommandLine.Replace('/', '\')
+  $normalizedServerScript = (Normalize-WebChatPath -Path $ServerScript).Replace('/', '\')
+  $escapedServerScript = [regex]::Escape($normalizedServerScript)
+  $fullPathPattern = "(^|\s)`"?$escapedServerScript`"?(\s|$)"
+  if ([regex]::IsMatch($normalizedCommandLine, $fullPathPattern, [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)) {
+    return $true
+  }
+
+  return [regex]::IsMatch($CommandLine, '(^|\s)"?server\.js"?(\s|$)', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
 }
 
 function Test-WebChatCommandLine {
@@ -645,13 +692,7 @@ function Test-WebChatCommandLine {
     return $false
   }
 
-  $normalizedCommandLine = $CommandLine.Replace('/', '\')
-  $normalizedServerScript = (Normalize-WebChatPath -Path $metadataServerScript).Replace('/', '\')
-  if ($normalizedCommandLine.IndexOf($normalizedServerScript, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) {
-    return $true
-  }
-
-  return [regex]::IsMatch($CommandLine, '(^|\s)"?server\.js"?(\s|$)', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+  return Test-WebChatCommandLineServerScript -CommandLine $CommandLine -ServerScript $metadataServerScript
 }
 
 function Test-WebChatProcess {
@@ -694,6 +735,17 @@ function Clear-WebChatRunState {
   Remove-Item -LiteralPath $pidFile -Force -ErrorAction SilentlyContinue
   Remove-Item -LiteralPath $urlFile -Force -ErrorAction SilentlyContinue
   Remove-Item -LiteralPath $metaFile -Force -ErrorAction SilentlyContinue
+}
+
+function Get-WebChatOccupiedPortMessage {
+  param([bool]$ExistingWebChatStatePreserved)
+
+  $prefix = 'Порт 127.0.0.1:4173 занят процессом без нового marker header Web Chat.'
+  if ($ExistingWebChatStatePreserved) {
+    $prefix = 'Порт 127.0.0.1:4173 занят ранее запущенным Web Chat без нового marker header.'
+  }
+
+  return "$prefix`n`nОстановите Web Chat командой npm.cmd run stop:windows или через Stop Web Chat.vbs, затем запустите Web Chat снова.`n`nЕсли процесс уже завершён, очистите stale state: .local\web-chat.pid, .local\web-chat.url, .local\web-chat.json.`n`nЧужой процесс на 4173 launcher не откроет и не остановит."
 }
 
 function Open-WebChatUrl {
@@ -744,6 +796,42 @@ function Test-WebChatCanonicalAppServer {
   }
 }
 
+function Test-WebChatLegacyProcess {
+  param(
+    [Parameter(Mandatory = $true)][int]$ProcessId,
+    $Metadata
+  )
+
+  if (-not (Test-WebChatLegacyMetadata -Metadata $Metadata)) {
+    return $false
+  }
+
+  try {
+    $process = Get-Process -Id $ProcessId -ErrorAction Stop
+  } catch {
+    return $false
+  }
+
+  if ($process.ProcessName -notmatch '^node') {
+    return $false
+  }
+
+  try {
+    $cimProcess = Get-CimInstance -ClassName Win32_Process -Filter "ProcessId = $ProcessId" -ErrorAction Stop
+    if ($null -eq $cimProcess -or [string]::IsNullOrWhiteSpace([string]$cimProcess.CommandLine)) {
+      return $false
+    }
+
+    if (-not (Test-WebChatCommandLineServerScript -CommandLine ([string]$cimProcess.CommandLine) -ServerScript $serverScript)) {
+      return $false
+    }
+
+    return $true
+  } catch {
+    return $false
+  }
+}
+
 function Open-WebChatCanonicalUrlIfAvailable {
   $canonicalUrl = "http://$hostName`:$startPort/"
   if (Test-WebChatCanonicalAppServer -Url $canonicalUrl) {
@@ -786,10 +874,17 @@ try {
   exit 1
 }
 
+$existingWebChatStatePreserved = $false
 $existingPid = Read-WebChatPid
 if ($null -ne $existingPid) {
   $existingMetadata = Read-WebChatMetadata
-  if (Test-WebChatProcess -ProcessId $existingPid -Metadata $existingMetadata) {
+  $existingProcessVerified = Test-WebChatProcess -ProcessId $existingPid -Metadata $existingMetadata
+  if (-not $existingProcessVerified) {
+    $existingProcessVerified = Test-WebChatLegacyProcess -ProcessId $existingPid -Metadata $existingMetadata
+  }
+
+  if ($existingProcessVerified) {
+    $existingWebChatStatePreserved = $true
     $savedUrl = $null
     if (Test-Path -LiteralPath $urlFile) {
       $savedUrl = (Get-Content -LiteralPath $urlFile -Raw -ErrorAction SilentlyContinue).Trim()
@@ -802,8 +897,6 @@ if ($null -ne $existingPid) {
       Open-WebChatUrl -Url $savedUrl
       exit 0
     }
-
-    Clear-WebChatRunState
   } else {
     Clear-WebChatRunState
   }
@@ -846,8 +939,12 @@ if (-not (Test-WebChatCanonicalPortAvailable)) {
     exit 0
   }
 
-  Show-WebChatPopup -Message 'Порт 127.0.0.1:4173 занят другим процессом. Освободите этот порт или остановите старый Web Chat через Stop Web Chat, чтобы сохранить тот же браузерный origin и IndexedDB с настройками.' -Seconds 0 -Icon 16
+  Show-WebChatPopup -Message (Get-WebChatOccupiedPortMessage -ExistingWebChatStatePreserved $existingWebChatStatePreserved) -Seconds 0 -Icon 16
   exit 1
+}
+
+if ($existingWebChatStatePreserved) {
+  Clear-WebChatRunState
 }
 
 $port = $startPort

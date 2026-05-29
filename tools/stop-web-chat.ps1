@@ -177,6 +177,32 @@ function Test-WebChatMetadata {
   return $true
 }
 
+function Test-WebChatLegacyMetadata {
+  param($Metadata)
+
+  if ($null -eq $Metadata) {
+    return $false
+  }
+
+  $metadataAppRoot = Get-WebChatMetadataValue -Metadata $Metadata -Name 'appRoot'
+  $metadataSourceAppRoot = Get-WebChatMetadataValue -Metadata $Metadata -Name 'sourceAppRoot'
+  $metadataServerScript = Get-WebChatMetadataValue -Metadata $Metadata -Name 'serverScript'
+
+  if (-not [string]::IsNullOrWhiteSpace($metadataSourceAppRoot)) {
+    if (-not (Test-WebChatPathEqual -Left $metadataSourceAppRoot -Right $sourceAppRoot)) {
+      return $false
+    }
+  } elseif (-not (Test-WebChatPathEqual -Left $metadataAppRoot -Right $appRoot)) {
+    return $false
+  }
+
+  if ([string]::IsNullOrWhiteSpace($metadataServerScript)) {
+    return $false
+  }
+
+  return Test-WebChatPathEqual -Left $metadataServerScript -Right $serverScript
+}
+
 function Test-WebChatProcessStart {
   param(
     [Parameter(Mandatory = $true)]$Process,
@@ -199,6 +225,27 @@ function Test-WebChatProcessStart {
   } catch {
     return $false
   }
+}
+
+function Test-WebChatCommandLineServerScript {
+  param(
+    [Parameter(Mandatory = $true)][string]$CommandLine,
+    [Parameter(Mandatory = $true)][string]$ServerScript
+  )
+
+  if ([string]::IsNullOrWhiteSpace($CommandLine) -or [string]::IsNullOrWhiteSpace($ServerScript)) {
+    return $false
+  }
+
+  $normalizedCommandLine = $CommandLine.Replace('/', '\')
+  $normalizedServerScript = (Normalize-WebChatPath -Path $ServerScript).Replace('/', '\')
+  $escapedServerScript = [regex]::Escape($normalizedServerScript)
+  $fullPathPattern = "(^|\s)`"?$escapedServerScript`"?(\s|$)"
+  if ([regex]::IsMatch($normalizedCommandLine, $fullPathPattern, [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)) {
+    return $true
+  }
+
+  return [regex]::IsMatch($CommandLine, '(^|\s)"?server\.js"?(\s|$)', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
 }
 
 function Test-WebChatCommandLine {
@@ -226,13 +273,7 @@ function Test-WebChatCommandLine {
     return $false
   }
 
-  $normalizedCommandLine = $CommandLine.Replace('/', '\')
-  $normalizedServerScript = (Normalize-WebChatPath -Path $metadataServerScript).Replace('/', '\')
-  if ($normalizedCommandLine.IndexOf($normalizedServerScript, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) {
-    return $true
-  }
-
-  return [regex]::IsMatch($CommandLine, '(^|\s)"?server\.js"?(\s|$)', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+  return Test-WebChatCommandLineServerScript -CommandLine $CommandLine -ServerScript $metadataServerScript
 }
 
 function Test-WebChatProcess {
@@ -267,6 +308,41 @@ function Test-WebChatProcess {
   }
 }
 
+function Test-WebChatLegacyProcess {
+  param([Parameter(Mandatory = $true)][int]$ProcessId)
+
+  try {
+    $process = Get-Process -Id $ProcessId -ErrorAction Stop
+  } catch {
+    return $false
+  }
+
+  if ($process.ProcessName -notmatch '^node') {
+    return $false
+  }
+
+  try {
+    $cimProcess = Get-CimInstance -ClassName Win32_Process -Filter "ProcessId = $ProcessId" -ErrorAction Stop
+    if ($null -eq $cimProcess -or [string]::IsNullOrWhiteSpace([string]$cimProcess.CommandLine)) {
+      return $false
+    }
+
+    if (-not (Test-WebChatCommandLineServerScript -CommandLine ([string]$cimProcess.CommandLine) -ServerScript $serverScript)) {
+      return $false
+    }
+
+    return $true
+  } catch {
+    return $false
+  }
+}
+
+function Clear-WebChatRunState {
+  Remove-Item -LiteralPath $pidFile -Force -ErrorAction SilentlyContinue
+  Remove-Item -LiteralPath $urlFile -Force -ErrorAction SilentlyContinue
+  Remove-Item -LiteralPath $metaFile -Force -ErrorAction SilentlyContinue
+}
+
 $pid = Read-WebChatPid
 if ($null -eq $pid) {
   Show-WebChatPopup -Message 'Web Chat сейчас не запущен.' -Seconds 5 -Icon 64
@@ -287,14 +363,18 @@ if ($null -eq $metadata) {
   exit 1
 }
 
-if (-not (Test-WebChatMetadata -Metadata $metadata)) {
+if (Test-WebChatMetadata -Metadata $metadata) {
+  $processVerified = Test-WebChatProcess -ProcessId $pid -Metadata $metadata
+} elseif (Test-WebChatLegacyMetadata -Metadata $metadata) {
+  $processVerified = Test-WebChatLegacyProcess -ProcessId $pid
+} else {
   Show-WebChatPopup -Message 'Метаданные запуска Web Chat не совпадают с этой папкой приложения. Остановка отменена, чужие процессы не затронуты.' -Seconds 0 -Icon 48
   exit 1
 }
 
-if (-not (Test-WebChatProcess -ProcessId $pid -Metadata $metadata)) {
+if (-not $processVerified) {
   Remove-Item -LiteralPath $pidFile -Force -ErrorAction SilentlyContinue
-  Show-WebChatPopup -Message 'Сохранённый pid не похож на процесс Web Chat из этой папки. Остановка отменена, чужие процессы не затронуты.' -Seconds 0 -Icon 48
+  Show-WebChatPopup -Message 'Сохранённый pid не похож на процесс Web Chat из этой папки. Остановка отменена, чужие процессы не затронуты. Если процесс уже завершён, очистите stale state: .local\web-chat.pid, .local\web-chat.url, .local\web-chat.json.' -Seconds 0 -Icon 48
   exit 1
 }
 
@@ -305,7 +385,7 @@ try {
   } catch {
     # Process may already be gone after Stop-Process.
   }
-  Remove-Item -LiteralPath $pidFile -Force -ErrorAction SilentlyContinue
+  Clear-WebChatRunState
   Show-WebChatPopup -Message 'Web Chat остановлен.' -Seconds 5 -Icon 64
 } catch {
   Show-WebChatPopup -Message 'Не удалось остановить Web Chat. Возможно, процесс уже завершился.' -Seconds 0 -Icon 16
