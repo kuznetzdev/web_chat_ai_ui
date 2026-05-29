@@ -594,3 +594,131 @@ body{background:var(--bg);color:var(--text)}
   border-color: var(--divider);
   color: var(--text);
 }
+
+/* Neutral palette refresh and super-minimal theme mode */
+:root,[data-theme="light"]{
+  --bg:#f5f7fb;
+  --surface:#f9fbff;
+  --surface2:#ffffff;
+  --surface3:#eef2f7;
+  --surface4:#e2e7ef;
+  --border:#d5dbe6;
+  --divider:#e2e8f0;
+  --text:#171d27;
+  --muted:#667083;
+  --faint:#98a1b0;
+  --inverse:#ffffff;
+  --primary:#5b6779;
+  --primary-hover:#465267;
+  --primary-strong:#374357;
+  --primary-soft:#eef1f7;
+  --primary-soft2:#eef4ff;
+  --success:#2f7d57;
+  --success-bg:#e7f5eb;
+  --warning:#8e6a27;
+  --warning-bg:#f7edd4;
+  --danger:#b04563;
+  --danger-bg:#f8e2ea;
+  --info:#345ea8;
+  --info-bg:#e8eefb;
+  --user-bg:#edf2ff;
+}
+
+[data-theme="dark"]{
+  --bg:#111723;
+  --surface:#161d27;
+  --surface2:#1c2530;
+  --surface3:#252f3d;
+  --surface4:#2f3a4a;
+  --border:#2f3a4b;
+  --divider:#263142;
+  --text:#e6ebf5;
+  --muted:#98a4b7;
+  --faint:#76849a;
+  --inverse:#f8fbff;
+  --primary:#97a4b6;
+  --primary-hover:#b0bdcf;
+  --primary-strong:#d1d9e4;
+  --primary-soft:#27313f;
+  --primary-soft2:#212a39;
+  --success:#77b988;
+  --success-bg:#1e3224;
+  --warning:#d2b268;
+  --warning-bg:#332f1e;
+  --danger:#df8fa2;
+  --danger-bg:#351f2f;
+  --info:#9db7ed;
+  --info-bg:#1f304a;
+  --user-bg:#242f3f;
+}
+
+[data-theme-mode="minimal"] .main,
+[data-theme-mode="minimal"] .sidebar,
+[data-theme-mode="minimal"] .settings-panel,
+[data-theme-mode="minimal"] .topbar,
+[data-theme-mode="minimal"] .dialog,
+[data-theme-mode="minimal"] .composer,
+[data-theme-mode="minimal"] .chat-inner,
+[data-theme-mode="minimal"] .settings-box,
+[data-theme-mode="minimal"] .project-files-panel{
+  background-image:none!important;
+}
+
+[data-theme-mode="minimal"] .btn-primary,
+[data-theme-mode="minimal"] .send-btn{
+  background:var(--primary);
+  border-color:var(--primary);
+  box-shadow:none;
+}
+
+[data-theme-mode="minimal"] .btn-secondary,
+[data-theme-mode="minimal"] .icon-btn,
+[data-theme-mode="minimal"] .btn-ghost,
+[data-theme-mode="minimal"] .status-pill,
+[data-theme-mode="minimal"] .payload-pill,
+[data-theme-mode="minimal"] .card{
+  box-shadow:none;
+}
+
+[data-theme-mode="minimal"] .composer-box,
+[data-theme-mode="minimal"] .msg-user .bubble,
+[data-theme-mode="minimal"] .builder-msg--user{
+  background:var(--surface2);
+  border-color:color-mix(in srgb,var(--border) 70%,transparent);
+  box-shadow:none;
+}
+
+[data-theme-mode="minimal"] .msg-user .bubble{background:var(--user-bg)}
+[data-theme-mode="minimal"] .msg-assistant .bubble{background:var(--surface2)}
+
+[data-theme-mode="minimal"] .msg-user .bubble::after,
+[data-theme-mode="minimal"] .msg-assistant .bubble::after,
+[data-theme-mode="minimal"] .composer-box:focus-within,
+[data-theme-mode="minimal"] .search-wrap + .search-input:focus,
+[data-theme-mode="minimal"] .input:focus,
+[data-theme-mode="minimal"] .select:focus,
+[data-theme-mode="minimal"] .textarea:focus{
+  box-shadow:none !important;
+}
+
+[data-theme-mode="minimal"] .brand-mark{
+  box-shadow:none;
+}
+
+[data-theme-mode="minimal"] .main,
+[data-theme-mode="minimal"] .sidebar,
+[data-theme-mode="minimal"] .topbar,
+[data-theme-mode="minimal"] .dialog-backdrop,
+[data-theme-mode="minimal"] .settings-panel{
+  box-shadow:none;
+}
+
+[data-theme-mode="minimal"] .composer{
+  border-top-color:var(--divider);
+}
+
+[data-theme-mode="minimal"] .composer textarea,
+[data-theme-mode="minimal"] .composer .input,
+[data-theme-mode="minimal"] .composer-box{
+  background:var(--bg);
+}
