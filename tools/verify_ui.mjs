@@ -299,7 +299,12 @@ const mojibakeFragments = [
 const streamCursorRule = [...stylesheets.values()].find((text) => text.includes('.stream-cursor:after')) || '';
 if (!streamCursorRule.includes("content:'|'") && !streamCursorRule.includes('content:"|"')) fail('Stream cursor must use a plain vertical bar.');
 const payloadGlyphRule = [...stylesheets.values()].find((text) => text.includes('.payload-pill::before')) || '';
-if (!payloadGlyphRule.includes("content:'≈'") && !payloadGlyphRule.includes('content:"≈"')) fail('Payload compact glyph must use the clean approximately-equal sign.');
+if (
+  !payloadGlyphRule.includes("content:'≈'") &&
+  !payloadGlyphRule.includes('content:"≈"') &&
+  !payloadGlyphRule.includes("content:'\\2248'") &&
+  !payloadGlyphRule.includes('content:"\\2248"')
+) fail('Payload compact glyph must use the clean approximately-equal sign.');
 for (const fragment of mojibakeFragments) {
   if (streamCursorRule.includes(fragment)) fail(`Stream cursor CSS contains mojibake fragment: ${fragment}`);
   if (payloadGlyphRule.includes(fragment)) fail(`Payload glyph CSS contains mojibake fragment: ${fragment}`);

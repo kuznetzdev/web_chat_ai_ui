@@ -1,5 +1,21 @@
 'use strict';
 
+function setVisibility(target, visible, {
+  visibleClass = null,
+  hiddenClass = null,
+  useHiddenAttr = false,
+  syncAriaHidden = true,
+  expandedTarget = null,
+} = {}) {
+  if (!(target instanceof HTMLElement)) return;
+  const isVisible = Boolean(visible);
+  if (visibleClass) target.classList.toggle(visibleClass, isVisible);
+  if (hiddenClass) target.classList.toggle(hiddenClass, !isVisible);
+  if (useHiddenAttr) target.hidden = !isVisible;
+  if (syncAriaHidden) target.setAttribute('aria-hidden', String(!isVisible));
+  if (expandedTarget instanceof HTMLElement) expandedTarget.setAttribute('aria-expanded', String(isVisible));
+}
+
 function createDialogController({dom, document}) {
   const focusableSelector = 'button:not([disabled]),[href],input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
   const focusReturn = new WeakMap();
@@ -9,6 +25,8 @@ function createDialogController({dom, document}) {
   function addSafeEventListener(target, type, listener, options) {
     if (target && typeof target.addEventListener === 'function') target.addEventListener(type, listener, options);
   }
+
+
 
   function isFocusableVisible(el) {
     return el instanceof HTMLElement && el.isConnected && !el.closest('[inert]') && el.getClientRects().length > 0;
@@ -68,7 +86,7 @@ function createDialogController({dom, document}) {
   function showBackdrop(backdrop, { focusTarget = null, opener = document.activeElement } = {}) {
     if (!backdrop) return;
     rememberOpener(backdrop, openerCandidate(opener));
-    backdrop.classList.add('visible');
+    setVisibility(backdrop, true, { visibleClass: 'visible', syncAriaHidden: true });
     focusWithin(backdrop, focusTarget);
   }
 
@@ -83,7 +101,7 @@ function createDialogController({dom, document}) {
   function hideBackdrop(backdrop, { returnFocus = true } = {}) {
     if (!backdrop) return;
     const wasVisible = backdrop.classList.contains('visible');
-    backdrop.classList.remove('visible');
+    setVisibility(backdrop, false, { visibleClass: 'visible', syncAriaHidden: true });
     if (!wasVisible) return;
     const target = focusReturn.get(backdrop);
     focusReturn.delete(backdrop);
@@ -122,6 +140,7 @@ function createDialogController({dom, document}) {
     focusWithin,
     trapFocusWithin,
     activeBackdrop,
+    setVisibility,
     showBackdrop,
     hideBackdrop,
     openImageLightbox,
@@ -130,4 +149,7 @@ function createDialogController({dom, document}) {
 }
 
 window.LocalChatAI = window.LocalChatAI || {};
-window.LocalChatAI.viewDialogs = { createDialogController };
+window.LocalChatAI.viewDialogs = {
+  createDialogController,
+  setVisibility,
+};

@@ -5,6 +5,7 @@ import vm from 'node:vm';
 
 const root = resolve(import.meta.dirname, '..');
 const html = readFileSync(resolve(root, 'local_chat_ui.html'), 'utf8');
+const styles = readFileSync(resolve(root, 'src/styles.css'), 'utf8');
 
 // Load external JS files in dependency order
 const jsFiles = [...html.matchAll(/<script\s+[^>]*src="([^"]+)"[^>]*>\s*<\/script>/g)].map((match) => match[1]);
@@ -178,6 +179,26 @@ assert.ok(combinedJs.includes('operationMode:[\'chat\',\'image\',\'embeddings\']
 
 assert.ok(combinedJs.includes('const indicator=dom.systemPromptDefaultStatus'), 'system prompt indicator must use systemPromptDefaultStatus');
 assert.ok(combinedJs.includes("'✓ Глобальный':'• Переопределён'"), 'system prompt indicator must use expected Russian labels');
+
+if (combinedJs.includes('syncStreamingComposerUi(')) {
+  assert.match(
+    combinedJs,
+    /\b(?:function\s+syncStreamingComposerUi|const\s+syncStreamingComposerUi\s*=|let\s+syncStreamingComposerUi\s*=|var\s+syncStreamingComposerUi\s*=)/,
+    'syncStreamingComposerUi must be defined when referenced in request/render hot paths'
+  );
+}
+
+const payloadGlyphRuleMatch = styles.match(/\.payload-pill::before\{([^}]*)\}/);
+assert.ok(payloadGlyphRuleMatch, 'payload compact glyph rule must exist');
+const payloadGlyphRule = payloadGlyphRuleMatch[1];
+assert.ok(
+  payloadGlyphRule.includes('content:"\\2248"') ||
+    payloadGlyphRule.includes("content:'\\2248'") ||
+    payloadGlyphRule.includes('content:"≈"') ||
+    payloadGlyphRule.includes("content:'≈'"),
+  'payload compact glyph must use the clean approximately-equal sign'
+);
+assert.ok(!payloadGlyphRule.includes('в‰€'), 'payload compact glyph must not contain mojibake');
 
 const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map((match) => match[1]);
 const duplicateIds = ids.filter((id, index) => ids.indexOf(id) !== index);

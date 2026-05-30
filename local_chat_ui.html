@@ -167,7 +167,7 @@
         <span class="payload-pill" id="payloadIndicator">≈0 ток · 0 KB</span>
         <button class="settings-open-btn" id="abBtn" type="button" title="A/B regeneration"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h8M4 17h8M16 5l4 2-4 2M16 15l4 2-4 2"/></svg><span>A/B</span></button>
         <button class="settings-open-btn" id="contextInspectorBtn" type="button"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h16M4 12h16M4 19h10"/></svg><span>Контекст</span></button>
-        <button class="settings-open-btn" id="commandMenuBtn" type="button" aria-controls="commandBackdrop"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h10M4 17h7"/></svg><span>Команды</span></button>
+        <button class="settings-open-btn" id="commandMenuBtn" type="button" aria-controls="commandBackdrop" aria-expanded="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h10M4 17h7"/></svg><span>Команды</span></button>
         <button class="settings-open-btn" id="openSettingsBtn" type="button" aria-controls="settingsPanel" aria-expanded="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4"/></svg><span>Настройки</span></button>
         <div class="status-pill"><span class="dot" id="appDot"></span><span id="appStatus">Готово</span></div>
         <button class="icon-btn" id="themeBtn" type="button" title="Тема" aria-label="Переключить тему"><svg id="themeIcon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg></button>
@@ -287,11 +287,11 @@
     <p>Перетащите файлы для добавления в чат</p>
   </div>
 </div>
-<div class="overlay" id="overlay"></div>
+<div class="overlay" id="overlay" aria-hidden="true"></div>
 <input class="hidden" id="importJsonInput" type="file" accept="application/json,.json">
 <div class="toast-box" id="toastBox" aria-live="polite"></div>
 
-<div class="dialog-backdrop" id="agentDialogBackdrop">
+<div class="dialog-backdrop" id="agentDialogBackdrop" aria-hidden="true">
   <div class="dialog large" id="agentDialogBox" role="dialog" aria-modal="true" aria-labelledby="agentDialogTitle" tabindex="-1" style="max-height:calc(100dvh - 2rem);overflow:auto;overscroll-behavior:contain">
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:.55rem"><h2 id="agentDialogTitle">Агент</h2><button class="icon-btn" id="agentDialogCloseBtn" type="button" aria-label="Закрыть диалог агента">×</button></div>
     <div class="fields">
@@ -348,7 +348,7 @@
   </div>
 </div>
 
-<div class="dialog-backdrop" id="personaDialogBackdrop">
+<div class="dialog-backdrop" id="personaDialogBackdrop" aria-hidden="true">
   <div class="dialog large persona-dialog" id="personaDialogBox" role="dialog" aria-modal="true" aria-labelledby="personaDialogTitle">
     <div class="dialog-headline"><h2 id="personaDialogTitle">Личность</h2><button class="icon-btn" id="personaDialogCloseBtn" type="button" aria-label="Закрыть редактор личности">×</button></div>
     <div class="fields">
@@ -361,14 +361,14 @@
   </div>
 </div>
 
-<div class="command-backdrop" id="commandBackdrop">
+<div class="command-backdrop" id="commandBackdrop" aria-hidden="true">
   <div class="command-menu" role="dialog" aria-modal="true" aria-labelledby="commandTitle">
     <div class="command-head"><label class="sr-only" id="commandTitle" for="commandSearch">Командное меню</label><input class="command-input" id="commandSearch" type="search" placeholder="Команда или действие…" autocomplete="off" aria-controls="commandList"></div>
     <div class="command-list" id="commandList" role="listbox"></div>
   </div>
 </div>
 
-<div class="dialog-backdrop" id="dialogBackdrop">
+<div class="dialog-backdrop" id="dialogBackdrop" aria-hidden="true">
   <div class="dialog" id="dialogBox" role="dialog" aria-modal="true" aria-labelledby="dialogTitle">
     <h2 id="dialogTitle">Подтверждение</h2>
     <p id="dialogText"></p>
@@ -380,7 +380,7 @@
   </div>
 </div>
 
-<div class="dialog-backdrop" id="fileSearchBackdrop">
+<div class="dialog-backdrop" id="fileSearchBackdrop" aria-hidden="true">
   <div class="dialog large" id="fileSearchBox" role="dialog" aria-modal="true" aria-labelledby="fileSearchTitle">
     <h2 id="fileSearchTitle">Файлы в чатах</h2>
     <p class="mini-help" id="fileSearchHelp">Поиск по вложениям сообщений, снимкам старых вложений и сохранённой библиотеке.</p>
@@ -393,7 +393,7 @@
   </div>
 </div>
 
-<div class="dialog-backdrop" id="fileRegistryBackdrop">
+<div class="dialog-backdrop" id="fileRegistryBackdrop" aria-hidden="true">
   <div class="dialog large file-registry-dialog" id="fileRegistryBox" role="dialog" aria-modal="true" aria-labelledby="fileRegistryTitle">
     <div class="file-registry-head">
       <div>
@@ -410,7 +410,7 @@
   </div>
 </div>
 
-<div class="dialog-backdrop image-lightbox-backdrop" id="imageLightboxBackdrop" role="dialog" aria-modal="true" aria-labelledby="imageLightboxTitle">
+<div class="dialog-backdrop image-lightbox-backdrop" id="imageLightboxBackdrop" role="dialog" aria-modal="true" aria-labelledby="imageLightboxTitle" aria-hidden="true">
   <div class="image-lightbox" id="imageLightboxBox">
     <div class="image-lightbox-head">
       <span id="imageLightboxTitle">Изображение</span>
@@ -422,7 +422,7 @@
   </div>
 </div>
 
-<div class="dialog-backdrop" id="projectActionBackdrop">
+<div class="dialog-backdrop" id="projectActionBackdrop" aria-hidden="true">
   <div class="dialog project-action-dialog" id="projectActionBox" role="dialog" aria-modal="true" aria-labelledby="projectActionTitle">
     <div class="project-action-head">
       <div>
@@ -438,7 +438,7 @@
   </div>
 </div>
 
-<div class="dialog-backdrop" id="compareBackdrop">
+<div class="dialog-backdrop" id="compareBackdrop" aria-hidden="true">
   <div class="dialog large" id="compareBox" role="dialog" aria-modal="true" aria-labelledby="compareTitle">
     <div class="compare-dialog-head">
       <div>
@@ -452,7 +452,7 @@
   </div>
 </div>
 
-<div class="dialog-backdrop" id="builderBackdrop">
+<div class="dialog-backdrop" id="builderBackdrop" aria-hidden="true">
   <div class="builder-dialog" id="builderBox" role="dialog" aria-modal="true" aria-labelledby="builderTitle">
     <div class="builder-dialog-head">
       <span id="builderTitle">Конструктор ИИ — создание агента</span>
@@ -474,7 +474,7 @@
   </div>
 </div>
 
-<div id="chatMenuDropdown" class="chat-menu-dropdown hidden" role="menu" aria-label="Действия с чатом"></div>
+<div id="chatMenuDropdown" class="chat-menu-dropdown hidden" role="menu" aria-label="Действия с чатом" aria-hidden="true"></div>
 <script src="src/constants.js"></script>
 <script src="src/core.js"></script>
 <script src="src/db.js"></script>

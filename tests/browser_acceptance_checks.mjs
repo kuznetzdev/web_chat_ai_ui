@@ -8,6 +8,30 @@ import {
   waitForAppReady,
 } from './browser_harness.mjs';
 
+async function receivesPointer(page, selector) {
+  return page.evaluate(`(() => {
+    const target = document.querySelector(${JSON.stringify(selector)});
+    if (!(target instanceof HTMLElement)) return false;
+    const rect = target.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return false;
+    const x = rect.left + rect.width / 2;
+    const y = rect.top + rect.height / 2;
+    const top = document.elementFromPoint(x, y);
+    return top === target || target.contains(top);
+  })()`);
+}
+
+async function dispatchEscape(page) {
+  await page.evaluate(`(() => {
+    document.dispatchEvent(new KeyboardEvent('keydown', {
+      key: 'Escape',
+      bubbles: true,
+      cancelable: true,
+    }));
+    return true;
+  })()`);
+}
+
 export async function assertParallelChatRuntime(page, origin) {
   await page.navigate(`${origin}/`);
   await waitForAppReady(page);
@@ -1451,8 +1475,16 @@ export async function assertSidebarCloseButtonResponsive(page) {
   await page.setViewport({ width: 1366, height: 900, mobile: false });
   const desktop = await page.evaluate(`(() => {
     const button = document.querySelector('#closeSidebarBtn');
+    const newChatButton = document.querySelector('#newChatBtn');
     const rect = button?.getBoundingClientRect();
     const style = button ? getComputedStyle(button) : null;
+    const receivesPointer = (node) => {
+      if (!(node instanceof HTMLElement)) return false;
+      const box = node.getBoundingClientRect();
+      if (box.width <= 0 || box.height <= 0) return false;
+      const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      return top === node || node.contains(top);
+    };
     return {
       exists: Boolean(button),
       hidden: Boolean(button && style?.display === 'none' && rect.width === 0 && rect.height === 0),
@@ -1472,13 +1504,23 @@ export async function assertSidebarCloseButtonResponsive(page) {
   await page.waitFor('document.querySelector("#sidebar")?.classList.contains("open")');
   const mobileOpen = await page.evaluate(`(() => {
     const button = document.querySelector('#closeSidebarBtn');
+    const newChatButton = document.querySelector('#newChatBtn');
     const rect = button?.getBoundingClientRect();
     const style = button ? getComputedStyle(button) : null;
+    const receivesPointer = (node) => {
+      if (!(node instanceof HTMLElement)) return false;
+      const box = node.getBoundingClientRect();
+      if (box.width <= 0 || box.height <= 0) return false;
+      const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      return top === node || node.contains(top);
+    };
     return {
       visible: Boolean(button && style?.display !== 'none' && rect.width >= 30 && rect.height >= 30),
       label: button?.getAttribute('aria-label') || '',
       sidebarOpen: document.querySelector('#sidebar')?.classList.contains('open'),
       sidebarFixed: getComputedStyle(document.querySelector('#sidebar')).position === 'fixed',
+      closeReceivesPointer: receivesPointer(button),
+      newChatReceivesPointer: receivesPointer(newChatButton),
     };
   })()`);
   assert.deepEqual(mobileOpen, {
@@ -1486,6 +1528,8 @@ export async function assertSidebarCloseButtonResponsive(page) {
     label: 'Закрыть список чатов и проектов',
     sidebarOpen: true,
     sidebarFixed: true,
+    closeReceivesPointer: true,
+    newChatReceivesPointer: true,
   });
   await page.click('#closeSidebarBtn');
   await page.waitFor('!document.querySelector("#sidebar")?.classList.contains("open")');
@@ -2723,6 +2767,40 @@ export async function assertReleaseAuditAccessibility(page) {
   await page.waitFor('!document.querySelector("#markdownPreviewContainer")?.classList.contains("hidden")');
   await page.click('#closePreviewBtn');
   await page.waitFor('document.querySelector("#markdownPreviewContainer")?.classList.contains("hidden")');
+}
+
+export async function assertEscapeClosesOnlyTopLayer(page) {
+  await closeTransientUi(page);
+
+  await page.click('#newAgentBtn');
+  await page.waitFor('document.querySelector("#agentDialogBackdrop")?.classList.contains("visible")');
+  assert.equal(await receivesPointer(page, '#agentDialogCloseBtn'), true);
+
+  await page.click('#agentPersonaCreateBtn');
+  await page.waitFor('document.querySelector("#personaDialogBackdrop")?.classList.contains("visible")');
+  assert.equal(await receivesPointer(page, '#personaDialogCloseBtn'), true);
+
+  await dispatchEscape(page);
+  await page.waitFor('!document.querySelector("#personaDialogBackdrop")?.classList.contains("visible")');
+  const afterFirstEscape = await page.evaluate(`(() => ({
+    agentVisible: document.querySelector('#agentDialogBackdrop')?.classList.contains('visible') || false,
+    personaVisible: document.querySelector('#personaDialogBackdrop')?.classList.contains('visible') || false,
+  }))()`);
+  assert.deepEqual(afterFirstEscape, {
+    agentVisible: true,
+    personaVisible: false,
+  });
+
+  await dispatchEscape(page);
+  await page.waitFor('!document.querySelector("#agentDialogBackdrop")?.classList.contains("visible")');
+  const afterSecondEscape = await page.evaluate(`(() => ({
+    agentVisible: document.querySelector('#agentDialogBackdrop')?.classList.contains('visible') || false,
+    personaVisible: document.querySelector('#personaDialogBackdrop')?.classList.contains('visible') || false,
+  }))()`);
+  assert.deepEqual(afterSecondEscape, {
+    agentVisible: false,
+    personaVisible: false,
+  });
 }
 
 export async function assertDialogsReturnFocusToOpeners(page) {
