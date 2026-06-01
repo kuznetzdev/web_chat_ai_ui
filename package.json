@@ -5,6 +5,7 @@
   "description": "Локальный OpenAI-compatible чат-адаптер для некоммерческих рабочих задач.",
   "type": "module",
   "scripts": {
+    "start": "powershell -NoProfile -ExecutionPolicy Bypass -STA -File tools/start-web-chat.ps1",
     "test": "npm run test:smoke && npm run test:stage10 && npm run test:markdown && npm run test:favorite_hints && npm run test:server && npm run test:windows_launcher && npm run test:file_parsers && npm run test:ai_builder && npm run test:retrieval && npm run test:storage_migration && npm run test:api_compat && npm run test:chat_search_cache && npm run test:browser_acceptance",
     "test:smoke": "node tests/smoke.test.mjs",
     "test:stage10": "node tests/stage10.test.mjs",

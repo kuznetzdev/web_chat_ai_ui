@@ -76,6 +76,14 @@ npm run package:windows
 Если вы запускаете исходники, а не переносимую сборку, нужен установленный Node.js:
 
 ```powershell
+npm start
+```
+
+`npm start` использует тот же Windows-запускатель, что и `Web Chat.vbs`: сам поднимает сервер, открывает браузер и пишет служебные файлы в `.local`.
+
+Если нужен явный вызов служебных скриптов, доступны:
+
+```powershell
 npm run serve:windows
 npm run stop:windows
 ```
