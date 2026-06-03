@@ -4590,6 +4590,167 @@ export async function assertResponsiveInteractiveLayout(page, origin) {
   }
 }
 
+export async function assertInteractivePanelsResponsivePolish(page, origin) {
+  const viewports = [
+    { width: 390, height: 844, mobile: true, deviceScaleFactor: 2 },
+    { width: 1366, height: 768, mobile: false },
+    { width: 1920, height: 1080, mobile: false },
+  ];
+
+  for (const viewport of viewports) {
+    await page.setViewport(viewport);
+    await page.navigate(`${origin}/`);
+    await page.waitFor('window.LocalChatAI?.app && document.querySelector("#messageInput")', 10_000);
+    const panelState = await page.evaluate(`(async () => {
+      const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const app = window.LocalChatAI.app;
+      app.state.models = ${JSON.stringify(MOCK_MODELS)};
+      app.renderAll();
+      const rect = (selector) => {
+        const node = document.querySelector(selector);
+        const box = node?.getBoundingClientRect();
+        return box ? { left: box.left, right: box.right, top: box.top, bottom: box.bottom, width: box.width, height: box.height } : null;
+      };
+      const visible = (selector) => {
+        const node = document.querySelector(selector);
+        const box = rect(selector);
+        const style = node ? getComputedStyle(node) : null;
+        return Boolean(box && style && box.width > 0 && box.height > 0 && style.display !== 'none' && style.visibility !== 'hidden');
+      };
+      const fits = (box) => Boolean(box && box.left >= -1 && box.top >= -1 && box.right <= window.innerWidth + 1 && box.bottom <= window.innerHeight + 1);
+      const receivesPointer = (selector) => {
+        const box = rect(selector);
+        const node = document.querySelector(selector);
+        if (!box || !node) return false;
+        const x = Math.max(0, Math.min(window.innerWidth - 1, Math.floor((box.left + box.right) / 2)));
+        const y = Math.max(0, Math.min(window.innerHeight - 1, Math.floor((box.top + box.bottom) / 2)));
+        const top = document.elementFromPoint(x, y);
+        return Boolean(top && (top === node || node.contains(top) || top.closest(selector)));
+      };
+      const surfaceLooksInteractive = (selector) => {
+        const node = document.querySelector(selector);
+        if (!node) return false;
+        const style = getComputedStyle(node);
+        const borderVisible = parseFloat(style.borderTopWidth) > 0 || parseFloat(style.borderLeftWidth) > 0;
+        const shadowVisible = style.boxShadow && style.boxShadow !== 'none';
+        const backgroundVisible = style.backgroundColor && !['rgba(0, 0, 0, 0)', 'transparent'].includes(style.backgroundColor);
+        return backgroundVisible && (borderVisible || shadowVisible);
+      };
+
+      if (window.innerWidth <= 860) {
+        document.querySelector('#openSidebarBtn')?.click();
+        await sleep(280);
+      }
+      const sidebarBox = rect('#sidebar');
+      const sidebarOpen = window.innerWidth > 860 || document.querySelector('#sidebar')?.classList.contains('open');
+      const sidebarScrollOk = document.querySelector('.sidebar-scroll')?.scrollHeight >= document.querySelector('.sidebar-scroll')?.clientHeight;
+      const sidebarControlsClickable = ['#newChatBtn', '#chatSearch', '#projectFilter', '#favoriteFilterBtn']
+        .every((selector) => visible(selector) && receivesPointer(selector));
+      if (window.innerWidth <= 860) {
+        document.querySelector('#closeSidebarBtn')?.click();
+        await sleep(260);
+      }
+
+      document.querySelector('#openSettingsBtn')?.click();
+      await sleep(300);
+      const settingsBox = rect('#settingsPanel');
+      const settingsScroller = document.querySelector('#settingsPanel .settings-box');
+      const settingsScrollable = settingsScroller ? settingsScroller.scrollHeight > settingsScroller.clientHeight : false;
+      const settingsNoHorizontalScroll = settingsScroller ? settingsScroller.scrollWidth <= settingsScroller.clientWidth + 1 : false;
+      const settingsTopControlsClickable = ['#closeSettingsBtn', '#checkBtn', '#loadModelsBtn']
+        .every((selector) => visible(selector) && receivesPointer(selector));
+      document.querySelector('#modelSearchInput')?.scrollIntoView({ block: 'center' });
+      await sleep(80);
+      const settingsSearchClickable = visible('#modelSearchInput') && receivesPointer('#modelSearchInput');
+      document.querySelector('#closeSettingsBtn')?.click();
+      await sleep(80);
+
+      document.querySelector('#commandMenuBtn')?.click();
+      await sleep(80);
+      const commandBox = rect('#commandBackdrop .command-menu');
+      const commandInputClickable = visible('#commandSearch') && receivesPointer('#commandSearch');
+      document.querySelector('#commandSearch')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      await sleep(80);
+
+      document.querySelector('#fileRegistryBtn')?.click();
+      await sleep(80);
+      const registryBox = rect('#fileRegistryBox');
+      const registryList = document.querySelector('#fileRegistryList');
+      const registryScrollContain = registryList ? registryList.scrollHeight >= registryList.clientHeight && getComputedStyle(registryList).overflowY !== 'visible' : false;
+      const registryControlsClickable = ['#fileRegistrySearchInput', '#fileRegistryCloseBtn']
+        .every((selector) => visible(selector) && receivesPointer(selector));
+      document.querySelector('#fileRegistryCloseBtn')?.click();
+      await sleep(80);
+
+      app.state.compareUi.lastPrompt = 'responsive panel polish';
+      app.state.compareUi.results = ${JSON.stringify(MOCK_MODELS.slice(0, 3))}.map((modelId) => ({
+        modelId,
+        status: 'complete',
+        content: ('Panel polish answer ' + modelId + '\\n\\n').repeat(18),
+        meta: { durationMs: 100 },
+        collapsed: false,
+      }));
+      app.renderComparePanel();
+      await sleep(80);
+      const compareBox = rect('#compareBox');
+      const compareColumns = document.querySelector('#compareColumns');
+      const compareColumnsScroll = compareColumns ? getComputedStyle(compareColumns).overflowX !== 'visible' || compareColumns.scrollWidth <= compareColumns.clientWidth + 1 : false;
+      const compareCloseClickable = visible('#compareCloseBtn') && receivesPointer('#compareCloseBtn');
+      document.querySelector('#compareCloseBtn')?.click();
+      await sleep(80);
+
+      return {
+        width: window.innerWidth,
+        noPageOverflow: document.documentElement.scrollWidth <= window.innerWidth + 1 && document.body.scrollWidth <= window.innerWidth + 1,
+        sidebarOpen,
+        sidebarFits: fits(sidebarBox),
+        sidebarLooksInteractive: surfaceLooksInteractive('#sidebar'),
+        sidebarScrollOk,
+        sidebarControlsClickable,
+        settingsFits: fits(settingsBox),
+        settingsLooksInteractive: surfaceLooksInteractive('#settingsPanel'),
+        settingsScrollable,
+        settingsNoHorizontalScroll,
+        settingsControlsClickable: settingsTopControlsClickable && settingsSearchClickable,
+        commandFits: fits(commandBox),
+        commandLooksInteractive: surfaceLooksInteractive('#commandBackdrop .command-menu'),
+        commandInputClickable,
+        registryFits: fits(registryBox),
+        registryLooksInteractive: surfaceLooksInteractive('#fileRegistryBox'),
+        registryScrollContain,
+        registryControlsClickable,
+        compareFits: fits(compareBox),
+        compareLooksInteractive: surfaceLooksInteractive('#compareBox'),
+        compareColumnsScroll,
+        compareCloseClickable,
+      };
+    })()`);
+
+    assert.equal(panelState.noPageOverflow, true, `page overflow at ${viewport.width}x${viewport.height}`);
+    assert.equal(panelState.sidebarOpen, true, `sidebar not open/available at ${viewport.width}x${viewport.height}`);
+    assert.equal(panelState.sidebarFits, true, `sidebar overflow at ${viewport.width}x${viewport.height}`);
+    assert.equal(panelState.sidebarLooksInteractive, true, `sidebar surface weak at ${viewport.width}x${viewport.height}`);
+    assert.equal(panelState.sidebarScrollOk, true, `sidebar scroll weak at ${viewport.width}x${viewport.height}`);
+    assert.equal(panelState.sidebarControlsClickable, true, `sidebar controls blocked at ${viewport.width}x${viewport.height}`);
+    assert.equal(panelState.settingsFits, true, `settings panel overflow at ${viewport.width}x${viewport.height}`);
+    assert.equal(panelState.settingsLooksInteractive, true, `settings surface weak at ${viewport.width}x${viewport.height}`);
+    assert.equal(panelState.settingsScrollable, true, `settings panel not scrollable at ${viewport.width}x${viewport.height}`);
+    assert.equal(panelState.settingsNoHorizontalScroll, true, `settings horizontal overflow at ${viewport.width}x${viewport.height}`);
+    assert.equal(panelState.settingsControlsClickable, true, `settings controls blocked at ${viewport.width}x${viewport.height}`);
+    assert.equal(panelState.commandFits, true, `command menu overflow at ${viewport.width}x${viewport.height}`);
+    assert.equal(panelState.commandLooksInteractive, true, `command menu surface weak at ${viewport.width}x${viewport.height}`);
+    assert.equal(panelState.commandInputClickable, true, `command search blocked at ${viewport.width}x${viewport.height}`);
+    assert.equal(panelState.registryFits, true, `file registry overflow at ${viewport.width}x${viewport.height}`);
+    assert.equal(panelState.registryLooksInteractive, true, `file registry surface weak at ${viewport.width}x${viewport.height}`);
+    assert.equal(panelState.registryScrollContain, true, `file registry scroll weak at ${viewport.width}x${viewport.height}`);
+    assert.equal(panelState.registryControlsClickable, true, `file registry controls blocked at ${viewport.width}x${viewport.height}`);
+    assert.equal(panelState.compareFits, true, `compare panel overflow at ${viewport.width}x${viewport.height}`);
+    assert.equal(panelState.compareLooksInteractive, true, `compare panel surface weak at ${viewport.width}x${viewport.height}`);
+    assert.equal(panelState.compareColumnsScroll, true, `compare columns overflow at ${viewport.width}x${viewport.height}`);
+    assert.equal(panelState.compareCloseClickable, true, `compare close blocked at ${viewport.width}x${viewport.height}`);
+  }
+}
+
 export async function assertResponsiveCompareDialog(page) {
   for (const viewport of [
     { width: 390, height: 844, mobile: true, deviceScaleFactor: 2 },

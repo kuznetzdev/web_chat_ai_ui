@@ -1651,5 +1651,221 @@ body{
   }
 }
 
+/* 2026-06-03 responsive panel clarity */
+:root,[data-theme="light"],[data-theme="dark"]{
+  --panel-rail:color-mix(in srgb,var(--primary) 78%,transparent);
+  --panel-border:color-mix(in srgb,var(--primary) 16%,var(--ui-hairline));
+  --panel-shadow:0 28px 74px rgba(15,23,42,.16);
+  --panel-shadow-dark:0 30px 82px rgba(0,0,0,.38);
+}
+
+[data-theme="dark"]{
+  --panel-border:color-mix(in srgb,var(--primary) 22%,var(--ui-hairline));
+}
+
+.sidebar,
+.settings-panel,
+.command-menu,
+.dialog,
+.builder-dialog,
+.image-lightbox,
+.chat-menu-dropdown{
+  border-color:var(--panel-border);
+}
+
+.settings-panel,
+.command-menu,
+.dialog,
+.builder-dialog,
+.image-lightbox,
+.chat-menu-dropdown{
+  box-shadow:var(--panel-shadow);
+}
+
+[data-theme="dark"] .settings-panel,
+[data-theme="dark"] .command-menu,
+[data-theme="dark"] .dialog,
+[data-theme="dark"] .builder-dialog,
+[data-theme="dark"] .image-lightbox,
+[data-theme="dark"] .chat-menu-dropdown{
+  box-shadow:var(--panel-shadow-dark);
+}
+
+.sidebar{
+  position:relative;
+}
+
+.settings-panel{
+  position:fixed;
+}
+
+.sidebar::before,
+.settings-panel::before,
+.command-menu::before,
+.dialog::before,
+.builder-dialog::before,
+.image-lightbox::before{
+  content:'';
+  position:absolute;
+  inset:0 auto 0 0;
+  width:3px;
+  background:var(--panel-rail);
+  border-radius:inherit;
+  pointer-events:none;
+}
+
+.settings-panel::before{
+  left:0;
+}
+
+.command-menu,
+.dialog,
+.builder-dialog,
+.image-lightbox{
+  position:relative;
+  overflow:hidden;
+}
+
+.command-list,
+.settings-box,
+.sidebar-scroll,
+.file-registry-list,
+.compare-columns,
+.builder-messages{
+  overscroll-behavior:contain;
+}
+
+.settings-head,
+.sidebar-head,
+.command-head,
+.file-registry-head,
+.compare-dialog-head,
+.builder-dialog-head{
+  background:color-mix(in srgb,var(--ui-fill) 92%,var(--surface2));
+}
+
+.settings-head,
+.sidebar-head{
+  box-shadow:0 1px 0 var(--ui-hairline-soft);
+}
+
+.sidebar-actions,
+.sidebar-foot{
+  background:color-mix(in srgb,var(--ui-fill) 90%,var(--surface2));
+}
+
+.sidebar-scroll{
+  min-height:0;
+}
+
+.settings-panel{
+  width:clamp(360px,34vw,520px);
+  max-width:calc(100vw - 16px);
+}
+
+.settings-box{
+  scrollbar-gutter:stable;
+}
+
+.command-backdrop.visible,
+.dialog-backdrop.visible,
+.file-search-backdrop.visible,
+.file-registry-backdrop.visible,
+.compare-backdrop.visible,
+.builder-backdrop.visible{
+  padding-left:max(12px,env(safe-area-inset-left));
+  padding-right:max(12px,env(safe-area-inset-right));
+}
+
+.command-menu{
+  max-height:min(78dvh,620px);
+  display:grid;
+  grid-template-rows:auto minmax(0,1fr);
+}
+
+.command-list{
+  max-height:none;
+  min-height:0;
+}
+
+.file-registry-dialog,
+#compareBox,
+.builder-dialog,
+.dialog.large{
+  width:min(100%,980px);
+  max-width:calc(100vw - 24px);
+  max-height:calc(100dvh - 24px);
+}
+
+.file-registry-dialog,
+.builder-dialog,
+#compareBox{
+  display:grid;
+  grid-template-rows:auto minmax(0,1fr) auto;
+}
+
+.file-registry-list{
+  min-height:0;
+}
+
+.compare-columns{
+  min-height:0;
+  max-width:100%;
+}
+
+@media(max-width:860px){
+  .sidebar{
+    position:fixed;
+    left:0;
+    top:0;
+    bottom:0;
+    width:min(340px,calc(100vw - 14px));
+    max-width:calc(100vw - 14px);
+    border-radius:0 var(--r-md) var(--r-md) 0;
+  }
+
+  .settings-panel{
+    width:calc(100vw - 12px);
+    max-width:calc(100vw - 12px);
+    border-radius:var(--r-md) 0 0 var(--r-md);
+  }
+}
+
+@media(max-width:520px){
+  .sidebar{
+    width:calc(100vw - 10px);
+    max-width:calc(100vw - 10px);
+  }
+
+  .settings-panel{
+    width:100vw;
+    max-width:100vw;
+    border-left:1px solid var(--panel-border);
+    border-radius:0;
+  }
+
+  .command-backdrop{
+    padding-top:max(12px,env(safe-area-inset-top));
+  }
+
+  .command-menu,
+  .dialog,
+  .builder-dialog,
+  .image-lightbox,
+  .file-registry-dialog,
+  #compareBox{
+    border-radius:var(--r-md);
+    max-width:calc(100vw - 16px);
+    max-height:calc(100dvh - 16px);
+  }
+
+  .file-registry-head,
+  .compare-dialog-head,
+  .builder-dialog-head{
+    align-items:flex-start;
+    gap:.65rem;
+  }
+}
+
 
 

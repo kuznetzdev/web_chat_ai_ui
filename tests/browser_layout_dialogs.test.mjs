@@ -17,6 +17,7 @@ import {
   assertChatListCollapseControls,
   assertDialogsReturnFocusToOpeners,
   assertResponsiveInteractiveLayout,
+  assertInteractivePanelsResponsivePolish,
   runViewportSmoke,
   assertResponsiveCompareDialog
 } from './browser_acceptance_checks.mjs';
@@ -38,6 +39,7 @@ export async function runSuite() {
     await assertChatListCollapseControls(page);
     await assertDialogsReturnFocusToOpeners(page);
     await assertResponsiveInteractiveLayout(page, origin);
+    await assertInteractivePanelsResponsivePolish(page, origin);
     await runViewportSmoke(page, origin, { width: 360, height: 740, mobile: true, deviceScaleFactor: 2 });
     await runViewportSmoke(page, origin, { width: 768, height: 1024, mobile: true, deviceScaleFactor: 2 });
     await runViewportSmoke(page, origin, { width: 1366, height: 768, mobile: false });
@@ -60,6 +62,7 @@ export async function runSuite() {
       'assertChatListCollapseControls',
       'assertDialogsReturnFocusToOpeners',
       'assertResponsiveInteractiveLayout',
+      'assertInteractivePanelsResponsivePolish',
       'runViewportSmoke',
       'runViewportSmoke',
       'runViewportSmoke',
