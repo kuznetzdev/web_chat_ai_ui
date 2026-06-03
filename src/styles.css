@@ -1561,5 +1561,95 @@ body{
   border-color:var(--ui-hairline-soft);
 }
 
+/* 2026-06-03 functional UX polish: composer, streaming, model availability */
+.composer textarea:placeholder-shown{
+  min-height:40px;
+}
+
+.message.is-streaming .bubble{
+  border-color:color-mix(in srgb,var(--primary) 24%,var(--border));
+}
+
+.message.is-streaming [data-stream-plain-tail],
+.message.is-streaming .stream-block{
+  animation:streamTextIn 160ms ease-out both;
+}
+
+@keyframes streamTextIn{
+  from{opacity:.52;transform:translateY(2px)}
+  to{opacity:1;transform:none}
+}
+
+.model-search-option{
+  align-items:stretch;
+}
+
+.model-option-main{
+  display:grid;
+  gap:.22rem;
+  min-width:0;
+  width:100%;
+}
+
+.model-option-meta{
+  display:flex;
+  align-items:center;
+  gap:.32rem;
+  min-width:0;
+  flex-wrap:wrap;
+}
+
+.model-availability-label,
+.model-selected-label{
+  display:inline-flex;
+  align-items:center;
+  min-height:20px;
+  border:1px solid var(--border);
+  border-radius:var(--r-pill);
+  padding:0 .45rem;
+  background:var(--surface3);
+  color:var(--muted);
+  font-size:.67rem;
+  font-weight:850;
+  line-height:1;
+  white-space:nowrap;
+}
+
+.model-availability-label.ok{
+  color:var(--success);
+  background:var(--success-bg);
+  border-color:color-mix(in srgb,var(--success) 30%,var(--border));
+}
+
+.model-availability-label.failed,
+.model-availability-label.timeout{
+  color:var(--danger);
+  background:var(--danger-bg);
+  border-color:color-mix(in srgb,var(--danger) 30%,var(--border));
+}
+
+.model-availability-label.warn,
+.model-availability-label.checking{
+  color:var(--warning);
+  background:var(--warning-bg);
+  border-color:color-mix(in srgb,var(--warning) 30%,var(--border));
+}
+
+.model-search-option.is-ok{
+  border-color:color-mix(in srgb,var(--success) 20%,transparent);
+}
+
+.model-search-option.is-failed,
+.model-search-option.is-timeout{
+  border-color:color-mix(in srgb,var(--danger) 20%,transparent);
+}
+
+@media(prefers-reduced-motion:reduce){
+  .message.is-streaming [data-stream-plain-tail],
+  .message.is-streaming .stream-block{
+    animation:none;
+  }
+}
+
 
 

@@ -527,6 +527,40 @@ export async function assertComposerIsCleanByDefault(page) {
   assert.equal(state.imageCountVisible, false);
   assert.equal(state.embeddingsToggleVisible, false);
   assert.equal(state.composerText.includes('1024x1024'), false);
+
+  const heightState = await page.evaluate(`(async () => {
+    const input = document.querySelector('#messageInput');
+    const box = document.querySelector('.composer-box');
+    const frame = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    input.value = '';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await frame();
+    const initial = input.getBoundingClientRect();
+    const initialBox = box.getBoundingClientRect();
+    input.value = Array.from({ length: 8 }, (_, index) => 'Длинная строка ' + index).join('\\n');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await frame();
+    const expanded = input.getBoundingClientRect();
+    input.value = '';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await frame();
+    const empty = input.getBoundingClientRect();
+    const emptyBox = box.getBoundingClientRect();
+    return {
+      initialHeight: Math.round(initial.height),
+      expandedHeight: Math.round(expanded.height),
+      emptyHeight: Math.round(empty.height),
+      initialBoxHeight: Math.round(initialBox.height),
+      emptyBoxHeight: Math.round(emptyBox.height),
+      inlineHeight: input.style.height,
+      value: input.value,
+    };
+  })()`);
+  assert.equal(heightState.expandedHeight > heightState.initialHeight + 24, true);
+  assert.equal(heightState.emptyHeight <= heightState.initialHeight + 2, true);
+  assert.equal(heightState.emptyBoxHeight <= heightState.initialBoxHeight + 4, true);
+  assert.equal(heightState.inlineHeight, '');
+  assert.equal(heightState.value, '');
 }
 
 export async function assertComposerToolbarLayout(page) {
@@ -1548,6 +1582,12 @@ export async function assertModelPickerSearchAndCompareSelection(page) {
     failedDots: document.querySelectorAll('#modelSearchResults .model-availability-dot.failed').length,
     unknownDots: document.querySelectorAll('#modelSearchResults .model-availability-dot.unknown').length,
     checkingDots: document.querySelectorAll('#modelSearchResults .model-availability-dot.checking').length,
+    labels: Array.from(document.querySelectorAll('#modelSearchResults .model-availability-label')).map((item) => item.textContent.trim()),
+    labelByModel: Object.fromEntries(Array.from(document.querySelectorAll('#modelSearchResults [data-model-pick]')).map((button) => [
+      button.dataset.modelPick,
+      button.querySelector('.model-availability-label')?.textContent.trim() || '',
+    ])),
+    described: Array.from(document.querySelectorAll('#modelSearchResults [data-model-pick]')).every((button) => Boolean(button.getAttribute('aria-label'))),
     dotByModel: Object.fromEntries(Array.from(document.querySelectorAll('#modelSearchResults [data-model-pick]')).map((button) => [
       button.dataset.modelPick,
       button.querySelector('.model-availability-dot')?.className || '',
@@ -1569,11 +1609,17 @@ export async function assertModelPickerSearchAndCompareSelection(page) {
   assert.equal(fullModelState.checkingDots, 0);
   assert.equal(fullModelState.dotByModel['browser-mock'].includes('ok'), true);
   assert.equal(fullModelState.dotByModel['vision-small'].includes('unknown'), true);
+  assert.equal(fullModelState.labels.includes('Доступна'), true);
+  assert.equal(fullModelState.labels.includes('Не проверялась'), true);
+  assert.equal(fullModelState.labelByModel['browser-mock'], 'Доступна');
+  assert.equal(fullModelState.labelByModel['vision-small'], 'Не проверялась');
+  assert.equal(fullModelState.described, true);
   assert.deepEqual(
     [...new Set(fullModelState.availabilityCheckModels.filter((model) => model !== 'browser-mock'))].sort(),
     [],
   );
-  assert.equal(fullModelState.statusText.includes('Доступность проверена'), true);
+  assert.equal(fullModelState.statusText.includes('Доступность:'), true);
+  assert.equal(fullModelState.statusText.includes('доступна'), true);
 
   await page.fill('#modelSearchInput', 'deepseek');
   const searchState = await page.evaluate(`(() => ({
@@ -2463,15 +2509,13 @@ export async function assertChatMenuAndProjectActionDialog(page) {
       focusedFirst: document.activeElement === menu.querySelector('[role="menuitem"]'),
     };
   })()`);
-  assert.deepEqual(menuState, {
-    visible: true,
-    boundedOverflow: true,
-    fitsViewport: true,
-    hasTags: true,
-    hasMove: true,
-    hasCopy: true,
-    focusedFirst: true,
-  });
+  assert.equal(menuState.visible, true);
+  assert.equal(menuState.boundedOverflow, true);
+  assert.equal(menuState.fitsViewport, true);
+  assert.equal(menuState.hasTags, true);
+  assert.equal(menuState.hasMove, true);
+  assert.equal(menuState.hasCopy, true);
+  assert.equal(menuState.focusedFirst, true);
   const keyboardState = await page.evaluate(`(() => {
     const menu = document.querySelector('#chatMenuDropdown');
     document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
@@ -2504,6 +2548,104 @@ export async function assertChatMenuAndProjectActionDialog(page) {
   assert.equal(dialogState.title.includes('Переместить'), true);
   await page.click('#projectActionCancelBtn');
   await page.waitFor('!document.querySelector("#projectActionBackdrop")?.classList.contains("visible")');
+
+  await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    const ts = new Date().toISOString();
+    const makeChat = (id, title, projectId, favorite = false) => {
+      const chat = { ...app.createEmptyChat(title), id, title, projectId, createdAt: ts, updatedAt: ts };
+      chat.messages = [{ id: 'msg-' + id, role: 'user', content: title, createdAt: ts, favorite }];
+      app.rebuildChatSearchText(chat);
+      return chat;
+    };
+    app.state.projects = [
+      { id: 'inbox', name: 'Общее' },
+      { id: 'bulk-project', name: 'Bulk project' },
+      { id: 'keep-project', name: 'Keep project' },
+    ];
+    app.state.chats = [
+      makeChat('bulk-1', 'Bulk one', 'bulk-project', true),
+      makeChat('bulk-2', 'Bulk two', 'bulk-project', true),
+      makeChat('keep-1', 'Keep one', 'keep-project', false),
+    ];
+    app.state.currentChatId = 'bulk-1';
+    app.state.projectFilterId = 'bulk-project';
+    app.state.favoriteOnly = false;
+    app.state.chatListExpanded = true;
+    document.querySelector('#chatSearch').value = '';
+    app.renderAll();
+  })()`);
+  await page.waitFor('document.querySelectorAll("#chatList .chat-row").length === 2');
+  const favoriteState = await page.evaluate(`(() => ({
+    count: document.querySelector('#favoriteCount')?.textContent.trim(),
+    label: document.querySelector('#favoriteFilterBtn')?.getAttribute('aria-label') || '',
+    title: document.querySelector('#favoriteFilterBtn')?.getAttribute('title') || '',
+  }))()`);
+  assert.equal(favoriteState.count, '2');
+  assert.equal(favoriteState.label.includes('2'), true);
+  assert.equal(favoriteState.title.includes('Избран'), true);
+
+  await page.click('#chatList [data-chat-menu]');
+  await page.waitFor('!document.querySelector("#chatMenuDropdown")?.classList.contains("hidden")');
+  const bulkActionVisible = await page.evaluate('Boolean(document.querySelector("[data-chat-menu-action=\\"delete-project-chats\\"]"))');
+  assert.equal(bulkActionVisible, true);
+  await page.click('[data-chat-menu-action="delete-project-chats"]');
+  await page.waitFor('document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
+  const bulkDialogText = await page.evaluate('document.querySelector("#dialogText")?.textContent || ""');
+  assert.equal(bulkDialogText.includes('2'), true);
+  await page.click('#dialogOk');
+  await page.waitFor('document.querySelectorAll("#chatList .chat-row").length === 0');
+  const afterBulkDelete = await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    return {
+      bulkChats: app.state.chats.filter((chat) => chat.projectId === 'bulk-project').length,
+      keepChats: app.state.chats.filter((chat) => chat.projectId === 'keep-project').length,
+      projectStillExists: app.state.projects.some((project) => project.id === 'bulk-project'),
+    };
+  })()`);
+  assert.deepEqual(afterBulkDelete, { bulkChats: 0, keepChats: 1, projectStillExists: true });
+
+  await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    const ts = new Date().toISOString();
+    const makeChat = (id, title, projectId) => {
+      const chat = { ...app.createEmptyChat(title), id, title, projectId, createdAt: ts, updatedAt: ts };
+      chat.messages = [{ id: 'msg-' + id, role: 'user', content: title, createdAt: ts }];
+      app.rebuildChatSearchText(chat);
+      return chat;
+    };
+    app.state.projects = [
+      { id: 'inbox', name: 'Общее' },
+      { id: 'delete-project', name: 'Delete project' },
+      { id: 'keep-project', name: 'Keep project' },
+    ];
+    app.state.chats = [
+      makeChat('delete-1', 'Delete one', 'delete-project'),
+      makeChat('delete-2', 'Delete two', 'delete-project'),
+      makeChat('keep-1', 'Keep one', 'keep-project'),
+    ];
+    app.state.currentChatId = 'delete-1';
+    app.state.projectFilterId = 'delete-project';
+    app.state.favoriteOnly = false;
+    app.renderAll();
+  })()`);
+  await page.waitFor('!document.querySelector("#deleteProjectBtn")?.disabled');
+  await page.click('#deleteProjectBtn');
+  await page.waitFor('document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
+  const projectDialogText = await page.evaluate('document.querySelector("#dialogText")?.textContent || ""');
+  assert.equal(projectDialogText.includes('2'), true);
+  assert.equal(/удален[ыа]?/i.test(projectDialogText), true);
+  await page.click('#dialogOk');
+  await page.waitFor('!window.LocalChatAI.app.state.projects.some((project) => project.id === "delete-project")');
+  const afterProjectDelete = await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    return {
+      deletedProject: app.state.projects.some((project) => project.id === 'delete-project'),
+      deletedChats: app.state.chats.filter((chat) => chat.projectId === 'delete-project').length,
+      keepChats: app.state.chats.filter((chat) => chat.projectId === 'keep-project').length,
+    };
+  })()`);
+  assert.deepEqual(afterProjectDelete, { deletedProject: false, deletedChats: 0, keepChats: 1 });
 }
 
 export async function assertChatListCollapseControls(page) {
