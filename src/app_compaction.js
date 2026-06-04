@@ -69,7 +69,7 @@ function buildPayloadMessages(chat,settings){
     const pm=getProjectMemory(chat.projectId||'inbox');
     pushUntrustedContextMessage(contextMessages,'Project Memory',pm.raw);
   }
-  const projectSources=selectedProjectSources(chat);
+  const projectSources=selectedProjectSources(chat,settings);
   const projectSourcesContext=projectSources.length?formatProjectSourcesForModel(projectSources):'';
   const projectReadSources=Array.isArray(settings?.transientProjectReadSources)?settings.transientProjectReadSources:[];
   const projectReadSourcesContext=projectReadSources.length?formatProjectReadSourcesForModel(projectReadSources):'';

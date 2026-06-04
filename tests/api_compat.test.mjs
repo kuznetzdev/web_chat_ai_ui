@@ -735,6 +735,182 @@ assert.equal((filesOnlyPayloadText.match(/alpha agent source body/g) || []).leng
 appContext.window.LocalChatAI.app.state.activeAgentId = '';
 appContext.window.LocalChatAI.app.state.agents = [];
 
+{
+  const appState = appContext.window.LocalChatAI.app.state;
+  const folderRagAgent = {
+    id: 'agent_folder_rag',
+    retrieval: {
+      enabled: true,
+      topK: 5,
+      chunkSize: 240,
+      chunkOverlap: 0,
+      threshold: 0.5,
+      folderRead: { enabled: true, maxResults: 2, maxFileBytes: 4096, maxDepth: 3 },
+    },
+    files: [],
+  };
+  appState.activeAgentId = folderRagAgent.id;
+  appState.agents = [folderRagAgent];
+  const folderRagChat = {
+    id: 'folder_rag_payload',
+    projectId: 'code',
+    messages: [{ id: 'fru1', role: 'user', content: 'Which Redis cart ttl policy should we use?', status: 'complete' }],
+    compact: { summary: '', throughMessageId: null },
+    projectIndex: {
+      enabled: true,
+      status: 'ready',
+      rootPath: 'C:/repo',
+      files: [
+        {
+          fileId: 'cart',
+          path: 'src/cart-cache.md',
+          language: 'markdown',
+          lineCount: 3,
+          textPreview: 'Redis cart ttl policy: expire carts quickly after checkout and refresh on write.',
+        },
+        {
+          fileId: 'billing',
+          path: 'src/billing.md',
+          language: 'markdown',
+          lineCount: 2,
+          textPreview: 'Invoice reconciliation and payment ledger rules for finance reports.',
+        },
+      ],
+      results: [{ sourceId: 'P9', path: 'src/server-search.js', text: 'server search fallback should not appear', score: 1, startLine: 1, endLine: 1 }],
+    },
+  };
+  const folderRagPayload = appContext.buildPayload(folderRagChat, {
+    baseUrl: 'https://api.openai.com/v1',
+    modelId: 'gpt-4o-mini',
+    temperature: 0.2,
+    systemPromptEnabled: false,
+    systemPrompt: '',
+    stream: false,
+    filesOnly: false,
+    citeFiles: true,
+  }, false);
+  const folderRagPayloadText = JSON.stringify(folderRagPayload.messages);
+  assert.equal(folderRagPayloadText.includes('expire carts quickly after checkout'), true, 'agent folder RAG must include selected project index preview snippets');
+  assert.equal(folderRagPayloadText.includes('server search fallback should not appear'), false, 'agent folder RAG must prefer index-file selection over visible server-search sources');
+  assert.equal(folderRagPayloadText.includes('Invoice reconciliation'), false, 'agent folder RAG must not add every indexed file to payload');
+  assert.equal('tools' in folderRagPayload, false, 'variant B agent folder RAG payload must not expose tools');
+  assert.equal('tool_choice' in folderRagPayload, false, 'variant B agent folder RAG payload must not request tool_choice');
+
+  const systemPromptRagChat = {
+    ...folderRagChat,
+    id: 'folder_rag_system_prompt_query',
+    messages: [{ id: 'fru_system', role: 'user', content: 'Please inspect the connected project context.', status: 'complete' }],
+    projectIndex: {
+      ...folderRagChat.projectIndex,
+      files: [
+        {
+          fileId: 'outbox',
+          path: 'src/outbox-retry.md',
+          language: 'markdown',
+          lineCount: 4,
+          textPreview: 'Kafka outbox retry ledger keeps failed writes in a dead letter drain for replay.',
+        },
+        {
+          fileId: 'theme',
+          path: 'src/theme-notes.md',
+          language: 'markdown',
+          lineCount: 2,
+          textPreview: 'Panel color tokens and hover states for the settings sidebar.',
+        },
+      ],
+      fileResults: [],
+      lastSearchResults: [],
+      results: [],
+      chunks: [],
+    },
+  };
+  const systemPromptRagPayload = appContext.buildPayload(systemPromptRagChat, {
+    baseUrl: 'https://api.openai.com/v1',
+    modelId: 'gpt-4o-mini',
+    temperature: 0.2,
+    systemPromptEnabled: false,
+    systemPrompt: 'Kafka outbox retry ledger keeps failed writes in a dead letter drain for replay.',
+    stream: false,
+    filesOnly: false,
+    citeFiles: true,
+  }, false);
+  const systemPromptRagPayloadText = JSON.stringify(systemPromptRagPayload.messages);
+  assert.equal(systemPromptRagPayloadText.includes('dead letter drain for replay'), true, 'agent folder RAG query must include settings.systemPrompt terms');
+  assert.equal(systemPromptRagPayloadText.includes('Panel color tokens'), false, 'systemPrompt-driven folder RAG must keep unrelated indexed files out');
+
+  const strictIndexOnlyChat = {
+    ...folderRagChat,
+    id: 'folder_rag_strict_index_only',
+    projectIndex: {
+      ...folderRagChat.projectIndex,
+      fileResults: [],
+      lastSearchResults: [],
+      results: [],
+      chunks: [],
+    },
+  };
+  appState.activeAgentId = 'agent_folder_rag_strict';
+  appState.agents = [{
+    ...folderRagAgent,
+    id: 'agent_folder_rag_strict',
+    retrieval: {
+      ...folderRagAgent.retrieval,
+      threshold: 0.95,
+    },
+  }];
+  const strictFolderRagPayload = appContext.buildPayload(strictIndexOnlyChat, {
+    baseUrl: 'https://api.openai.com/v1',
+    modelId: 'gpt-4o-mini',
+    temperature: 0.2,
+    systemPromptEnabled: false,
+    systemPrompt: '',
+    stream: false,
+    filesOnly: false,
+    citeFiles: true,
+  }, false);
+  assert.equal(JSON.stringify(strictFolderRagPayload.messages).includes('expire carts quickly after checkout'), false, 'project index sources below retrieval threshold must be excluded');
+
+  const existingSourcesFallbackChat = {
+    ...folderRagChat,
+    id: 'folder_rag_existing_sources_fallback',
+    messages: [{ id: 'fru2', role: 'user', content: 'unrelated terms with no indexed file match', status: 'complete' }],
+    projectIndex: {
+      ...folderRagChat.projectIndex,
+      results: [{ sourceId: 'P1', path: 'src/manual-source.js', text: 'visible manual project source must stay selected', score: 1, startLine: 1, endLine: 2 }],
+      chunks: [{ sourceId: 'P2', path: 'src/chunk-source.js', text: 'older chunk project source', score: 0.8, startLine: 3, endLine: 4 }],
+      fileResults: [],
+      lastSearchResults: [],
+    },
+  };
+  assert.deepEqual(
+    appContext.window.LocalChatAI.app.selectedProjectSources(existingSourcesFallbackChat).map((source) => source.sourceId),
+    ['P1'],
+    'empty agent folder RAG selection must fall back to visible existing project sources',
+  );
+  appState.activeAgentId = folderRagAgent.id;
+  appState.agents = [folderRagAgent];
+
+  appContext.window.LocalChatAI.app._activeRequests.set(folderRagChat.id, { requestId: 'req-folder-rag', phase: 'sending' });
+  const fetchBeforeSkip = appContext.fetch;
+  let projectSearchCalls = 0;
+  appContext.fetch = async (url) => {
+    if (String(url).includes('/api/project-search')) projectSearchCalls += 1;
+    throw new Error(`unexpected fetch: ${url}`);
+  };
+  try {
+    const skipped = await appContext.window.LocalChatAI.app.autoSearchProjectSources(folderRagChat, {
+      systemPrompt: '',
+    });
+    assert.equal(skipped, false, 'autoSearchProjectSources must report no server search when agent folder RAG can use the connected index');
+    assert.equal(projectSearchCalls, 0, 'agent folder RAG must not call /api/project-search for an already connected index');
+  } finally {
+    appContext.fetch = fetchBeforeSkip;
+    appContext.window.LocalChatAI.app._activeRequests.delete(folderRagChat.id);
+    appState.activeAgentId = '';
+    appState.agents = [];
+  }
+}
+
 const compactMergePayload = appContext.buildLlmCompactPayload(
   { modelId: 'gpt-4o-mini' },
   {
