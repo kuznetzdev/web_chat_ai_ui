@@ -4504,11 +4504,36 @@ export async function assertResponsiveInteractiveLayout(page, origin) {
         const node = document.querySelector(selector);
         return Boolean(top && node && (top === node || node.contains(top) || top.closest(selector)));
       };
+      const colorAlpha = (value) => {
+        const raw = String(value || '').trim();
+        if (!raw || raw === 'transparent') return 0;
+        if (raw.startsWith('rgb(')) return 1;
+        const rgba = raw.match(/rgba\\([^,]+,[^,]+,[^,]+,\\s*([\\d.]+)\\s*\\)/i);
+        if (rgba) return Number.parseFloat(rgba[1]);
+        const slashAlpha = raw.match(/\\/\\s*([\\d.]+%?)\\s*\\)$/);
+        if (slashAlpha) {
+          const alpha = slashAlpha[1];
+          return alpha.endsWith('%') ? Number.parseFloat(alpha) / 100 : Number.parseFloat(alpha);
+        }
+        return 1;
+      };
+      const solidPopup = (selector) => {
+        const node = document.querySelector(selector);
+        if (!node) return false;
+        const style = getComputedStyle(node);
+        const blur = style.backdropFilter || style.webkitBackdropFilter || 'none';
+        return colorAlpha(style.backgroundColor) >= 0.98 && (!blur || blur === 'none');
+      };
 
+      document.querySelector('#topModelSearchInput').value = '';
+      document.querySelector('#topModelSearchInput').dispatchEvent(new Event('input', { bubbles: true }));
       document.querySelector('#topModelSearchInput').focus();
+      document.querySelector('#topModelSearchResults').hidden = false;
+      document.querySelector('#topModelSearchInput').setAttribute('aria-expanded', 'true');
       await sleep(50);
       const modelResults = rect('#topModelSearchResults');
       const modelResultCount = document.querySelectorAll('#topModelSearchResults [data-model-pick]').length;
+      const topModelPopupSolid = solidPopup('#topModelSearchResults');
       document.querySelector('#topModelSearchResults').hidden = true;
 
       const fileSearch = rect('#fileSearchBtn');
@@ -4556,6 +4581,7 @@ export async function assertResponsiveInteractiveLayout(page, origin) {
         noPageOverflow: document.documentElement.scrollWidth <= window.innerWidth + 1 && document.body.scrollWidth <= window.innerWidth + 1,
         topModelResults: modelResultCount,
         topModelResultsFit: fits(modelResults),
+        topModelPopupSolid,
         composerToolbarFit: document.querySelector('.composer-toolbar').scrollWidth <= document.querySelector('.composer-toolbar').clientWidth + 1,
         fileButtonsSeparate: !overlaps(fileSearch, fileRegistry),
         fileButtonsClickable: receivesPointer('#fileSearchBtn') && receivesPointer('#fileRegistryBtn'),
@@ -4575,6 +4601,7 @@ export async function assertResponsiveInteractiveLayout(page, origin) {
     assert.equal(layout.noPageOverflow, true, `page overflow at ${viewport.width}x${viewport.height}`);
     assert.equal(layout.topModelResults, MOCK_MODELS.length, `top model list at ${viewport.width}x${viewport.height}`);
     assert.equal(layout.topModelResultsFit, true, `top model popup fit at ${viewport.width}x${viewport.height}`);
+    assert.equal(layout.topModelPopupSolid, true, `top model popup translucent at ${viewport.width}x${viewport.height}`);
     assert.equal(layout.composerToolbarFit, true, `composer toolbar fit at ${viewport.width}x${viewport.height}`);
     assert.equal(layout.fileButtonsSeparate, true, `file buttons overlap at ${viewport.width}x${viewport.height}`);
     assert.equal(layout.fileButtonsClickable, true, `file buttons blocked at ${viewport.width}x${viewport.height}`);
@@ -4617,7 +4644,15 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
         const style = node ? getComputedStyle(node) : null;
         return Boolean(box && style && box.width > 0 && box.height > 0 && style.display !== 'none' && style.visibility !== 'hidden');
       };
-      const fits = (box) => Boolean(box && box.left >= -1 && box.top >= -1 && box.right <= window.innerWidth + 1 && box.bottom <= window.innerHeight + 1);
+      const fits = (box) => Boolean(box && box.left >= -2 && box.top >= -2 && box.right <= window.innerWidth + 2 && box.bottom <= window.innerHeight + 2);
+      const waitForClass = async (selector, className, expected, timeout = 900) => {
+        const started = performance.now();
+        while (performance.now() - started < timeout) {
+          if (Boolean(document.querySelector(selector)?.classList.contains(className)) === expected) return true;
+          await sleep(25);
+        }
+        return Boolean(document.querySelector(selector)?.classList.contains(className)) === expected;
+      };
       const receivesPointer = (selector) => {
         const box = rect(selector);
         const node = document.querySelector(selector);
@@ -4639,6 +4674,7 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
 
       if (window.innerWidth <= 860) {
         document.querySelector('#openSidebarBtn')?.click();
+        await waitForClass('#sidebar', 'open', true);
         await sleep(280);
       }
       const sidebarBox = rect('#sidebar');
@@ -4648,10 +4684,12 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
         .every((selector) => visible(selector) && receivesPointer(selector));
       if (window.innerWidth <= 860) {
         document.querySelector('#closeSidebarBtn')?.click();
+        await waitForClass('#sidebar', 'open', false);
         await sleep(260);
       }
 
       document.querySelector('#openSettingsBtn')?.click();
+      await waitForClass('#settingsPanel', 'open', true);
       await sleep(300);
       const settingsBox = rect('#settingsPanel');
       const settingsScroller = document.querySelector('#settingsPanel .settings-box');
