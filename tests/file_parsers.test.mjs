@@ -38,6 +38,46 @@ function makeTextFile(name, text, type = 'text/plain') {
   };
 }
 
+function makeBinaryFile(name, bytes, type = 'application/octet-stream') {
+  const body = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  return {
+    name,
+    type,
+    size: body.byteLength,
+    async arrayBuffer() {
+      return body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength);
+    },
+  };
+}
+
+function makeStoredZipFile(name, entries, type) {
+  const encoder = new TextEncoder();
+  const chunks = [];
+  for (const [entryName, content] of entries) {
+    const nameBytes = encoder.encode(entryName);
+    const body = typeof content === 'string' ? encoder.encode(content) : new Uint8Array(content);
+    const header = new Uint8Array(30 + nameBytes.byteLength);
+    const view = new DataView(header.buffer);
+    view.setUint32(0, 0x04034b50, true);
+    view.setUint16(4, 20, true);
+    view.setUint16(6, 0x0800, true);
+    view.setUint16(8, 0, true);
+    view.setUint32(18, body.byteLength, true);
+    view.setUint32(22, body.byteLength, true);
+    view.setUint16(26, nameBytes.byteLength, true);
+    header.set(nameBytes, 30);
+    chunks.push(header, body);
+  }
+  const total = chunks.reduce((sum, chunk) => sum + chunk.byteLength, 0);
+  const zip = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    zip.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return makeBinaryFile(name, zip, type);
+}
+
 const context = createBrowserSandbox();
 runBrowserScript(context, 'src/constants.js');
 runBrowserScript(context, 'src/file_parsers.js');
@@ -131,6 +171,46 @@ const makefileParsed = await fileParsers.parseFileToText(makeTextFile('Makefile'
 assert.equal(makefileParsed.warning, '');
 assert.match(makefileParsed.text, /npm test/);
 
+const textParsed = await fileParsers.parseFileToText(makeTextFile('notes.txt', 'plain text stays readable'));
+assert.equal(textParsed.warning, '');
+assert.equal(textParsed.text, 'plain text stays readable');
+
+const csvParsed = await fileParsers.parseFileToText(makeTextFile('table.csv', 'name,value\nalpha,1\nbeta,2', 'text/csv'));
+assert.equal(csvParsed.warning, '');
+assert.match(csvParsed.text, /alpha,1/);
+
+const docxParsed = await fileParsers.parseFileToText(makeStoredZipFile('brief.docx', [
+  ['word/document.xml', '<?xml version="1.0"?><w:document xmlns:w="w"><w:body><w:p><w:r><w:t>Main contract text</w:t></w:r></w:p></w:body></w:document>'],
+  ['word/header1.xml', '<w:hdr xmlns:w="w"><w:p><w:r><w:t>Header clause</w:t></w:r></w:p></w:hdr>'],
+  ['word/footer1.xml', '<w:ftr xmlns:w="w"><w:p><w:r><w:t>Footer note</w:t></w:r></w:p></w:ftr>'],
+  ['word/footnotes.xml', '<w:footnotes xmlns:w="w"><w:footnote><w:p><w:r><w:t>Footnote detail</w:t></w:r></w:p></w:footnote></w:footnotes>'],
+  ['word/endnotes.xml', '<w:endnotes xmlns:w="w"><w:endnote><w:p><w:r><w:t>Endnote detail</w:t></w:r></w:p></w:endnote></w:endnotes>'],
+  ['word/comments.xml', '<w:comments xmlns:w="w"><w:comment><w:p><w:r><w:t>Reviewer comment</w:t></w:r></w:p></w:comment></w:comments>'],
+], 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'));
+assert.equal(docxParsed.warning, '');
+assert.equal(docxParsed.extractor, 'docx-ooxml');
+assert.match(docxParsed.text, /Main contract text/);
+assert.match(docxParsed.text, /Header clause/);
+assert.match(docxParsed.text, /Footnote detail/);
+assert.match(docxParsed.text, /Endnote detail/);
+assert.match(docxParsed.text, /Reviewer comment/);
+
+const xlsxParsed = await fileParsers.parseFileToText(makeStoredZipFile('budget.xlsx', [
+  ['xl/workbook.xml', '<workbook xmlns:r="r"><sheets><sheet name="Summary" sheetId="1" r:id="rId1"/><sheet name="Details" sheetId="2" r:id="rId2"/></sheets></workbook>'],
+  ['xl/sharedStrings.xml', '<sst><si><t>Item</t></si><si><t>Amount</t></si><si><t>Alpha service</t></si></sst>'],
+  ['xl/worksheets/sheet1.xml', '<worksheet><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c></row><row r="2"><c r="A2" t="s"><v>2</v></c><c r="B2"><v>42</v></c></row></sheetData></worksheet>'],
+  ['xl/worksheets/sheet2.xml', '<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Inline note</t></is></c><c r="B1"><f>SUM(B2:B3)</f><v>99</v></c></row></sheetData></worksheet>'],
+], 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'));
+assert.equal(xlsxParsed.warning, '');
+assert.equal(xlsxParsed.extractor, 'xlsx-ooxml');
+assert.match(xlsxParsed.text, /Workbook: budget\.xlsx/);
+assert.match(xlsxParsed.text, /Sheet: Summary/);
+assert.match(xlsxParsed.text, /Alpha service/);
+assert.match(xlsxParsed.text, /42/);
+assert.match(xlsxParsed.text, /Sheet: Details/);
+assert.match(xlsxParsed.text, /Inline note/);
+assert.match(xlsxParsed.text, /99/);
+
 const docParsed = await fileParsers.parseFileToText({
   name: 'legacy.doc',
   type: 'application/msword',
@@ -141,6 +221,50 @@ const docParsed = await fileParsers.parseFileToText({
 });
 assert.match(docParsed.text, /Hello/);
 assert.match(docParsed.warning, /DOC/);
+
+const utf16Doc = new Uint8Array([
+  0x44, 0x00, 0x4f, 0x00, 0x43, 0x00, 0x20, 0x00, 0x55, 0x00, 0x54, 0x00,
+  0x46, 0x00, 0x31, 0x00, 0x36, 0x00, 0x20, 0x00, 0x74, 0x00, 0x65, 0x00,
+  0x78, 0x00, 0x74, 0x00,
+]);
+const utf16DocParsed = await fileParsers.parseFileToText(makeBinaryFile('utf16.doc', utf16Doc, 'application/msword'));
+assert.match(utf16DocParsed.text, /DOC UTF16 text/);
+assert.equal(utf16DocParsed.extractor, 'doc-best-effort');
+assert.match(utf16DocParsed.warning, /DOC/);
+
+const xlsParsed = await fileParsers.parseFileToText(makeBinaryFile('legacy.xls', new TextEncoder().encode('XLS ascii table Total 123'), 'application/vnd.ms-excel'));
+assert.match(xlsParsed.text, /XLS ascii table/);
+assert.equal(xlsParsed.extractor, 'xls-best-effort');
+assert.match(xlsParsed.warning, /XLS/);
+
+context.XLSX = {
+  read() {
+    return {
+      SheetNames: ['SheetJS'],
+      Sheets: {
+        SheetJS: {},
+      },
+    };
+  },
+  utils: {
+    sheet_to_json() {
+      return [['Fallback', 'Value'], ['SheetJS path', '7']];
+    },
+  },
+};
+
+const emptyXlsxWithSheetJs = await fileParsers.parseFileToText(makeStoredZipFile('empty.xlsx', [
+  ['xl/workbook.xml', '<workbook><sheets><sheet name="Empty" sheetId="1"/></sheets></workbook>'],
+  ['xl/worksheets/sheet1.xml', '<worksheet><sheetData><row r="1"></row></sheetData></worksheet>'],
+], 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'));
+assert.equal(emptyXlsxWithSheetJs.extractor, 'sheetjs');
+assert.match(emptyXlsxWithSheetJs.text, /SheetJS path/);
+
+const xlsWithSheetJs = await fileParsers.parseFileToText(makeBinaryFile('legacy-with-sheetjs.xls', new TextEncoder().encode('BIFF'), 'application/vnd.ms-excel'));
+assert.equal(xlsWithSheetJs.extractor, 'sheetjs');
+assert.match(xlsWithSheetJs.text, /SheetJS path/);
+
+delete context.XLSX;
 
 const unsupported = await fileParsers.parseFileToText(makeTextFile('archive.bin', 'binary', 'application/octet-stream'));
 assert.equal(unsupported.text, '');

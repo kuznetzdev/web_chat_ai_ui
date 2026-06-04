@@ -69,20 +69,329 @@
       .trim();
   }
 
-  function binaryDocBestEffort(buffer) {
-    const bytes = new Uint8Array(buffer || new ArrayBuffer(0));
+  function normalizeExtractedText(text) {
+    return String(text || '')
+      .replace(/\r\n?/g, '\n')
+      .replace(/[ \t\f\v]+/g, ' ')
+      .replace(/ *\n+ */g, '\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+  }
+
+  function decodeBytes(bytes, encoding = 'utf-8') {
+    const Decoder = global.TextDecoder;
+    if (typeof Decoder === 'function') {
+      return new Decoder(encoding, { fatal: false }).decode(bytes);
+    }
     let text = '';
+    for (const byte of bytes) text += String.fromCharCode(byte);
+    return text;
+  }
+
+  function decodeXmlEntities(text) {
+    const named = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+    return String(text || '').replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (match, entity) => {
+      const key = String(entity || '').toLowerCase();
+      if (Object.prototype.hasOwnProperty.call(named, key)) return named[key];
+      if (key.startsWith('#x')) {
+        const code = Number.parseInt(key.slice(2), 16);
+        return Number.isFinite(code) ? String.fromCodePoint(code) : match;
+      }
+      if (key.startsWith('#')) {
+        const code = Number.parseInt(key.slice(1), 10);
+        return Number.isFinite(code) ? String.fromCodePoint(code) : match;
+      }
+      return match;
+    });
+  }
+
+  function xmlPlainText(xml) {
+    const prepared = String(xml || '')
+      .replace(/<\?xml[\s\S]*?\?>/gi, ' ')
+      .replace(/<[^>]*:?tab\b[^>]*\/?>/gi, '\t')
+      .replace(/<[^>]*:?br\b[^>]*\/?>/gi, '\n')
+      .replace(/<\/(?:[\w.-]+:)?(?:p|tr|row|paragraph)>/gi, '\n')
+      .replace(/<\/(?:[\w.-]+:)?(?:tc|c)>/gi, '\t')
+      .replace(/<[^>]+>/g, ' ');
+    return normalizeExtractedText(decodeXmlEntities(prepared));
+  }
+
+  function xmlTextNodes(xml) {
+    const parts = [];
+    const re = /<(?:[\w.-]+:)?t\b[^>]*>([\s\S]*?)<\/(?:[\w.-]+:)?t>/gi;
+    let match;
+    while ((match = re.exec(String(xml || '')))) {
+      parts.push(decodeXmlEntities(match[1]));
+    }
+    return normalizeExtractedText(parts.length ? parts.join(' ') : xmlPlainText(xml));
+  }
+
+  function xmlAttributes(tag) {
+    const attrs = {};
+    const re = /([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+    let match;
+    while ((match = re.exec(String(tag || '')))) {
+      attrs[match[1]] = decodeXmlEntities(match[2] ?? match[3] ?? '');
+    }
+    return attrs;
+  }
+
+  function u16(view, offset) {
+    return offset + 2 <= view.byteLength ? view.getUint16(offset, true) : 0;
+  }
+
+  function u32(view, offset) {
+    return offset + 4 <= view.byteLength ? view.getUint32(offset, true) : 0;
+  }
+
+  async function inflateZipEntry(bytes, warnings, name) {
+    if (
+      typeof global.DecompressionStream !== 'function' ||
+      typeof global.Blob !== 'function' ||
+      typeof global.Response !== 'function'
+    ) {
+      warnings.push(`${name}: deflate compression is not available in this browser session.`);
+      return null;
+    }
+    try {
+      const stream = new global.Blob([bytes]).stream().pipeThrough(new global.DecompressionStream('deflate-raw'));
+      return new Uint8Array(await new global.Response(stream).arrayBuffer());
+    } catch (error) {
+      warnings.push(`${name}: deflate decompression failed: ${error.message || error}`);
+      return null;
+    }
+  }
+
+  async function readZipEntry(bytes, view, localOffset, method, compressedSize, name, warnings) {
+    if (localOffset + 30 > bytes.length || u32(view, localOffset) !== 0x04034b50) {
+      warnings.push(`${name}: invalid ZIP local header.`);
+      return null;
+    }
+    const nameLength = u16(view, localOffset + 26);
+    const extraLength = u16(view, localOffset + 28);
+    const dataStart = localOffset + 30 + nameLength + extraLength;
+    const dataEnd = dataStart + compressedSize;
+    if (dataStart > bytes.length || dataEnd > bytes.length) {
+      warnings.push(`${name}: ZIP entry is truncated.`);
+      return null;
+    }
+    const compressed = bytes.slice(dataStart, dataEnd);
+    if (method === 0) return compressed;
+    if (method === 8) return inflateZipEntry(compressed, warnings, name);
+    warnings.push(`${name}: unsupported ZIP compression method ${method}.`);
+    return null;
+  }
+
+  function findEndOfCentralDirectory(bytes, view) {
+    const minOffset = Math.max(0, bytes.length - 0xffff - 22);
+    for (let offset = bytes.length - 22; offset >= minOffset; offset -= 1) {
+      if (u32(view, offset) === 0x06054b50) return offset;
+    }
+    return -1;
+  }
+
+  async function readZipEntries(buffer) {
+    const bytes = new Uint8Array(buffer || new ArrayBuffer(0));
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const entries = new Map();
+    const warnings = [];
+    const eocdOffset = findEndOfCentralDirectory(bytes, view);
+    if (eocdOffset >= 0) {
+      const entryCount = u16(view, eocdOffset + 10);
+      let offset = u32(view, eocdOffset + 16);
+      for (let index = 0; index < entryCount && offset + 46 <= bytes.length; index += 1) {
+        if (u32(view, offset) !== 0x02014b50) break;
+        const flags = u16(view, offset + 8);
+        const method = u16(view, offset + 10);
+        const compressedSize = u32(view, offset + 20);
+        const nameLength = u16(view, offset + 28);
+        const extraLength = u16(view, offset + 30);
+        const commentLength = u16(view, offset + 32);
+        const localOffset = u32(view, offset + 42);
+        const nameBytes = bytes.slice(offset + 46, offset + 46 + nameLength);
+        const name = decodeBytes(nameBytes, flags & 0x0800 ? 'utf-8' : 'utf-8').replace(/\\/g, '/').toLowerCase();
+        const entry = await readZipEntry(bytes, view, localOffset, method, compressedSize, name, warnings);
+        if (entry && !name.endsWith('/')) entries.set(name, entry);
+        offset += 46 + nameLength + extraLength + commentLength;
+      }
+      return { entries, warnings };
+    }
+
+    let offset = 0;
+    while (offset + 30 <= bytes.length) {
+      if (u32(view, offset) !== 0x04034b50) break;
+      const flags = u16(view, offset + 6);
+      const method = u16(view, offset + 8);
+      const compressedSize = u32(view, offset + 18);
+      const nameLength = u16(view, offset + 26);
+      const extraLength = u16(view, offset + 28);
+      const nameStart = offset + 30;
+      const dataStart = nameStart + nameLength + extraLength;
+      if (flags & 0x0008) {
+        warnings.push('ZIP data descriptor entries require a central directory.');
+        break;
+      }
+      const name = decodeBytes(bytes.slice(nameStart, nameStart + nameLength), flags & 0x0800 ? 'utf-8' : 'utf-8')
+        .replace(/\\/g, '/')
+        .toLowerCase();
+      const entry = await readZipEntry(bytes, view, offset, method, compressedSize, name, warnings);
+      if (entry && !name.endsWith('/')) entries.set(name, entry);
+      offset = dataStart + compressedSize;
+    }
+    return { entries, warnings };
+  }
+
+  function isReadableCodePoint(code) {
+    return code === 9 || code === 10 || code === 13 || (code >= 32 && code <= 126) || code >= 160;
+  }
+
+  function extractAsciiStrings(bytes) {
+    const out = [];
+    let current = '';
     for (const byte of bytes) {
-      if (byte === 9 || byte === 10 || byte === 13 || (byte >= 32 && byte <= 126) || byte >= 192) {
-        text += String.fromCharCode(byte);
+      if (byte === 9 || byte === 10 || byte === 13 || (byte >= 32 && byte <= 126)) {
+        current += String.fromCharCode(byte);
       } else {
-        text += ' ';
+        if (normalizeExtractedText(current).length >= 4) out.push(current);
+        current = '';
       }
     }
-    const cleaned = text.replace(/[^\S\r\n]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+    if (normalizeExtractedText(current).length >= 4) out.push(current);
+    return out;
+  }
+
+  function extractUtf16LeStrings(bytes) {
+    const out = [];
+    let current = '';
+    for (let index = 0; index + 1 < bytes.length; index += 2) {
+      const code = bytes[index] | (bytes[index + 1] << 8);
+      if (isReadableCodePoint(code)) {
+        current += String.fromCharCode(code);
+      } else {
+        if (normalizeExtractedText(current).length >= 4) out.push(current);
+        current = '';
+      }
+    }
+    if (normalizeExtractedText(current).length >= 4) out.push(current);
+    return out;
+  }
+
+  function binaryDocBestEffort(buffer, label = 'DOC') {
+    const bytes = new Uint8Array(buffer || new ArrayBuffer(0));
+    const seen = new Set();
+    const parts = [];
+    for (const part of [...extractAsciiStrings(bytes), ...extractUtf16LeStrings(bytes)]) {
+      const cleanedPart = normalizeExtractedText(part);
+      const key = cleanedPart.toLowerCase();
+      if (cleanedPart && !seen.has(key)) {
+        seen.add(key);
+        parts.push(cleanedPart);
+      }
+    }
     return {
-      text: cleaned,
-      warning: 'DOC распознан частично. Лучше загрузить DOCX/PDF/TXT.'
+      text: parts.join('\n'),
+      extractor: `${String(label || 'doc').toLowerCase()}-best-effort`,
+      warning: `${label} parsed with best-effort string extraction. Formatting and formulas may be incomplete.`
+    };
+  }
+
+  async function parseDocxOoxml(file) {
+    const { entries, warnings } = await readZipEntries(await file.arrayBuffer());
+    const names = [
+      'word/document.xml',
+      ...Array.from(entries.keys()).filter((name) => /^word\/header\d+\.xml$/.test(name)).sort(),
+      ...Array.from(entries.keys()).filter((name) => /^word\/footer\d+\.xml$/.test(name)).sort(),
+      'word/footnotes.xml',
+      'word/endnotes.xml',
+      'word/comments.xml',
+    ];
+    const parts = [];
+    const seen = new Set();
+    for (const name of names) {
+      if (seen.has(name) || !entries.has(name)) continue;
+      seen.add(name);
+      const text = xmlPlainText(decodeBytes(entries.get(name)));
+      if (text) parts.push(text);
+    }
+    return {
+      text: normalizeExtractedText(parts.join('\n\n')),
+      extractor: 'docx-ooxml',
+      warning: warnings.join(' ')
+    };
+  }
+
+  function parseSharedStrings(xml) {
+    const strings = [];
+    const re = /<si\b[^>]*>([\s\S]*?)<\/si>/gi;
+    let match;
+    while ((match = re.exec(String(xml || '')))) {
+      strings.push(xmlTextNodes(match[1]));
+    }
+    return strings;
+  }
+
+  function parseWorkbookSheetNames(xml) {
+    const names = [];
+    const re = /<sheet\b([^>]*)\/?>/gi;
+    let match;
+    while ((match = re.exec(String(xml || '')))) {
+      const attrs = xmlAttributes(match[1]);
+      if (attrs.name) names.push(attrs.name);
+    }
+    return names;
+  }
+
+  function parseWorksheetRows(xml, sharedStrings) {
+    const rows = [];
+    const rowRe = /<row\b[^>]*>([\s\S]*?)<\/row>/gi;
+    let rowMatch;
+    while ((rowMatch = rowRe.exec(String(xml || '')))) {
+      const row = [];
+      const cellRe = /<c\b([^>]*)>([\s\S]*?)<\/c>/gi;
+      let cellMatch;
+      while ((cellMatch = cellRe.exec(rowMatch[1]))) {
+        const attrs = xmlAttributes(cellMatch[1]);
+        const body = cellMatch[2];
+        const valueMatch = /<v\b[^>]*>([\s\S]*?)<\/v>/i.exec(body);
+        const rawValue = valueMatch ? decodeXmlEntities(valueMatch[1]) : '';
+        if (attrs.t === 's') {
+          row.push(sharedStrings[Number.parseInt(rawValue, 10)] || '');
+        } else if (attrs.t === 'inlineStr') {
+          row.push(xmlTextNodes(body));
+        } else {
+          row.push(normalizeExtractedText(rawValue));
+        }
+      }
+      rows.push(row);
+    }
+    return rows;
+  }
+
+  async function parseXlsxOoxml(file) {
+    const { entries, warnings } = await readZipEntries(await file.arrayBuffer());
+    const workbookXml = entries.has('xl/workbook.xml') ? decodeBytes(entries.get('xl/workbook.xml')) : '';
+    const sheetNames = parseWorkbookSheetNames(workbookXml);
+    const sharedStrings = entries.has('xl/sharedstrings.xml') ? parseSharedStrings(decodeBytes(entries.get('xl/sharedstrings.xml'))) : [];
+    const worksheetNames = Array.from(entries.keys())
+      .filter((name) => /^xl\/worksheets\/sheet\d+\.xml$/.test(name))
+      .sort((a, b) => (
+        Number.parseInt(a.match(/sheet(\d+)/)?.[1] || '0', 10) -
+        Number.parseInt(b.match(/sheet(\d+)/)?.[1] || '0', 10)
+      ));
+    const lines = [`# Workbook: ${file.name}`];
+    let extractedCells = 0;
+    worksheetNames.forEach((name, index) => {
+      const rows = parseWorksheetRows(decodeBytes(entries.get(name)), sharedStrings);
+      extractedCells += rows.reduce((sum, row) => sum + row.filter((cell) => String(cell || '').trim()).length, 0);
+      lines.push('', `## Sheet: ${sheetNames[index] || name.replace(/^xl\/worksheets\//, '')}`, '', rowsToMarkdown(rows));
+    });
+    if (!worksheetNames.length && sheetNames.length) {
+      lines.push('', `Sheets: ${sheetNames.join(', ')}`);
+    }
+    return {
+      text: extractedCells > 0 ? normalizeExtractedText(lines.join('\n')) : '',
+      extractor: 'xlsx-ooxml',
+      warning: warnings.join(' ')
     };
   }
 
@@ -118,6 +427,7 @@
     if (!global.XLSX || typeof global.XLSX.read !== 'function') {
       return {
         text: '',
+        extractor: 'metadata',
         warning: 'SheetJS недоступен. XLS/XLSX/XLSB не распознан в этой сессии.'
       };
     }
@@ -125,6 +435,7 @@
     const workbook = global.XLSX.read(buffer, { type: 'array', cellDates: true });
     return {
       text: workbookToText(workbook, file.name),
+      extractor: 'sheetjs',
       warning: ''
     };
   }
@@ -132,11 +443,11 @@
   async function parseTextLike(file) {
     const raw = await file.text();
     const ext = extensionOf(file.name);
-    if (ext === '.json') return prettyJson(raw);
+    if (ext === '.json') return { ...prettyJson(raw), extractor: 'text' };
     if (ext === '.html' || ext === '.htm') {
-      return { text: htmlToSafeText(raw) || raw, warning: 'HTML загружен как безопасный текст, без исполнения.' };
+      return { text: htmlToSafeText(raw) || raw, extractor: 'text', warning: 'HTML загружен как безопасный текст, без исполнения.' };
     }
-    return { text: raw, warning: '' };
+    return { text: raw, extractor: 'text', warning: '' };
   }
 
   async function parseFileToText(file, options = {}) {
@@ -144,21 +455,37 @@
     if (isTextLikeFileName(file.name)) {
       return parseTextLike(file);
     }
-    if (['.xlsx', '.xls', '.xlsb', '.ods'].includes(ext)) {
+    if (ext === '.docx') {
+      const parsed = await parseDocxOoxml(file);
+      if (parsed.text || !options.docxParser) return parsed;
+      const fallback = await options.docxParser(file);
+      if (typeof fallback === 'string') {
+        return { text: fallback, extractor: 'mammoth', warning: '' };
+      }
+      return { extractor: 'mammoth', text: '', warning: '', ...(fallback || {}) };
+    }
+    if (ext === '.xlsx') {
+      const parsed = await parseXlsxOoxml(file);
+      if (parsed.text || !global.XLSX) return parsed;
+      return parseWorkbook(file);
+    }
+    if (ext === '.xls') {
+      if (global.XLSX) return parseWorkbook(file);
+      return binaryDocBestEffort(await file.arrayBuffer(), 'XLS');
+    }
+    if (['.xlsb', '.ods'].includes(ext)) {
       return parseWorkbook(file);
     }
     if (ext === '.csv') return parseTextLike(file);
     if (ext === '.doc') {
-      return binaryDocBestEffort(await file.arrayBuffer());
-    }
-    if (ext === '.docx' && options.docxParser) {
-      return options.docxParser(file);
+      return binaryDocBestEffort(await file.arrayBuffer(), 'DOC');
     }
     if (ext === '.pdf' && options.pdfParser) {
       return options.pdfParser(file);
     }
     return {
       text: '',
+      extractor: 'metadata',
       warning: 'Текст не извлечён: бинарный или неподдерживаемый формат. В payload попадёт metadata.'
     };
   }
