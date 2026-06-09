@@ -1558,6 +1558,7 @@ export async function assertMessageReadabilityAndPinnedTopbar(page, origin) {
         userWidth: Math.round(rect(userBubble)?.width ?? -1),
         assistantWidth: Math.round(rect(assistantBubble)?.width ?? -1),
         assistantCodeWidth: Math.round(rect(assistantCode)?.width ?? -1),
+        codeInsideBubble: Boolean(assistantCode && assistantBubble && assistantBubble.contains(assistantCode)),
         chatScrollWidth: messageList?.scrollWidth || 0,
         chatScrollClientWidth: messageList?.clientWidth || 0,
         noPageOverflow: document.documentElement.scrollWidth <= window.innerWidth + 1,
@@ -1569,6 +1570,7 @@ export async function assertMessageReadabilityAndPinnedTopbar(page, origin) {
     assert.equal(state.topbarTop, 0, `topbar must stay at the top at ${viewport.width}x${viewport.height}`);
     assert.equal(state.userWidth > 0, true, `user message must be visible at ${viewport.width}x${viewport.height}`);
     assert.equal(state.assistantWidth > 0, true, `assistant message must be visible at ${viewport.width}x${viewport.height}`);
+    assert.equal(state.codeInsideBubble, true, `assistant code block must stay inside message bubble at ${viewport.width}x${viewport.height}`);
     assert.equal(state.userWidth <= (viewport.width <= 620 ? viewport.width - 24 : 700), true, `user message too wide at ${viewport.width}x${viewport.height}`);
     assert.equal(state.assistantWidth <= (viewport.width <= 620 ? viewport.width - 24 : 820), true, `assistant message too wide at ${viewport.width}x${viewport.height}`);
     assert.equal(state.assistantCodeWidth <= state.assistantWidth + 1, true, `assistant code block wider than message at ${viewport.width}x${viewport.height}`);

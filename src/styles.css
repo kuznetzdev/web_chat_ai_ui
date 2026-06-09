@@ -1984,6 +1984,10 @@ body{
   min-width:0 !important;
 }
 
+.msg-assistant .bubble{
+  overflow:visible !important;
+}
+
 .message > .code-block{
   justify-self:start;
 }
