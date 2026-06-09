@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { runBrowserAcceptanceSuite } from './browser_harness.mjs';
 import {
   assertNoHorizontalOverflowAtViewports,
+  assertMessageReadabilityAndPinnedTopbar,
   assertMobileTopbarCompact,
   assertTopbarStatusIsCompact,
   assertTopbarLongStatusLayoutStress,
@@ -19,7 +20,7 @@ import {
   assertResponsiveInteractiveLayout,
   assertInteractivePanelsResponsivePolish,
   runViewportSmoke,
-  assertResponsiveCompareDialog
+  assertResponsiveCompareDialog,
 } from './browser_acceptance_checks.mjs';
 
 export async function runSuite() {
@@ -45,6 +46,7 @@ export async function runSuite() {
     await runViewportSmoke(page, origin, { width: 1366, height: 768, mobile: false });
     await runViewportSmoke(page, origin, { width: 1920, height: 1080, mobile: false });
     await assertResponsiveCompareDialog(page);
+    await assertMessageReadabilityAndPinnedTopbar(page, origin);
 
     return [
       'assertNoHorizontalOverflowAtViewports',
@@ -68,6 +70,7 @@ export async function runSuite() {
       'runViewportSmoke',
       'runViewportSmoke',
       'assertResponsiveCompareDialog',
+      'assertMessageReadabilityAndPinnedTopbar',
     ];
   });
 }

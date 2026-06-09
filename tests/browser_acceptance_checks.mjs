@@ -1501,6 +1501,81 @@ export async function assertNoHorizontalOverflowAtViewports(page) {
   await page.setViewport({ width: 1366, height: 900, mobile: false });
 }
 
+export async function assertMessageReadabilityAndPinnedTopbar(page, origin) {
+  for (const viewport of [
+    { width: 390, height: 844, mobile: true, deviceScaleFactor: 2 },
+    { width: 1366, height: 900, mobile: false },
+  ]) {
+    await page.setViewport(viewport);
+    await page.navigate(`${origin}/`);
+    await waitForAppReady(page);
+
+    const state = await page.evaluate(`(() => {
+      const app = window.LocalChatAI.app;
+      const fence = String.fromCharCode(96).repeat(3);
+      const chat = app.state.chats[0];
+      chat.messages = [
+        {
+          id: 'message-user',
+          role: 'user',
+          content: 'Проверка читаемости пользовательского сообщения и его ширины.',
+          attachments: [],
+          createdAt: new Date().toISOString(),
+          status: 'complete',
+        },
+        {
+          id: 'message-assistant',
+          role: 'assistant',
+          modelId: 'browser-mock',
+          content: [
+            'Ассистент отвечает коротким вступлением.',
+            '',
+            fence + 'python',
+            ...Array.from({ length: 100 }, (_, index) => 'print(' + index + ')'),
+            fence,
+          ].join('\\n'),
+          attachments: [],
+          createdAt: new Date().toISOString(),
+          status: 'complete',
+        },
+      ];
+      app.renderAll();
+      const topbar = document.querySelector('.topbar');
+      const messageList = document.querySelector('#messageList');
+      const userBubble = document.querySelector('[data-message-id="message-user"] .bubble');
+      const assistantBubble = document.querySelector('[data-message-id="message-assistant"] .bubble');
+      const assistantCode = document.querySelector('[data-message-id="message-assistant"] .code-block');
+      const rect = (node) => {
+        const box = node?.getBoundingClientRect();
+        return box ? { left: box.left, right: box.right, top: box.top, bottom: box.bottom, width: box.width, height: box.height } : null;
+      };
+      return {
+        viewportWidth: window.innerWidth,
+        viewportHeight: window.innerHeight,
+        topbarPosition: getComputedStyle(topbar).position,
+        topbarTop: Math.round(rect(topbar)?.top ?? -1),
+        topbarWidth: Math.round(rect(topbar)?.width ?? -1),
+        userWidth: Math.round(rect(userBubble)?.width ?? -1),
+        assistantWidth: Math.round(rect(assistantBubble)?.width ?? -1),
+        assistantCodeWidth: Math.round(rect(assistantCode)?.width ?? -1),
+        chatScrollWidth: messageList?.scrollWidth || 0,
+        chatScrollClientWidth: messageList?.clientWidth || 0,
+        noPageOverflow: document.documentElement.scrollWidth <= window.innerWidth + 1,
+      };
+    })()`);
+
+    assert.equal(state.noPageOverflow, true, `page overflow at ${viewport.width}x${viewport.height}`);
+    assert.equal(state.topbarPosition, 'sticky', `topbar must stay pinned at ${viewport.width}x${viewport.height}`);
+    assert.equal(state.topbarTop, 0, `topbar must stay at the top at ${viewport.width}x${viewport.height}`);
+    assert.equal(state.userWidth > 0, true, `user message must be visible at ${viewport.width}x${viewport.height}`);
+    assert.equal(state.assistantWidth > 0, true, `assistant message must be visible at ${viewport.width}x${viewport.height}`);
+    assert.equal(state.userWidth <= (viewport.width <= 620 ? viewport.width - 24 : 700), true, `user message too wide at ${viewport.width}x${viewport.height}`);
+    assert.equal(state.assistantWidth <= (viewport.width <= 620 ? viewport.width - 24 : 820), true, `assistant message too wide at ${viewport.width}x${viewport.height}`);
+    assert.equal(state.assistantCodeWidth <= state.assistantWidth + 1, true, `assistant code block wider than message at ${viewport.width}x${viewport.height}`);
+    assert.equal(state.chatScrollWidth <= state.chatScrollClientWidth + 1, true, `message list overflow at ${viewport.width}x${viewport.height}`);
+  }
+}
+
 export async function assertMobileTopbarCompact(page) {
   if (await page.evaluate('document.querySelector("#settingsPanel")?.classList.contains("open")')) {
     await page.click('#closeSettingsBtn');
