@@ -455,12 +455,13 @@ export async function assertCurrentStreamComposerDraftAndBlockCopy(page, origin)
     const largeButtons = largeCopyButtons.length;
     const copied = window.__streamBlockCopied || '';
     largeStable.remove();
+    const fenceMarker = String.fromCharCode(96).repeat(3);
 
     const openFence = app.createMessageNode({
       id: 'copy-stream-fence',
       role: 'assistant',
       modelId: 'browser-mock',
-      content: 'Stable before fence.\\n\\n' + '\`\`\`js\\nconst value = 1;',
+      content: 'Stable before fence.\\n\\n' + fenceMarker + 'js\\nconst value = 1;',
       createdAt: new Date().toISOString(),
       status: 'streaming',
     });
@@ -471,6 +472,56 @@ export async function assertCurrentStreamComposerDraftAndBlockCopy(page, origin)
     const fenceCodeCopies = openFence.querySelectorAll('.code-block [data-copy-stream-block]').length;
     openFence.remove();
 
+    const chatScroll = document.querySelector('#chatScroll');
+    if (!chatScroll) throw new Error('Missing chatScroll');
+    const messageList = document.querySelector('#messageList');
+    if (!messageList) throw new Error('Missing messageList');
+    const originalScrollStyle = chatScroll.getAttribute('style') || '';
+    const originalScrollTop = chatScroll.scrollTop;
+    const stickyFixture = app.createMessageNode({
+      id: 'copy-stream-sticky-code',
+      role: 'assistant',
+      modelId: 'browser-mock',
+      content: [
+        'Sticky copy regression.',
+        '',
+        fenceMarker + 'python',
+        ...Array.from({ length: 96 }, (_, index) => 'print(' + index + ')'),
+        fenceMarker,
+      ].join('\\n'),
+      createdAt: new Date().toISOString(),
+      status: 'complete',
+    });
+    messageList.appendChild(stickyFixture);
+    let stickyDelta = -1;
+    let stickyPosition = '';
+    let stickyTop = '';
+    try {
+      stickyFixture.style.animation = 'none';
+      stickyFixture.style.transform = 'none';
+      chatScroll.style.height = '320px';
+      chatScroll.style.maxHeight = '320px';
+      chatScroll.style.overflow = 'auto';
+      chatScroll.style.scrollBehavior = 'auto';
+      const codeBlock = stickyFixture.querySelector('.code-block');
+      const codeBar = stickyFixture.querySelector('.code-bar');
+      if (!codeBlock || !codeBar) throw new Error('Missing code block bar');
+      codeBlock.scrollIntoView({ block: 'start' });
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      stickyPosition = getComputedStyle(codeBar).position;
+      stickyTop = getComputedStyle(codeBar).top;
+      const firstTop = codeBar.getBoundingClientRect().top - chatScroll.getBoundingClientRect().top;
+      chatScroll.scrollTop += 180;
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const secondTop = codeBar.getBoundingClientRect().top - chatScroll.getBoundingClientRect().top;
+      stickyDelta = Math.abs(secondTop - firstTop);
+    } finally {
+      stickyFixture.remove();
+      if (originalScrollStyle) chatScroll.setAttribute('style', originalScrollStyle);
+      else chatScroll.removeAttribute('style');
+      chatScroll.scrollTop = originalScrollTop;
+    }
+
     return {
       microButtons,
       tailButtons,
@@ -480,12 +531,16 @@ export async function assertCurrentStreamComposerDraftAndBlockCopy(page, origin)
       fenceButtons,
       fenceTailCopy,
       fenceCodeCopies,
+      stickyDelta,
+      stickyPosition,
+      stickyTop,
       touchTargetOk: Boolean(secondButtonRect && secondButtonRect.width >= 36 && secondButtonRect.height >= 36),
     };
   })()`);
   await page.setViewport({ width: 1366, height: 900, mobile: false });
 
-  assert.deepEqual(copyResult, {
+  const { stickyDelta, stickyPosition, stickyTop, ...copyResultBase } = copyResult;
+  assert.deepEqual(copyResultBase, {
     microButtons: 0,
     tailButtons: 0,
     largeButtons: 2,
@@ -495,6 +550,91 @@ export async function assertCurrentStreamComposerDraftAndBlockCopy(page, origin)
     fenceTailCopy: false,
     fenceCodeCopies: 0,
     touchTargetOk: true,
+  });
+  assert.ok(stickyDelta >= 0 && stickyDelta <= 4, `sticky code bar must stay pinned while scrolling, got delta=${stickyDelta}`);
+  assert.equal(stickyPosition, 'sticky');
+  assert.equal(stickyTop, '7.2px');
+
+  await configureMockConnection(page, origin);
+}
+
+export async function assertStopChatButtonStopsStreamingRequest(page, origin) {
+  await page.navigate(`${origin}/`);
+  await waitForAppReady(page);
+  await configureMockConnection(page, origin);
+  await page.setViewport({ width: 1366, height: 900, mobile: false });
+
+  const result = await page.evaluate(`(async () => {
+    const app = window.LocalChatAI.app;
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const waitUntil = async (fn, timeout = 5000) => {
+      const deadline = Date.now() + timeout;
+      while (Date.now() < deadline) {
+        if (fn()) return true;
+        await sleep(25);
+      }
+      throw new Error('Timed out in stop chat assertion');
+    };
+    const settings = {
+      ...(app.state.chats[0]?.settings || {}),
+      baseUrl: location.origin,
+      apiKey: 'stop-key',
+      modelId: 'browser-mock',
+      operationMode: 'chat',
+      stream: true,
+      compareMode: false,
+      filesOnly: false,
+      thinkingMode: false,
+      autoCompact: false,
+      systemPromptEnabled: false,
+      systemPrompt: '',
+      temperature: 0.2,
+      maxTokens: 0,
+    };
+    const chat = await app.createChat({ switchTo: true });
+    chat.title = 'Stop Chat Regression';
+    chat.projectId = 'inbox';
+    chat.settings = settings;
+    chat.messages = [{
+      id: 'stop-chat-user',
+      role: 'user',
+      content: 'stream-stabilize stop-button regression',
+      attachments: [],
+      createdAt: new Date().toISOString(),
+      status: 'complete',
+    }];
+    app.renderAll();
+
+    const request = app.startAssistantRequest(chat.id, settings);
+    await waitUntil(() => app._activeRequests.has(chat.id));
+    const stopBtn = document.querySelector('#stopBtn');
+    if (!stopBtn) throw new Error('Missing stop button');
+    const visibleBeforeStop = stopBtn.classList.contains('hidden') === false && stopBtn.disabled === false;
+    stopBtn.click();
+    await waitUntil(() => !app._activeRequests.has(chat.id));
+    await request;
+    await sleep(150);
+
+    const assistant = (chat.messages || []).find((message) => message.role === 'assistant') || null;
+    return {
+      visibleBeforeStop,
+      activeRequestsCleared: app._activeRequests.size === 0,
+      stopHiddenAfterStop: stopBtn.classList.contains('hidden') === true,
+      assistantStatus: assistant?.status || '',
+      assistantContent: assistant?.content || '',
+      assistantHasAnswer: String(assistant?.content || '').includes('stream-stabilized-answer'),
+      lastMessageRole: chat.messages.at(-1)?.role || '',
+    };
+  })()`);
+
+  assert.deepEqual(result, {
+    visibleBeforeStop: true,
+    activeRequestsCleared: true,
+    stopHiddenAfterStop: true,
+    assistantStatus: 'stopped',
+    assistantContent: '',
+    assistantHasAnswer: false,
+    lastMessageRole: 'assistant',
   });
 
   await configureMockConnection(page, origin);
@@ -4653,6 +4793,14 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
         }
         return Boolean(document.querySelector(selector)?.classList.contains(className)) === expected;
       };
+      const waitForFit = async (selector, timeout = 1400) => {
+        const started = performance.now();
+        while (performance.now() - started < timeout) {
+          if (fits(rect(selector))) return true;
+          await sleep(25);
+        }
+        return fits(rect(selector));
+      };
       const receivesPointer = (selector) => {
         const box = rect(selector);
         const node = document.querySelector(selector);
@@ -4690,7 +4838,7 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
 
       document.querySelector('#openSettingsBtn')?.click();
       await waitForClass('#settingsPanel', 'open', true);
-      await sleep(300);
+      await waitForFit('#settingsPanel');
       const settingsBox = rect('#settingsPanel');
       const settingsScroller = document.querySelector('#settingsPanel .settings-box');
       const settingsScrollable = settingsScroller ? settingsScroller.scrollHeight > settingsScroller.clientHeight : false;
