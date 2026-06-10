@@ -75,6 +75,11 @@ function assertSystemMessagesFirst(messages, label) {
   }
 }
 
+function assertSingleLeadingSystemMessage(messages, label) {
+  assert.equal(messages[0]?.role, 'system', `${label}: system message must be first`);
+  assert.equal(messages.filter((message) => message.role === 'system').length, 1, `${label}: payload must contain one merged system message`);
+}
+
 assert.equal(core.providerKind({ id: 'openrouter', baseUrl: 'https://openrouter.ai/api/v1' }), 'openrouter');
 assert.equal(core.providerKind('https://api.openai.com/v1'), 'openai');
 assert.equal(core.providerKind('http://localhost:11434/v1'), 'local');
@@ -658,6 +663,9 @@ const orderedSystemPayload = appContext.buildPayload({
   citeFiles: true,
 }, false);
 assertSystemMessagesFirst(orderedSystemPayload.messages, 'mixed context payload');
+assertSingleLeadingSystemMessage(orderedSystemPayload.messages, 'mixed context payload');
+assert.equal(orderedSystemPayload.messages[0].content.includes('Primary system prompt'), true);
+assert.equal(orderedSystemPayload.messages[0].content.includes('Do not invent citations'), true);
 assert.equal(JSON.stringify(orderedSystemPayload.messages).includes('ordered project memory'), true);
 assert.equal(JSON.stringify(orderedSystemPayload.messages).includes('ordered project source'), true);
 assert.equal(JSON.stringify(orderedSystemPayload.messages).includes('ordered compact summary'), true);
@@ -719,14 +727,17 @@ const filesOnlyPayload = appContext.buildPayload(filesOnlySourceChat, {
   baseUrl: 'https://api.openai.com/v1',
   modelId: 'gpt-4o-mini',
   temperature: 0.2,
-  systemPromptEnabled: false,
-  systemPrompt: '',
+  systemPromptEnabled: true,
+  systemPrompt: 'Primary files-only system prompt',
   stream: false,
   filesOnly: true,
   citeFiles: true,
 }, false);
 const filesOnlyPayloadText = JSON.stringify(filesOnlyPayload.messages);
 assertSystemMessagesFirst(filesOnlyPayload.messages, 'files-only source payload');
+assertSingleLeadingSystemMessage(filesOnlyPayload.messages, 'files-only source payload');
+assert.equal(filesOnlyPayload.messages[0].content.includes('Primary files-only system prompt'), true);
+assert.equal(filesOnlyPayload.messages[0].content.includes('FILES-ONLY MODE'), true);
 assert.equal(filesOnlyPayloadText.includes('Project Memory'), false);
 assert.equal(filesOnlyPayloadText.includes('alpha raw project memory forbidden'), false);
 assert.equal((filesOnlyPayloadText.match(/alpha attached file body/g) || []).length, 1);

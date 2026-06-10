@@ -217,6 +217,11 @@ const defaultChat = app.createEmptyChat('Tagged default chat');
 assert.equal(Array.isArray(defaultChat.tags), true, 'new chats must start with a tags array');
 assert.equal(defaultChat.tags.length, 0, 'new chats must start with an empty tags array');
 assert.equal(defaultChat.settings.systemPrompt, 'Global default prompt for new chats', 'new chats must use enabled global system prompt by default');
+app.state.activeProjectId = 'docs';
+app.state.projectFilterId = 'code';
+const filteredProjectChat = app.createEmptyChat('Filtered project chat');
+assert.equal(filteredProjectChat.projectId, 'code', 'new chats must be created in the currently selected project filter');
+app.state.projectFilterId = 'all';
 
 assert.equal(typeof app.setChatTags, 'function', 'setChatTags must be exported for UI and tests');
 app.setChatTags(chat.id, ['Договор', 'важное', 'Договор', '  ', 'finance']);
