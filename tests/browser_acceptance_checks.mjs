@@ -4878,6 +4878,24 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
         }
         return fits(rect(selector));
       };
+      const transformReset = (selector) => {
+        const transform = getComputedStyle(document.querySelector(selector)).transform;
+        if (transform === 'none') return true;
+        try {
+          const matrix = new DOMMatrixReadOnly(transform);
+          return Math.abs(matrix.m41) <= 0.5 && Math.abs(matrix.m42) <= 0.5;
+        } catch {
+          return false;
+        }
+      };
+      const waitForTransformReset = async (selector, timeout = 900) => {
+        const started = performance.now();
+        while (performance.now() - started < timeout) {
+          if (transformReset(selector)) return true;
+          await sleep(25);
+        }
+        return transformReset(selector);
+      };
       const receivesPointer = (selector) => {
         const box = rect(selector);
         const node = document.querySelector(selector);
@@ -4913,9 +4931,48 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
         await sleep(260);
       }
 
+      const parseRgb = (value) => {
+        const raw = String(value || '');
+        if (raw.startsWith('rgb')) {
+          const start = raw.indexOf('(');
+          const end = raw.indexOf(')');
+          const parts = raw.slice(start + 1, end).split(',').slice(0, 3).map((part) => Number(part.trim()));
+          return parts.length === 3 && parts.every(Number.isFinite) ? parts : null;
+        }
+        if (raw.startsWith('color(srgb')) {
+          const start = raw.indexOf('color(srgb') + 'color(srgb'.length;
+          const end = raw.indexOf(')', start);
+          const parts = raw.slice(start, end).trim().split(' ').filter(Boolean).slice(0, 3).map((part) => Math.round(Number(part) * 255));
+          return parts.length === 3 && parts.every(Number.isFinite) ? parts : null;
+        }
+        return null;
+      };
+      const relativeLuminance = (rgb) => {
+        if (!rgb) return null;
+        const linear = rgb.map((channel) => {
+          const value = channel / 255;
+          return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+      };
+      const originalTheme = document.documentElement.getAttribute('data-theme') || '';
+      const themeSurfaceLuminance = async (theme) => {
+        document.documentElement.setAttribute('data-theme', theme);
+        await sleep(260);
+        return relativeLuminance(parseRgb(getComputedStyle(document.querySelector('#composerBox')).backgroundColor));
+      };
+      const lightThemeLuminance = await themeSurfaceLuminance('light');
+      const darkThemeLuminance = await themeSurfaceLuminance('dark');
+      if (originalTheme) {
+        document.documentElement.setAttribute('data-theme', originalTheme);
+      } else {
+        document.documentElement.removeAttribute('data-theme');
+      }
+
       document.querySelector('#openSettingsBtn')?.click();
-      await waitForClass('#settingsPanel', 'open', true);
+      const settingsOpened = await waitForClass('#settingsPanel', 'open', true);
       await waitForFit('#settingsPanel');
+      const settingsOpenTransformReset = await waitForTransformReset('#settingsPanel');
       const settingsBox = rect('#settingsPanel');
       const settingsScroller = document.querySelector('#settingsPanel .settings-box');
       const settingsScrollable = settingsScroller ? settingsScroller.scrollHeight > settingsScroller.clientHeight : false;
@@ -4927,11 +4984,27 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
       const settingsSearchClickable = visible('#modelSearchInput') && receivesPointer('#modelSearchInput');
       document.querySelector('#closeSettingsBtn')?.click();
       await sleep(80);
+      const settingsClosedState = {
+        hidden: document.querySelector('#settingsPanel')?.getAttribute('aria-hidden') === 'true',
+        inert: document.querySelector('#settingsPanel')?.inert === true,
+      };
 
       document.querySelector('#commandMenuBtn')?.click();
       await sleep(80);
       const commandBox = rect('#commandBackdrop .command-menu');
       const commandInputClickable = visible('#commandSearch') && receivesPointer('#commandSearch');
+      const commandCentered = commandBox ? Math.abs(((commandBox.left + commandBox.right) / 2) - (window.innerWidth / 2)) <= 4 : false;
+      const commandHasCategories = document.querySelectorAll('#commandBackdrop .command-category').length >= 2;
+      const commandCategoriesA11y = Array.from(document.querySelectorAll('#commandBackdrop .command-category'))
+        .every((node) => node.getAttribute('role') === 'presentation' && node.getAttribute('aria-hidden') === 'true');
+      const commandHasDescriptions = Array.from(document.querySelectorAll('#commandBackdrop .command-item .command-meta'))
+        .some((node) => String(node.textContent || '').trim().length > 12);
+      const commandIcons = Array.from(document.querySelectorAll('#commandBackdrop .command-icon'));
+      const commandHasIcons = commandIcons.length >= 6 && commandIcons.every((node) => {
+        const box = node.getBoundingClientRect();
+        return box.width >= 38 && box.height >= 38 && Math.abs(box.width - box.height) <= 2;
+      });
+      const commandHasTones = new Set(commandIcons.map((node) => node.getAttribute('data-tone')).filter(Boolean)).size >= 4;
       document.querySelector('#commandSearch')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
       await sleep(80);
 
@@ -4957,10 +5030,29 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
       await sleep(80);
       const compareBox = rect('#compareBox');
       const compareColumns = document.querySelector('#compareColumns');
-      const compareColumnsScroll = compareColumns ? getComputedStyle(compareColumns).overflowX !== 'visible' || compareColumns.scrollWidth <= compareColumns.clientWidth + 1 : false;
+      const compareColumnsBox = compareColumns?.getBoundingClientRect();
+      const compareColumnCards = Array.from(document.querySelectorAll('#compareColumns .compare-col')).map((node) => node.getBoundingClientRect());
+      const compareColumnsScroll = compareColumns && compareColumnsBox
+        ? compareColumns.scrollWidth <= compareColumns.clientWidth + 1
+          && compareColumnCards.every((box) => box.left >= compareColumnsBox.left - 1 && box.right <= compareColumnsBox.right + 1)
+        : false;
+      const compareSummaryText = String(document.querySelector('#compareBox .compare-summary')?.textContent || '');
+      const compareHasAbLabels = Array.from(document.querySelectorAll('#compareBox .compare-model-badge')).map((node) => node.textContent.trim()).join('');
+      const compareNoAutoWinner = !/победител[ья]:|winner:/i.test(compareSummaryText);
       const compareCloseClickable = visible('#compareCloseBtn') && receivesPointer('#compareCloseBtn');
       document.querySelector('#compareCloseBtn')?.click();
       await sleep(80);
+
+      const composer = document.querySelector('#composer');
+      const composerBox = document.querySelector('#composerBox');
+      const composerToolbar = document.querySelector('.composer-toolbar');
+      const composerModeSwitch = document.querySelector('.composer-mode-switch');
+      const composerRect = composer?.getBoundingClientRect();
+      const composerBoxRect = composerBox?.getBoundingClientRect();
+      const composerDense = Boolean(composerRect && composerBoxRect && composerRect.height <= (window.innerWidth <= 760 ? 245 : 180) && composerBoxRect.height <= 84);
+      const composerSplit = Boolean(composerToolbar && composerBox && composerToolbar.getBoundingClientRect().bottom <= composerBox.getBoundingClientRect().top + 3);
+      const composerModeTabsVisible = Boolean(composerModeSwitch && composerModeSwitch.querySelectorAll('.operation-choice').length >= 3 && visible('.composer-mode-switch'));
+      const composerNoHorizontalScroll = composer ? composer.scrollWidth <= composer.clientWidth + 1 : false;
 
       return {
         width: window.innerWidth,
@@ -4970,14 +5062,24 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
         sidebarLooksInteractive: surfaceLooksInteractive('#sidebar'),
         sidebarScrollOk,
         sidebarControlsClickable,
+        themeContrastStates: lightThemeLuminance !== null && darkThemeLuminance !== null && lightThemeLuminance > 0.55 && darkThemeLuminance < 0.25,
         settingsFits: fits(settingsBox),
+        settingsOpened,
         settingsLooksInteractive: surfaceLooksInteractive('#settingsPanel'),
+        settingsOpenTransformReset,
         settingsScrollable,
         settingsNoHorizontalScroll,
         settingsControlsClickable: settingsTopControlsClickable && settingsSearchClickable,
+        settingsClosedState,
         commandFits: fits(commandBox),
         commandLooksInteractive: surfaceLooksInteractive('#commandBackdrop .command-menu'),
         commandInputClickable,
+        commandCentered,
+        commandHasCategories,
+        commandCategoriesA11y,
+        commandHasDescriptions,
+        commandHasIcons,
+        commandHasTones,
         registryFits: fits(registryBox),
         registryLooksInteractive: surfaceLooksInteractive('#fileRegistryBox'),
         registryScrollContain,
@@ -4985,7 +5087,15 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
         compareFits: fits(compareBox),
         compareLooksInteractive: surfaceLooksInteractive('#compareBox'),
         compareColumnsScroll,
+        compareHasAbLabels,
+        compareNoAutoWinner,
         compareCloseClickable,
+        composerDense,
+        composerHeight: composerRect?.height || 0,
+        composerBoxHeight: composerBoxRect?.height || 0,
+        composerSplit,
+        composerModeTabsVisible,
+        composerNoHorizontalScroll,
       };
     })()`);
 
@@ -4995,14 +5105,24 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
     assert.equal(panelState.sidebarLooksInteractive, true, `sidebar surface weak at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.sidebarScrollOk, true, `sidebar scroll weak at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.sidebarControlsClickable, true, `sidebar controls blocked at ${viewport.width}x${viewport.height}`);
+    assert.equal(panelState.themeContrastStates, true, `light and dark themes should keep distinct readable surfaces at ${viewport.width}x${viewport.height}`);
+    assert.equal(panelState.settingsOpened, true, `settings panel did not open at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.settingsFits, true, `settings panel overflow at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.settingsLooksInteractive, true, `settings surface weak at ${viewport.width}x${viewport.height}`);
+    assert.equal(panelState.settingsOpenTransformReset, true, `settings open transform not reset at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.settingsScrollable, true, `settings panel not scrollable at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.settingsNoHorizontalScroll, true, `settings horizontal overflow at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.settingsControlsClickable, true, `settings controls blocked at ${viewport.width}x${viewport.height}`);
+    assert.deepEqual(panelState.settingsClosedState, { hidden: true, inert: true }, `settings closed aria/inert broken at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.commandFits, true, `command menu overflow at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.commandLooksInteractive, true, `command menu surface weak at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.commandInputClickable, true, `command search blocked at ${viewport.width}x${viewport.height}`);
+    assert.equal(panelState.commandCentered, true, `command menu not centered at ${viewport.width}x${viewport.height}`);
+    assert.equal(panelState.commandHasCategories, true, `command categories missing at ${viewport.width}x${viewport.height}`);
+    assert.equal(panelState.commandCategoriesA11y, true, `command categories should be presentation-only inside listbox at ${viewport.width}x${viewport.height}`);
+    assert.equal(panelState.commandHasDescriptions, true, `command descriptions missing at ${viewport.width}x${viewport.height}`);
+    assert.equal(panelState.commandHasIcons, true, `command icons missing or not square at ${viewport.width}x${viewport.height}`);
+    assert.equal(panelState.commandHasTones, true, `command tones missing at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.registryFits, true, `file registry overflow at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.registryLooksInteractive, true, `file registry surface weak at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.registryScrollContain, true, `file registry scroll weak at ${viewport.width}x${viewport.height}`);
@@ -5010,7 +5130,13 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
     assert.equal(panelState.compareFits, true, `compare panel overflow at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.compareLooksInteractive, true, `compare panel surface weak at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.compareColumnsScroll, true, `compare columns overflow at ${viewport.width}x${viewport.height}`);
+    assert.equal(panelState.compareHasAbLabels.includes('AB'), true, `compare A/B labels missing at ${viewport.width}x${viewport.height}`);
+    assert.equal(panelState.compareNoAutoWinner, true, `compare summary implies auto winner at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.compareCloseClickable, true, `compare close blocked at ${viewport.width}x${viewport.height}`);
+    assert.equal(panelState.composerDense, true, `composer not dense at ${viewport.width}x${viewport.height}: ${panelState.composerHeight}/${panelState.composerBoxHeight}`);
+    assert.equal(panelState.composerSplit, true, `composer toolbar/input split broken at ${viewport.width}x${viewport.height}`);
+    assert.equal(panelState.composerModeTabsVisible, true, `composer mode tabs missing at ${viewport.width}x${viewport.height}`);
+    assert.equal(panelState.composerNoHorizontalScroll, true, `composer horizontal overflow at ${viewport.width}x${viewport.height}`);
   }
 }
 
