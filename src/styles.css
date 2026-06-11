@@ -2792,3 +2792,197 @@ body{
   }
 }
 
+/* 2026-06-11 red aligned workspace follow-up */
+:root,[data-theme="light"]{
+  --primary:#e30613;
+  --primary-hover:#c9000b;
+  --primary-strong:#a9000a;
+  --primary-soft:#fff0f1;
+  --primary-soft2:#fff6f7;
+  --user-bg:#fff4f5;
+}
+
+[data-theme="dark"]{
+  --primary:#ff4b55;
+  --primary-hover:#ff6971;
+  --primary-strong:#ff8b91;
+  --primary-soft:#311b22;
+  --primary-soft2:#241820;
+  --user-bg:#281d22;
+}
+
+[data-theme] body{
+  font-size:16px;
+}
+
+[data-theme] .chat-inner{
+  width:min(100%,var(--chat-max));
+  margin-left:auto;
+  margin-right:auto;
+}
+
+[data-theme] .empty-state{
+  justify-self:start;
+  text-align:left;
+  max-width:720px;
+}
+
+[data-theme] .empty-icon{
+  margin-left:0;
+  margin-right:0;
+  color:var(--primary);
+  border-color:color-mix(in srgb,var(--primary) 38%,transparent);
+}
+
+[data-theme] .empty-state p{
+  margin-left:0;
+  margin-right:0;
+}
+
+[data-theme] .quick-prompts{
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:.6rem;
+  max-width:760px;
+}
+
+[data-theme] .quick-btn,
+[data-theme] .quick-btn:nth-child(3),
+[data-theme] .quick-btn:hover,
+[data-theme] .quick-btn:focus-visible,
+[data-theme] .quick-btn:nth-child(3):hover,
+[data-theme] .quick-btn:nth-child(3):focus-visible{
+  transform:none;
+}
+
+.settings-panel.open{
+  transform:none!important;
+  top:0;
+  right:0;
+  bottom:0;
+  height:100dvh;
+  max-height:100dvh;
+  overflow:hidden;
+}
+
+.settings-panel.open .settings-box{
+  min-height:0;
+  overflow:auto;
+}
+
+#modelChecklist.model-picker{
+  min-width:0;
+  max-width:100%;
+  overflow-x:hidden;
+  padding:.38rem;
+}
+
+#modelChecklist .model-choice{
+  display:grid;
+  grid-template-columns:auto minmax(0,1fr) max-content;
+  align-items:start;
+  gap:.42rem;
+  min-width:0;
+  width:100%;
+  min-height:0;
+  padding:.38rem .42rem;
+  border-radius:var(--r-xs);
+}
+
+#modelChecklist .model-choice:not(.locked){
+  grid-template-columns:auto minmax(0,1fr);
+}
+
+#modelChecklist .model-choice input{
+  margin-top:.2rem;
+  flex:0 0 auto;
+}
+
+#modelChecklist .model-option-title{
+  display:flex!important;
+  align-items:flex-start;
+  min-width:0;
+  width:100%;
+  overflow:visible;
+}
+
+#modelChecklist .model-option-text{
+  min-width:0;
+  white-space:normal;
+  overflow:visible;
+  overflow-wrap:anywhere;
+  word-break:break-word;
+  text-overflow:clip;
+  line-height:1.25;
+}
+
+#modelChecklist .model-choice em{
+  align-self:start;
+  margin-left:0;
+  white-space:nowrap;
+}
+
+#compareModelChips{
+  min-width:0;
+  max-width:100%;
+  overflow:hidden;
+}
+
+#compareModelChips .model-chip{
+  min-width:0;
+  max-width:100%;
+  flex:0 1 auto;
+}
+
+#compareModelChips .model-chip > span:not(.model-availability-dot){
+  min-width:0;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+
+#compareModelChips .chip-remove,
+#compareModelChips .model-availability-dot{
+  flex:0 0 auto;
+}
+
+#compareColumns,
+#compareColumns .compare-col,
+#compareColumns .compare-col-head,
+#compareColumns .compare-model-title,
+#compareColumns .compare-actions,
+#compareColumns .compare-col-title{
+  min-width:0;
+}
+
+#compareColumns .compare-col-head{
+  gap:.65rem;
+}
+
+#compareColumns .compare-model-title{
+  flex:1 1 auto;
+  max-width:100%;
+}
+
+#compareColumns .compare-col-title{
+  max-width:100%;
+  white-space:normal;
+  overflow-wrap:anywhere;
+  word-break:break-word;
+  text-overflow:clip;
+}
+
+#compareColumns .compare-actions{
+  flex:0 0 auto;
+  max-width:100%;
+}
+
+#compareColumns .compare-actions .btn{
+  min-width:0;
+}
+
+@media(max-width:760px){
+  [data-theme] .quick-prompts{
+    grid-template-columns:1fr;
+  }
+}
+

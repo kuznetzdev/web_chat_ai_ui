@@ -1926,6 +1926,62 @@ export async function assertModelPickerSearchAndCompareSelection(page) {
   assert.equal(compareState.manual.includes('compare-alpha'), false);
   assert.equal(compareState.manual.includes('compare-beta'), true);
   assert.equal(compareState.checkedAlpha, false);
+
+  const longCompareModel = 'very-long-provider-name/model-with-extremely-long-name-for-layout-testing';
+  await page.fill('#compareModelSearchInput', 'very-long');
+  await page.evaluate(`((model) => {
+    const input = Array.from(document.querySelectorAll('[data-compare-choice]')).find((item) => item.dataset.compareChoice === model);
+    if (!input) throw new Error('Long compare model option missing');
+    if (!input.checked) input.click();
+  })(${JSON.stringify(longCompareModel)})`);
+  compareState = await page.evaluate(`((model) => {
+    const within = (inner, outer) => Boolean(inner && outer && inner.left >= outer.left - 1 && inner.right <= outer.right + 1);
+    const separated = (leftBox, rightBox) => !leftBox || !rightBox || leftBox.right <= rightBox.left + 2;
+    const picker = document.querySelector('#modelChecklist');
+    const chips = document.querySelector('#compareModelChips');
+    const pickerBox = picker?.getBoundingClientRect();
+    const chipsBox = chips?.getBoundingClientRect();
+    const choices = Array.from(document.querySelectorAll('#modelChecklist .model-choice')).map((choice) => {
+      const title = choice.querySelector('.model-option-title')?.getBoundingClientRect();
+      const suffix = choice.querySelector('em')?.getBoundingClientRect();
+      return {
+        rowFits: within(choice.getBoundingClientRect(), pickerBox),
+        titleFits: within(title, choice.getBoundingClientRect()),
+        titleSeparated: separated(title, suffix),
+      };
+    });
+    const chipStates = Array.from(document.querySelectorAll('#compareModelChips .model-chip')).map((chip) => {
+      const label = chip.querySelector('span:not(.model-availability-dot)')?.getBoundingClientRect();
+      const remove = chip.querySelector('.chip-remove')?.getBoundingClientRect();
+      return {
+        chipFits: within(chip.getBoundingClientRect(), chipsBox),
+        labelSeparated: separated(label, remove),
+      };
+    });
+    return {
+      manual: document.querySelector('#compareModels')?.value || '',
+      longChecked: Boolean(Array.from(document.querySelectorAll('[data-compare-choice]')).find((item) => item.dataset.compareChoice === model)?.checked),
+      pickerNoHorizontalScroll: picker ? picker.scrollWidth <= picker.clientWidth + 1 : false,
+      chipsNoHorizontalScroll: chips ? chips.scrollWidth <= chips.clientWidth + 1 : false,
+      choicesFit: choices.length > 0 && choices.every((item) => item.rowFits && item.titleFits && item.titleSeparated),
+      chipsFit: chipStates.length > 0 && chipStates.every((item) => item.chipFits && item.labelSeparated),
+    };
+  })(${JSON.stringify(longCompareModel)})`);
+  assert.equal(compareState.manual.includes(longCompareModel), true);
+  assert.equal(compareState.longChecked, true);
+  assert.equal(compareState.pickerNoHorizontalScroll, true);
+  assert.equal(compareState.chipsNoHorizontalScroll, true);
+  assert.equal(compareState.choicesFit, true);
+  assert.equal(compareState.chipsFit, true);
+
+  await page.click(`[data-compare-remove="${longCompareModel}"]`);
+  compareState = await page.evaluate(`((model) => ({
+    manual: document.querySelector('#compareModels')?.value || '',
+    longChecked: Boolean(Array.from(document.querySelectorAll('[data-compare-choice]')).find((item) => item.dataset.compareChoice === model)?.checked),
+  }))(${JSON.stringify(longCompareModel)})`);
+  assert.equal(compareState.manual.includes(longCompareModel), false);
+  assert.equal(compareState.manual.includes('compare-beta'), true);
+  assert.equal(compareState.longChecked, false);
   await page.click('#closeSettingsBtn');
   await page.waitFor('!document.querySelector("#settingsPanel")?.classList.contains("open")');
 
@@ -4955,6 +5011,30 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
         });
         return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
       };
+      const parseCssColor = (value) => {
+        const text = String(value || '').trim().toLowerCase();
+        const hex = text.match(/^#([0-9a-f]{6})$/i);
+        if (hex) {
+          return [
+            parseInt(hex[1].slice(0, 2), 16),
+            parseInt(hex[1].slice(2, 4), 16),
+            parseInt(hex[1].slice(4, 6), 16),
+          ];
+        }
+        return parseRgb(text);
+      };
+      const rootStyle = getComputedStyle(document.documentElement);
+      const primaryColor = rootStyle.getPropertyValue('--primary').trim();
+      const primaryRgb = parseCssColor(primaryColor);
+      const primaryLooksRed = Boolean(primaryRgb && primaryRgb[0] >= 190 && primaryRgb[0] > primaryRgb[1] * 1.6 && primaryRgb[0] > primaryRgb[2] * 1.4);
+      const mainBox = document.querySelector('.main')?.getBoundingClientRect();
+      const chatInnerBox = document.querySelector('.chat-inner')?.getBoundingClientRect();
+      const quickButtons = Array.from(document.querySelectorAll('#emptyState .quick-btn'));
+      const quickPromptsStraight = quickButtons.length > 0 && quickButtons.every((node) => {
+        const transform = getComputedStyle(node).transform;
+        return !transform || transform === 'none' || transform === 'matrix(1, 0, 0, 1, 0, 0)';
+      });
+      const chatInnerCentered = Boolean(mainBox && chatInnerBox && Math.abs(((chatInnerBox.left + chatInnerBox.right) / 2) - ((mainBox.left + mainBox.right) / 2)) <= 8);
       const originalTheme = document.documentElement.getAttribute('data-theme') || '';
       const themeSurfaceLuminance = async (theme) => {
         document.documentElement.setAttribute('data-theme', theme);
@@ -5056,6 +5136,10 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
 
       return {
         width: window.innerWidth,
+        primaryColor,
+        primaryLooksRed,
+        chatInnerCentered,
+        quickPromptsStraight,
         noPageOverflow: document.documentElement.scrollWidth <= window.innerWidth + 1 && document.body.scrollWidth <= window.innerWidth + 1,
         sidebarOpen,
         sidebarFits: fits(sidebarBox),
@@ -5100,6 +5184,9 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
     })()`);
 
     assert.equal(panelState.noPageOverflow, true, `page overflow at ${viewport.width}x${viewport.height}`);
+    assert.equal(panelState.primaryLooksRed, true, `primary token is not red at ${viewport.width}x${viewport.height}: ${panelState.primaryColor}`);
+    assert.equal(panelState.chatInnerCentered, true, `chat work area is visually shifted at ${viewport.width}x${viewport.height}`);
+    assert.equal(panelState.quickPromptsStraight, true, `quick prompts are visually shifted at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.sidebarOpen, true, `sidebar not open/available at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.sidebarFits, true, `sidebar overflow at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.sidebarLooksInteractive, true, `sidebar surface weak at ${viewport.width}x${viewport.height}`);
