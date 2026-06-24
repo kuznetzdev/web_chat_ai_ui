@@ -711,9 +711,10 @@ function publicIndexFile(file) {
 function rankProjectFiles(scan, query, limit) {
   const filesById = new Map(scan.files.map((file) => [file.fileId, file]));
   const grouped = new Map();
+  const queryProfile = buildQueryProfile(query);
 
   for (const chunk of scan.chunks) {
-    const score = scoreChunk(chunk, query);
+    const score = scoreChunk(chunk, queryProfile);
     if (score <= 0) {
       continue;
     }
@@ -785,15 +786,35 @@ function bestRangeInChunk(chunk, query) {
 }
 
 function scoreChunk(chunk, query) {
-  const needle = query.toLowerCase();
+  const queryProfile = typeof query === 'string' ? buildQueryProfile(query) : query;
+  const needle = queryProfile.needle;
   const path = chunk.path.toLowerCase();
   const text = chunk.text.toLowerCase();
-  const terms = queryTerms(needle);
+  const terms = queryProfile.terms;
   const exactScore = (countOccurrences(path, needle) * 30) + (countOccurrences(text, needle) * 18);
   const termScore = terms.reduce((sum, term) => {
     return sum + (countOccurrences(path, term) * 10) + (countOccurrences(text, term) * 4);
   }, 0);
-  return exactScore + termScore;
+  const coverageScore = scoreTermCoverage(`${path}\n${text}`, terms, { termWeight: 12, allTermsWeight: 70 })
+    + scoreTermCoverage(path, terms, { termWeight: 8, allTermsWeight: 40 });
+  return exactScore + termScore + coverageScore;
+}
+
+function buildQueryProfile(query) {
+  const needle = String(query || '').toLowerCase();
+  return {
+    needle,
+    terms: queryTerms(needle),
+  };
+}
+
+function scoreTermCoverage(value, terms, { termWeight, allTermsWeight }) {
+  if (!terms.length) {
+    return 0;
+  }
+
+  const covered = terms.reduce((sum, term) => sum + (value.includes(term) ? 1 : 0), 0);
+  return (covered * termWeight) + (covered === terms.length ? allTermsWeight : 0);
 }
 
 function queryTerms(query) {

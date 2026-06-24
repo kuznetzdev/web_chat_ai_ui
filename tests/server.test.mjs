@@ -113,6 +113,12 @@ await mkdir(cliProjectRoot, { recursive: true });
 await mkdir(outsideRoot, { recursive: true });
 await writeFile(join(projectRoot, 'docs', 'readme.md'), 'Alpha needle\nsecond line\nthird line', 'utf8');
 await writeFile(join(projectRoot, 'src', 'app.js'), 'export function run() {\n  return "needle from source";\n}\n', 'utf8');
+await writeFile(join(projectRoot, 'src', 'search-repeated.js'), [
+  'export const repeated = [',
+  Array.from({ length: 24 }, () => '  "SearchWidget",').join('\n'),
+  '];',
+].join('\n'), 'utf8');
+await writeFile(join(projectRoot, 'src', 'search-precise.js'), 'export const precise = "SearchWidget ranked-path anchor-signal";\n', 'utf8');
 await writeFile(join(projectRoot, 'src', 'agent.py'), 'def run_agent():\n    return "python needle"\n', 'utf8');
 await writeFile(join(projectRoot, 'src', 'server.mjs'), 'export const loader = "mjs needle";\n', 'utf8');
 await writeFile(join(projectRoot, 'src', 'config.cjs'), 'module.exports = { value: "cjs needle" };\n', 'utf8');
@@ -646,6 +652,19 @@ try {
     assert.ok(searchPayload.files.every((file) => !file.text.includes(value)));
   }
 
+  const multiTermSearchResponse = await fetch(`${projectOrigin}/api/project-search`, {
+    method: 'POST',
+    headers: projectPostHeaders(projectOrigin, projectToken),
+    body: JSON.stringify({ rootId: envRoot.id, query: 'SearchWidget ranked-path anchor-signal', limit: 5 }),
+  });
+  assert.equal(multiTermSearchResponse.status, 200);
+  const multiTermSearchPayload = await multiTermSearchResponse.json();
+  assert.equal(multiTermSearchPayload.ok, true);
+  assert.equal(multiTermSearchPayload.chunks.length, 0);
+  assert.equal(multiTermSearchPayload.meta.scanCacheHit, true);
+  assert.equal(multiTermSearchPayload.files[0].path, 'src/search-precise.js');
+  assert.match(multiTermSearchPayload.files[0].text, /SearchWidget ranked-path anchor-signal/);
+
   async function postProjectRead(body) {
     return fetch(`${projectOrigin}/api/project-read`, {
       method: 'POST',
@@ -756,6 +775,7 @@ console.log(JSON.stringify({
     'project index metadata and deduplicated files',
     'project index modern code file extensions',
     'project search scores and file ranges',
+    'project search rewards multi-term coverage',
     'project read-on-demand read-only file contract',
     'project read-on-demand structured safe errors',
     'project API traversal block',

@@ -140,6 +140,22 @@ try {
   assert.equal(largeResult.files[0].path, 'src/large.js');
   assert.ok(largeResult.files[0].ranges.some((range) => range.startLine <= 120 && range.endLine >= 120));
   assert.doesNotMatch(largeResult.files[0].text, /filler149/);
+
+  await writeFile(join(projectTemp, 'src', 'repeated.js'), [
+    'export const repeated = [',
+    Array.from({ length: 24 }, () => '  "SearchWidget",').join('\n'),
+    '];',
+  ].join('\n'));
+  await writeFile(join(projectTemp, 'src', 'precise.js'), [
+    'export const precise = "SearchWidget ranked-path anchor-signal";',
+  ].join('\n'));
+  const multiTermResult = await searchProject([projectRoot], {
+    rootId: 'R1',
+    query: 'SearchWidget ranked-path anchor-signal',
+    limit: 5,
+  });
+  assert.equal(multiTermResult.files[0].path, 'src/precise.js');
+  assert.match(multiTermResult.files[0].text, /SearchWidget ranked-path anchor-signal/);
 } finally {
   await rm(projectTemp, { recursive: true, force: true });
 }
@@ -152,6 +168,7 @@ console.log(JSON.stringify({
     'lexical ranking with topK and threshold',
     'agent source formatting uses A ids',
     'project file ranking returns file sources and line ranges',
+    'project file ranking rewards multi-term coverage',
     'project file scan cache hit and invalidation'
   ],
 }, null, 2));
