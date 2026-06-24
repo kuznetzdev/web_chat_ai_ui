@@ -940,6 +940,27 @@ export async function assertProjectFilesPanelToggleUx(page) {
   assert.equal(indexed.sourceCheckboxes, 0);
   assert.equal(indexed.expanded, 'true');
 
+  await page.evaluate(`(async () => {
+    const app = window.LocalChatAI.app;
+    const searchInput = document.querySelector('#projectSearchInput');
+    searchInput.value = 'beta project source';
+    searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+    await app.searchProjectFiles();
+  })()`);
+  const searched = await page.evaluate(`(() => {
+    const result = document.querySelector('#projectSourcesList .project-source-result');
+    return {
+      status: document.querySelector('#projectFilesStatus')?.textContent || '',
+      hasSnippet: Boolean(result?.querySelector('.project-source-snippet')),
+      text: result?.textContent || '',
+      snippet: result?.querySelector('.project-source-snippet')?.textContent || '',
+    };
+  })()`);
+  assert.match(searched.status, /Проверка нашла: 1 файлов/);
+  assert.equal(searched.hasSnippet, true);
+  assert.match(searched.text, /src\/beta\.js/);
+  assert.match(searched.snippet, /beta project source text/);
+
   await page.click('#projectFilesToggleBtn');
   await page.waitFor('document.querySelector("#projectFilesToggleBtn")?.getAttribute("aria-expanded") === "false"');
   const collapsedWithStatus = await page.evaluate(`(() => ({
@@ -951,7 +972,7 @@ export async function assertProjectFilesPanelToggleUx(page) {
 
   assert.equal(collapsedWithStatus.hiddenAttr, true);
   assert.match(collapsedWithStatus.buttonText, /^Код вкл$/);
-  assert.deepEqual(collapsedWithStatus.selected, []);
+  assert.deepEqual(collapsedWithStatus.selected, ['P1']);
   assert.equal(collapsedWithStatus.panelOpenState, false);
 
   await page.click('#projectFilesToggleBtn');
