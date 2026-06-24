@@ -19,7 +19,7 @@ function loadCore() {
           systemPrompt: '',
           temperature: 0.2,
           modes: { filesOnly: false, citeFiles: true, autoCompact: true, stream: true },
-          retrieval: { enabled: false, topK: 5, chunkSize: 500, chunkOverlap: 50, threshold: 0.7 },
+          retrieval: { enabled: false, topK: 5, chunkSize: 500, chunkOverlap: 50, threshold: 0.35 },
         },
       },
     },
@@ -727,6 +727,135 @@ assert.equal(compactInvalidPayloadText.includes('kept full old assistant history
 assert.equal(compactInvalidPayloadText.includes('kept new user history'), true);
 assert.equal(compactInvalidPayloadText.includes('stale compact summary must not be mixed with full history'), false);
 assert.match(compactInvalidChat.compact.warning || '', /throughMessageId|history|full history/i);
+
+const ordinaryAttachmentChat = {
+  id: 'ordinary_attachment_metadata',
+  projectId: 'inbox',
+  messages: [
+    {
+      id: 'oa1',
+      role: 'user',
+      content: 'Keep these attachments available.',
+      status: 'complete',
+      attachments: [
+        {
+          id: 'ordinary_file',
+          sourceId: 'F1',
+          name: 'ordinary-notes.md',
+          type: 'text/markdown',
+          size: 1200,
+          text: 'ORDINARY_ATTACHMENT_FULL_TEXT_SHOULD_NOT_BE_SENT\nOperational runbook and unrelated appendix.',
+          extractor: 'text',
+        },
+      ],
+    },
+  ],
+  compact: { summary: '', throughMessageId: null },
+};
+const ordinaryAttachmentPayload = appContext.buildPayload(ordinaryAttachmentChat, {
+  baseUrl: 'https://api.openai.com/v1',
+  modelId: 'gpt-4o-mini',
+  temperature: 0.2,
+  systemPromptEnabled: false,
+  systemPrompt: '',
+  stream: false,
+  filesOnly: false,
+  citeFiles: true,
+}, false);
+const ordinaryAttachmentPayloadText = JSON.stringify(ordinaryAttachmentPayload.messages);
+assert.equal(ordinaryAttachmentPayloadText.includes('ordinary-notes.md'), true, 'ordinary attachment payload must keep file metadata');
+assert.equal(ordinaryAttachmentPayloadText.includes('ORDINARY_ATTACHMENT_FULL_TEXT_SHOULD_NOT_BE_SENT'), false, 'ordinary attachment payload must not inject full attachment text');
+assert.equal(ordinaryAttachmentPayloadText.includes('Attached file search sources'), false, 'ordinary attachment payload must not add search chunks without a targeted match');
+
+const targetedAttachmentChat = {
+  id: 'targeted_attachment_retrieval',
+  projectId: 'inbox',
+  messages: [
+    {
+      id: 'ta1',
+      role: 'user',
+      content: 'What Redis ttl policy should carts use?',
+      status: 'complete',
+      attachments: [
+        {
+          id: 'file_cart_policy',
+          sourceId: 'F1',
+          name: 'cart-policy.md',
+          type: 'text/markdown',
+          size: 9000,
+          text: [
+            Array.from({ length: 80 }, (_, index) => `intro filler ${index}`).join('\n'),
+            'Redis ttl policy for cart records: expire carts quickly after checkout and refresh on write.',
+            Array.from({ length: 120 }, (_, index) => `tail filler ${index}`).join('\n'),
+            'SECRET_UNRELATED_TAIL_SHOULD_NOT_BE_SENT',
+          ].join('\n'),
+          extractor: 'text',
+        },
+        {
+          id: 'file_irrelevant',
+          sourceId: 'F2',
+          name: 'billing-notes.md',
+          type: 'text/markdown',
+          size: 4000,
+          text: 'UNRELATED_LIBRARY_APPENDIX_SHOULD_NOT_BE_SENT\nInvoice reconciliation and ledger exports.',
+          extractor: 'text',
+        },
+      ],
+    },
+  ],
+  compact: { summary: '', throughMessageId: null },
+};
+const targetedAttachmentPayload = appContext.buildPayload(targetedAttachmentChat, {
+  baseUrl: 'https://api.openai.com/v1',
+  modelId: 'gpt-4o-mini',
+  temperature: 0.2,
+  systemPromptEnabled: false,
+  systemPrompt: '',
+  stream: false,
+  filesOnly: false,
+  citeFiles: true,
+}, false);
+const targetedAttachmentPayloadText = JSON.stringify(targetedAttachmentPayload.messages);
+assert.equal(targetedAttachmentPayloadText.includes('Attached file search sources'), true, 'targeted attachment queries must use retrieval context');
+assert.equal(targetedAttachmentPayloadText.includes('expire carts quickly after checkout'), true, 'targeted attachment retrieval must include the relevant chunk');
+assert.equal(targetedAttachmentPayloadText.includes('SECRET_UNRELATED_TAIL_SHOULD_NOT_BE_SENT'), false, 'targeted attachment retrieval must not inject the whole matched file');
+assert.equal(targetedAttachmentPayloadText.includes('UNRELATED_LIBRARY_APPENDIX_SHOULD_NOT_BE_SENT'), false, 'targeted attachment retrieval must not inject unrelated files');
+
+const wholeAttachmentChat = {
+  id: 'whole_attachment_read',
+  projectId: 'inbox',
+  messages: [
+    {
+      id: 'wa1',
+      role: 'user',
+      content: 'Summarize the entire attached file.',
+      status: 'complete',
+      attachments: [{
+        id: 'whole_file',
+        sourceId: 'F1',
+        name: 'short-report.md',
+        type: 'text/markdown',
+        size: 256,
+        text: 'Short report opening. Whole-file-only closing detail must be visible.',
+        extractor: 'text',
+      }],
+    },
+  ],
+  compact: { summary: '', throughMessageId: null },
+};
+const wholeAttachmentPayload = appContext.buildPayload(wholeAttachmentChat, {
+  baseUrl: 'https://api.openai.com/v1',
+  modelId: 'gpt-4o-mini',
+  temperature: 0.2,
+  systemPromptEnabled: false,
+  systemPrompt: '',
+  stream: false,
+  filesOnly: false,
+  citeFiles: true,
+}, false);
+const wholeAttachmentPayloadText = JSON.stringify(wholeAttachmentPayload.messages);
+assert.equal(wholeAttachmentPayloadText.includes('Attached file sources'), true, 'whole-file requests must keep explicit attached file source blocks');
+assert.equal(wholeAttachmentPayloadText.includes('Whole-file-only closing detail must be visible'), true, 'whole-file requests must include the full short file');
 
 const filesOnlySourceChat = {
   id: 'files_only_sources',

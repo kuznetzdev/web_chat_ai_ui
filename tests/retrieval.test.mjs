@@ -67,6 +67,11 @@ assert.equal(ranked[1].originalSourceId, 'A3');
 assert.ok(ranked.every((chunk) => chunk.score >= 0.35));
 assert.match(ranked[0].text, /Redis cache/i);
 
+const defaultThresholdRanked = retrieval.selectAgentChunks('Which ttl should Redis cache use for carts?', chunks, {
+  topK: 2
+});
+assert.ok(defaultThresholdRanked.length >= 1, 'default retrieval threshold must keep practical multi-term matches');
+
 const strict = retrieval.selectAgentChunks('unrelated kubernetes ingress', chunks, {
   topK: 5,
   threshold: 0.7

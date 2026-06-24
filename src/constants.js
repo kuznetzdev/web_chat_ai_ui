@@ -65,7 +65,7 @@ const AGENT_BUILDER_SYSTEM_PROMPT=`Ты — опытный промпт-инже
     "topK": 5,
     "chunkSize": 500,
     "chunkOverlap": 50,
-    "threshold": 0.7
+    "threshold": 0.35
   },
   "retryPolicy": {
     "maxRetries": 1,
@@ -86,7 +86,7 @@ const AGENT_BUILDER_SYSTEM_PROMPT=`Ты — опытный промпт-инже
 - Если данных мало, задай один следующий вопрос вместо генерации конфига.`;
 
 
-const DEFAULT_AGENT=Object.freeze({id:'',name:'Новый агент',systemPrompt:'Ты полезный ассистент.',personaId:'',advancedMode:false,providerOverride:null,generationParams:{temperature:0.2,maxTokens:null,topP:null,topK:null,presencePenalty:null,frequencyPenalty:null,jsonMode:false,structuredMode:false,jsonSchema:DEFAULT_SCHEMA},modes:{filesOnly:false,citeFiles:true,autoCompact:true,stream:true},retrieval:{enabled:false,topK:5,chunkSize:500,chunkOverlap:50,threshold:0.7},toolPermissions:{fileSearch:true,codeRunner:false,webSearch:false},memoryControls:{useProjectMemory:null,useChatSummary:true,memoryTokenLimit:2000},outputStyle:{language:'auto',verbosity:'normal',format:'markdown'},retryPolicy:{maxRetries:1,timeoutMs:120000},meta:{version:1,editHistory:[]},files:[],createdAt:'',updatedAt:''});
+const DEFAULT_AGENT=Object.freeze({id:'',name:'Новый агент',systemPrompt:'Ты полезный ассистент.',personaId:'',advancedMode:false,providerOverride:null,generationParams:{temperature:0.2,maxTokens:null,topP:null,topK:null,presencePenalty:null,frequencyPenalty:null,jsonMode:false,structuredMode:false,jsonSchema:DEFAULT_SCHEMA},modes:{filesOnly:false,citeFiles:true,autoCompact:true,stream:true},retrieval:{enabled:false,topK:5,chunkSize:500,chunkOverlap:50,threshold:0.35},toolPermissions:{fileSearch:true,codeRunner:false,webSearch:false},memoryControls:{useProjectMemory:null,useChatSummary:true,memoryTokenLimit:2000},outputStyle:{language:'auto',verbosity:'normal',format:'markdown'},retryPolicy:{maxRetries:1,timeoutMs:120000},meta:{version:1,editHistory:[]},files:[],createdAt:'',updatedAt:''});
 
 
 // Stage 11/12 public constants for parser, retrieval and tests.

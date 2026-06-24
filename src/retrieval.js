@@ -7,7 +7,7 @@
     chunkSize: 500,
     chunkOverlap: 50,
     topK: 5,
-    threshold: 0.7
+    threshold: 0.35
   });
 
   const STOP_WORDS = new Set([
@@ -41,6 +41,7 @@
     if (!text.trim()) return null;
     return {
       id: String(file?.id || file?.sourceId || `agent-file-${index + 1}`),
+      sourceId: String(file?.sourceId || file?.id || `agent-file-${index + 1}`),
       name: String(file?.name || file?.fileName || `agent-file-${index + 1}`),
       type: String(file?.type || 'text/plain'),
       size: Number(file?.size) || text.length,
@@ -81,6 +82,7 @@
           id: `${file.id}#${chunks.length + 1}`,
           sourceId: `A${chunks.length + 1}`,
           fileId: file.id,
+          fileSourceId: file.sourceId,
           fileName: file.name,
           type: file.type,
           size: file.size,

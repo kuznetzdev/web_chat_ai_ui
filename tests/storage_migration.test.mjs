@@ -15,7 +15,7 @@ function loadStorageHelpers() {
           systemPrompt: '',
           temperature: 0.2,
           modes: { filesOnly: false, citeFiles: true, autoCompact: true, stream: true },
-          retrieval: { enabled: false, topK: 5, chunkSize: 500, chunkOverlap: 50, threshold: 0.7 },
+          retrieval: { enabled: false, topK: 5, chunkSize: 500, chunkOverlap: 50, threshold: 0.35 },
         },
       },
     },
