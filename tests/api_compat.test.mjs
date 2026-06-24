@@ -578,6 +578,37 @@ assert.equal(unsafePayload.thinking, undefined);
 assert.equal(unsafePayload.reasoning, undefined);
 assert.equal(unsafePayload.reasoning_effort, undefined);
 
+const jsonModePayload = appContext.buildPayload(chat, {
+  ...sendValidationBase,
+  jsonMode: true,
+}, false);
+assert.deepEqual(JSON.parse(JSON.stringify(jsonModePayload.response_format)), { type: 'json_object' });
+
+const structuredPayload = appContext.buildPayload(chat, {
+  ...sendValidationBase,
+  structuredMode: true,
+  jsonSchema: JSON.stringify({
+    title: 'Answer Shape',
+    type: 'object',
+    properties: {
+      answer: { type: 'string' },
+    },
+    required: ['answer'],
+  }),
+}, false);
+assert.equal(structuredPayload.response_format.type, 'json_schema');
+assert.equal(structuredPayload.response_format.json_schema.name, 'answer_shape');
+assert.equal(structuredPayload.response_format.json_schema.strict, true);
+assert.equal(structuredPayload.response_format.json_schema.schema.type, 'object');
+assert.throws(
+  () => appContext.buildPayload(chat, { ...sendValidationBase, structuredMode: true, jsonSchema: '{bad json' }, false),
+  /JSON Schema невалидна/,
+);
+assert.throws(
+  () => appContext.buildPayload(chat, { ...sendValidationBase, structuredMode: true, jsonSchema: '{"type":"array"}' }, false),
+  /Корневая schema должна иметь type: object/,
+);
+
 const compactWithoutSummaryChat = {
   messages: [
     { id: 'u1', role: 'user', content: 'old user turn must stay', status: 'complete' },
@@ -1197,4 +1228,4 @@ assert.equal(parsedEmbeddings.count, 1);
 assert.equal(parsedEmbeddings.dimensions, 3);
 assert.deepEqual(JSON.parse(JSON.stringify(parsedEmbeddings.preview)), [0.123457, -0.5, 1]);
 
-console.log(JSON.stringify({ ok: true, checks: ['provider kind', 'thinking policy', 'API error classification', 'buildPayload wire shape', 'provider adapter image/embeddings payload and parsing'] }, null, 2));
+console.log(JSON.stringify({ ok: true, checks: ['provider kind', 'thinking policy', 'API error classification', 'buildPayload wire shape', 'structured/json response format validation', 'provider adapter image/embeddings payload and parsing'] }, null, 2));

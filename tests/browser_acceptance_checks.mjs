@@ -640,6 +640,95 @@ export async function assertStopChatButtonStopsStreamingRequest(page, origin) {
   await configureMockConnection(page, origin);
 }
 
+export async function assertAbRegenerationCreatesTwoVariants(page, origin) {
+  await page.navigate(`${origin}/`);
+  await waitForAppReady(page);
+  await configureMockConnection(page, origin);
+
+  const setup = await page.evaluate(`(async () => {
+    const app = window.LocalChatAI.app;
+    const settings = {
+      ...(app.state.chats[0]?.settings || {}),
+      baseUrl: location.origin,
+      apiKey: 'ab-key',
+      modelId: 'browser-mock',
+      operationMode: 'chat',
+      stream: true,
+      compareMode: false,
+      filesOnly: false,
+      thinkingMode: false,
+      autoCompact: false,
+      systemPromptEnabled: false,
+      systemPrompt: '',
+      temperature: 0.3,
+      maxTokens: 0,
+    };
+    const chat = await app.createChat({ switchTo: true });
+    chat.title = 'A/B Regression';
+    chat.projectId = 'inbox';
+    chat.settings = settings;
+    chat.messages = [{
+      id: 'ab-user',
+      role: 'user',
+      content: 'ab-regression prompt',
+      attachments: [],
+      createdAt: new Date().toISOString(),
+      status: 'complete',
+    }];
+    app.renderAll();
+    const temperatureInput = document.querySelector('#temperature');
+    temperatureInput.value = '0.3';
+    temperatureInput.dispatchEvent(new Event('input', { bubbles: true }));
+    temperatureInput.dispatchEvent(new Event('change', { bubbles: true }));
+    window.__abRegressionChatId = chat.id;
+    return {
+      chatId: chat.id,
+      beforeRequests: window.__browserAcceptance.requests.length,
+      abEnabled: document.querySelector('#abBtn')?.disabled === false,
+    };
+  })()`);
+
+  assert.equal(setup.abEnabled, true);
+  await page.click('#abBtn');
+  await page.waitFor(`window.__browserAcceptance.requests.length >= ${setup.beforeRequests + 2}`, 8_000);
+  await page.waitFor(`!window.LocalChatAI.app._activeRequests.has(window.__abRegressionChatId)`, 8_000);
+
+  const result = await page.evaluate(`(() => {
+    const chat = window.LocalChatAI.app.state.chats.find((item) => item.id === window.__abRegressionChatId);
+    const newRequests = window.__browserAcceptance.requests
+      .slice(${setup.beforeRequests})
+      .filter((request) => request.path === '/chat/completions' && request.body?.messages?.some((message) => String(message.content || '').includes('ab-regression prompt')));
+    const assistants = (chat?.messages || [])
+      .filter((message) => message.role === 'assistant')
+      .map((message) => ({
+        variant: message.variant,
+        status: message.status,
+        content: message.content,
+      }));
+    return {
+      requestCount: newRequests.length,
+      streams: newRequests.map((request) => request.body?.stream),
+      temperatures: newRequests.map((request) => request.body?.temperature),
+      assistantCount: assistants.length,
+      assistants,
+      buttonEnabledAfter: document.querySelector('#abBtn')?.disabled === false,
+      toastText: document.querySelector('#toastBox')?.textContent || '',
+    };
+  })()`);
+
+  assert.equal(result.requestCount, 2);
+  assert.deepEqual(result.streams, [false, false]);
+  assert.deepEqual(result.temperatures, [0.3, 0.55]);
+  assert.equal(result.assistantCount, 2);
+  assert.deepEqual(result.assistants.map((message) => message.variant), ['A', 'B']);
+  assert.deepEqual(result.assistants.map((message) => message.status), ['complete', 'complete']);
+  assert.equal(result.assistants.every((message) => String(message.content || '').includes('Нестриминговый ответ из mock API.')), true);
+  assert.equal(result.buttonEnabledAfter, true);
+  assert.equal(result.toastText.includes('A/B варианты готовы'), true);
+
+  await configureMockConnection(page, origin);
+}
+
 export async function assertComposerIsCleanByDefault(page) {
   const state = await page.evaluate(`(() => {
     const composer = document.querySelector('#composer');
@@ -4903,6 +4992,63 @@ export async function assertBrowserExportDoesNotLeakSavedApiKey(page, origin) {
       bytesToHuman,
     });
     controller.exportCurrentChat();
+    const markdownDownloads = [];
+    const markdownChat = {
+      id: 'chat-markdown-export',
+      title: 'Markdown Export Story',
+      projectId: 'inbox',
+      compact: { summary: 'Сводка для markdown export', throughMessageId: 'u1', sourceCount: 2 },
+      messages: [
+        {
+          id: 'u1',
+          role: 'user',
+          content: 'Пользовательский запрос для Markdown.',
+          attachments: [{
+            sourceId: 'F1',
+            name: 'notes.txt',
+            size: 123,
+            truncated: true,
+          }],
+          createdAt: new Date().toISOString(),
+          status: 'complete',
+        },
+        {
+          id: 'a1',
+          role: 'assistant',
+          modelId: 'browser-mock',
+          content: 'Ответ ассистента для Markdown.',
+          attachments: [],
+          createdAt: new Date().toISOString(),
+          status: 'complete',
+        },
+      ],
+    };
+    const markdownController = window.LocalChatAI.viewExportImport.createExportImportController({
+      getCurrentChat: () => markdownChat,
+      downloadText: (name, text, type) => markdownDownloads.push({ name, text, type }),
+      safeFilename: (name) => name,
+      nowIso: () => '2026-06-24T12:00:00.000Z',
+      appVersion: 'browser-test',
+      sanitizeSettingsForStorage,
+      readSettingsSnapshot,
+      clone,
+      toast: () => {},
+      uid: (prefix) => prefix + '_browser',
+      defaultSettings: window.LocalChatAI.constants.DEFAULT_SETTINGS || {},
+      state: app.state,
+      normalizeChatDraft,
+      rebuildChatSearchText: app.rebuildChatSearchText,
+      saveDraft,
+      applySettings: app.applySettings,
+      restoreDraft,
+      renderAll: app.renderAll,
+      persistChat,
+      persistMeta,
+      projectName,
+      bytesToHuman,
+    });
+    const markdownText = markdownController.chatToMarkdown(markdownChat);
+    markdownController.exportCurrentChatMarkdown();
     await sleep(100);
     return {
       enteredKey,
@@ -4918,6 +5064,10 @@ export async function assertBrowserExportDoesNotLeakSavedApiKey(page, origin) {
       directModelCheckNote: app.state.modelCheckCache[enteredKey + '|browser-mock|chat']?.note || '',
       directPromptProfileText: app.state.promptProfiles[0]?.text || '',
       publicStateText: JSON.stringify(app.state),
+      markdownDirectText: markdownText,
+      markdownDownloadName: markdownDownloads[0]?.name || '',
+      markdownDownloadType: markdownDownloads[0]?.type || '',
+      markdownDownloadText: markdownDownloads[0]?.text || '',
     };
   })()`);
 
@@ -4934,6 +5084,19 @@ export async function assertBrowserExportDoesNotLeakSavedApiKey(page, origin) {
   assert.match(result.exportName, /\.json$/);
   assert.equal(result.exportText.includes(result.enteredKey), false);
   assert.equal(JSON.parse(result.exportText).apiKey.exported, false);
+  assert.match(result.markdownDownloadName, /Markdown Export Story\.md$/);
+  assert.equal(result.markdownDownloadType, 'text/markdown;charset=utf-8');
+  assert.equal(result.markdownDownloadText, result.markdownDirectText);
+  assert.equal(result.markdownDirectText.includes('# Markdown Export Story'), true);
+  assert.equal(result.markdownDirectText.includes('- Проект: Общее'), true);
+  assert.equal(result.markdownDirectText.includes('## Краткая сводка'), true);
+  assert.equal(result.markdownDirectText.includes('Сводка для markdown export'), true);
+  assert.equal(result.markdownDirectText.includes('## Пользователь'), true);
+  assert.equal(result.markdownDirectText.includes('Пользовательский запрос для Markdown.'), true);
+  assert.equal(result.markdownDirectText.includes('### Файлы'), true);
+  assert.equal(result.markdownDirectText.includes('- [F1] notes.txt (123 B), обрезан'), true);
+  assert.equal(result.markdownDirectText.includes('## Ассистент · browser-mock'), true);
+  assert.equal(result.markdownDirectText.includes('Ответ ассистента для Markdown.'), true);
 }
 
 export async function runViewportSmoke(page, origin, viewport) {

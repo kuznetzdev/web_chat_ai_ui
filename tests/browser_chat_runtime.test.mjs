@@ -16,7 +16,8 @@ import {
   assertComposerKeyboardShortcuts,
   assertComposerHeightResetsAfterProgrammaticClear,
   assertCurrentStreamComposerDraftAndBlockCopy,
-  assertStopChatButtonStopsStreamingRequest
+  assertStopChatButtonStopsStreamingRequest,
+  assertAbRegenerationCreatesTwoVariants
 } from './browser_acceptance_checks.mjs';
 
 export async function runSuite() {
@@ -25,6 +26,7 @@ export async function runSuite() {
     await configureMockConnection(page, origin);
     await assertCurrentStreamComposerDraftAndBlockCopy(page, origin);
     await assertStopChatButtonStopsStreamingRequest(page, origin);
+    await assertAbRegenerationCreatesTwoVariants(page, origin);
     await assertModelPickerSearchAndCompareSelection(page);
     await assertSmartAutoTitleWithoutRealLlm(page);
     await assertTitleSanitizationAndPrompt(page);
@@ -39,6 +41,7 @@ export async function runSuite() {
       'assertParallelChatRuntime',
       'assertCurrentStreamComposerDraftAndBlockCopy',
       'assertStopChatButtonStopsStreamingRequest',
+      'assertAbRegenerationCreatesTwoVariants',
       'assertModelPickerSearchAndCompareSelection',
       'assertSmartAutoTitleWithoutRealLlm',
       'assertTitleSanitizationAndPrompt',

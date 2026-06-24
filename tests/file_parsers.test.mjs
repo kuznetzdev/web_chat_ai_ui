@@ -266,6 +266,27 @@ assert.match(xlsWithSheetJs.text, /SheetJS path/);
 
 delete context.XLSX;
 
+let pdfParserSawFile = false;
+const pdfParsed = await fileParsers.parseFileToText(
+  makeBinaryFile('brief.pdf', new TextEncoder().encode('%PDF-1.7 test body'), 'application/pdf'),
+  {
+    async pdfParser(file) {
+      pdfParserSawFile = file.name === 'brief.pdf' && file.type === 'application/pdf';
+      const buffer = await file.arrayBuffer();
+      assert.equal(buffer.byteLength > 0, true);
+      return {
+        text: 'PDF extracted text for user story',
+        extractor: 'pdf-test',
+        warning: 'PDF parsed by injected parser.',
+      };
+    },
+  },
+);
+assert.equal(pdfParserSawFile, true);
+assert.equal(pdfParsed.extractor, 'pdf-test');
+assert.match(pdfParsed.text, /PDF extracted text/);
+assert.match(pdfParsed.warning, /PDF parsed/);
+
 const unsupported = await fileParsers.parseFileToText(makeTextFile('archive.bin', 'binary', 'application/octet-stream'));
 assert.equal(unsupported.text, '');
 assert.ok(unsupported.warning.length > 0);
@@ -280,6 +301,6 @@ console.log(JSON.stringify({
     'safe HTML extraction',
     'per-file and total trimming',
     'table rendering',
-    'text/html/doc/unsupported parsing without external APIs',
+    'text/html/doc/pdf/unsupported parsing without external APIs',
   ],
 }, null, 2));
