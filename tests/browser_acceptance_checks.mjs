@@ -1816,6 +1816,23 @@ export async function assertModelPickerSearchAndCompareSelection(page) {
     statusText: document.querySelector('#modelSearchStatus')?.textContent || '',
     count: document.querySelector('#modelSearchCount')?.textContent || '',
     resultsScrollable: document.querySelector('#modelSearchResults')?.scrollHeight >= document.querySelector('#modelSearchResults')?.clientHeight,
+    layoutRows: Array.from(document.querySelectorAll('#modelSearchResults [data-model-pick]')).map((button) => {
+      const title = button.querySelector('.model-option-text')?.getBoundingClientRect();
+      const capability = button.querySelector('.model-capabilities')?.getBoundingClientRect();
+      const status = button.querySelector('.model-availability-label')?.getBoundingClientRect();
+      const buttonRect = button.getBoundingClientRect();
+      const overlaps = Boolean(title && capability && status && (
+        title.right > capability.left ||
+        capability.right > status.left ||
+        status.right > buttonRect.right + 1
+      ));
+      return {
+        model: button.dataset.modelPick,
+        hasCapability: Boolean(button.querySelector('.model-capabilities')?.textContent.trim()),
+        hasStatus: Boolean(button.querySelector('.model-availability-label')?.textContent.trim()),
+        overlaps,
+      };
+    }),
   }))()`);
   assert.deepEqual(fullModelState.options.sort(), [...MOCK_MODELS].sort());
   assert.deepEqual(fullModelState.results.sort(), [...MOCK_MODELS].sort());
@@ -1831,6 +1848,7 @@ export async function assertModelPickerSearchAndCompareSelection(page) {
   assert.equal(fullModelState.labelByModel['browser-mock'], 'Доступна');
   assert.equal(fullModelState.labelByModel['vision-small'], 'Не проверялась');
   assert.equal(fullModelState.described, true);
+  assert.equal(fullModelState.layoutRows.every((row) => row.hasCapability && row.hasStatus && !row.overlaps), true);
   assert.deepEqual(
     [...new Set(fullModelState.availabilityCheckModels.filter((model) => model !== 'browser-mock'))].sort(),
     [],
@@ -1838,6 +1856,69 @@ export async function assertModelPickerSearchAndCompareSelection(page) {
   assert.equal(fullModelState.statusText.includes('Доступность:'), true);
   assert.equal(fullModelState.statusText.includes('доступна'), true);
 
+  const availabilityPanelState = await page.evaluate(`(() => {
+    const card = document.querySelector('#modelSearchInput')?.closest('.card');
+    const box = document.querySelector('#settingsPanel .settings-box');
+    const summary = document.querySelector('#modelAvailabilitySummary');
+    const lastChecked = document.querySelector('#modelAvailabilityLastChecked');
+    const filter = document.querySelector('#modelAvailabilityFilter');
+    const checkButton = document.querySelector('#checkSelectedModelsBtn');
+    return {
+      hasSummary: Boolean(summary),
+      summaryText: summary?.textContent || '',
+      hasLastChecked: Boolean(lastChecked),
+      lastCheckedText: lastChecked?.textContent || '',
+      filterOptions: Array.from(filter?.options || []).map((option) => option.value),
+      hasCheckButton: Boolean(checkButton),
+      checkButtonDisabled: Boolean(checkButton?.disabled),
+      checkTargets: (checkButton?.dataset.checkModels || '').split('|').filter(Boolean),
+      cardNoHorizontalScroll: card ? card.scrollWidth <= card.clientWidth + 1 : false,
+      settingsNoHorizontalScroll: box ? box.scrollWidth <= box.clientWidth + 1 : false,
+    };
+  })()`);
+  assert.equal(availabilityPanelState.hasSummary, true);
+  assert.match(availabilityPanelState.summaryText, /\d+/);
+  assert.equal(availabilityPanelState.hasLastChecked, true);
+  assert.equal(Boolean(availabilityPanelState.lastCheckedText.trim()), true);
+  assert.deepEqual(availabilityPanelState.filterOptions, ['all', 'ok', 'failed', 'unknown', 'warn-timeout']);
+  assert.equal(availabilityPanelState.hasCheckButton, true);
+  assert.equal(availabilityPanelState.checkButtonDisabled, false);
+  assert.deepEqual(availabilityPanelState.checkTargets, ['browser-mock']);
+  assert.equal(availabilityPanelState.cardNoHorizontalScroll, true);
+  assert.equal(availabilityPanelState.settingsNoHorizontalScroll, true);
+
+  const beforeSelectedModelCheck = await page.evaluate('window.__browserAcceptance.requests.length');
+  await page.click('#checkSelectedModelsBtn');
+  await page.waitFor(`window.__browserAcceptance.requests.length > ${beforeSelectedModelCheck}`, 8_000);
+  await page.waitFor(`document.querySelector('#checkSelectedModelsBtn') && !document.querySelector('#checkSelectedModelsBtn').disabled`, 8_000);
+  const selectedModelCheckRequests = await page.evaluate(`(() => window.__browserAcceptance.requests
+    .slice(${beforeSelectedModelCheck})
+    .filter((request) => request.path === '/chat/completions')
+    .map((request) => request.body?.model)
+    .filter(Boolean))()`);
+  assert.deepEqual([...new Set(selectedModelCheckRequests)].sort(), ['browser-mock']);
+
+  await page.evaluate(`(() => {
+    const filter = document.querySelector('#modelAvailabilityFilter');
+    filter.value = 'ok';
+    filter.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  const okFilterState = await page.evaluate(`(() => ({
+    results: Array.from(document.querySelectorAll('#modelSearchResults [data-model-pick]')).map((button) => button.dataset.modelPick),
+    options: Array.from(document.querySelector('#modelSelect').options).map((option) => option.value).filter(Boolean),
+    count: document.querySelector('#modelSearchCount')?.textContent || '',
+  }))()`);
+  assert.equal(okFilterState.results.includes('browser-mock'), true);
+  assert.equal(okFilterState.results.includes('vision-small'), false);
+  assert.equal(okFilterState.options.includes('browser-mock'), true);
+  assert.equal(okFilterState.options.includes('vision-small'), false);
+  assert.equal(Boolean(okFilterState.count.trim()), true);
+
+  await page.evaluate(`(() => {
+    const filter = document.querySelector('#modelAvailabilityFilter');
+    filter.value = 'all';
+    filter.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
   await page.fill('#modelSearchInput', 'deepseek');
   const searchState = await page.evaluate(`(() => ({
     options: Array.from(document.querySelector('#modelSelect').options).map((option) => option.value).filter(Boolean),
@@ -2919,6 +3000,102 @@ export async function assertChatMenuAndProjectActionDialog(page) {
     };
   })()`);
   assert.deepEqual(afterProjectDelete, { deletedProject: false, deletedChats: 0, keepChats: 1 });
+
+  await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    const ts = new Date().toISOString();
+    const makeChat = (id, title) => {
+      const chat = { ...app.createEmptyChat(title), id, title, projectId: 'inbox', createdAt: ts, updatedAt: ts };
+      chat.messages = [{ id: 'msg-' + id, role: 'user', content: title, createdAt: ts }];
+      app.rebuildChatSearchText(chat);
+      return chat;
+    };
+    app.state.projects = [{ id: 'inbox', name: 'Inbox' }];
+    app.state.chats = [
+      makeChat('select-delete-1', 'Select delete one'),
+      makeChat('select-delete-2', 'Select delete two'),
+      makeChat('select-delete-3', 'Select delete three'),
+    ];
+    app.state.currentChatId = 'select-delete-3';
+    app.state.projectFilterId = 'all';
+    app.state.favoriteOnly = false;
+    app.state.activeTagFilter = '';
+    app.state.chatListExpanded = true;
+    document.querySelector('#chatSearch').value = '';
+    window.__selectDeleteAbort = {
+      selected: new AbortController(),
+      kept: new AbortController(),
+    };
+    app._activeRequests.set('select-delete-1', {
+      controller: window.__selectDeleteAbort.selected,
+      requestId: 'select-delete-selected-request',
+      phase: 'streaming',
+    });
+    app._activeRequests.set('select-delete-2', {
+      controller: window.__selectDeleteAbort.kept,
+      requestId: 'select-delete-kept-request',
+      phase: 'streaming',
+    });
+    app.renderAll();
+  })()`);
+  await page.waitFor('document.querySelectorAll("#chatList [data-chat-select]").length === 3');
+  await page.click('[data-chat-select="select-delete-1"]');
+  await page.evaluate(`(() => {
+    const search = document.querySelector('#chatSearch');
+    search.value = 'Select delete two';
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  const afterSearchReset = await page.evaluate(`(() => ({
+    countVisible: Boolean(document.querySelector('[data-chat-selected-count]')),
+    checkedCount: document.querySelectorAll('#chatList [data-chat-select]:checked').length,
+  }))()`);
+  assert.deepEqual(afterSearchReset, { countVisible: false, checkedCount: 0 });
+  await page.evaluate(`(() => {
+    const search = document.querySelector('#chatSearch');
+    search.value = '';
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  await page.waitFor('document.querySelectorAll("#chatList [data-chat-select]").length === 3');
+  await page.click('[data-chat-select="select-delete-1"]');
+  await page.click('[data-chat-select="select-delete-3"]');
+  const selectedBeforeDelete = await page.evaluate(`(() => ({
+    countText: document.querySelector('[data-chat-selected-count]')?.textContent || '',
+    deleteDisabled: document.querySelector('[data-chat-delete-selected]')?.disabled,
+  }))()`);
+  assert.equal(selectedBeforeDelete.countText.includes('2'), true);
+  assert.equal(selectedBeforeDelete.deleteDisabled, false);
+  await page.click('[data-chat-delete-selected]');
+  await page.waitFor('document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
+  const selectedDialogText = await page.evaluate('document.querySelector("#dialogText")?.textContent || ""');
+  assert.equal(selectedDialogText.includes('2'), true);
+  assert.equal(selectedDialogText.includes('3'), false);
+  await page.click('#dialogOk');
+  await page.waitFor('!window.LocalChatAI.app.state.chats.some((chat) => chat.id === "select-delete-1" || chat.id === "select-delete-3")');
+  const afterSelectedDelete = await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    return {
+      deletedSelected: app.state.chats.some((chat) => chat.id === 'select-delete-1' || chat.id === 'select-delete-3'),
+      kept: app.state.chats.some((chat) => chat.id === 'select-delete-2'),
+      currentValid: app.state.chats.some((chat) => chat.id === app.state.currentChatId),
+      selectionCleared: !document.querySelector('[data-chat-selected-count]') && document.querySelectorAll('#chatList [data-chat-select]:checked').length === 0,
+      selectedRequestAborted: window.__selectDeleteAbort.selected.signal.aborted,
+      keptRequestAborted: window.__selectDeleteAbort.kept.signal.aborted,
+    };
+  })()`);
+  assert.deepEqual(afterSelectedDelete, {
+    deletedSelected: false,
+    kept: true,
+    currentValid: true,
+    selectionCleared: true,
+    selectedRequestAborted: true,
+    keptRequestAborted: false,
+  });
+  await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    app._activeRequests.delete('select-delete-1');
+    app._activeRequests.delete('select-delete-2');
+    delete window.__selectDeleteAbort;
+  })()`);
 }
 
 export async function assertChatListCollapseControls(page) {
@@ -3425,6 +3602,8 @@ export async function runAiBuilder(page) {
     verbosity: document.querySelector('#agentVerbosity')?.value,
     agentCount: window.LocalChatAI.app.state.agents.length,
     toastText: document.querySelector('#toastBox')?.textContent || '',
+    sections: Array.from(document.querySelectorAll('#agentDialogBox .agent-editor-section')).map((section) => section.dataset.section),
+    summary: document.querySelector('#agentDialogSummary')?.textContent || '',
   }))()`);
   assert.equal(prefill.name, 'Browser Agent');
   assert.equal(prefill.prompt.length > 20, true);
@@ -3436,16 +3615,47 @@ export async function runAiBuilder(page) {
   assert.equal(prefill.outputLang, 'ru');
   assert.equal(prefill.verbosity, 'concise');
   assert.equal(prefill.agentCount, beforeOpen.count);
+  assert.deepEqual(prefill.sections.sort(), ['base', 'files', 'generation', 'persona', 'retrieval'].sort());
+  assert.match(prefill.summary, /t° 0\.20/);
+  assert.match(prefill.summary, /retrieval/i);
+  assert.match(prefill.summary, /markdown/);
   assert.match(prefill.toastText, /ещ[её] не сохран/);
+  const changedSummary = await page.evaluate(`(() => {
+    document.querySelector('#agentTemperature').value = '0.65';
+    document.querySelector('#agentTemperature').dispatchEvent(new Event('input', { bubbles: true }));
+    document.querySelector('#agentAdvancedToggle').checked = true;
+    document.querySelector('#agentAdvancedToggle').dispatchEvent(new Event('change', { bubbles: true }));
+    document.querySelector('#agentOutputFormat').value = 'plain';
+    document.querySelector('#agentOutputFormat').dispatchEvent(new Event('change', { bubbles: true }));
+    return document.querySelector('#agentDialogSummary')?.textContent || '';
+  })()`);
+  assert.match(changedSummary, /t° 0\.65/);
+  assert.match(changedSummary, /advanced/);
+  assert.match(changedSummary, /plain/);
   await page.click('#agentDialogSave');
   await page.waitFor('!document.querySelector("#agentDialogBackdrop")?.classList.contains("visible")');
   const saved = await page.evaluate(`(() => ({
     count: window.LocalChatAI.app.state.agents.length,
     listText: document.querySelector('#agentList')?.textContent || '',
     toastText: document.querySelector('#toastBox')?.textContent || '',
+    row: (() => {
+      const button = Array.from(document.querySelectorAll('[data-agent-select]'))
+        .find((item) => item.textContent?.includes('Browser Agent'));
+      const row = button?.closest('.agent-row');
+      return {
+        hasMeta: Boolean(row?.querySelector('.agent-meta')),
+        tagCount: row?.querySelectorAll('.agent-tags .agent-tag').length || 0,
+        editLabel: row?.querySelector('[data-agent-edit]')?.getAttribute('aria-label') || '',
+        markerText: row?.querySelector('.agent-active-marker')?.textContent.trim() || '',
+      };
+    })(),
   }))()`);
   assert.equal(saved.count, beforeOpen.count + 1);
   assert.match(saved.listText, /Browser Agent/);
+  assert.equal(saved.row.hasMeta, true);
+  assert.equal(saved.row.tagCount >= 3, true);
+  assert.match(saved.row.editLabel, /Browser Agent/);
+  assert.doesNotMatch(saved.row.markerText, /^\d+$/);
   await page.evaluate(`(() => {
     const button = Array.from(document.querySelectorAll('[data-agent-select]'))
       .find((item) => item.textContent?.includes('Browser Agent'));
@@ -4743,12 +4953,18 @@ export async function assertResponsiveInteractiveLayout(page, origin) {
     await page.setViewport(viewport);
     await page.navigate(`${origin}/`);
     await page.waitFor('window.LocalChatAI?.app && document.querySelector("#messageInput")', 10_000);
+    await page.waitFor('Boolean(window.LocalChatAI.app.state.currentChatId) && document.querySelector("#appStatus")?.textContent.trim().length > 0', 10_000);
     const layout = await page.evaluate(`(async () => {
       const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
       const app = window.LocalChatAI.app;
       app.state.models = ${JSON.stringify(MOCK_MODELS)};
+      const modelSearchInput = document.querySelector('#modelSearchInput');
+      const modelStatusFilter = document.querySelector('#modelAvailabilityFilter');
+      if (modelSearchInput) modelSearchInput.value = '';
+      if (modelStatusFilter) modelStatusFilter.value = 'all';
       document.querySelector('#modelInput').value = 'browser-mock';
       document.querySelector('#modelInput').dispatchEvent(new Event('input', { bubbles: true }));
+      modelSearchInput?.dispatchEvent(new Event('input', { bubbles: true }));
       document.querySelector('#messageInput').value = 'responsive hit target check';
       document.querySelector('#messageInput').dispatchEvent(new Event('input', { bubbles: true }));
       await sleep(50);
@@ -4901,6 +5117,7 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
     await page.setViewport(viewport);
     await page.navigate(`${origin}/`);
     await page.waitFor('window.LocalChatAI?.app && document.querySelector("#messageInput")', 10_000);
+    await page.waitFor('Boolean(window.LocalChatAI.app.state.currentChatId) && document.querySelector("#appStatus")?.textContent.trim().length > 0', 10_000);
     const panelState = await page.evaluate(`(async () => {
       const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
       const app = window.LocalChatAI.app;
@@ -4965,7 +5182,8 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
         const node = document.querySelector(selector);
         if (!node) return false;
         const style = getComputedStyle(node);
-        const borderVisible = parseFloat(style.borderTopWidth) > 0 || parseFloat(style.borderLeftWidth) > 0;
+        const borderVisible = ['borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth']
+          .some((prop) => parseFloat(style[prop]) > 0);
         const shadowVisible = style.boxShadow && style.boxShadow !== 'none';
         const backgroundVisible = style.backgroundColor && !['rgba(0, 0, 0, 0)', 'transparent'].includes(style.backgroundColor);
         return backgroundVisible && (borderVisible || shadowVisible);
@@ -5057,6 +5275,65 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
       const settingsScroller = document.querySelector('#settingsPanel .settings-box');
       const settingsScrollable = settingsScroller ? settingsScroller.scrollHeight > settingsScroller.clientHeight : false;
       const settingsNoHorizontalScroll = settingsScroller ? settingsScroller.scrollWidth <= settingsScroller.clientWidth + 1 : false;
+      const settingsPanel = document.querySelector('#settingsPanel');
+      const settingsHead = document.querySelector('#settingsPanel .settings-head');
+      const settingsHeadBox = settingsHead?.getBoundingClientRect();
+      const settingsScrollerBox = settingsScroller?.getBoundingClientRect();
+      const settingsPanelBox = settingsPanel?.getBoundingClientRect();
+      const settingsHeadStyle = settingsHead ? getComputedStyle(settingsHead) : null;
+      const settingsHeaderStickyVisible = Boolean(
+        settingsHeadBox &&
+        settingsPanelBox &&
+        settingsHeadStyle &&
+        settingsHeadStyle.position === 'sticky' &&
+        settingsHeadBox.top >= -1 &&
+        settingsHeadBox.left >= settingsPanelBox.left - 1 &&
+        settingsHeadBox.right <= settingsPanelBox.right + 1 &&
+        settingsHeadBox.height >= 48 &&
+        visible('#closeSettingsBtn')
+      );
+      const settingsScrollContainer = Boolean(
+        settingsScroller &&
+        settingsScrollerBox &&
+        settingsPanelBox &&
+        settingsHeadBox &&
+        ['auto', 'scroll'].includes(getComputedStyle(settingsScroller).overflowY) &&
+        getComputedStyle(settingsScroller).overflowX !== 'visible' &&
+        settingsScroller.scrollWidth <= settingsScroller.clientWidth + 1 &&
+        settingsScrollerBox.top >= settingsHeadBox.bottom - 2 &&
+        settingsScrollerBox.bottom <= settingsPanelBox.bottom + 2 &&
+        settingsScrollerBox.height > 120
+      );
+      const settingsInternalNodes = Array.from(document.querySelectorAll([
+        '#settingsPanel .settings-box',
+        '#settingsPanel .settings-box .card',
+        '#settingsPanel .settings-box .field',
+        '#settingsPanel .settings-box .toggle-row',
+        '#settingsPanel .settings-help-block',
+        '#settingsPanel .compact-settings-grid',
+        '#settingsPanel .model-status-layout',
+        '#settingsPanel .model-search-column',
+        '#settingsPanel .model-availability-panel',
+        '#settingsPanel .model-search-results',
+        '#settingsPanel input',
+        '#settingsPanel select',
+        '#settingsPanel textarea',
+        '#settingsPanel button',
+      ].join(','))).filter((node) => node instanceof HTMLElement && node.offsetParent !== null);
+      const settingsInternalNoOverflow = Boolean(settingsScrollerBox && settingsInternalNodes.length > 16 && settingsInternalNodes.every((node) => {
+        const box = node.getBoundingClientRect();
+        return box.width > 0 &&
+          box.left >= settingsScrollerBox.left - 2 &&
+          box.right <= settingsScrollerBox.right + 2 &&
+          node.scrollWidth <= node.clientWidth + 2;
+      }));
+      const settingsPanelInViewport = Boolean(
+        settingsPanelBox &&
+        settingsPanelBox.left >= -1 &&
+        settingsPanelBox.top >= -1 &&
+        settingsPanelBox.right <= window.innerWidth + 1 &&
+        settingsPanelBox.bottom <= window.innerHeight + 1
+      );
       const settingsTopControlsClickable = ['#closeSettingsBtn', '#checkBtn', '#loadModelsBtn']
         .every((selector) => visible(selector) && receivesPointer(selector));
       document.querySelector('#modelSearchInput')?.scrollIntoView({ block: 'center' });
@@ -5153,6 +5430,10 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
         settingsOpenTransformReset,
         settingsScrollable,
         settingsNoHorizontalScroll,
+        settingsHeaderStickyVisible,
+        settingsScrollContainer,
+        settingsInternalNoOverflow,
+        settingsPanelInViewport,
         settingsControlsClickable: settingsTopControlsClickable && settingsSearchClickable,
         settingsClosedState,
         commandFits: fits(commandBox),
@@ -5199,6 +5480,10 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
     assert.equal(panelState.settingsOpenTransformReset, true, `settings open transform not reset at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.settingsScrollable, true, `settings panel not scrollable at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.settingsNoHorizontalScroll, true, `settings horizontal overflow at ${viewport.width}x${viewport.height}`);
+    assert.equal(panelState.settingsHeaderStickyVisible, true, `settings header is not sticky/visible at ${viewport.width}x${viewport.height}`);
+    assert.equal(panelState.settingsScrollContainer, true, `settings internal scroll container broken at ${viewport.width}x${viewport.height}`);
+    assert.equal(panelState.settingsInternalNoOverflow, true, `settings inner controls overflow at ${viewport.width}x${viewport.height}`);
+    assert.equal(panelState.settingsPanelInViewport, true, `settings panel left viewport at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.settingsControlsClickable, true, `settings controls blocked at ${viewport.width}x${viewport.height}`);
     assert.deepEqual(panelState.settingsClosedState, { hidden: true, inert: true }, `settings closed aria/inert broken at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.commandFits, true, `command menu overflow at ${viewport.width}x${viewport.height}`);

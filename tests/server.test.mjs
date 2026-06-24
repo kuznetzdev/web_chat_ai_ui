@@ -569,6 +569,10 @@ try {
   assert.ok(indexPayload.files.every((file) => Number.isFinite(file.size) && Number.isFinite(file.lineCount)));
   assert.ok(indexPayload.files.some((file) => file.path === 'docs/readme.md'));
   assert.ok(indexPayload.files.some((file) => file.path === 'src/app.js'));
+  const indexedReadme = indexPayload.files.find((file) => file.path === 'docs/readme.md');
+  assert.ok(indexedReadme);
+  assert.match(indexedReadme.textPreview, /Alpha needle/);
+  assert.ok(indexPayload.files.every((file) => typeof file.textPreview === 'string' && file.textPreview.trim().length > 0));
   assert.equal(new Set(indexPayload.files.map((file) => file.realPathKey)).size, indexPayload.files.length);
   if (linkedInsideFile) {
     assert.equal(indexPayload.files.filter((file) => file.realPathKey === indexPayload.files.find((file) => file.path === 'docs/readme.md')?.realPathKey).length, 1);
@@ -628,6 +632,8 @@ try {
   assert.equal(searchPayload.ok, true);
   assert.equal(searchPayload.chunks.length, 0);
   assert.equal(searchPayload.meta.chunks, 0);
+  assert.equal(searchPayload.meta.scanCacheHit, true);
+  assert.equal(searchPayload.meta.scanFingerprint, indexPayload.meta.scanFingerprint);
   assert.ok(searchPayload.meta.ranges >= 2);
   assert.ok(searchPayload.files.length >= 2);
   assert.ok(searchPayload.files[0].score > 0);

@@ -24,6 +24,7 @@ const MAX_CHUNKS = 2000;
 export const MAX_VISITED_ENTRIES = 5000;
 const MAX_CHUNK_LINES = 80;
 const MAX_CHUNK_CHARS = 6000;
+const MAX_TEXT_PREVIEW_CHARS = 240;
 const MAX_SEARCH_RANGE_LINES = 40;
 const DEFAULT_SEARCH_LIMIT = 20;
 const MAX_SEARCH_LIMIT = 100;
@@ -147,7 +148,7 @@ export function publicRoots(roots) {
 
 export async function createProjectIndex(roots, request = {}) {
   const selection = await resolveProjectTarget(roots, request);
-  const scan = await getProjectScan(selection.root, selection.targetRealPath, { forceRefresh: true, cacheResult: false });
+  const scan = await getProjectScan(selection.root, selection.targetRealPath, { forceRefresh: true });
   const files = scan.files.map(publicIndexFile);
 
   return {
@@ -602,7 +603,7 @@ async function readProjectFile(root, filePath, scan) {
     language: detectLanguage(relativePath),
     ext: extname(relativePath).replace(/^\./, '').toLowerCase(),
     lineCount: countLines(text),
-    textPreview: '',
+    textPreview: buildTextPreview(text),
     symbols: text.length,
     tokens: Math.ceil(text.length / 4),
     blockedReason: '',
@@ -700,7 +701,7 @@ function publicIndexFile(file) {
     language: file.language,
     ext: file.ext,
     lineCount: file.lineCount,
-    textPreview: '',
+    textPreview: file.textPreview,
     symbols: file.symbols,
     tokens: file.tokens,
     blockedReason: file.blockedReason,
@@ -797,6 +798,24 @@ function scoreChunk(chunk, query) {
 
 function queryTerms(query) {
   return [...new Set(String(query || '').toLowerCase().match(/[\p{L}\p{N}_-]{2,}/gu) || [])].slice(0, 24);
+}
+
+function buildTextPreview(text) {
+  const preview = String(text || '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (!preview) {
+    return '';
+  }
+
+  return preview.slice(0, MAX_TEXT_PREVIEW_CHARS);
 }
 
 function countOccurrences(value, needle) {

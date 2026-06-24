@@ -97,13 +97,15 @@ try {
   const indexPayload = await createProjectIndex([projectRoot], { rootId: 'R1' });
   assert.equal(indexPayload.chunks.length, 0);
   assert.equal(indexPayload.files.length, 2);
-  assert.ok(indexPayload.files.every((file) => file.textPreview === ''));
+  assert.match(indexPayload.files.find((file) => file.path === 'README.md')?.textPreview || '', /Repository overview/);
+  assert.ok(indexPayload.files.every((file) => file.textPreview.trim().length > 0));
 
   const smallResult = await searchProject([projectRoot], { rootId: 'R1', query: 'Repository overview', limit: 5 });
   assert.equal(smallResult.chunks.length, 0);
   assert.equal(smallResult.meta.chunks, 0);
-  assert.equal(smallResult.meta.scanCacheHit, false);
+  assert.equal(smallResult.meta.scanCacheHit, true);
   assert.equal(typeof smallResult.meta.scanFingerprint, 'string');
+  assert.equal(smallResult.meta.scanFingerprint, indexPayload.meta.scanFingerprint);
   assert.ok(smallResult.meta.scanFingerprint.length > 0);
   assert.equal(smallResult.meta.ranges, 1);
   assert.equal(smallResult.files[0].sourceId, 'P1');
@@ -133,7 +135,7 @@ try {
   assert.equal(indexedAfterSearchCache.meta.indexFingerprint, changedSmallResult.meta.scanFingerprint);
 
   const largeResult = await searchProject([projectRoot], { rootId: 'R1', query: 'NeedleWidget ranked-file-first', limit: 5 });
-  assert.equal(largeResult.meta.scanCacheHit, false);
+  assert.equal(largeResult.meta.scanCacheHit, true);
   assert.equal(largeResult.files[0].sourceId, 'P1');
   assert.equal(largeResult.files[0].path, 'src/large.js');
   assert.ok(largeResult.files[0].ranges.some((range) => range.startLine <= 120 && range.endLine >= 120));
