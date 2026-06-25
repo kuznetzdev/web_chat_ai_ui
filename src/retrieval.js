@@ -120,6 +120,7 @@
       name: String(file?.name || file?.fileName || `agent-file-${index + 1}`),
       type: String(file?.type || 'text/plain'),
       size: Number(file?.size) || text.length,
+      fingerprint: String(file?.fingerprint || file?.hash || file?.contentHash || ''),
       text
     };
   }
@@ -161,6 +162,7 @@
           fileName: file.name,
           type: file.type,
           size: file.size,
+          fingerprint: file.fingerprint,
           start: sliced.start,
           end: sliced.end,
           text: sliced.text,

@@ -59,9 +59,9 @@ function assertFilesDoNotContain(needle, files, label) {
 
 const { db, context, window } = loadStorageHelpers();
 
-assert.equal(db.WORKSPACE_SCHEMA_VERSION, 3);
-assert.equal(db.DB_SCHEMA_VERSION, 3);
-assert.equal(db.storageHealth().dbSchemaVersion, 3);
+assert.equal(db.WORKSPACE_SCHEMA_VERSION, 4);
+assert.equal(db.DB_SCHEMA_VERSION, 4);
+assert.equal(db.storageHealth().dbSchemaVersion, 4);
 
 {
   const createdStores = [];
@@ -75,7 +75,7 @@ assert.equal(db.storageHealth().dbSchemaVersion, 3);
   const fakeIndexedDb = {
     open(name, version) {
       assert.equal(name, 'web-chat-ai-ui-v4');
-      assert.equal(version, 3);
+      assert.equal(version, 4);
       request.result = fakeDb;
       setTimeout(() => {
         request.onupgradeneeded?.();
@@ -93,6 +93,7 @@ assert.equal(db.storageHealth().dbSchemaVersion, 3);
     ['agents', 'id'],
     ['agentfiles', 'id'],
     ['agentchunks', 'id'],
+    ['semanticchunks', 'id'],
     ['files', 'id'],
   ]);
 }
@@ -400,7 +401,7 @@ assert.doesNotMatch(JSON.stringify(singleChatBackup), /single-key/);
   const fakeIndexedDb = {
     open(name, version) {
       assert.equal(name, 'web-chat-ai-ui-v4');
-      assert.equal(version, 3);
+      assert.equal(version, 4);
       setTimeout(() => request.onblocked?.(), 0);
       return request;
     },
@@ -419,7 +420,7 @@ assert.doesNotMatch(JSON.stringify(singleChatBackup), /single-key/);
   const fakeIndexedDb = {
     open(name, version) {
       assert.equal(name, 'web-chat-ai-ui-v4');
-      assert.equal(version, 3);
+      assert.equal(version, 4);
       request.result = fakeDb;
       setTimeout(() => request.onsuccess?.(), 0);
       return request;
@@ -463,4 +464,4 @@ assert.doesNotMatch(JSON.stringify(singleChatBackup), /single-key/);
   );
 }
 
-console.log(JSON.stringify({ ok: true, checks: ['schema versions', 'IndexedDB store contract', 'optional meta persistence', 'chat draft and compact persistence', 'draft flush', 'backup secret stripping', 'safe import migration', 'model cache secret stripping', 'export secret stripping', 'public file secret scan', 'IndexedDB blocked fallback', 'IndexedDB v3 normal open', 'IndexedDB transient blocked recovery', 'IndexedDB open timeout'] }, null, 2));
+console.log(JSON.stringify({ ok: true, checks: ['schema versions', 'IndexedDB store contract', 'optional meta persistence', 'chat draft and compact persistence', 'draft flush', 'backup secret stripping', 'safe import migration', 'model cache secret stripping', 'export secret stripping', 'public file secret scan', 'IndexedDB blocked fallback', 'IndexedDB v4 normal open', 'IndexedDB transient blocked recovery', 'IndexedDB open timeout'] }, null, 2));

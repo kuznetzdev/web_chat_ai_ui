@@ -23,6 +23,7 @@ const expectedScriptSources = [
   'src/markdown.js',
   'src/file_parsers.js',
   'src/retrieval.js',
+  'src/semantic_index.js',
   'src/provider_adapter.js',
   'src/app_settings.js',
   'src/app_project_sources.js',

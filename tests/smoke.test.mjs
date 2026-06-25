@@ -17,6 +17,7 @@ const coreScriptOrder = [
   'src/markdown.js',
   'src/file_parsers.js',
   'src/retrieval.js',
+  'src/semantic_index.js',
   'src/provider_adapter.js',
 ];
 const appScriptOrder = [
