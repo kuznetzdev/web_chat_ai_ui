@@ -857,6 +857,107 @@ const wholeAttachmentPayloadText = JSON.stringify(wholeAttachmentPayload.message
 assert.equal(wholeAttachmentPayloadText.includes('Attached file sources'), true, 'whole-file requests must keep explicit attached file source blocks');
 assert.equal(wholeAttachmentPayloadText.includes('Whole-file-only closing detail must be visible'), true, 'whole-file requests must include the full short file');
 
+const summaryFieldAttachmentChat = {
+  id: 'summary_field_attachment_search',
+  projectId: 'inbox',
+  messages: [
+    {
+      id: 'sfa1',
+      role: 'user',
+      content: 'What does the summary field say about Redis ttl?',
+      status: 'complete',
+      attachments: [{
+        id: 'summary_json',
+        sourceId: 'F1',
+        name: 'cache-report.json',
+        type: 'application/json',
+        size: 6000,
+        text: [
+          '{"summary":"Redis ttl expires carts quickly after checkout.",',
+          '"details":"short focused record"}',
+          'summary field filler '.repeat(90),
+          'WHOLE_FILE_SUMMARY_TAIL_SHOULD_NOT_BE_SENT',
+          Array.from({ length: 60 }, (_, index) => `appendix ${index}`).join('\n'),
+        ].join('\n'),
+        extractor: 'text',
+      }],
+    },
+  ],
+  compact: { summary: '', throughMessageId: null },
+};
+const summaryFieldPayload = appContext.buildPayload(summaryFieldAttachmentChat, {
+  baseUrl: 'https://api.openai.com/v1',
+  modelId: 'gpt-4o-mini',
+  temperature: 0.2,
+  systemPromptEnabled: false,
+  systemPrompt: '',
+  stream: false,
+  filesOnly: false,
+  citeFiles: true,
+}, false);
+const summaryFieldPayloadText = JSON.stringify(summaryFieldPayload.messages);
+assert.equal(summaryFieldPayloadText.includes('Attached file search sources'), true, 'field-level summary questions must use search chunks');
+assert.equal(summaryFieldPayloadText.includes('Redis ttl expires carts quickly after checkout'), true, 'field-level summary search must include the matching field');
+assert.equal(summaryFieldPayloadText.includes('WHOLE_FILE_SUMMARY_TAIL_SHOULD_NOT_BE_SENT'), false, 'field-level summary questions must not trigger whole-file injection');
+
+const budgetedAttachmentChat = {
+  id: 'budgeted_attachment_sources',
+  projectId: 'inbox',
+  messages: [
+    {
+      id: 'bas1',
+      role: 'user',
+      content: 'Find Redis ttl checkout owner rollback guidance in attached files.',
+      status: 'complete',
+      attachments: [
+        {
+          id: 'budget_best',
+          sourceId: 'F1',
+          name: 'best.md',
+          type: 'text/markdown',
+          size: 4000,
+          text: `Redis ttl checkout owner rollback guidance: use short expiry, page cache owner, and keep rollback script ready.\n${'best filler '.repeat(160)}`,
+          extractor: 'text',
+        },
+        {
+          id: 'budget_second',
+          sourceId: 'F2',
+          name: 'second.md',
+          type: 'text/markdown',
+          size: 4000,
+          text: `Redis ttl owner note: checkout cache belongs to platform runtime.\n${'second filler '.repeat(160)}`,
+          extractor: 'text',
+        },
+        {
+          id: 'budget_low',
+          sourceId: 'F3',
+          name: 'low-priority.md',
+          type: 'text/markdown',
+          size: 4000,
+          text: `LOW_PRIORITY_CHUNK_SHOULD_NOT_BE_SENT Redis ttl mention without checkout owner rollback.\n${'low filler '.repeat(240)}`,
+          extractor: 'text',
+        },
+      ],
+    },
+  ],
+  compact: { summary: '', throughMessageId: null },
+};
+const budgetedAttachmentPayload = appContext.buildPayload(budgetedAttachmentChat, {
+  baseUrl: 'https://api.openai.com/v1',
+  modelId: 'gpt-4o-mini',
+  temperature: 0.2,
+  systemPromptEnabled: false,
+  systemPrompt: '',
+  stream: false,
+  filesOnly: false,
+  citeFiles: true,
+  sourceContextTokenBudget: 210,
+}, false);
+const budgetedAttachmentPayloadText = JSON.stringify(budgetedAttachmentPayload.messages);
+assert.equal(budgetedAttachmentPayloadText.includes('Redis ttl checkout owner rollback guidance'), true, 'budgeted attachment search must keep the best matching chunk');
+assert.equal(budgetedAttachmentPayloadText.includes('LOW_PRIORITY_CHUNK_SHOULD_NOT_BE_SENT'), false, 'budgeted attachment search must drop lower-priority chunks when source budget is exhausted');
+assert.ok(appContext.approxTokens(budgetedAttachmentPayloadText) < 900, 'budgeted attachment payload must stay compact');
+
 const filesOnlySourceChat = {
   id: 'files_only_sources',
   projectId: 'code',

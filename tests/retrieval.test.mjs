@@ -78,6 +78,40 @@ const strict = retrieval.selectAgentChunks('unrelated kubernetes ingress', chunk
 });
 assert.equal(strict.length, 0);
 
+const noisyBudgetChunks = retrieval.chunkAgentFiles([
+  {
+    id: 'repeat',
+    name: 'repeat.md',
+    text: Array.from({ length: 18 }, (_, index) => `SearchWidget repeated filler ${index}`).join('\n')
+  },
+  {
+    id: 'precise',
+    name: 'precise.md',
+    text: 'SearchWidget ranked-path anchor-signal should win because all task terms are present together.'
+  },
+  {
+    id: 'runbook',
+    name: 'runbook.md',
+    text: 'SearchWidget rollback owner and incident runbook provide a second useful source.'
+  }
+], { chunkSize: 90, chunkOverlap: 0 });
+
+const budgeted = retrieval.selectAgentChunks('SearchWidget ranked-path anchor-signal rollback owner', noisyBudgetChunks, {
+  topK: 8,
+  threshold: 0.15,
+  maxSourceTokens: 46,
+  perFileLimit: 1,
+});
+assert.ok(budgeted.length >= 2, 'budgeted retrieval must keep more than one relevant file when budget allows it');
+assert.equal(budgeted[0].fileName, 'precise.md', 'multi-term exact source must beat repeated single-term noise');
+assert.equal(budgeted.filter((chunk) => chunk.fileName === 'repeat.md').length <= 1, true, 'perFileLimit must prevent one noisy file from filling the context');
+assert.equal(budgeted.every((chunk) => Number.isFinite(chunk.tokenEstimate) && chunk.tokenEstimate > 0), true, 'budgeted retrieval must expose per-chunk token estimates');
+assert.equal(
+  budgeted.reduce((sum, chunk) => sum + (chunk.tokenEstimate || 0), 0) <= 46,
+  true,
+  'selected retrieval chunks must stay inside maxSourceTokens',
+);
+
 const formatted = retrieval.formatAgentSourcesForModel(ranked);
 assert.match(formatted, /\[Agent retrieval sources/);
 assert.match(formatted, /--- SOURCE \[A1\]: cache-guide\.md/);

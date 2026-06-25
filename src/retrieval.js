@@ -7,13 +7,17 @@
     chunkSize: 500,
     chunkOverlap: 50,
     topK: 5,
-    threshold: 0.35
+    threshold: 0.35,
+    perFileLimit: 2
   });
 
   const STOP_WORDS = new Set([
     'a', 'an', 'and', 'are', 'as', 'at', 'be', 'by', 'for', 'from', 'how',
     'in', 'is', 'it', 'of', 'on', 'or', 'that', 'the', 'this', 'to', 'use',
-    'what', 'when', 'which', 'with', 'i', 'you', 'your'
+    'what', 'when', 'which', 'with', 'i', 'you', 'your',
+    'и', 'а', 'в', 'во', 'на', 'по', 'для', 'из', 'с', 'со', 'к', 'ко', 'о',
+    'об', 'от', 'до', 'что', 'как', 'где', 'это', 'этот', 'эта', 'эти', 'мне',
+    'нужно', 'надо', 'файл', 'файлы', 'документ', 'текст'
   ]);
 
   function clampNumber(value, min, max, fallback) {
@@ -30,10 +34,37 @@
     return matches.filter((token) => token.length > 1 && !STOP_WORDS.has(token));
   }
 
+  function estimateTokens(value) {
+    return Math.max(1, Math.ceil(String(value || '').length / 4));
+  }
+
   function countTokens(tokens) {
     const counts = new Map();
     tokens.forEach((token) => counts.set(token, (counts.get(token) || 0) + 1));
     return counts;
+  }
+
+  function queryPhrases(tokens) {
+    const phrases = new Set();
+    for (let size = Math.min(4, tokens.length); size >= 2; size -= 1) {
+      for (let index = 0; index + size <= tokens.length; index += 1) {
+        phrases.add(tokens.slice(index, index + size).join(' '));
+      }
+    }
+    return [...phrases];
+  }
+
+  function buildQueryProfile(query) {
+    const tokens = tokenize(query);
+    const counts = countTokens(tokens);
+    return {
+      raw: String(query || ''),
+      normalized: normalizeText(query).trim(),
+      tokens,
+      counts,
+      uniqueTokens: [...counts.keys()],
+      phrases: queryPhrases(tokens)
+    };
   }
 
   function normalizeFile(file, index) {
@@ -89,7 +120,8 @@
           start: sliced.start,
           end: sliced.end,
           text: sliced.text,
-          tokens: tokenize(sliced.text)
+          tokens: tokenize(sliced.text),
+          tokenEstimate: estimateTokens(sliced.text)
         });
         if (start + chunkSize >= file.text.length) break;
       }
@@ -98,15 +130,16 @@
     return chunks;
   }
 
-  function lexicalScore(query, chunk) {
-    const queryTokens = tokenize(query);
+  function lexicalScore(query, chunk, profile = null) {
+    const queryProfile = profile || buildQueryProfile(query);
+    const queryTokens = queryProfile.tokens;
     if (!queryTokens.length) return 0;
     const chunkTokens = Array.isArray(chunk?.tokens) ? chunk.tokens : tokenize(chunk?.text || '');
     if (!chunkTokens.length) return 0;
 
-    const queryCounts = countTokens(queryTokens);
+    const queryCounts = queryProfile.counts || countTokens(queryTokens);
     const chunkCounts = countTokens(chunkTokens);
-    const uniqueQuery = [...queryCounts.keys()];
+    const uniqueQuery = queryProfile.uniqueTokens || [...queryCounts.keys()];
     let matchedUnique = 0;
     let weightedHits = 0;
 
@@ -118,23 +151,65 @@
 
     const coverage = matchedUnique / uniqueQuery.length;
     const density = weightedHits / Math.max(1, queryTokens.length);
-    const phraseBonus = normalizeText(chunk?.text || '').includes(normalizeText(query).trim()) ? 0.15 : 0;
-    return Math.min(1, coverage * 0.75 + density * 0.25 + phraseBonus);
+    const normalizedText = normalizeText(`${chunk?.fileName || ''}\n${chunk?.text || ''}`);
+    const normalizedQuery = queryProfile.normalized || normalizeText(query).trim();
+    const phraseHits = (queryProfile.phrases || []).filter((phrase) => normalizedText.includes(phrase)).length;
+    const phraseBonus = normalizedQuery && normalizedText.includes(normalizedQuery) ? 0.18 : Math.min(0.18, phraseHits * 0.06);
+    const nameHits = uniqueQuery.filter((token) => normalizeText(chunk?.fileName || '').includes(token)).length;
+    const nameBonus = Math.min(0.12, nameHits * 0.04);
+    return Math.min(1, coverage * 0.68 + density * 0.20 + phraseBonus + nameBonus);
+  }
+
+  function scoreAgentChunk(query, chunk, profile = null) {
+    const queryProfile = profile || buildQueryProfile(query);
+    const chunkTokens = Array.isArray(chunk?.tokens) ? chunk.tokens : tokenize(chunk?.text || '');
+    const chunkCounts = countTokens(chunkTokens);
+    const uniqueQuery = queryProfile.uniqueTokens || [];
+    const matchedUnique = uniqueQuery.filter((token) => (chunkCounts.get(token) || 0) > 0).length;
+    const matchCoverage = uniqueQuery.length ? matchedUnique / uniqueQuery.length : 0;
+    return {
+      ...chunk,
+      tokenEstimate: Number.isFinite(chunk?.tokenEstimate) ? Math.max(1, Math.ceil(chunk.tokenEstimate)) : estimateTokens(chunk?.text || ''),
+      matchCoverage,
+      score: lexicalScore(queryProfile.raw, chunk, queryProfile)
+    };
   }
 
   function scoreAgentChunks(query, chunks) {
+    const profile = buildQueryProfile(query);
     return (Array.isArray(chunks) ? chunks : [])
-      .map((chunk) => ({ ...chunk, score: lexicalScore(query, chunk) }))
+      .map((chunk) => scoreAgentChunk(query, chunk, profile))
       .sort((a, b) => b.score - a.score || a.sourceId.localeCompare(b.sourceId, undefined, { numeric: true }));
   }
 
   function selectAgentChunks(query, chunks, options = {}) {
     const topK = Math.round(clampNumber(options.topK, 1, 20, DEFAULT_OPTIONS.topK));
     const threshold = clampNumber(options.threshold, 0, 1, DEFAULT_OPTIONS.threshold);
-    return scoreAgentChunks(query, chunks)
-      .filter((chunk) => chunk.score >= threshold)
-      .slice(0, topK)
-      .map((chunk, index) => ({ ...chunk, originalSourceId: chunk.sourceId, sourceId: `A${index + 1}` }));
+    const perFileLimit = Math.round(clampNumber(options.perFileLimit, 1, topK, Math.min(DEFAULT_OPTIONS.perFileLimit, topK)));
+    const maxSourceTokens = Number(options.maxSourceTokens);
+    const hasTokenBudget = Number.isFinite(maxSourceTokens) && maxSourceTokens > 0;
+    const minCoverage = Number.isFinite(Number(options.minCoverage))
+      ? clampNumber(options.minCoverage, 0, 1, 0)
+      : 0;
+    const selected = [];
+    const fileCounts = new Map();
+    let usedTokens = 0;
+
+    for (const chunk of scoreAgentChunks(query, chunks)) {
+      if (chunk.score < threshold || chunk.matchCoverage < minCoverage) continue;
+      const fileKey = String(chunk.fileId || chunk.fileName || chunk.id || '');
+      const fileCount = fileCounts.get(fileKey) || 0;
+      if (fileCount >= perFileLimit) continue;
+      const tokenEstimate = Math.max(1, Math.ceil(Number(chunk.tokenEstimate) || estimateTokens(chunk.text || '')));
+      if (hasTokenBudget && selected.length && usedTokens + tokenEstimate > maxSourceTokens) continue;
+      if (hasTokenBudget && !selected.length && tokenEstimate > maxSourceTokens * 1.5) continue;
+      selected.push({ ...chunk, tokenEstimate });
+      usedTokens += tokenEstimate;
+      fileCounts.set(fileKey, fileCount + 1);
+      if (selected.length >= topK) break;
+    }
+
+    return selected.map((chunk, index) => ({ ...chunk, originalSourceId: chunk.sourceId, sourceId: `A${index + 1}` }));
   }
 
   function formatAgentSourcesForModel(chunks) {
@@ -151,6 +226,8 @@
 
   ns.retrieval = Object.freeze({
     tokenize,
+    estimateTokens,
+    buildQueryProfile,
     chunkAgentFiles,
     lexicalScore,
     scoreAgentChunks,
