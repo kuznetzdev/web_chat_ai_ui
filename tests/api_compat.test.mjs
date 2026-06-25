@@ -821,6 +821,61 @@ assert.equal(targetedAttachmentPayloadText.includes('expire carts quickly after 
 assert.equal(targetedAttachmentPayloadText.includes('SECRET_UNRELATED_TAIL_SHOULD_NOT_BE_SENT'), false, 'targeted attachment retrieval must not inject the whole matched file');
 assert.equal(targetedAttachmentPayloadText.includes('UNRELATED_LIBRARY_APPENDIX_SHOULD_NOT_BE_SENT'), false, 'targeted attachment retrieval must not inject unrelated files');
 
+const semanticAttachmentChat = {
+  id: 'semantic_attachment_retrieval',
+  projectId: 'inbox',
+  messages: [
+    {
+      id: 'sar1',
+      role: 'user',
+      content: 'How long should baskets stay alive after purchase?',
+      status: 'complete',
+      attachments: [
+        {
+          id: 'semantic_policy',
+          sourceId: 'F1',
+          name: 'cart-policy.md',
+          type: 'text/markdown',
+          size: 7000,
+          text: [
+            'Redis ttl policy for cart records.',
+            'We expire carts quickly after checkout so abandoned sessions do not keep inventory locked.',
+            'semantic filler '.repeat(120),
+            'SEMANTIC_WHOLE_FILE_TAIL_SHOULD_NOT_BE_SENT',
+          ].join('\n'),
+          extractor: 'text',
+        },
+        {
+          id: 'semantic_appendix',
+          sourceId: 'F2',
+          name: 'ops-dashboard.md',
+          type: 'text/markdown',
+          size: 4000,
+          text: 'UNRELATED_SEMANTIC_APPENDIX_SHOULD_NOT_BE_SENT\nDashboard notes for queue depth and worker uptime.',
+          extractor: 'text',
+        },
+      ],
+    },
+  ],
+  compact: { summary: '', throughMessageId: null },
+};
+const semanticAttachmentPayload = appContext.buildPayload(semanticAttachmentChat, {
+  baseUrl: 'https://api.openai.com/v1',
+  modelId: 'gpt-4o-mini',
+  temperature: 0.2,
+  systemPromptEnabled: false,
+  systemPrompt: '',
+  stream: false,
+  filesOnly: false,
+  citeFiles: true,
+}, false);
+const semanticAttachmentPayloadText = JSON.stringify(semanticAttachmentPayload.messages);
+assert.equal(semanticAttachmentPayloadText.includes('Attached file search sources'), true, 'semantic attachment search must use retrieval context');
+assert.equal(semanticAttachmentPayloadText.includes('expire carts quickly after checkout'), true, 'semantic attachment search must include the synonym-matched chunk');
+assert.equal(semanticAttachmentPayloadText.includes('SEMANTIC_WHOLE_FILE_TAIL_SHOULD_NOT_BE_SENT'), false, 'semantic attachment search must not inject the whole matched file');
+assert.equal(semanticAttachmentPayloadText.includes('UNRELATED_SEMANTIC_APPENDIX_SHOULD_NOT_BE_SENT'), false, 'semantic attachment search must not inject unrelated files');
+assert.ok(appContext.approxTokens(semanticAttachmentPayloadText) < 900, 'semantic attachment payload must stay compact');
+
 const wholeAttachmentChat = {
   id: 'whole_attachment_read',
   projectId: 'inbox',

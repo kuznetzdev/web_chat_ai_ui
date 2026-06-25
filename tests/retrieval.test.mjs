@@ -78,6 +78,71 @@ const strict = retrieval.selectAgentChunks('unrelated kubernetes ingress', chunk
 });
 assert.equal(strict.length, 0);
 
+const semanticChunks = retrieval.chunkAgentFiles([
+  {
+    id: 'cart-policy',
+    name: 'cart-policy.md',
+    text: [
+      'Redis ttl policy for cart records.',
+      'Expire carts quickly after checkout and keep abandoned cart cleanup cheap.',
+      'UNRELATED_FULL_FILE_SHOULD_NOT_BE_SENT '.repeat(80),
+    ].join('\n')
+  },
+  {
+    id: 'ops-dashboard',
+    name: 'ops-dashboard.md',
+    text: 'Dashboard notes for queue depth, error rates, and worker uptime.'
+  }
+], { chunkSize: 120, chunkOverlap: 0 });
+
+const semanticRanked = retrieval.selectAgentChunks('How long should baskets stay alive after purchase?', semanticChunks, {
+  topK: 2,
+  threshold: 0.2,
+  maxSourceTokens: 46,
+  perFileLimit: 1,
+});
+assert.equal(
+  semanticRanked[0]?.fileName,
+  'cart-policy.md',
+  'semantic retrieval must match basket/purchase/lifetime to cart/checkout/ttl',
+);
+assert.match(semanticRanked[0].text, /Expire carts quickly after checkout/);
+assert.equal(semanticRanked[0].text.includes('UNRELATED_FULL_FILE_SHOULD_NOT_BE_SENT'), false);
+assert.equal(
+  semanticRanked.reduce((sum, chunk) => sum + chunk.tokenEstimate, 0) <= 46,
+  true,
+  'semantic retrieval must respect source token budget',
+);
+
+const broadSemanticOnly = retrieval.selectAgentChunks('basket duration', retrieval.chunkAgentFiles([
+  {
+    id: 'archive',
+    name: 'archive-policy.md',
+    text: 'Order retention archive policy keeps historical invoices for audit reports.'
+  }
+], { chunkSize: 120, chunkOverlap: 0 }), {
+  topK: 1,
+  threshold: 0.15,
+});
+assert.equal(broadSemanticOnly.length, 0, 'broad semantic-only matches must not pass without a strong concept match');
+
+const exactAndSemantic = retrieval.selectAgentChunks('basket duration', retrieval.chunkAgentFiles([
+  {
+    id: 'exact',
+    name: 'basket-duration.md',
+    text: 'Basket duration rules are documented for checkout support.'
+  },
+  {
+    id: 'semantic',
+    name: 'cart-ttl.md',
+    text: 'Redis ttl policy for cart records after checkout.'
+  }
+], { chunkSize: 120, chunkOverlap: 0 }), {
+  topK: 2,
+  threshold: 0.1,
+});
+assert.equal(exactAndSemantic[0]?.fileName, 'basket-duration.md', 'exact matches must outrank broader semantic matches');
+
 const noisyBudgetChunks = retrieval.chunkAgentFiles([
   {
     id: 'repeat',
