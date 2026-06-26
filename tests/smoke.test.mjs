@@ -178,6 +178,9 @@ assert.ok(combinedJs.includes("['chat','image','embeddings']"), 'UI operation mo
 assert.ok(combinedJs.includes("const OPERATION_LABELS={chat:'\\u0427\\u0430\\u0442',image:'\\u0418\\u0437\\u043e\\u0431\\u0440\\u0430\\u0436\\u0435\\u043d\\u0438\\u0435',embeddings:'\\u0412\\u0435\\u043a\\u0442\\u043e\\u0440\\u044b'}"), 'operation labels must include chat/image/embeddings');
 assert.ok(combinedJs.includes("const modes=['chat','image','embeddings']"), 'capability grid must include chat/image/embeddings');
 assert.ok(combinedJs.includes('operationMode:[\'chat\',\'image\',\'embeddings\'].includes(raw.operationMode)'), 'chat drafts must preserve supported operation modes');
+assert.ok(html.includes('id="semanticEmbeddingModelInput"'), 'settings must expose semantic embedding model input');
+assert.ok(html.includes('id="semanticSearchStatus"'), 'settings must expose semantic search status');
+assert.ok(combinedJs.includes('semanticSearchStatusSnapshot'), 'app must expose semantic search runtime status to inspector/UI');
 
 assert.ok(combinedJs.includes('const indicator=dom.systemPromptDefaultStatus'), 'system prompt indicator must use systemPromptDefaultStatus');
 assert.ok(combinedJs.includes("'✓ Глобальный':'• Переопределён'"), 'system prompt indicator must use expected Russian labels');

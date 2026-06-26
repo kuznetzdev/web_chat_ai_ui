@@ -41,6 +41,34 @@ function semanticSourceOptions(settings){
     maxProjectFiles:Math.max(1,Math.min(400,parseInt(settings?.semanticMaxProjectFiles||SEMANTIC_SOURCE_DEFAULTS.maxProjectFiles,10)||SEMANTIC_SOURCE_DEFAULTS.maxProjectFiles)),
   };
 }
+function emptySemanticSearchStatus(patch={}){
+  return{
+    status:'idle',
+    message:'Семантический поиск еще не запускался.',
+    model:'',
+    updatedAt:'',
+    groupCount:0,
+    reusedCount:0,
+    indexedCount:0,
+    staleCount:0,
+    skippedByBatchCount:0,
+    selectedCount:0,
+    estimatedSourceTokens:0,
+    limits:{...SEMANTIC_SOURCE_DEFAULTS},
+    groups:[],
+    selectedSources:[],
+    ...patch,
+  };
+}
+function publishSemanticSearchStatus(status){
+  const next=emptySemanticSearchStatus({...status,updatedAt:status?.updatedAt||nowIso()});
+  if(typeof state!=='undefined')state.semanticSearchStatus=next;
+  if(typeof renderSemanticSearchStatus==='function')renderSemanticSearchStatus(next);
+  return next;
+}
+function semanticSearchStatusSnapshot(){
+  return emptySemanticSearchStatus(typeof state!=='undefined'?state.semanticSearchStatus||{}:{});
+}
 function projectSemanticFiles(chat,settings){
   const idx=typeof getChatProjectIndex==='function'?getChatProjectIndex(chat):chat?.projectIndex;
   if(idx?.enabled!==true||idx?.status!=='ready'||!Array.isArray(idx.files))return[];
@@ -108,7 +136,7 @@ async function requestSemanticEmbeddings(settings,input,{signal=null,context='/e
   if(result.count!==expected)throw apiError({kind:'semantic_embedding_shape',message:`${context}: expected ${expected} vector(s), got ${result.count}.`});
   return result;
 }
-async function ensureSemanticRecordsForGroup(group,settings,records,{signal=null}={}){
+async function ensureSemanticRecordsForGroup(group,settings,records,{signal=null,status=null}={}){
   const semantic=window.LocalChatAI?.semanticIndex;
   const retrieval=window.LocalChatAI?.retrieval;
   if(!semantic?.planSemanticIndexing||!semantic?.createSemanticChunkRecords||!retrieval?.chunkAgentFiles)return[];
@@ -118,11 +146,20 @@ async function ensureSemanticRecordsForGroup(group,settings,records,{signal=null
   if(!chunks.length)return[];
   const relevantRecords=(Array.isArray(records)?records:[]).filter(record=>record?.sourceKind===group.sourceKind&&record?.embeddingModel===modelId);
   const plan=semantic.planSemanticIndexing(chunks,relevantRecords,{sourceKind:group.sourceKind,embeddingModel:modelId});
+  const groupStatus={sourceKind:group.sourceKind,sourceCount:group.files.length,chunkCount:chunks.length,reusedCount:plan.reusedRecords.length,indexedCount:0,staleCount:plan.staleRecordIds?.length||0,skippedByBatchCount:0};
   if(plan.staleRecordIds?.length){
     await Promise.all(plan.staleRecordIds.map(id=>idbDeleteSemanticChunk(id).catch(error=>console.warn('Semantic stale chunk delete skipped:',error))));
   }
-  if(!plan.sourcesToIndex.length)return plan.reusedRecords;
+  if(!plan.sourcesToIndex.length){
+    if(status){
+      status.reusedCount+=groupStatus.reusedCount;
+      status.staleCount+=groupStatus.staleCount;
+      status.groups.push(groupStatus);
+    }
+    return plan.reusedRecords;
+  }
   const toIndex=plan.sourcesToIndex.slice(0,options.maxIndexBatch);
+  groupStatus.skippedByBatchCount=Math.max(0,plan.sourcesToIndex.length-toIndex.length);
   const input=toIndex.map(chunk=>String(chunk.text||''));
   const result=await requestSemanticEmbeddings(settings,input,{signal,context:`/embeddings semantic index ${group.sourceKind}`});
   const nextRecords=semantic.createSemanticChunkRecords({
@@ -134,6 +171,14 @@ async function ensureSemanticRecordsForGroup(group,settings,records,{signal=null
     updatedAt:nowIso(),
   });
   await Promise.all(nextRecords.map(record=>idbPutSemanticChunk(record)));
+  groupStatus.indexedCount=nextRecords.length;
+  if(status){
+    status.reusedCount+=groupStatus.reusedCount;
+    status.indexedCount+=groupStatus.indexedCount;
+    status.staleCount+=groupStatus.staleCount;
+    status.skippedByBatchCount+=groupStatus.skippedByBatchCount;
+    status.groups.push(groupStatus);
+  }
   return [...plan.reusedRecords,...nextRecords];
 }
 function semanticSourceDisplayId(record,index){
@@ -142,35 +187,63 @@ function semanticSourceDisplayId(record,index){
 async function prepareSemanticSources(chat,settings,{signal=null}={}){
   const modelId=semanticEmbeddingModelId(settings);
   const semantic=window.LocalChatAI?.semanticIndex;
-  if(settings?.compareMode)return[];
-  if(!modelId||!semantic?.selectSemanticChunks||!semanticRecordsAvailable())return[];
+  const options=semanticSourceOptions(settings);
+  if(settings?.compareMode){
+    publishSemanticSearchStatus({status:'skipped',message:'Семантический поиск отключен для compare mode.',model:modelId,limits:options});
+    return[];
+  }
+  if(!modelId||!semantic?.selectSemanticChunks||!semanticRecordsAvailable()){
+    publishSemanticSearchStatus({status:'unavailable',message:'Семантический поиск недоступен: нет модели embeddings или хранилища.',model:modelId,limits:options});
+    return[];
+  }
   const query=semanticQueryForPayload(chat,settings);
-  if(!query)return[];
+  if(!query){
+    publishSemanticSearchStatus({status:'skipped',message:'Нет короткого запроса для semantic retrieval.',model:modelId,limits:options});
+    return[];
+  }
   const groups=collectSemanticSourceGroups(chat,settings);
-  if(!groups.length)return[];
+  if(!groups.length){
+    publishSemanticSearchStatus({status:'idle',message:'Нет файловых источников для семантического поиска.',model:modelId,limits:options});
+    return[];
+  }
+  const status=emptySemanticSearchStatus({status:'running',message:'Готовлю семантические источники.',model:modelId,groupCount:groups.length,limits:options,groups:[]});
+  publishSemanticSearchStatus(status);
   try{
     const allRecords=await idbAllSemanticChunks();
     const scopedRecords=[];
     for(const group of groups){
-      const records=await ensureSemanticRecordsForGroup(group,settings,allRecords,{signal});
+      const records=await ensureSemanticRecordsForGroup(group,settings,allRecords,{signal,status});
       scopedRecords.push(...records);
     }
-    if(!scopedRecords.length)return[];
+    if(!scopedRecords.length){
+      publishSemanticSearchStatus({...status,status:'empty',message:'Семантический индекс не дал готовых чанков.'});
+      return[];
+    }
     const queryResult=await requestSemanticEmbeddings(settings,query,{signal,context:'/embeddings semantic query'});
     const selected=semantic.selectSemanticChunks(queryResult.vectors[0],scopedRecords,{
-      ...semanticSourceOptions(settings),
+      ...options,
       maxSourceTokens:semanticSourceBudget(settings,{filesOnly:Boolean(settings?.filesOnly)}),
     });
-    return selected.map((record,index)=>({
+    const sources=selected.map((record,index)=>({
       ...record,
       sourceId:semanticSourceDisplayId(record,index),
       semantic:true,
       embeddingModel:modelId,
     }));
+    publishSemanticSearchStatus({
+      ...status,
+      status:sources.length?'ready':'empty',
+      message:sources.length?'Семантические источники выбраны для следующего prompt.':'Подходящих semantic chunks по порогу не найдено.',
+      selectedCount:sources.length,
+      estimatedSourceTokens:sources.reduce((sum,source)=>sum+(Number(source.tokenEstimate)||sourceTokenEstimate(source.text||'')),0),
+      selectedSources:sources.map(source=>({sourceId:source.sourceId,sourceKind:source.sourceKind,fileName:source.fileName,path:source.path,score:Number(source.score)||0,tokens:Number(source.tokenEstimate)||sourceTokenEstimate(source.text||''),range:[Number(source.start)||0,Number(source.end)||0],embeddingModel:source.embeddingModel})),
+    });
+    return sources;
   }catch(error){
     const normalized=typeof normalizeThrown==='function'?normalizeThrown(error,'semantic search'):error;
     if(normalized?.kind==='abort')throw normalized;
     console.warn('Semantic search fallback:',{kind:normalized?.kind||'unknown',message:String(normalized?.message||normalized).slice(0,220)});
+    publishSemanticSearchStatus({...status,status:'fallback',message:`Semantic fallback: ${String(normalized?.message||normalized).slice(0,180)}`});
     return[];
   }
 }
