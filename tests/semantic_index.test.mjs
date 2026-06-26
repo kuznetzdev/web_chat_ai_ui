@@ -63,6 +63,20 @@ assert.equal(records.every((record) => record.embeddingModel === 'test-embedding
 assert.equal(records.every((record) => record.fingerprint.length > 8), true);
 assert.equal(records.find((record) => record.fileId === cartChunk.fileId).sourceKind, 'attachment');
 
+const samePathChunks = [
+  { ...cartChunk, fileId: 'src/index.js', path: 'src/index.js', fileName: 'src/index.js', semanticNamespace: 'root-a:fingerprint-a' },
+  { ...cartChunk, fileId: 'src/index.js', path: 'src/index.js', fileName: 'src/index.js', semanticNamespace: 'root-b:fingerprint-b' },
+];
+const namespacedRecords = semanticIndex.createSemanticChunkRecords({
+  sourceKind: 'project_file',
+  embeddingModel: 'test-embedding',
+  dimensions: 3,
+  chunks: samePathChunks,
+  vectors: [[1, 0, 0], [1, 0, 0]],
+});
+assert.notEqual(namespacedRecords[0].sourceKey, namespacedRecords[1].sourceKey, 'project semantic source keys must include the project namespace');
+assert.equal(namespacedRecords[0].sourceNamespace, 'root-a:fingerprint-a');
+
 const unchangedPlan = semanticIndex.planSemanticIndexing(files, records, {
   sourceKind: 'attachment',
   embeddingModel: 'test-embedding',

@@ -180,7 +180,17 @@ assert.ok(combinedJs.includes("const modes=['chat','image','embeddings']"), 'cap
 assert.ok(combinedJs.includes('operationMode:[\'chat\',\'image\',\'embeddings\'].includes(raw.operationMode)'), 'chat drafts must preserve supported operation modes');
 assert.ok(html.includes('id="semanticEmbeddingModelInput"'), 'settings must expose semantic embedding model input');
 assert.ok(html.includes('id="semanticSearchStatus"'), 'settings must expose semantic search status');
+assert.ok(html.includes('id="semanticMaxBackgroundProjectFilesInput"'), 'settings must expose semantic background project file cap');
+assert.ok(html.includes('id="semanticMaxCacheRecordsInput"'), 'settings must expose semantic cache size cap');
+assert.ok(html.includes('id="semanticProjectIndexBtn"'), 'settings must expose manual semantic project indexing');
+assert.ok(html.includes('id="semanticProjectPauseBtn"'), 'settings must expose semantic project pause control');
+assert.ok(html.includes('id="semanticProjectCancelBtn"'), 'settings must expose semantic project cancel control');
+assert.ok(html.includes('id="semanticProjectRetryBtn"'), 'settings must expose semantic project retry control');
 assert.ok(combinedJs.includes('semanticSearchStatusSnapshot'), 'app must expose semantic search runtime status to inspector/UI');
+assert.ok(combinedJs.includes('startSemanticProjectIndex'), 'app must expose semantic project background indexing runtime');
+assert.ok(combinedJs.includes('pauseSemanticProjectIndexing'), 'app must expose semantic project indexing pause runtime');
+assert.ok(combinedJs.includes('cancelSemanticProjectIndexing'), 'app must expose semantic project indexing cancel runtime');
+assert.ok(combinedJs.includes('retrySemanticProjectIndexing'), 'app must expose semantic project indexing retry runtime');
 assert.ok(combinedJs.includes('semanticSearch:semanticSearchStatusSnapshot()'), 'context inspector must expose semantic search source diagnostics');
 
 assert.ok(combinedJs.includes('const indicator=dom.systemPromptDefaultStatus'), 'system prompt indicator must use systemPromptDefaultStatus');

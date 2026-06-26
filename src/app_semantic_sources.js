@@ -10,6 +10,9 @@ const SEMANTIC_SOURCE_DEFAULTS=Object.freeze({
   maxQueryChars:4000,
   maxIndexBatch:48,
   maxProjectFiles:80,
+  maxBackgroundProjectFiles:400,
+  maxCacheRecords:3000,
+  indexRetryAttempts:2,
 });
 
 function semanticEmbeddingModelId(settings={}){
@@ -39,6 +42,9 @@ function semanticSourceOptions(settings){
     chunkOverlap:Math.max(0,Math.min(400,parseInt(settings?.semanticChunkOverlap||SEMANTIC_SOURCE_DEFAULTS.chunkOverlap,10)||SEMANTIC_SOURCE_DEFAULTS.chunkOverlap)),
     maxIndexBatch:Math.max(1,Math.min(128,parseInt(settings?.semanticMaxIndexBatch||SEMANTIC_SOURCE_DEFAULTS.maxIndexBatch,10)||SEMANTIC_SOURCE_DEFAULTS.maxIndexBatch)),
     maxProjectFiles:Math.max(1,Math.min(400,parseInt(settings?.semanticMaxProjectFiles||SEMANTIC_SOURCE_DEFAULTS.maxProjectFiles,10)||SEMANTIC_SOURCE_DEFAULTS.maxProjectFiles)),
+    maxBackgroundProjectFiles:Math.max(1,Math.min(5000,parseInt(settings?.semanticMaxBackgroundProjectFiles||SEMANTIC_SOURCE_DEFAULTS.maxBackgroundProjectFiles,10)||SEMANTIC_SOURCE_DEFAULTS.maxBackgroundProjectFiles)),
+    maxCacheRecords:Math.max(1,Math.min(50000,parseInt(settings?.semanticMaxCacheRecords||SEMANTIC_SOURCE_DEFAULTS.maxCacheRecords,10)||SEMANTIC_SOURCE_DEFAULTS.maxCacheRecords)),
+    indexRetryAttempts:Math.max(1,Math.min(5,parseInt(settings?.semanticIndexRetryAttempts||SEMANTIC_SOURCE_DEFAULTS.indexRetryAttempts,10)||SEMANTIC_SOURCE_DEFAULTS.indexRetryAttempts)),
   };
 }
 function emptySemanticSearchStatus(patch={}){
@@ -94,6 +100,7 @@ function projectSemanticFiles(chat,settings){
   const idx=typeof getChatProjectIndex==='function'?getChatProjectIndex(chat):chat?.projectIndex;
   if(idx?.enabled!==true||idx?.status!=='ready'||!Array.isArray(idx.files))return[];
   const options=semanticSourceOptions(settings);
+  const semanticNamespace=projectSemanticNamespace(chat);
   return idx.files.slice(0,options.maxProjectFiles).map((file,index)=>{
     const text=String(file?.textPreview||file?.text||'').trim();
     if(!text)return null;
@@ -109,9 +116,29 @@ function projectSemanticFiles(chat,settings){
       size:Number(file.size)||text.length,
       text,
       fingerprint:String(file.fingerprint||file.hash||`${idx.indexFingerprint||idx.updatedAt||''}:${id}:${text.length}`),
+      semanticNamespace,
       lineCount:Number(file.lineCount)||0,
     };
   }).filter(Boolean);
+}
+function semanticProjectFilesForIndex(chat,settings){
+  const idx=typeof getChatProjectIndex==='function'?getChatProjectIndex(chat):chat?.projectIndex;
+  if(idx?.enabled!==true||idx?.status!=='ready'||!Array.isArray(idx.files))return[];
+  const options=semanticSourceOptions(settings);
+  const semanticNamespace=projectSemanticNamespace(chat);
+  return idx.files.slice(0,options.maxBackgroundProjectFiles).map((file,index)=>{
+    const text=String(file?.textPreview||file?.text||'').trim();
+    if(!text)return null;
+    const id=String(file.fileId||file.path||`project-file-${index+1}`);
+    return{id,fileId:id,sourceId:String(file.sourceId||`P${index+1}`),name:String(file.path||id),fileName:String(file.path||id),path:String(file.path||id),type:String(file.language||file.ext||'text/plain'),size:Number(file.size)||text.length,text,fingerprint:String(file.fingerprint||file.hash||`${idx.indexFingerprint||idx.updatedAt||''}:${id}:${text.length}`),semanticNamespace,lineCount:Number(file.lineCount)||0};
+  }).filter(Boolean);
+}
+function projectSemanticNamespace(chat){
+  const idx=typeof getChatProjectIndex==='function'?getChatProjectIndex(chat):chat?.projectIndex;
+  if(!idx)return'';
+  const root=String(idx.rootId||idx.rootPath||chat?.projectId||'project').trim();
+  const fingerprint=String(idx.indexFingerprint||idx.indexedAt||idx.updatedAt||'').trim();
+  return `${root}:${fingerprint}`;
 }
 function transientProjectReadSemanticFiles(settings){
   return (Array.isArray(settings?.transientProjectReadSources)?settings.transientProjectReadSources:[]).map((source,index)=>{
@@ -141,7 +168,7 @@ function collectSemanticSourceGroups(chat,settings){
   const agentFiles=agent?.retrieval?.enabled&&Array.isArray(agent.files)?agent.files:[];
   if(agentFiles.length)groups.push({sourceKind:'agent_file',prefix:'S',files:agentFiles});
   const projectFiles=[...projectSemanticFiles(chat,settings),...transientProjectReadSemanticFiles(settings)];
-  if(projectFiles.length)groups.push({sourceKind:'project_file',prefix:'S',files:projectFiles});
+  if(projectFiles.length)groups.push({sourceKind:'project_file',prefix:'S',files:projectFiles,semanticNamespace:projectSemanticNamespace(chat)});
   return groups;
 }
 async function requestSemanticEmbeddings(settings,input,{signal=null,context='/embeddings semantic'}={}){
@@ -163,9 +190,9 @@ async function ensureSemanticRecordsForGroup(group,settings,records,{signal=null
   if(!semantic?.planSemanticIndexing||!semantic?.createSemanticChunkRecords||!retrieval?.chunkAgentFiles)return[];
   const modelId=semanticEmbeddingModelId(settings);
   const options=semanticSourceOptions(settings);
-  const chunks=retrieval.chunkAgentFiles(group.files,options);
+  const chunks=retrieval.chunkAgentFiles(group.files,options).map(chunk=>group.semanticNamespace?{...chunk,semanticNamespace:group.semanticNamespace}:chunk);
   if(!chunks.length)return[];
-  const relevantRecords=(Array.isArray(records)?records:[]).filter(record=>record?.sourceKind===group.sourceKind&&record?.embeddingModel===modelId);
+  const relevantRecords=(Array.isArray(records)?records:[]).filter(record=>record?.sourceKind===group.sourceKind&&record?.embeddingModel===modelId&&(!group.semanticNamespace||record?.sourceNamespace===group.semanticNamespace));
   const plan=semantic.planSemanticIndexing(chunks,relevantRecords,{sourceKind:group.sourceKind,embeddingModel:modelId});
   const groupStatus={sourceKind:group.sourceKind,sourceCount:group.files.length,chunkCount:chunks.length,reusedCount:plan.reusedRecords.length,indexedCount:0,staleCount:plan.staleRecordIds?.length||0,skippedByBatchCount:0};
   if(plan.staleRecordIds?.length){
@@ -205,6 +232,114 @@ async function ensureSemanticRecordsForGroup(group,settings,records,{signal=null
 function semanticSourceDisplayId(record,index){
   return `S${index+1}`;
 }
+let semanticProjectIndexJob=null;
+function semanticProjectStatusPatch(job,patch={}){
+  const total=Math.max(0,Number(job?.totalFiles)||0);
+  const indexed=Math.max(0,Number(job?.indexedCount)||0);
+  const reused=Math.max(0,Number(job?.reusedCount)||0);
+  const done=Math.min(total,indexed+reused);
+  const pending=Math.max(0,total-done);
+  return{operation:'project_index',model:job?.modelId||'',totalFiles:total,pendingCount:pending,indexedCount:indexed,reusedCount:reused,retryCount:Number(job?.retryCount)||0,progress:total?Math.round(done/total*100):0,cache:job?.cache||{recordCount:0,evictedCount:0},...patch};
+}
+function publishSemanticProjectIndexStatus(job,patch={}){
+  const status=emptySemanticSearchStatus(semanticProjectStatusPatch(job,patch));
+  if(job?.chat){
+    const semanticIndex={...(job.chat.projectIndex?.semanticIndex||{}),...status,updatedAt:status.updatedAt||nowIso()};
+    job.chat.projectIndex={...(job.chat.projectIndex||{}),semanticIndex};
+    job.chat.updatedAt=typeof nowIso==='function'?nowIso():job.chat.updatedAt;
+    if(typeof renderProjectFilesPanel==='function')try{renderProjectFilesPanel()}catch{}
+    if(typeof schedulePersist==='function'&&job.chat.id)try{schedulePersist(job.chat.id)}catch{}
+  }
+  return publishSemanticSearchStatus(status);
+}
+async function evictSemanticCache(records,{maxRecords=SEMANTIC_SOURCE_DEFAULTS.maxCacheRecords,protectedIds=new Set()}={}){
+  const list=Array.isArray(records)?records:[];
+  const initialCount=list.length;
+  const limit=Math.max(1,protectedIds.size,Math.floor(Number(maxRecords)||SEMANTIC_SOURCE_DEFAULTS.maxCacheRecords));
+  if(list.length<=limit)return{recordCount:list.length,evictedCount:0,retainedCount:list.length};
+  const removable=list.filter(record=>!protectedIds.has(record?.id)).sort((a,b)=>String(a?.updatedAt||'').localeCompare(String(b?.updatedAt||''))||String(a?.id||'').localeCompare(String(b?.id||'')));
+  const deleteCount=Math.min(removable.length,list.length-limit);
+  const doomed=removable.slice(0,deleteCount);
+  for(const record of doomed)await idbDeleteSemanticChunk(record.id);
+  const retainedCount=Math.max(0,initialCount-doomed.length);
+  return{recordCount:retainedCount,evictedCount:doomed.length,retainedCount};
+}
+async function requestSemanticEmbeddingsWithRetry(settings,input,{signal=null,context='/embeddings semantic background',attempts=1,job=null}={}){
+  let lastError=null;
+  for(let attempt=1;attempt<=attempts;attempt+=1){
+    try{return await requestSemanticEmbeddings(settings,input,{signal,context})}
+    catch(error){
+      lastError=error;
+      const normalized=typeof normalizeThrown==='function'?normalizeThrown(error,context):error;
+      if(normalized?.kind==='abort'||attempt>=attempts)throw error;
+      if(job)job.retryCount+=1;
+      publishSemanticProjectIndexStatus(job,{status:'running',message:`Повторяю batch semantic index: ${attempt+1}/${attempts}.`,limits:semanticSourceOptions(settings)});
+    }
+  }
+  throw lastError;
+}
+async function startSemanticProjectIndex(chat=getCurrentChat(),settings=readSettingsSnapshot(),{signal=null}={}){
+  const semantic=window.LocalChatAI?.semanticIndex;
+  const retrieval=window.LocalChatAI?.retrieval;
+  const modelId=semanticEmbeddingModelId(settings);
+  const options=semanticSourceOptions(settings);
+  if(!chat||!modelId||!semantic?.planSemanticIndexing||!semantic?.createSemanticChunkRecords||!retrieval?.chunkAgentFiles||!semanticRecordsAvailable()){
+    publishSemanticSearchStatus({status:'unavailable',operation:'project_index',message:'Фоновый semantic index недоступен.',model:modelId,limits:options});
+    return[];
+  }
+  const files=semanticProjectFilesForIndex(chat,settings);
+  if(!files.length){
+    publishSemanticSearchStatus({status:'idle',operation:'project_index',message:'Нет project files для фонового semantic index.',model:modelId,limits:options,totalFiles:0,pendingCount:0,cache:{recordCount:0,evictedCount:0}});
+    return[];
+  }
+  const controller=signal?null:new AbortController();
+  const job={chat,settings:{...settings},modelId,totalFiles:files.length,indexedCount:0,reusedCount:0,retryCount:0,paused:false,canceled:false,signal:signal||controller.signal,controller,cache:{recordCount:0,evictedCount:0}};
+  semanticProjectIndexJob=job;
+  publishSemanticProjectIndexStatus(job,{status:'running',message:'Запускаю фоновый semantic index проекта.',limits:options});
+  try{
+    const backgroundOptions={...options,topK:Math.max(options.topK,files.length)};
+    const semanticNamespace=projectSemanticNamespace(chat);
+    const chunks=retrieval.chunkAgentFiles(files,backgroundOptions).map(chunk=>({...chunk,semanticNamespace}));
+    const allRecords=await idbAllSemanticChunks();
+    const relevantRecords=allRecords.filter(record=>record?.sourceKind==='project_file'&&record?.embeddingModel===modelId&&record?.sourceNamespace===semanticNamespace);
+    const plan=semantic.planSemanticIndexing(chunks,relevantRecords,{sourceKind:'project_file',embeddingModel:modelId});
+    if(plan.staleRecordIds?.length)for(const id of plan.staleRecordIds)await idbDeleteSemanticChunk(id);
+    job.reusedCount=plan.reusedRecords.length;
+    const protectedIds=new Set(plan.reusedRecords.map(record=>record.id).filter(Boolean));
+    const pending=[...plan.sourcesToIndex];
+    const indexedRecords=[];
+    while(pending.length){
+      if(job.canceled)throw apiError({kind:'abort',message:'Semantic project index cancelled.'});
+      if(job.paused){
+        publishSemanticProjectIndexStatus(job,{status:'paused',message:'Фоновый semantic index поставлен на паузу.',limits:options});
+        return indexedRecords;
+      }
+      const batch=pending.splice(0,options.maxIndexBatch);
+      const input=batch.map(chunk=>String(chunk.text||''));
+      const result=await requestSemanticEmbeddingsWithRetry(settings,input,{signal:job.signal,context:'/embeddings semantic project index',attempts:options.indexRetryAttempts,job});
+      const nextRecords=semantic.createSemanticChunkRecords({sourceKind:'project_file',embeddingModel:modelId,dimensions:result.dimensions,chunks:batch,vectors:result.vectors,updatedAt:nowIso()});
+      for(const record of nextRecords){await idbPutSemanticChunk(record);protectedIds.add(record.id)}
+      indexedRecords.push(...nextRecords);
+      job.indexedCount+=nextRecords.length;
+      publishSemanticProjectIndexStatus(job,{status:'running',message:`Индексирую проект: ${job.indexedCount+job.reusedCount}/${job.totalFiles}.`,limits:options});
+    }
+    const afterRecords=await idbAllSemanticChunks();
+    job.cache=await evictSemanticCache(afterRecords,{maxRecords:options.maxCacheRecords,protectedIds});
+    publishSemanticProjectIndexStatus(job,{status:'ready',message:`Фоновый semantic index готов: ${job.indexedCount} новых, ${job.reusedCount} reused.`,limits:options});
+    return indexedRecords;
+  }catch(error){
+    const normalized=typeof normalizeThrown==='function'?normalizeThrown(error,'semantic project index'):error;
+    if(normalized?.kind==='abort'){
+      publishSemanticProjectIndexStatus(job,{status:'cancelled',message:'Фоновый semantic index отменен.',limits:options});
+      return[];
+    }
+    publishSemanticProjectIndexStatus(job,{status:'error',message:String(normalized?.message||normalized).slice(0,180),limits:options});
+    return[];
+  }
+}
+function pauseSemanticProjectIndexing(){if(semanticProjectIndexJob)semanticProjectIndexJob.paused=true;return semanticSearchStatusSnapshot()}
+function cancelSemanticProjectIndexing(){if(semanticProjectIndexJob){semanticProjectIndexJob.canceled=true;try{semanticProjectIndexJob.controller?.abort()}catch{}}return semanticSearchStatusSnapshot()}
+async function retrySemanticProjectIndexing(){if(!semanticProjectIndexJob)return[];semanticProjectIndexJob.paused=false;semanticProjectIndexJob.canceled=false;return startSemanticProjectIndex(semanticProjectIndexJob.chat,semanticProjectIndexJob.settings)}
 async function prepareSemanticSources(chat,settings,{signal=null}={}){
   const modelId=semanticEmbeddingModelId(settings);
   const semantic=window.LocalChatAI?.semanticIndex;

@@ -99,7 +99,7 @@ const requiredDomIds = [
   'operationChatRadio', 'operationImageRadio', 'operationEmbeddingsRadio', 'operationModeHelp', 'operationModeHint',
   'modelCapabilityBadge', 'capabilityHelp', 'capabilityGrid',
   'imageSizeSelect', 'imageCountInput', 'embeddingsIncludeFilesToggle', 'unsupportedNotice',
-  'semanticEmbeddingModelInput', 'semanticTopKInput', 'semanticMaxIndexBatchInput', 'semanticMaxProjectFilesInput', 'semanticSearchStatus',
+  'semanticEmbeddingModelInput', 'semanticTopKInput', 'semanticMaxIndexBatchInput', 'semanticMaxProjectFilesInput', 'semanticMaxBackgroundProjectFilesInput', 'semanticMaxCacheRecordsInput', 'semanticSearchStatus', 'semanticProjectIndexBtn', 'semanticProjectPauseBtn', 'semanticProjectCancelBtn', 'semanticProjectRetryBtn',
   'builderBackdrop', 'builderMessages', 'builderInput', 'builderSendBtn',
   'builderCloseBtn', 'builderApplyBtn',
   'projectActionBackdrop', 'projectActionList',

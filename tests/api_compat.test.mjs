@@ -1184,6 +1184,202 @@ assert.ok(appContext.approxTokens(semanticAttachmentPayloadText) < 900, 'semanti
   const originals = {
     fetch: appContext.fetch,
     idbAllSemanticChunks: appContext.idbAllSemanticChunks,
+    idbPutSemanticChunk: appContext.idbPutSemanticChunk,
+    idbDeleteSemanticChunk: appContext.idbDeleteSemanticChunk,
+  };
+  const projectChat = {
+    id: 'semantic_project_background',
+    projectId: 'code',
+    messages: [{ id: 'u1', role: 'user', content: 'Build the project semantic index.', status: 'complete' }],
+    projectIndex: {
+      enabled: true,
+      status: 'ready',
+      updatedAt: '2026-06-26T00:00:00.000Z',
+      files: Array.from({ length: 5 }, (_, index) => ({
+        fileId: `background-project-${index + 1}`,
+        path: `src/background-${index + 1}.md`,
+        textPreview: `background semantic project policy chunk ${index + 1}`,
+        fingerprint: `background-project-fp-${index + 1}`,
+        size: 80,
+      })),
+    },
+    compact: { summary: '', throughMessageId: null },
+  };
+  const oldRecords = Array.from({ length: 3 }, (_, index) => ({
+    id: `old-semantic-${index + 1}`,
+    sourceKind: 'attachment',
+    sourceKey: `attachment:old-${index + 1}`,
+    sourceId: `F${index + 1}`,
+    fileId: `old-${index + 1}`,
+    fileName: `old-${index + 1}.txt`,
+    path: `old-${index + 1}.txt`,
+    fingerprint: `old-fp-${index + 1}`,
+    chunkIndex: 0,
+    start: 0,
+    end: 10,
+    text: `old cache ${index + 1}`,
+    tokenEstimate: 4,
+    embeddingModel: 'text-embedding-3-small',
+    dimensions: 2,
+    vector: [0, 1],
+    updatedAt: `2026-06-20T00:00:0${index}.000Z`,
+  }));
+  const mutableStore = [...oldRecords];
+  const requests = [];
+  const deletes = [];
+  let failFirstBatch = true;
+  try {
+    appContext.idbAllSemanticChunks = async () => mutableStore;
+    appContext.idbPutSemanticChunk = async (record) => {
+      const existing = mutableStore.findIndex((item) => item.id === record.id);
+      if (existing >= 0) mutableStore[existing] = record;
+      else mutableStore.push(record);
+    };
+    appContext.idbDeleteSemanticChunk = async (id) => {
+      deletes.push(id);
+      const index = mutableStore.findIndex((item) => item.id === id);
+      if (index >= 0) mutableStore.splice(index, 1);
+    };
+    appContext.fetch = async (url, init = {}) => {
+      const parsed = new URL(url);
+      const body = init.body ? JSON.parse(init.body) : {};
+      requests.push({ path: parsed.pathname, body });
+      assert.equal(parsed.pathname.endsWith('/embeddings'), true, 'background semantic project index must not call chat completions');
+      assert.equal(Array.isArray(body.input), true, 'background semantic project index must embed only chunk batches');
+      if (failFirstBatch) {
+        failFirstBatch = false;
+        throw new Error('temporary embeddings outage');
+      }
+      return {
+        ok: true,
+        async text() {
+          return JSON.stringify({ data: body.input.map(() => ({ embedding: [1, 0] })), model: 'text-embedding-3-small' });
+        },
+      };
+    };
+
+    assert.equal(typeof appContext.startSemanticProjectIndex, 'function');
+    await appContext.startSemanticProjectIndex(projectChat, {
+      baseUrl: 'https://api.openai.com/v1',
+      apiKey: 'semantic-key',
+      modelId: 'gpt-4o-mini',
+      semanticEmbeddingModelId: 'text-embedding-3-small',
+      semanticMaxIndexBatch: 2,
+      semanticMaxProjectFiles: 1,
+      semanticMaxBackgroundProjectFiles: 5,
+      semanticMaxCacheRecords: 5,
+      semanticIndexRetryAttempts: 2,
+      semanticThreshold: 0,
+      systemPromptEnabled: false,
+      systemPrompt: '',
+    });
+
+    const batchRequests = requests.filter((request) => request.path.endsWith('/embeddings'));
+    assert.equal(batchRequests.length, 4, 'background index must retry a failed batch and continue in capped batches');
+    assert.deepEqual(batchRequests.map((request) => request.body.input.length), [2, 2, 2, 1]);
+    assert.equal(batchRequests.some((request) => JSON.stringify(request.body).includes('background semantic project policy chunk 5')), true, 'background index must use the background project-file cap, not the prompt cap');
+    assert.equal(mutableStore.filter((record) => record.sourceKind === 'project_file').length, 5);
+    assert.equal(mutableStore.length, 5, 'semantic cache eviction must keep the cache within semanticMaxCacheRecords');
+    assert.equal(deletes.filter((id) => id.startsWith('old-semantic-')).length, 3, 'semantic cache eviction must remove older unrelated cache records');
+    const status = appContext.window.LocalChatAI.app.state.semanticSearchStatus;
+    assert.equal(status.status, 'ready');
+    assert.equal(status.operation, 'project_index');
+    assert.equal(status.totalFiles, 5);
+    assert.equal(status.indexedCount, 5);
+    assert.equal(status.retryCount, 1);
+    assert.equal(status.progress, 100);
+    assert.equal(status.cache.recordCount, 5);
+    assert.equal(status.cache.evictedCount, 3);
+    assert.equal(projectChat.projectIndex.semanticIndex.status, 'ready');
+    assert.equal(projectChat.projectIndex.semanticIndex.totalFiles, 5);
+    assert.equal(projectChat.projectIndex.semanticIndex.cache.evictedCount, 3);
+  } finally {
+    Object.assign(appContext, originals);
+  }
+}
+
+{
+  const originals = {
+    fetch: appContext.fetch,
+    idbAllSemanticChunks: appContext.idbAllSemanticChunks,
+    idbPutSemanticChunk: appContext.idbPutSemanticChunk,
+    idbDeleteSemanticChunk: appContext.idbDeleteSemanticChunk,
+  };
+  const projectChat = {
+    id: 'semantic_project_pause_resume',
+    projectId: 'code',
+    messages: [{ id: 'u1', role: 'user', content: 'Pause and resume semantic project index.', status: 'complete' }],
+    projectIndex: {
+      enabled: true,
+      status: 'ready',
+      files: Array.from({ length: 4 }, (_, index) => ({
+        fileId: `pause-project-${index + 1}`,
+        path: `src/pause-${index + 1}.md`,
+        textPreview: `pause semantic project chunk ${index + 1}`,
+        fingerprint: `pause-project-fp-${index + 1}`,
+        size: 64,
+      })),
+    },
+    compact: { summary: '', throughMessageId: null },
+  };
+  const mutableStore = [];
+  let batchCalls = 0;
+  try {
+    appContext.idbAllSemanticChunks = async () => mutableStore;
+    appContext.idbPutSemanticChunk = async (record) => {
+      if (!mutableStore.some((item) => item.id === record.id)) mutableStore.push(record);
+    };
+    appContext.idbDeleteSemanticChunk = async (id) => {
+      const index = mutableStore.findIndex((item) => item.id === id);
+      if (index >= 0) mutableStore.splice(index, 1);
+    };
+    appContext.fetch = async (url, init = {}) => {
+      const parsed = new URL(url);
+      const body = init.body ? JSON.parse(init.body) : {};
+      assert.equal(parsed.pathname.endsWith('/embeddings'), true);
+      batchCalls += 1;
+      if (batchCalls === 1) appContext.pauseSemanticProjectIndexing();
+      return {
+        ok: true,
+        async text() {
+          return JSON.stringify({ data: body.input.map(() => ({ embedding: [1, 0] })), model: 'text-embedding-3-small' });
+        },
+      };
+    };
+
+    await appContext.startSemanticProjectIndex(projectChat, {
+      baseUrl: 'https://api.openai.com/v1',
+      apiKey: 'semantic-key',
+      modelId: 'gpt-4o-mini',
+      semanticEmbeddingModelId: 'text-embedding-3-small',
+      semanticMaxIndexBatch: 2,
+      semanticMaxBackgroundProjectFiles: 4,
+      semanticMaxCacheRecords: 20,
+      semanticIndexRetryAttempts: 1,
+    });
+    assert.equal(appContext.window.LocalChatAI.app.state.semanticSearchStatus.status, 'paused');
+    assert.equal(appContext.window.LocalChatAI.app.state.semanticSearchStatus.indexedCount, 2);
+    assert.equal(appContext.window.LocalChatAI.app.state.semanticSearchStatus.pendingCount, 2);
+    assert.equal(projectChat.projectIndex.semanticIndex.status, 'paused');
+    assert.equal(projectChat.projectIndex.semanticIndex.pendingCount, 2);
+
+    await appContext.retrySemanticProjectIndexing();
+    const status = appContext.window.LocalChatAI.app.state.semanticSearchStatus;
+    assert.equal(status.status, 'ready', 'retry after pause must continue the background semantic project index');
+    assert.equal(status.indexedCount, 2, 'retry after pause must index only chunks not already persisted');
+    assert.equal(status.reusedCount, 2);
+    assert.equal(mutableStore.length, 4);
+    assert.equal(projectChat.projectIndex.semanticIndex.status, 'ready');
+    assert.equal(projectChat.projectIndex.semanticIndex.progress, 100);
+  } finally {
+    Object.assign(appContext, originals);
+  }
+}
+
+{
+  const originals = {
+    fetch: appContext.fetch,
+    idbAllSemanticChunks: appContext.idbAllSemanticChunks,
   };
   let embeddingAttempted = false;
   let chatPayload = null;

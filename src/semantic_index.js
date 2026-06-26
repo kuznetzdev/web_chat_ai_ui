@@ -40,7 +40,8 @@
 
   function sourceKey(sourceKind, source) {
     const id = sourceStableId(source) || hashString(source?.text || source?.content || '');
-    return `${normalizedSourceKind(sourceKind)}:${id}`;
+    const namespace = String(source?.semanticNamespace || source?.sourceNamespace || '').trim();
+    return `${normalizedSourceKind(sourceKind)}:${namespace ? `${namespace}:` : ''}${id}`;
   }
 
   function sourceFingerprint(source) {
@@ -99,6 +100,7 @@
         id: `${key}:${embeddingModel}:${index + 1}:${fingerprint}`,
         sourceKind: sourceKindValue,
         sourceKey: key,
+        sourceNamespace: String(chunk?.semanticNamespace || chunk?.sourceNamespace || ''),
         sourceId: String(chunk?.fileSourceId || chunk?.sourceId || chunk?.id || `S${index + 1}`),
         fileId,
         fileName: String(chunk?.fileName || chunk?.name || fileId),
