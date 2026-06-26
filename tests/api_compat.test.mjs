@@ -977,8 +977,16 @@ assert.ok(appContext.approxTokens(semanticAttachmentPayloadText) < 900, 'semanti
     assert.equal(embeddingRequests.length, 1, 'preindexed semantic retrieval must embed only the short query');
     const chatPayload = requests.find((request) => request.path.endsWith('/chat/completions'))?.body;
     const chatPayloadText = JSON.stringify(chatPayload?.messages || []);
+    const semanticContent = (chatPayload?.messages || [])
+      .map((message) => String(message.content || ''))
+      .find((content) => content.includes('Semantic file search sources')) || '';
+    const selectedRecord = indexedRecords.find((record) => record.text.includes('expire carts quickly after checkout'));
     assert.equal(chatPayloadText.includes('Semantic file search sources'), true, 'chat payload must include persistent semantic source block');
-    assert.equal(chatPayloadText.includes('expire carts quickly after checkout'), true, 'chat payload must include the vector-selected chunk');
+    assert.equal(semanticContent.includes(selectedRecord.text), true, 'chat payload must include the exact vector-selected chunk');
+    assert.equal((semanticContent.match(/--- SEMANTIC SOURCE \[/g) || []).length, 1, 'semantic payload must include only selected semantic source blocks');
+    for (const record of indexedRecords.filter((record) => record.id !== selectedRecord.id)) {
+      assert.equal(semanticContent.includes(record.text), false, 'semantic payload must not include non-selected semantic records');
+    }
     assert.equal(chatPayloadText.includes('SEMANTIC_WHOLE_FILE_TAIL_SHOULD_NOT_BE_SENT'), false, 'semantic payload path must not inject whole-file tail');
     assert.equal(chatPayloadText.includes('UNRELATED_SEMANTIC_APPENDIX_SHOULD_NOT_BE_SENT'), false, 'semantic payload path must not inject unrelated indexed files');
     const semanticStatus = appContext.window.LocalChatAI.app.state.semanticSearchStatus;
@@ -988,7 +996,19 @@ assert.ok(appContext.approxTokens(semanticAttachmentPayloadText) < 900, 'semanti
     assert.equal(semanticStatus.indexedCount, 0, 'preindexed semantic retrieval must report zero newly indexed chunks');
     assert.equal(semanticStatus.selectedCount, 1, 'semantic status must expose selected prompt chunks');
     assert.equal(semanticStatus.selectedSources[0].sourceId, 'S1');
+    assert.equal(semanticStatus.selectedSources[0].originalSourceId, 'F1', 'semantic diagnostics must keep the original file source id');
     assert.equal(semanticStatus.selectedSources[0].sourceKind, 'attachment');
+    assert.equal(semanticStatus.selectedSources[0].fileId, 'semantic_policy');
+    assert.equal(semanticStatus.selectedSources[0].semanticRecordId, selectedRecord.id);
+    assert.equal(semanticStatus.selectedSources[0].sourceKey.includes('semantic_policy'), true);
+    assert.equal(typeof semanticStatus.selectedSources[0].fingerprint, 'string', 'semantic diagnostics must expose the source fingerprint used for reuse');
+    assert.equal(semanticStatus.selectedSources[0].chunkIndex, 0, 'semantic diagnostics must expose the selected chunk index');
+    assert.match(semanticStatus.selectedSources[0].reason, /score .*threshold .*model text-embedding-3-small/, 'semantic diagnostics must explain why the chunk was selected');
+    assert.equal(semanticStatus.selectedSources[0].selectionReason.type, 'vector_similarity');
+    assert.equal(semanticStatus.selectedSources[0].selectionReason.rank, 1);
+    assert.equal(Number.isFinite(semanticStatus.selectedSources[0].selectionReason.score), true);
+    assert.equal(Number.isFinite(semanticStatus.selectedSources[0].selectionReason.threshold), true);
+    assert.equal(semanticStatus.selectedSources[0].selectionReason.withinTokenBudget, true);
     assert.equal(semanticStatus.estimatedSourceTokens > 0, true, 'semantic status must expose selected source token estimate');
   } finally {
     Object.assign(appContext, originals);

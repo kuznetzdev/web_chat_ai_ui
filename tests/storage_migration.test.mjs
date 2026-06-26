@@ -105,6 +105,8 @@ const backup = db.buildBackupPayload(
     promptProfiles: [{ id: 'pp1', token: 'prompt-token' }],
     agents: [{ id: 'a1', name: 'Agent', apiKey: 'agent-key' }],
     files: [{ id: 'file_1', name: 'legacy.txt', text: 'kept text', deletedAt: null }],
+    semanticChunks: [{ id: 'sem_1', vector: [0.1, 0.2], text: 'local vector cache must stay local' }],
+    semanticchunks: [{ id: 'sem_2', vector: [0.3, 0.4], text: 'lowercase vector cache must stay local' }],
     profiles: [{ id: 'pr1', name: 'Profile', baseUrl: 'https://api.openai.com/v1', modelId: 'gpt-4o-mini', saveKey: true, apiKey: 'profile-key' }],
   },
   { baseUrl: 'https://api.openai.com/v1', modelId: 'gpt-4o-mini', apiKey: 'settings-key' },
@@ -119,6 +121,12 @@ assert.equal(backup.profiles[0].saveKey, false);
 assert.equal(backup.profiles[0].apiKey, '');
 assert.equal(backup.files[0].name, 'legacy.txt');
 assert.equal(backup.files[0].text, 'kept text');
+assert.equal(backup.semanticVectorCache.exported, false);
+assert.equal(backup.semanticVectorCache.reason, 'local-only-regenerable-index');
+assert.equal(JSON.stringify(backup).includes('local vector cache must stay local'), false, 'workspace backup must not export semantic vector cache records');
+assert.equal(JSON.stringify(backup).includes('lowercase vector cache must stay local'), false, 'workspace backup must not export semanticchunks store records');
+assert.equal(JSON.stringify(backup).includes('"semanticChunks"'), false, 'workspace backup must not export raw semantic chunk store');
+assert.equal(JSON.stringify(backup).includes('"semanticchunks"'), false, 'workspace backup must not export raw lowercase semantic chunk store');
 assert.doesNotMatch(JSON.stringify(backup), /settings-key|profile-key|agent-key|chat-token|project-secret|prompt-token/);
 
 {
@@ -272,6 +280,8 @@ const imported = db.normalizeImportPayload({
   profiles: [{ id: 'legacy', name: 'Legacy', baseUrl: 'https://openrouter.ai/api/v1', modelId: 'x', saveKey: true, apiKey: 'profile-import-key' }],
   agents: [{ id: 'agent', name: 'Agent', password: 'agent-password' }],
   files: [{ id: 'file_2', name: 'registry.txt', text: 'registry text' }],
+  semanticChunks: [{ id: 'sem_import_1', vector: [0.1, 0.2], text: 'VECTOR_CACHE_SHOULD_NOT_IMPORT' }],
+  semanticchunks: [{ id: 'sem_import_2', vector: [0.3, 0.4], text: 'LOWERCASE_VECTOR_CACHE_SHOULD_NOT_IMPORT' }],
 });
 
 assert.equal(imported.schemaVersion, db.WORKSPACE_SCHEMA_VERSION);
@@ -282,6 +292,10 @@ assert.equal(imported.profiles[0].apiKey, '');
 assert.equal(imported.chats[0].messages[0].content, 'hello');
 assert.equal(imported.chats[0].messages[0].attachments[0].text, 'legacy attachment text');
 assert.equal(imported.files[0].name, 'registry.txt');
+assert.equal('semanticChunks' in imported, false);
+assert.equal('semanticchunks' in imported, false);
+assert.equal(JSON.stringify(imported).includes('VECTOR_CACHE_SHOULD_NOT_IMPORT'), false);
+assert.equal(JSON.stringify(imported).includes('LOWERCASE_VECTOR_CACHE_SHOULD_NOT_IMPORT'), false);
 assert.doesNotMatch(JSON.stringify(imported), /imported-key|profile-import-key|agent-password|Bearer hidden/);
 
 const singleChatBackup = db.normalizeWorkspaceBackup({

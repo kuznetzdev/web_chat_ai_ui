@@ -69,6 +69,27 @@ function publishSemanticSearchStatus(status){
 function semanticSearchStatusSnapshot(){
   return emptySemanticSearchStatus(typeof state!=='undefined'?state.semanticSearchStatus||{}:{});
 }
+function semanticSelectionReason(source,options){
+  const score=(Number(source?.score)||0).toFixed(3);
+  const threshold=(Number(options?.threshold)||0).toFixed(3);
+  const tokens=Number(source?.tokenEstimate)||sourceTokenEstimate(source?.text||'');
+  const start=Number(source?.start)||0;
+  const end=Number(source?.end)||0;
+  const model=String(source?.embeddingModel||options?.embeddingModel||'').trim();
+  return `score ${score} >= threshold ${threshold}; tokens ${tokens}; range ${start}-${end}; model ${model}`;
+}
+function semanticSelectionDetails(source,options,index){
+  const tokens=Number(source?.tokenEstimate)||sourceTokenEstimate(source?.text||'');
+  return{
+    type:'vector_similarity',
+    rank:index+1,
+    score:Number(source?.score)||0,
+    threshold:Number(options?.threshold)||0,
+    tokens,
+    withinTokenBudget:true,
+    model:String(source?.embeddingModel||options?.embeddingModel||'').trim(),
+  };
+}
 function projectSemanticFiles(chat,settings){
   const idx=typeof getChatProjectIndex==='function'?getChatProjectIndex(chat):chat?.projectIndex;
   if(idx?.enabled!==true||idx?.status!=='ready'||!Array.isArray(idx.files))return[];
@@ -236,7 +257,7 @@ async function prepareSemanticSources(chat,settings,{signal=null}={}){
       message:sources.length?'Семантические источники выбраны для следующего prompt.':'Подходящих semantic chunks по порогу не найдено.',
       selectedCount:sources.length,
       estimatedSourceTokens:sources.reduce((sum,source)=>sum+(Number(source.tokenEstimate)||sourceTokenEstimate(source.text||'')),0),
-      selectedSources:sources.map(source=>({sourceId:source.sourceId,sourceKind:source.sourceKind,fileName:source.fileName,path:source.path,score:Number(source.score)||0,tokens:Number(source.tokenEstimate)||sourceTokenEstimate(source.text||''),range:[Number(source.start)||0,Number(source.end)||0],embeddingModel:source.embeddingModel})),
+      selectedSources:sources.map((source,index)=>({sourceId:source.sourceId,originalSourceId:source.originalSourceId||source.sourceId,sourceKind:source.sourceKind,fileId:source.fileId||'',fileName:source.fileName,path:source.path,sourceKey:source.sourceKey||'',semanticRecordId:source.id||'',fingerprint:source.fingerprint||'',chunkIndex:Number(source.chunkIndex)||0,score:Number(source.score)||0,tokens:Number(source.tokenEstimate)||sourceTokenEstimate(source.text||''),range:[Number(source.start)||0,Number(source.end)||0],embeddingModel:source.embeddingModel,reason:semanticSelectionReason(source,{...options,embeddingModel:modelId}),selectionReason:semanticSelectionDetails(source,{...options,embeddingModel:modelId},index)})),
     });
     return sources;
   }catch(error){
@@ -254,7 +275,7 @@ function formatSemanticSourcesForModel(sources){
   sources.forEach(source=>{
     const path=source.path||source.fileName||source.fileId||'semantic source';
     parts.push(`\n--- SEMANTIC SOURCE [${source.sourceId||'?'}]: ${path} ---`);
-    parts.push(`kind: ${source.sourceKind||'file'}; tokens: ${Number(source.tokenEstimate)||sourceTokenEstimate(source.text||'')}; score: ${(Number(source.score)||0).toFixed(3)}; range: ${Number(source.start)||0}-${Number(source.end)||0}; model: ${source.embeddingModel||''}`);
+    parts.push(`kind: ${source.sourceKind||'file'}; original: ${source.originalSourceId||source.sourceId||''}; chunk: ${Number(source.chunkIndex)||0}; tokens: ${Number(source.tokenEstimate)||sourceTokenEstimate(source.text||'')}; score: ${(Number(source.score)||0).toFixed(3)}; range: ${Number(source.start)||0}-${Number(source.end)||0}; model: ${source.embeddingModel||''}`);
     parts.push(`content:\n${String(source.text||'')}`);
   });
   parts.push('\n[End semantic file search sources]');

@@ -181,6 +181,7 @@ assert.ok(combinedJs.includes('operationMode:[\'chat\',\'image\',\'embeddings\']
 assert.ok(html.includes('id="semanticEmbeddingModelInput"'), 'settings must expose semantic embedding model input');
 assert.ok(html.includes('id="semanticSearchStatus"'), 'settings must expose semantic search status');
 assert.ok(combinedJs.includes('semanticSearchStatusSnapshot'), 'app must expose semantic search runtime status to inspector/UI');
+assert.ok(combinedJs.includes('semanticSearch:semanticSearchStatusSnapshot()'), 'context inspector must expose semantic search source diagnostics');
 
 assert.ok(combinedJs.includes('const indicator=dom.systemPromptDefaultStatus'), 'system prompt indicator must use systemPromptDefaultStatus');
 assert.ok(combinedJs.includes("'✓ Глобальный':'• Переопределён'"), 'system prompt indicator must use expected Russian labels');
