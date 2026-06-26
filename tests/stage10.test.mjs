@@ -34,6 +34,7 @@ const appScriptOrder = [
   'src/app_state.js',
   'src/app_files.js',
   'src/app_compaction.js',
+  'src/app_semantic_sources.js',
   'src/app_requests.js',
   'src/app_view_markdown_preview.js',
   'src/app_view_dialogs.js',

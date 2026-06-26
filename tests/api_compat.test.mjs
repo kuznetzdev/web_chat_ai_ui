@@ -767,6 +767,45 @@ assert.equal(ordinaryAttachmentPayloadText.includes('ordinary-notes.md'), true, 
 assert.equal(ordinaryAttachmentPayloadText.includes('ORDINARY_ATTACHMENT_FULL_TEXT_SHOULD_NOT_BE_SENT'), false, 'ordinary attachment payload must not inject full attachment text');
 assert.equal(ordinaryAttachmentPayloadText.includes('Attached file search sources'), false, 'ordinary attachment payload must not add search chunks without a targeted match');
 
+{
+  const originals = {
+    fetch: appContext.fetch,
+    idbAllSemanticChunks: appContext.idbAllSemanticChunks,
+  };
+  let embeddingAttempted = false;
+  try {
+    appContext.idbAllSemanticChunks = async () => {
+      throw new Error('ordinary attachment handoff must not open semantic chunk storage');
+    };
+    appContext.fetch = async (url, init = {}) => {
+      const parsed = new URL(url);
+      if (parsed.pathname.endsWith('/embeddings')) {
+        embeddingAttempted = true;
+        throw new Error('ordinary attachment handoff must not call embeddings');
+      }
+      assert.equal(parsed.pathname.endsWith('/chat/completions'), true);
+      return { ok: true, async text() { return JSON.stringify({ choices: [{ message: { content: 'ok' } }] }); } };
+    };
+
+    await appContext.runNonStreamRequest(ordinaryAttachmentChat, {
+      baseUrl: 'https://api.openai.com/v1',
+      apiKey: 'semantic-key',
+      modelId: 'gpt-4o-mini',
+      semanticEmbeddingModelId: 'text-embedding-3-small',
+      temperature: 0.2,
+      systemPromptEnabled: false,
+      systemPrompt: '',
+      stream: false,
+      filesOnly: false,
+      citeFiles: true,
+    });
+
+    assert.equal(embeddingAttempted, false, 'ordinary attachment handoff must not spend embeddings tokens');
+  } finally {
+    Object.assign(appContext, originals);
+  }
+}
+
 const targetedAttachmentChat = {
   id: 'targeted_attachment_retrieval',
   projectId: 'inbox',
@@ -875,6 +914,120 @@ assert.equal(semanticAttachmentPayloadText.includes('expire carts quickly after 
 assert.equal(semanticAttachmentPayloadText.includes('SEMANTIC_WHOLE_FILE_TAIL_SHOULD_NOT_BE_SENT'), false, 'semantic attachment search must not inject the whole matched file');
 assert.equal(semanticAttachmentPayloadText.includes('UNRELATED_SEMANTIC_APPENDIX_SHOULD_NOT_BE_SENT'), false, 'semantic attachment search must not inject unrelated files');
 assert.ok(appContext.approxTokens(semanticAttachmentPayloadText) < 900, 'semantic attachment payload must stay compact');
+
+{
+  const semanticIndex = appContext.window.LocalChatAI.semanticIndex;
+  const retrieval = appContext.window.LocalChatAI.retrieval;
+  const files = appContext.normalizeAttachedRetrievalFiles(semanticAttachmentChat);
+  const chunks = retrieval.chunkAgentFiles(files, { topK: 6, chunkSize: 900, chunkOverlap: 120, threshold: 0.35, perFileLimit: 2 });
+  const indexedRecords = semanticIndex.createSemanticChunkRecords({
+    sourceKind: 'attachment',
+    embeddingModel: 'text-embedding-3-small',
+    dimensions: 2,
+    chunks,
+    vectors: chunks.map((chunk) => (
+      String(chunk.text || '').includes('expire carts quickly after checkout') ? [1, 0] : [0, 1]
+    )),
+    updatedAt: '2026-06-25T00:00:00.000Z',
+  });
+
+  const originals = {
+    fetch: appContext.fetch,
+    idbAllSemanticChunks: appContext.idbAllSemanticChunks,
+    idbPutSemanticChunk: appContext.idbPutSemanticChunk,
+    idbDeleteSemanticChunk: appContext.idbDeleteSemanticChunk,
+  };
+  const requests = [];
+  try {
+    appContext.idbAllSemanticChunks = async () => indexedRecords;
+    appContext.idbPutSemanticChunk = async () => {
+      throw new Error('preindexed semantic payload test must not re-embed unchanged chunks');
+    };
+    appContext.idbDeleteSemanticChunk = async () => {};
+    appContext.fetch = async (url, init = {}) => {
+      const parsed = new URL(url);
+      const body = init.body ? JSON.parse(init.body) : {};
+      requests.push({ path: parsed.pathname, body });
+      if (parsed.pathname.endsWith('/embeddings')) {
+        const embeddingInput = Array.isArray(body.input) ? body.input.join('\n\n') : String(body.input || '');
+        assert.equal(body.model, 'text-embedding-3-small');
+        assert.equal(embeddingInput, 'How long should baskets stay alive after purchase?');
+        assert.equal(JSON.stringify(body).includes('expire carts quickly after checkout'), false, 'query embedding request must not include chunk text');
+        assert.equal(JSON.stringify(body).includes('SEMANTIC_WHOLE_FILE_TAIL_SHOULD_NOT_BE_SENT'), false, 'query embedding request must not include whole-file tail');
+        return { ok: true, async text() { return JSON.stringify({ data: [{ embedding: [1, 0] }], model: 'text-embedding-3-small' }); } };
+      }
+      assert.equal(parsed.pathname.endsWith('/chat/completions'), true);
+      return { ok: true, async text() { return JSON.stringify({ choices: [{ message: { content: 'ok' } }] }); } };
+    };
+
+    await appContext.runNonStreamRequest(semanticAttachmentChat, {
+      baseUrl: 'https://api.openai.com/v1',
+      apiKey: 'semantic-key',
+      modelId: 'gpt-4o-mini',
+      semanticEmbeddingModelId: 'text-embedding-3-small',
+      temperature: 0.2,
+      systemPromptEnabled: false,
+      systemPrompt: '',
+      stream: false,
+      filesOnly: false,
+      citeFiles: true,
+    });
+
+    const embeddingRequests = requests.filter((request) => request.path.endsWith('/embeddings'));
+    assert.equal(embeddingRequests.length, 1, 'preindexed semantic retrieval must embed only the short query');
+    const chatPayload = requests.find((request) => request.path.endsWith('/chat/completions'))?.body;
+    const chatPayloadText = JSON.stringify(chatPayload?.messages || []);
+    assert.equal(chatPayloadText.includes('Semantic file search sources'), true, 'chat payload must include persistent semantic source block');
+    assert.equal(chatPayloadText.includes('expire carts quickly after checkout'), true, 'chat payload must include the vector-selected chunk');
+    assert.equal(chatPayloadText.includes('SEMANTIC_WHOLE_FILE_TAIL_SHOULD_NOT_BE_SENT'), false, 'semantic payload path must not inject whole-file tail');
+    assert.equal(chatPayloadText.includes('UNRELATED_SEMANTIC_APPENDIX_SHOULD_NOT_BE_SENT'), false, 'semantic payload path must not inject unrelated indexed files');
+  } finally {
+    Object.assign(appContext, originals);
+  }
+}
+
+{
+  const originals = {
+    fetch: appContext.fetch,
+    idbAllSemanticChunks: appContext.idbAllSemanticChunks,
+  };
+  let embeddingAttempted = false;
+  let chatPayload = null;
+  try {
+    appContext.idbAllSemanticChunks = async () => [];
+    appContext.fetch = async (url, init = {}) => {
+      const parsed = new URL(url);
+      if (parsed.pathname.endsWith('/embeddings')) {
+        embeddingAttempted = true;
+        throw new Error('embeddings offline');
+      }
+      assert.equal(parsed.pathname.endsWith('/chat/completions'), true);
+      chatPayload = JSON.parse(init.body || '{}');
+      return { ok: true, async text() { return JSON.stringify({ choices: [{ message: { content: 'ok' } }] }); } };
+    };
+
+    await appContext.runNonStreamRequest(targetedAttachmentChat, {
+      baseUrl: 'https://api.openai.com/v1',
+      apiKey: 'semantic-key',
+      modelId: 'gpt-4o-mini',
+      semanticEmbeddingModelId: 'text-embedding-3-small',
+      temperature: 0.2,
+      systemPromptEnabled: false,
+      systemPrompt: '',
+      stream: false,
+      filesOnly: false,
+      citeFiles: true,
+    });
+
+    assert.equal(embeddingAttempted, true, 'semantic retrieval must attempt embeddings before fallback when no reusable records exist');
+    const chatPayloadText = JSON.stringify(chatPayload?.messages || []);
+    assert.equal(chatPayloadText.includes('Attached file search sources'), true, 'embeddings failure must fall back to current attachment retrieval');
+    assert.equal(chatPayloadText.includes('expire carts quickly after checkout'), true, 'fallback retrieval must keep the relevant chunk');
+    assert.equal(chatPayloadText.includes('SECRET_UNRELATED_TAIL_SHOULD_NOT_BE_SENT'), false, 'fallback retrieval must keep whole-file tail out');
+  } finally {
+    Object.assign(appContext, originals);
+  }
+}
 
 const wholeAttachmentChat = {
   id: 'whole_attachment_read',

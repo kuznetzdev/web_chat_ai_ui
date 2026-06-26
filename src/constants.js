@@ -25,7 +25,7 @@ const TEMPLATES=Object.freeze([{id:'analyst',title:'Системный анал�
 const DEFAULT_GLOBAL_SYSTEM_PROMPT='Ты полезный ассистент. Отвечай точно, структурированно и без выдуманных фактов.';
 const DEFAULT_GLOBAL_DEFAULTS=Object.freeze({globalSystemPrompt:DEFAULT_GLOBAL_SYSTEM_PROMPT,globalSystemPromptEnabled:true});
 const DEFAULT_PERSONA=Object.freeze({id:'',name:'Ассистент',emoji:'🤖',systemPrompt:'',temperature:0.2,maxTokens:null,memoryNotes:'',createdAt:'',updatedAt:''});
-const DEFAULT_SETTINGS=Object.freeze({baseUrl:'https://api.openai.com/v1',modelId:'gpt-4o-mini',temperature:0.2,maxTokens:null,systemPrompt:DEFAULT_GLOBAL_SYSTEM_PROMPT,stream:true,jsonMode:false,structuredMode:false,jsonSchema:DEFAULT_SCHEMA,compareMode:false,compareModels:'',filesOnly:false,citeFiles:true,autoCompact:true,thinkingMode:false,thinkingBudget:8000});
+const DEFAULT_SETTINGS=Object.freeze({baseUrl:'https://api.openai.com/v1',modelId:'gpt-4o-mini',semanticEmbeddingModelId:'text-embedding-3-small',temperature:0.2,maxTokens:null,systemPrompt:DEFAULT_GLOBAL_SYSTEM_PROMPT,stream:true,jsonMode:false,structuredMode:false,jsonSchema:DEFAULT_SCHEMA,compareMode:false,compareModels:'',filesOnly:false,citeFiles:true,autoCompact:true,thinkingMode:false,thinkingBudget:8000});
 
 const DEFAULT_PROJECT_MEMORY=Object.freeze({goals:'',facts:'',decisions:'',constraints:'',openQuestions:'',glossary:'',references:'',raw:'',updatedAt:null,sourceCount:0,enabled:false});
 const DEFAULT_COMPACTION_SETTINGS=Object.freeze({aggressiveness:'medium',triggerChars:COMPACT_TRIGGER_CHARS,recentMessages:RECENT_MESSAGE_LIMIT,maxSummaryChars:MAX_COMPACT_CHARS,retryAttempts:2,llmMode:false,autoTitleLlm:false});

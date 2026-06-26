@@ -97,6 +97,9 @@ function buildPayloadMessages(chat,settings){
   const systemMessages=[],contextMessages=[],historyMessages=[];
   const filesOnly=Boolean(settings.filesOnly);
   const sourceBudgets=splitSourceTokenBudget(settings,{filesOnly});
+  const semanticSources=Array.isArray(settings?.transientSemanticSources)?settings.transientSemanticSources:[];
+  const semanticKinds=new Set(semanticSources.map(source=>String(source?.sourceKind||'')));
+  const semanticSourcesContext=semanticSources.length&&typeof formatSemanticSourcesForModel==='function'?formatSemanticSourcesForModel(semanticSources):'';
   const personaMemory=String((typeof getActivePersona==='function'?getActivePersona():null)?.memoryNotes||'').trim();
   if(settings.systemPromptEnabled!==false&&settings.systemPrompt){
     let systemPrompt=settings.systemPrompt;
@@ -111,17 +114,19 @@ function buildPayloadMessages(chat,settings){
   const projectSourcesContext=projectSources.length?formatProjectSourcesForModel(projectSources):'';
   const projectReadSources=Array.isArray(settings?.transientProjectReadSources)?settings.transientProjectReadSources:[];
   const projectReadSourcesContext=projectReadSources.length?formatProjectReadSourcesForModel(projectReadSources,{maxTokens:sourceBudgets.projectRead}):'';
-  if(!filesOnly)pushUntrustedContextMessage(contextMessages,'Project sources',projectSourcesContext);
+  if(!filesOnly)pushUntrustedContextMessage(contextMessages,'Semantic file search',semanticSourcesContext);
+  if(!filesOnly&&!semanticKinds.has('project_file'))pushUntrustedContextMessage(contextMessages,'Project sources',projectSourcesContext);
   if(!filesOnly)pushUntrustedContextMessage(contextMessages,'Project file reads',projectReadSourcesContext);
   let history=(chat.messages||[]).filter(m=>(m.role==='user'||m.role==='assistant')&&m.status!=='streaming');
   const lastUser=[...history].reverse().find(m=>m.role==='user');
   const attachedSelection=selectAttachedFileSources(chat,settings,{filesOnly});
   const attachedSourcesContext=formatAttachedSourcesForPayload(attachedSelection);
-  if(!filesOnly)pushUntrustedContextMessage(contextMessages,'Attached files',attachedSourcesContext);
+  if(!filesOnly&&!semanticKinds.has('attachment'))pushUntrustedContextMessage(contextMessages,'Attached files',attachedSourcesContext);
   const agentSources=selectAgentRetrievalSources(chat,settings);
   const agentSourcesContext=agentSources.length?formatAgentSourcesForModel(agentSources):'';
-  if(!filesOnly)pushUntrustedContextMessage(contextMessages,'Agent sources',agentSourcesContext);
+  if(!filesOnly&&!semanticKinds.has('agent_file'))pushUntrustedContextMessage(contextMessages,'Agent sources',agentSourcesContext);
   const citeKinds=['attached files as [F1], [F2]'];
+  if(semanticSources.length)citeKinds.push('semantic file chunks as [S1], [S2]');
   if(projectSources.length||projectReadSources.length)citeKinds.push('repository files as [P1], [P2]');
   if(agentSources.length)citeKinds.push('agent sources as [A1], [A2]');
   if(filesOnly){
@@ -133,7 +138,7 @@ function buildPayloadMessages(chat,settings){
   const compactThroughMessageId=chat.compact?.throughMessageId||null;
   if(filesOnly){
     const sources=collectFileSources(chat);
-    const content=[lastUser?.content||'Answer using attached files.',untrustedContextBlock('Attached files',attachedSourcesContext||formatAttachmentsForModel(sources)),untrustedContextBlock('Project sources',projectSourcesContext),untrustedContextBlock('Project file reads',projectReadSourcesContext),untrustedContextBlock('Agent sources',agentSourcesContext)].filter(Boolean).join('\n\n');
+    const content=[lastUser?.content||'Answer using attached files.',untrustedContextBlock('Semantic file search',semanticSourcesContext),untrustedContextBlock('Attached files',attachedSourcesContext||formatAttachmentsForModel(sources)),untrustedContextBlock('Project sources',projectSourcesContext),untrustedContextBlock('Project file reads',projectReadSourcesContext),untrustedContextBlock('Agent sources',agentSourcesContext)].filter(Boolean).join('\n\n');
     historyMessages.push({role:'user',content});
     return mergePayloadMessages(systemMessages,contextMessages,historyMessages);
   }
