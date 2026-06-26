@@ -93,11 +93,12 @@
       if (!vector.length) throw new Error(`Invalid embedding vector at chunk ${index + 1}.`);
       const fileId = sourceStableId(chunk) || `chunk-file-${index + 1}`;
       const source = { ...chunk, id: fileId };
+      const chunkIndex = Number.isFinite(Number(chunk?.chunkIndex)) ? Math.max(0, Math.floor(Number(chunk.chunkIndex))) : index;
       const fingerprint = sourceFingerprint(source);
       const key = sourceKey(sourceKindValue, source);
       const text = String(chunk?.text || '');
       return {
-        id: `${key}:${embeddingModel}:${index + 1}:${fingerprint}`,
+        id: `${key}:${embeddingModel}:${chunkIndex + 1}:${fingerprint}`,
         sourceKind: sourceKindValue,
         sourceKey: key,
         sourceNamespace: String(chunk?.semanticNamespace || chunk?.sourceNamespace || ''),
@@ -106,7 +107,7 @@
         fileName: String(chunk?.fileName || chunk?.name || fileId),
         path: String(chunk?.path || chunk?.fileName || chunk?.name || ''),
         fingerprint,
-        chunkIndex: index,
+        chunkIndex,
         start: Math.max(0, Number(chunk?.start) || 0),
         end: Math.max(0, Number(chunk?.end) || text.length),
         text,

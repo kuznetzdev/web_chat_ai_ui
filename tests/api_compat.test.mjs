@@ -1095,6 +1095,231 @@ assert.ok(appContext.approxTokens(semanticAttachmentPayloadText) < 900, 'semanti
 }
 
 {
+  const mutableStore = [];
+  const appState = appContext.window.LocalChatAI.app.state;
+  const previousAgents = appState.agents;
+  const previousActiveAgentId = appState.activeAgentId;
+  const originals = {
+    fetch: appContext.fetch,
+    idbAllSemanticChunks: appContext.idbAllSemanticChunks,
+    idbPutSemanticChunk: appContext.idbPutSemanticChunk,
+    idbDeleteSemanticChunk: appContext.idbDeleteSemanticChunk,
+  };
+  const embeddingRequests = [];
+  const chatRequests = [];
+  const agentChat = {
+    id: 'semantic_agent_file_retrieval',
+    projectId: 'inbox',
+    messages: [{ id: 'safu1', role: 'user', content: 'Which cache ttl should the agent use after checkout?', status: 'complete' }],
+    compact: { summary: '', throughMessageId: null },
+  };
+  const agentSettings = {
+    baseUrl: 'https://api.openai.com/v1',
+    apiKey: 'semantic-key',
+    modelId: 'gpt-4o-mini',
+    semanticEmbeddingModelId: 'text-embedding-3-small',
+    semanticChunkSize: 160,
+    semanticChunkOverlap: 0,
+    semanticTopK: 1,
+    semanticThreshold: 0.2,
+    semanticMaxIndexBatch: 64,
+    temperature: 0.2,
+    systemPromptEnabled: false,
+    systemPrompt: '',
+    stream: false,
+    filesOnly: false,
+    citeFiles: true,
+  };
+  try {
+    appState.activeAgentId = 'semantic_agent_files';
+    appState.agents = [{
+      id: 'semantic_agent_files',
+      name: 'Semantic Agent',
+      retrieval: { enabled: true, topK: 3, chunkSize: 160, chunkOverlap: 0, threshold: 0.2 },
+      files: [
+        {
+          id: 'agent_semantic_policy',
+          sourceId: 'AF1',
+          name: 'agent-cache-policy.md',
+          type: 'text/markdown',
+          text: [
+            'Agent cache ttl after checkout is five minutes for basket retention.',
+            'agent semantic filler '.repeat(80),
+            'AGENT_WHOLE_FILE_TAIL_SHOULD_NOT_BE_SENT',
+          ].join('\n'),
+        },
+        {
+          id: 'agent_semantic_unrelated',
+          sourceId: 'AF2',
+          name: 'agent-ledger.md',
+          type: 'text/markdown',
+          text: 'AGENT_UNRELATED_FILE_SHOULD_NOT_BE_SENT\nLedger export notes for monthly finance reports.',
+        },
+      ],
+    }];
+    appContext.idbAllSemanticChunks = async () => mutableStore;
+    appContext.idbPutSemanticChunk = async (record) => {
+      mutableStore.push(record);
+    };
+    appContext.idbDeleteSemanticChunk = async (id) => {
+      const index = mutableStore.findIndex((record) => record.id === id);
+      if (index >= 0) mutableStore.splice(index, 1);
+    };
+    appContext.fetch = async (url, init = {}) => {
+      const parsed = new URL(url);
+      const body = init.body ? JSON.parse(init.body) : {};
+      if (parsed.pathname.endsWith('/embeddings')) {
+        embeddingRequests.push(body);
+        const input = Array.isArray(body.input) ? body.input : [String(body.input || '')];
+        return {
+          ok: true,
+          async text() {
+            return JSON.stringify({
+              data: input.map((item) => ({
+                embedding: String(item).includes('cache ttl') || String(item).includes('Which cache ttl') ? [1, 0] : [0, 1],
+              })),
+              model: 'text-embedding-3-small',
+            });
+          },
+        };
+      }
+      assert.equal(parsed.pathname.endsWith('/chat/completions'), true);
+      chatRequests.push(body);
+      return { ok: true, async text() { return JSON.stringify({ choices: [{ message: { content: 'ok' } }] }); } };
+    };
+
+    await appContext.runNonStreamRequest(agentChat, agentSettings);
+    assert.equal(mutableStore.some((record) => record.sourceKind === 'agent_file'), true, 'active agent files must be persisted as semantic agent_file records');
+    const firstIndexRequests = embeddingRequests.filter((request) => Array.isArray(request.input));
+    assert.equal(firstIndexRequests.length, 1, 'first agent semantic request must index agent file chunks once');
+
+    appContext.idbPutSemanticChunk = async () => {
+      throw new Error('second unchanged agent semantic request must reuse persisted records');
+    };
+    await appContext.runNonStreamRequest(agentChat, agentSettings);
+
+    const allIndexRequests = embeddingRequests.filter((request) => Array.isArray(request.input));
+    const queryRequests = embeddingRequests.filter((request) => !Array.isArray(request.input));
+    assert.equal(allIndexRequests.length, 1, 'unchanged agent files must not be re-embedded on the second request');
+    assert.equal(queryRequests.length, 2, 'each agent semantic request may embed only the short query');
+    queryRequests.forEach((request) => {
+      assert.equal(JSON.stringify(request).includes('AGENT_WHOLE_FILE_TAIL_SHOULD_NOT_BE_SENT'), false, 'agent query embedding request must not include whole-file tail');
+    });
+
+    const secondChatPayloadText = JSON.stringify(chatRequests.at(-1)?.messages || []);
+    const secondSemanticContent = (chatRequests.at(-1)?.messages || [])
+      .map((message) => String(message.content || ''))
+      .find((content) => content.includes('Semantic file search sources')) || '';
+    const semanticStatus = appContext.window.LocalChatAI.app.state.semanticSearchStatus;
+    assert.equal(semanticStatus.status, 'ready', 'agent semantic request must finish with selected sources');
+    assert.equal(semanticStatus.selectedSources[0].sourceKind, 'agent_file');
+    assert.equal(semanticStatus.selectedSources[0].fileId, 'agent_semantic_policy');
+    assert.equal(semanticStatus.reusedCount > 0, true, 'second agent request must report reused persisted records');
+    assert.equal(semanticStatus.indexedCount, 0, 'second agent request must report zero newly indexed records');
+    assert.equal(secondSemanticContent.includes('Agent cache ttl after checkout is five minutes'), true, 'agent semantic prompt must include the selected relevant chunk');
+    assert.equal((secondSemanticContent.match(/--- SEMANTIC SOURCE \[/g) || []).length, 1, 'agent semantic prompt must include only selected semantic source blocks');
+    assert.equal(secondChatPayloadText.includes('AGENT_WHOLE_FILE_TAIL_SHOULD_NOT_BE_SENT'), false, 'agent semantic prompt must not include whole-file tail');
+    assert.equal(secondChatPayloadText.includes('AGENT_UNRELATED_FILE_SHOULD_NOT_BE_SENT'), false, 'agent semantic prompt must not include unrelated agent files');
+  } finally {
+    appState.agents = previousAgents;
+    appState.activeAgentId = previousActiveAgentId;
+    Object.assign(appContext, originals);
+  }
+}
+
+{
+  const semanticIndex = appContext.window.LocalChatAI.semanticIndex;
+  const retrieval = appContext.window.LocalChatAI.retrieval;
+  const contextExpansionChat = {
+    id: 'semantic_context_expansion',
+    projectId: 'inbox',
+    messages: [{ id: 'sce1', role: 'user', content: 'Explain cache ttl policy and include owner rollback details.', status: 'complete' }],
+    compact: { summary: '', throughMessageId: null },
+  };
+  const contextExpansionFile = {
+    id: 'expansion_policy',
+    sourceId: 'EX1',
+    name: 'cache-policy.md',
+    type: 'text/markdown',
+    text: [
+      `Cache ttl policy: carts expire five minutes after checkout to release inventory quickly. Primary ttl signal for baskets. ${'Primary ttl filler '.repeat(8)}`,
+      'Owner and rollback details: platform team owns the cache policy and rollback restores the prior ttl.',
+      'Supporting filler '.repeat(20),
+      'EXPANSION_WHOLE_FILE_TAIL_SHOULD_NOT_BE_SENT',
+    ].join('\n\n'),
+    fingerprint: 'expansion-v1',
+  };
+  const expansionChunks = retrieval.chunkAgentFiles([contextExpansionFile], { chunkSize: 200, chunkOverlap: 0 });
+  const expansionRecords = semanticIndex.createSemanticChunkRecords({
+    sourceKind: 'attachment',
+    embeddingModel: 'text-embedding-3-small',
+    dimensions: 2,
+    chunks: expansionChunks,
+    vectors: expansionChunks.map((chunk) => (chunk.text.includes('Cache ttl policy') ? [1, 0] : [0, 1])),
+    updatedAt: '2026-06-26T00:00:00.000Z',
+  });
+  contextExpansionChat.messages[0].attachments = [contextExpansionFile];
+  const originals = {
+    fetch: appContext.fetch,
+    idbAllSemanticChunks: appContext.idbAllSemanticChunks,
+    idbPutSemanticChunk: appContext.idbPutSemanticChunk,
+    idbDeleteSemanticChunk: appContext.idbDeleteSemanticChunk,
+  };
+  const requests = [];
+  try {
+    appContext.idbAllSemanticChunks = async () => expansionRecords;
+    appContext.idbPutSemanticChunk = async () => {
+      throw new Error('context expansion test must reuse preindexed chunks');
+    };
+    appContext.idbDeleteSemanticChunk = async () => {};
+    appContext.fetch = async (url, init = {}) => {
+      const parsed = new URL(url);
+      const body = init.body ? JSON.parse(init.body) : {};
+      requests.push({ path: parsed.pathname, body });
+      if (parsed.pathname.endsWith('/embeddings')) {
+        return { ok: true, async text() { return JSON.stringify({ data: [{ embedding: [1, 0] }], model: 'text-embedding-3-small' }); } };
+      }
+      assert.equal(parsed.pathname.endsWith('/chat/completions'), true);
+      return { ok: true, async text() { return JSON.stringify({ choices: [{ message: { content: 'ok' } }] }); } };
+    };
+
+    await appContext.runNonStreamRequest(contextExpansionChat, {
+      baseUrl: 'https://api.openai.com/v1',
+      apiKey: 'semantic-key',
+      modelId: 'gpt-4o-mini',
+      semanticEmbeddingModelId: 'text-embedding-3-small',
+      semanticTopK: 1,
+      semanticThreshold: 0.8,
+      semanticChunkSize: 200,
+      semanticChunkOverlap: 0,
+      semanticContextExpansionChunks: 1,
+      sourceContextTokenBudget: 900,
+      temperature: 0.2,
+      systemPromptEnabled: false,
+      systemPrompt: '',
+      stream: false,
+      filesOnly: false,
+      citeFiles: true,
+    });
+
+    const chatPayload = requests.find((request) => request.path.endsWith('/chat/completions'))?.body;
+    const payloadText = JSON.stringify(chatPayload?.messages || []);
+    const semanticContent = (chatPayload?.messages || [])
+      .map((message) => String(message.content || ''))
+      .find((content) => content.includes('Semantic file search sources')) || '';
+    assert.equal(semanticContent.includes('Cache ttl policy: carts expire five minutes'), true, 'context expansion must keep the primary semantic hit');
+    assert.equal(semanticContent.includes('Owner and rollback details: platform team owns'), true, 'context expansion must add adjacent supporting details when the task asks for them');
+    assert.equal(payloadText.includes('EXPANSION_WHOLE_FILE_TAIL_SHOULD_NOT_BE_SENT'), false, 'context expansion must not inject the whole source file');
+    const semanticStatus = appContext.window.LocalChatAI.app.state.semanticSearchStatus;
+    assert.equal(semanticStatus.selectedCount, 2, 'semantic status must include primary and supporting chunks');
+    assert.equal(semanticStatus.supportingContextCount, 1, 'semantic status must expose supporting context expansion count');
+    assert.equal(semanticStatus.selectedSources[1].selectionReason.type, 'supporting_context');
+  } finally {
+    Object.assign(appContext, originals);
+  }
+}
+
+{
   const originals = {
     fetch: appContext.fetch,
     idbAllSemanticChunks: appContext.idbAllSemanticChunks,

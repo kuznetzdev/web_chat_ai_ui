@@ -13,6 +13,7 @@ const SEMANTIC_SOURCE_DEFAULTS=Object.freeze({
   maxBackgroundProjectFiles:400,
   maxCacheRecords:3000,
   indexRetryAttempts:2,
+  contextExpansionChunks:1,
 });
 
 function semanticEmbeddingModelId(settings={}){
@@ -45,6 +46,7 @@ function semanticSourceOptions(settings){
     maxBackgroundProjectFiles:Math.max(1,Math.min(5000,parseInt(settings?.semanticMaxBackgroundProjectFiles||SEMANTIC_SOURCE_DEFAULTS.maxBackgroundProjectFiles,10)||SEMANTIC_SOURCE_DEFAULTS.maxBackgroundProjectFiles)),
     maxCacheRecords:Math.max(1,Math.min(50000,parseInt(settings?.semanticMaxCacheRecords||SEMANTIC_SOURCE_DEFAULTS.maxCacheRecords,10)||SEMANTIC_SOURCE_DEFAULTS.maxCacheRecords)),
     indexRetryAttempts:Math.max(1,Math.min(5,parseInt(settings?.semanticIndexRetryAttempts||SEMANTIC_SOURCE_DEFAULTS.indexRetryAttempts,10)||SEMANTIC_SOURCE_DEFAULTS.indexRetryAttempts)),
+    contextExpansionChunks:Math.max(0,Math.min(3,parseInt(settings?.semanticContextExpansionChunks||SEMANTIC_SOURCE_DEFAULTS.contextExpansionChunks,10)||SEMANTIC_SOURCE_DEFAULTS.contextExpansionChunks)),
   };
 }
 function emptySemanticSearchStatus(patch={}){
@@ -59,6 +61,7 @@ function emptySemanticSearchStatus(patch={}){
     staleCount:0,
     skippedByBatchCount:0,
     selectedCount:0,
+    supportingContextCount:0,
     estimatedSourceTokens:0,
     limits:{...SEMANTIC_SOURCE_DEFAULTS},
     groups:[],
@@ -76,6 +79,7 @@ function semanticSearchStatusSnapshot(){
   return emptySemanticSearchStatus(typeof state!=='undefined'?state.semanticSearchStatus||{}:{});
 }
 function semanticSelectionReason(source,options){
+  if(source?.supportingContext)return `supporting context for ${source.supportingSourceId||'selected chunk'}; adjacent chunk ${Number(source?.chunkIndex)||0}`;
   const score=(Number(source?.score)||0).toFixed(3);
   const threshold=(Number(options?.threshold)||0).toFixed(3);
   const tokens=Number(source?.tokenEstimate)||sourceTokenEstimate(source?.text||'');
@@ -86,6 +90,7 @@ function semanticSelectionReason(source,options){
 }
 function semanticSelectionDetails(source,options,index){
   const tokens=Number(source?.tokenEstimate)||sourceTokenEstimate(source?.text||'');
+  if(source?.supportingContext)return{type:'supporting_context',rank:index+1,score:Number(source?.score)||0,threshold:Number(options?.threshold)||0,tokens,withinTokenBudget:true,model:String(source?.embeddingModel||options?.embeddingModel||'').trim(),supportingSourceId:String(source.supportingSourceId||'')};
   return{
     type:'vector_similarity',
     rank:index+1,
@@ -95,6 +100,47 @@ function semanticSelectionDetails(source,options,index){
     withinTokenBudget:true,
     model:String(source?.embeddingModel||options?.embeddingModel||'').trim(),
   };
+}
+function semanticQueryNeedsSupportingContext(query){
+  const q=String(query||'').toLowerCase();
+  return /\b(detail|details|include|also|risk|risks|owner|owners|responsible|rollback|reason|why|compare|dependency|dependencies|impact|edge case|edge cases)\b/.test(q)||/(подроб|детал|также|ещ[её]|риск|ответствен|владел|rollback|откат|причин|почему|сравн|зависим|последств|нюанс)/i.test(q);
+}
+function semanticRecordTokens(record){
+  return Math.max(1,Math.ceil(Number(record?.tokenEstimate)||sourceTokenEstimate(record?.text||'')));
+}
+function expandSemanticSupportingContext(selected,records,options,query,maxSourceTokens){
+  const base=Array.isArray(selected)?selected:[];
+  if(!base.length||!semanticQueryNeedsSupportingContext(query)||!Number(options?.contextExpansionChunks))return base;
+  const radius=Math.max(0,Math.min(3,Number(options.contextExpansionChunks)||0));
+  const selectedIds=new Set(base.map(record=>String(record?.id||'')).filter(Boolean));
+  const bySource=new Map();
+  for(const record of Array.isArray(records)?records:[]){
+    const key=String(record?.sourceKey||record?.fileId||'');
+    if(!key)continue;
+    if(!bySource.has(key))bySource.set(key,[]);
+    bySource.get(key).push(record);
+  }
+  for(const group of bySource.values())group.sort((a,b)=>(Number(a?.chunkIndex)||0)-(Number(b?.chunkIndex)||0)||(Number(a?.start)||0)-(Number(b?.start)||0)||String(a?.id||'').localeCompare(String(b?.id||'')));
+  const expanded=[...base];
+  let usedTokens=expanded.reduce((sum,record)=>sum+semanticRecordTokens(record),0);
+  const budget=Math.max(1,Math.floor(Number(maxSourceTokens)||semanticSourceBudget(options)));
+  for(const record of base){
+    const group=bySource.get(String(record?.sourceKey||record?.fileId||''))||[];
+    if(!group.length)continue;
+    const chunkIndex=Number(record?.chunkIndex)||0;
+    for(let distance=1;distance<=radius;distance+=1){
+      for(const targetIndex of[chunkIndex-distance,chunkIndex+distance]){
+        const candidate=group.find(item=>(Number(item?.chunkIndex)||0)===targetIndex);
+        if(!candidate||selectedIds.has(String(candidate.id||'')))continue;
+        const tokens=semanticRecordTokens(candidate);
+        if(usedTokens+tokens>budget)continue;
+        selectedIds.add(String(candidate.id||''));
+        usedTokens+=tokens;
+        expanded.push({...candidate,score:Number(record.score)||0,supportingContext:true,supportingSourceId:String(record.id||record.sourceId||'')});
+      }
+    }
+  }
+  return expanded;
 }
 function projectSemanticFiles(chat,settings){
   const idx=typeof getChatProjectIndex==='function'?getChatProjectIndex(chat):chat?.projectIndex;
@@ -376,11 +422,14 @@ async function prepareSemanticSources(chat,settings,{signal=null}={}){
       return[];
     }
     const queryResult=await requestSemanticEmbeddings(settings,query,{signal,context:'/embeddings semantic query'});
+    const sourceBudget=semanticSourceBudget(settings,{filesOnly:Boolean(settings?.filesOnly)});
     const selected=semantic.selectSemanticChunks(queryResult.vectors[0],scopedRecords,{
       ...options,
-      maxSourceTokens:semanticSourceBudget(settings,{filesOnly:Boolean(settings?.filesOnly)}),
+      maxSourceTokens:sourceBudget,
     });
-    const sources=selected.map((record,index)=>({
+    const expanded=expandSemanticSupportingContext(selected,scopedRecords,options,query,sourceBudget);
+    const supportingContextCount=expanded.filter(source=>source?.supportingContext).length;
+    const sources=expanded.map((record,index)=>({
       ...record,
       sourceId:semanticSourceDisplayId(record,index),
       semantic:true,
@@ -391,6 +440,7 @@ async function prepareSemanticSources(chat,settings,{signal=null}={}){
       status:sources.length?'ready':'empty',
       message:sources.length?'Семантические источники выбраны для следующего prompt.':'Подходящих semantic chunks по порогу не найдено.',
       selectedCount:sources.length,
+      supportingContextCount,
       estimatedSourceTokens:sources.reduce((sum,source)=>sum+(Number(source.tokenEstimate)||sourceTokenEstimate(source.text||'')),0),
       selectedSources:sources.map((source,index)=>({sourceId:source.sourceId,originalSourceId:source.originalSourceId||source.sourceId,sourceKind:source.sourceKind,fileId:source.fileId||'',fileName:source.fileName,path:source.path,sourceKey:source.sourceKey||'',semanticRecordId:source.id||'',fingerprint:source.fingerprint||'',chunkIndex:Number(source.chunkIndex)||0,score:Number(source.score)||0,tokens:Number(source.tokenEstimate)||sourceTokenEstimate(source.text||''),range:[Number(source.start)||0,Number(source.end)||0],embeddingModel:source.embeddingModel,reason:semanticSelectionReason(source,{...options,embeddingModel:modelId}),selectionReason:semanticSelectionDetails(source,{...options,embeddingModel:modelId},index)})),
     });

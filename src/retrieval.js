@@ -151,11 +151,12 @@
     const chunks = [];
 
     (Array.isArray(files) ? files : []).map(normalizeFile).filter(Boolean).forEach((file) => {
+      let chunkIndex = 0;
       for (let start = 0; start < file.text.length; start += step) {
         const sliced = sliceChunk(file.text, start, start + chunkSize);
         if (!sliced.text) continue;
         chunks.push({
-          id: `${file.id}#${chunks.length + 1}`,
+          id: `${file.id}#${chunkIndex + 1}`,
           sourceId: `A${chunks.length + 1}`,
           fileId: file.id,
           fileSourceId: file.sourceId,
@@ -163,6 +164,7 @@
           type: file.type,
           size: file.size,
           fingerprint: file.fingerprint,
+          chunkIndex,
           start: sliced.start,
           end: sliced.end,
           text: sliced.text,
@@ -170,6 +172,7 @@
           semantic: semanticProfile(tokenize(`${file.name}\n${sliced.text}`)),
           tokenEstimate: estimateTokens(sliced.text)
         });
+        chunkIndex += 1;
         if (start + chunkSize >= file.text.length) break;
       }
     });

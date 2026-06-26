@@ -49,6 +49,8 @@ const files = [
 const chunks = retrieval.chunkAgentFiles(files, { chunkSize: 140, chunkOverlap: 0 });
 const cartChunk = chunks.find((chunk) => chunk.fileId === 'cart-policy');
 const opsChunk = chunks.find((chunk) => chunk.fileId === 'ops');
+assert.equal(Number.isInteger(cartChunk.chunkIndex), true, 'retrieval chunks must expose stable per-file chunk indexes');
+assert.equal(cartChunk.chunkIndex, 0, 'first chunk in a file must have chunkIndex 0');
 
 const records = semanticIndex.createSemanticChunkRecords({
   sourceKind: 'attachment',
@@ -62,6 +64,7 @@ assert.equal(records.length, chunks.length);
 assert.equal(records.every((record) => record.embeddingModel === 'test-embedding'), true);
 assert.equal(records.every((record) => record.fingerprint.length > 8), true);
 assert.equal(records.find((record) => record.fileId === cartChunk.fileId).sourceKind, 'attachment');
+assert.equal(records.find((record) => record.fileId === cartChunk.fileId).chunkIndex, cartChunk.chunkIndex, 'semantic records must preserve stable retrieval chunk indexes');
 
 const samePathChunks = [
   { ...cartChunk, fileId: 'src/index.js', path: 'src/index.js', fileName: 'src/index.js', semanticNamespace: 'root-a:fingerprint-a' },
