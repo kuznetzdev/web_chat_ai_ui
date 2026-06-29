@@ -5533,6 +5533,135 @@ export async function assertLocalPersistenceAfterReload(page, origin) {
   assert.deepEqual(after.agents, before.agents);
 }
 
+export async function assertSemanticSettingsPersistAndRenderStatus(page, origin) {
+  await page.setViewport({ width: 1366, height: 900, mobile: false });
+  await page.navigate(`${origin}/`);
+  await page.waitFor('window.LocalChatAI?.app && document.querySelector("#messageInput")', 10_000);
+  await page.waitFor('Boolean(window.LocalChatAI.app.state.currentChatId)', 10_000);
+  await configureMockConnection(page, origin);
+
+  const before = await page.evaluate(`(async () => {
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const waitUntil = async (fn, timeout = 5000) => {
+      const deadline = Date.now() + timeout;
+      while (Date.now() < deadline) {
+        if (fn()) return true;
+        await sleep(25);
+      }
+      throw new Error('Timed out waiting for semantic settings assertion');
+    };
+    const setValue = (selector, value) => {
+      const element = document.querySelector(selector);
+      if (!element) throw new Error('Missing element: ' + selector);
+      element.value = value;
+      element.dispatchEvent(new Event('input', { bubbles: true }));
+      element.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    const semanticSettings = {
+      semanticEmbeddingModelId: 'text-embedding-browser-story',
+      semanticTopK: 7,
+      semanticMaxIndexBatch: 11,
+      semanticMaxProjectFiles: 23,
+      semanticMaxBackgroundProjectFiles: 77,
+      semanticMaxCacheRecords: 1234,
+    };
+    const pickSemantic = (settings) => ({
+      semanticEmbeddingModelId: settings?.semanticEmbeddingModelId,
+      semanticTopK: settings?.semanticTopK,
+      semanticMaxIndexBatch: settings?.semanticMaxIndexBatch,
+      semanticMaxProjectFiles: settings?.semanticMaxProjectFiles,
+      semanticMaxBackgroundProjectFiles: settings?.semanticMaxBackgroundProjectFiles,
+      semanticMaxCacheRecords: settings?.semanticMaxCacheRecords,
+    });
+
+    document.querySelector('#openSettingsBtn')?.click();
+    await sleep(50);
+    setValue('#baseUrl', location.origin);
+    setValue('#apiKey', 'semantic-settings-key');
+    setValue('#modelInput', 'browser-mock');
+    setValue('#semanticEmbeddingModelInput', semanticSettings.semanticEmbeddingModelId);
+    setValue('#semanticTopKInput', String(semanticSettings.semanticTopK));
+    setValue('#semanticMaxIndexBatchInput', String(semanticSettings.semanticMaxIndexBatch));
+    setValue('#semanticMaxProjectFilesInput', String(semanticSettings.semanticMaxProjectFiles));
+    setValue('#semanticMaxBackgroundProjectFilesInput', String(semanticSettings.semanticMaxBackgroundProjectFiles));
+    setValue('#semanticMaxCacheRecordsInput', String(semanticSettings.semanticMaxCacheRecords));
+
+    setValue('#messageInput', 'persist semantic settings message');
+    document.querySelector('#sendBtn')?.click();
+    await sleep(600);
+
+    const app = window.LocalChatAI.app;
+    const chat = app.state.chats.find((item) => item.id === app.state.currentChatId);
+    if (!chat) throw new Error('Current chat missing');
+    const embeddingsBefore = window.__browserAcceptance.requests.filter((request) => request.path === '/embeddings').length;
+    document.querySelector('#semanticCheckBtn')?.click();
+    await waitUntil(() => window.__browserAcceptance.requests.filter((request) => request.path === '/embeddings').length > embeddingsBefore);
+    await waitUntil(() => document.querySelector('#semanticCheckBtn')?.disabled === false);
+    await persistChat(chat);
+    await persistMeta();
+    await sleep(120);
+
+    const status = document.querySelector('#semanticSearchStatus');
+    const embeddingsRequest = window.__browserAcceptance.requests.filter((request) => request.path === '/embeddings').at(-1);
+    return {
+      expected: semanticSettings,
+      snapshot: pickSemantic(readSettingsSnapshot()),
+      chatSettings: pickSemantic(chat.settings),
+      embeddingsRequestModel: embeddingsRequest?.body?.model || '',
+      embeddingsRequestInput: embeddingsRequest?.body?.input || '',
+      checkButtonDisabled: document.querySelector('#semanticCheckBtn')?.disabled === true,
+      statusText: status?.textContent || '',
+      statusDataset: status?.dataset?.status || '',
+    };
+  })()`);
+
+  assert.deepEqual(before.snapshot, before.expected);
+  assert.deepEqual(before.chatSettings, before.expected);
+  assert.equal(before.embeddingsRequestModel, before.expected.semanticEmbeddingModelId);
+  assert.match(String(before.embeddingsRequestInput), /\[model availability check\]/);
+  assert.equal(before.checkButtonDisabled, false);
+  assert.equal(Boolean(before.statusText.trim()), true);
+  assert.equal(before.statusDataset, 'idle');
+
+  await page.navigate(`${origin}/`);
+  await page.waitFor('window.LocalChatAI?.app && document.querySelector("#messageInput")', 10_000);
+  await page.waitFor('Boolean(window.LocalChatAI.app.state.currentChatId)', 10_000);
+  await page.evaluate('new Promise((resolve) => setTimeout(resolve, 500))');
+
+  const after = await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    const chat = app.state.chats.find((item) => item.id === app.state.currentChatId);
+    const pickSemantic = (settings) => ({
+      semanticEmbeddingModelId: settings?.semanticEmbeddingModelId,
+      semanticTopK: settings?.semanticTopK,
+      semanticMaxIndexBatch: settings?.semanticMaxIndexBatch,
+      semanticMaxProjectFiles: settings?.semanticMaxProjectFiles,
+      semanticMaxBackgroundProjectFiles: settings?.semanticMaxBackgroundProjectFiles,
+      semanticMaxCacheRecords: settings?.semanticMaxCacheRecords,
+    });
+    return {
+      snapshot: pickSemantic(readSettingsSnapshot()),
+      chatSettings: pickSemantic(chat?.settings),
+      controls: {
+        semanticEmbeddingModelId: document.querySelector('#semanticEmbeddingModelInput')?.value || '',
+        semanticTopK: Number(document.querySelector('#semanticTopKInput')?.value),
+        semanticMaxIndexBatch: Number(document.querySelector('#semanticMaxIndexBatchInput')?.value),
+        semanticMaxProjectFiles: Number(document.querySelector('#semanticMaxProjectFilesInput')?.value),
+        semanticMaxBackgroundProjectFiles: Number(document.querySelector('#semanticMaxBackgroundProjectFilesInput')?.value),
+        semanticMaxCacheRecords: Number(document.querySelector('#semanticMaxCacheRecordsInput')?.value),
+      },
+      statusText: document.querySelector('#semanticSearchStatus')?.textContent || '',
+      statusDataset: document.querySelector('#semanticSearchStatus')?.dataset?.status || '',
+    };
+  })()`);
+
+  assert.deepEqual(after.snapshot, before.expected);
+  assert.deepEqual(after.chatSettings, before.expected);
+  assert.deepEqual(after.controls, before.expected);
+  assert.equal(after.statusDataset, 'idle');
+  assert.match(after.statusText, /Семантический поиск|Semantic|Ожидает|нет данных/);
+}
+
 export async function assertBrowserExportDoesNotLeakSavedApiKey(page, origin) {
   await page.setViewport({ width: 1366, height: 900, mobile: false });
   await page.navigate(`${origin}/`);

@@ -19,6 +19,7 @@ import {
   assertDesktopAndPayload,
   assertAiCompactContext,
   assertLocalPersistenceAfterReload,
+  assertSemanticSettingsPersistAndRenderStatus,
   sendChatMessage,
   uploadTextFixtures
 } from './browser_acceptance_checks.mjs';
@@ -43,6 +44,7 @@ export async function runSuite() {
     await assertDesktopAndPayload(page);
     await assertAiCompactContext(page, origin);
     await assertLocalPersistenceAfterReload(page, origin);
+    await assertSemanticSettingsPersistAndRenderStatus(page, origin);
     await assertBrowserExportDoesNotLeakSavedApiKey(page, origin);
 
     return [
@@ -64,6 +66,7 @@ export async function runSuite() {
       'assertDesktopAndPayload',
       'assertAiCompactContext',
       'assertLocalPersistenceAfterReload',
+      'assertSemanticSettingsPersistAndRenderStatus',
       'assertBrowserExportDoesNotLeakSavedApiKey',
     ];
   });
