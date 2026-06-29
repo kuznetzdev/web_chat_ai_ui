@@ -16,6 +16,7 @@ import {
   assertAgentPersonaPayloadOnSend,
   assertAgentFileRetrievalPayloadUsesChunks,
   assertEndpointAndAgentSafety,
+  assertConnectionSettingsProfileStoryLoop,
   assertBrowserExportDoesNotLeakSavedApiKey,
   assertBrowserImportJsonCreatesSanitizedChat,
   assertDesktopAndPayload,
@@ -44,6 +45,7 @@ export async function runSuite() {
     await assertAgentPersonaPayloadOnSend(page);
     await assertAgentFileRetrievalPayloadUsesChunks(page);
     await assertEndpointAndAgentSafety(page, origin);
+    await assertConnectionSettingsProfileStoryLoop(page, origin);
     await assertDesktopAndPayload(page);
     await assertAiCompactContext(page, origin);
     await assertLocalPersistenceAfterReload(page, origin);
@@ -68,6 +70,7 @@ export async function runSuite() {
       'assertAgentPersonaPayloadOnSend',
       'assertAgentFileRetrievalPayloadUsesChunks',
       'assertEndpointAndAgentSafety',
+      'assertConnectionSettingsProfileStoryLoop',
       'assertDesktopAndPayload',
       'assertAiCompactContext',
       'assertLocalPersistenceAfterReload',

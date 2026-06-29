@@ -621,7 +621,12 @@ function mockApiInitScript() {
     const url = new URL(rawUrl, location.href);
 
     if (url.pathname === '/models') {
-      requests.push({ path: url.pathname, method: init.method || 'GET' });
+      const headers = new Headers(init.headers || {});
+      requests.push({
+        path: url.pathname,
+        method: init.method || 'GET',
+        authPresent: Boolean(headers.get('Authorization')),
+      });
       return jsonResponse({ data: ${JSON.stringify(MOCK_MODELS.map((id) => ({ id })))} });
     }
 

@@ -3889,6 +3889,200 @@ export async function assertSettingsPanelLayout(page) {
   await page.waitFor('!document.querySelector("#settingsPanel")?.classList.contains("open")');
 }
 
+export async function assertConnectionSettingsProfileStoryLoop(page, origin) {
+  await page.setViewport({ width: 1366, height: 900, mobile: false });
+  await waitForAppReady(page);
+  await configureMockConnection(page, origin);
+  await page.click('#openSettingsBtn');
+  await page.waitFor('document.querySelector("#settingsPanel")?.classList.contains("open")');
+
+  const savedProfile = await page.evaluate(`(async () => {
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const app = window.LocalChatAI.app;
+    app.state.profiles = app.state.profiles.filter((item) => !String(item.name || '').startsWith('UI009 '));
+    app.state.currentProfileId = app.state.profiles[0]?.id || '';
+    app.renderAll();
+    const setValue = (selector, value) => {
+      const node = document.querySelector(selector);
+      if (!node) throw new Error('Missing UI-009 field: ' + selector);
+      node.value = value;
+      node.dispatchEvent(new Event('input', { bubbles: true }));
+      node.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    const saveKey = document.querySelector('#profileSaveKeyToggle');
+    const profileSelect = document.querySelector('#profileSelect');
+    profileSelect.value = '';
+    profileSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    setValue('#profileName', 'UI009 saved profile');
+    setValue('#baseUrl', location.origin);
+    setValue('#modelInput', 'browser-mock');
+    saveKey.checked = true;
+    saveKey.dispatchEvent(new Event('change', { bubbles: true }));
+    setValue('#apiKey', 'ui009-saved-key');
+    document.querySelector('#saveProfileBtn').click();
+    await sleep(120);
+    const profile = app.state.profiles.toReversed().find((item) => item.name === 'UI009 saved profile');
+    if (!profile) throw new Error('Saved profile missing');
+    return {
+      id: profile.id,
+      name: profile.name,
+      baseUrl: profile.baseUrl,
+      modelId: profile.modelId,
+      saveKey: profile.saveKey,
+      selected: document.querySelector('#profileSelect')?.value === profile.id,
+    };
+  })()`);
+
+  assert.deepEqual(savedProfile, {
+    id: savedProfile.id,
+    name: 'UI009 saved profile',
+    baseUrl: origin,
+    modelId: 'browser-mock',
+    saveKey: true,
+    selected: true,
+  });
+
+  const unsavedProfile = await page.evaluate(`(async () => {
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const setValue = (selector, value) => {
+      const node = document.querySelector(selector);
+      if (!node) throw new Error('Missing UI-009 field: ' + selector);
+      node.value = value;
+      node.dispatchEvent(new Event('input', { bubbles: true }));
+      node.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    const profileSelect = document.querySelector('#profileSelect');
+    const saveKey = document.querySelector('#profileSaveKeyToggle');
+    profileSelect.value = '';
+    profileSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    setValue('#profileName', 'UI009 no-key profile');
+    setValue('#baseUrl', location.origin + '/alt');
+    setValue('#apiKey', 'ui009-unsaved-key');
+    setValue('#modelInput', 'manual-ui009-model');
+    saveKey.checked = false;
+    saveKey.dispatchEvent(new Event('change', { bubbles: true }));
+    document.querySelector('#saveProfileBtn').click();
+    await sleep(120);
+    const app = window.LocalChatAI.app;
+    const profile = app.state.profiles.toReversed().find((item) => item.name === 'UI009 no-key profile');
+    if (!profile) throw new Error('Unsaved-key profile missing');
+    return {
+      id: profile.id,
+      name: profile.name,
+      baseUrl: profile.baseUrl,
+      modelId: profile.modelId,
+      saveKey: profile.saveKey,
+      selected: document.querySelector('#profileSelect')?.value === profile.id,
+    };
+  })()`);
+
+  assert.deepEqual(unsavedProfile, {
+    id: unsavedProfile.id,
+    name: 'UI009 no-key profile',
+    baseUrl: `${origin}/alt`,
+    modelId: 'manual-ui009-model',
+    saveKey: false,
+    selected: true,
+  });
+
+  const applyState = await page.evaluate(`((savedId, unsavedId) => {
+    const profileSelect = document.querySelector('#profileSelect');
+    profileSelect.value = savedId;
+    profileSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    const saved = {
+      currentProfileId: window.LocalChatAI.app.state.currentProfileId,
+      baseUrl: document.querySelector('#baseUrl')?.value || '',
+      apiKey: document.querySelector('#apiKey')?.value || '',
+      modelId: document.querySelector('#modelInput')?.value || '',
+      saveKey: document.querySelector('#profileSaveKeyToggle')?.checked === true,
+    };
+    profileSelect.value = unsavedId;
+    profileSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    const unsaved = {
+      currentProfileId: window.LocalChatAI.app.state.currentProfileId,
+      baseUrl: document.querySelector('#baseUrl')?.value || '',
+      apiKey: document.querySelector('#apiKey')?.value || '',
+      modelId: document.querySelector('#modelInput')?.value || '',
+      saveKey: document.querySelector('#profileSaveKeyToggle')?.checked === true,
+    };
+    profileSelect.value = savedId;
+    profileSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    return { saved, unsaved };
+  })(${JSON.stringify(savedProfile.id)}, ${JSON.stringify(unsavedProfile.id)})`);
+
+  assert.deepEqual(applyState.saved, {
+    currentProfileId: savedProfile.id,
+    baseUrl: origin,
+    apiKey: 'ui009-saved-key',
+    modelId: 'browser-mock',
+    saveKey: true,
+  });
+  assert.deepEqual(applyState.unsaved, {
+    currentProfileId: unsavedProfile.id,
+    baseUrl: `${origin}/alt`,
+    apiKey: '',
+    modelId: 'manual-ui009-model',
+    saveKey: false,
+  });
+
+  const beforeCheck = await page.evaluate('window.__browserAcceptance.requests.length');
+  await page.click('#checkBtn');
+  await page.waitFor(`window.__browserAcceptance.requests.slice(${beforeCheck}).some((request) => request.path === '/models') && !document.querySelector('#checkBtn')?.disabled`, 8_000);
+
+  const afterCheck = await page.evaluate(`((beforeCheck) => {
+    const app = window.LocalChatAI.app;
+    const modelRequests = window.__browserAcceptance.requests.slice(beforeCheck).filter((request) => request.path === '/models');
+    return {
+      requestCount: modelRequests.length,
+      authPresent: modelRequests.every((request) => request.authPresent === true),
+      connected: document.querySelector('#connText')?.textContent || '',
+      modelCount: app.state.models.length,
+      modelSearchCount: document.querySelector('#modelSearchCount')?.textContent || '',
+      currentProfileId: app.state.currentProfileId,
+    };
+  })(${beforeCheck})`);
+
+  assert.equal(afterCheck.requestCount >= 1, true);
+  assert.equal(afterCheck.authPresent, true);
+  assert.equal(afterCheck.connected.includes('Подключ') || afterCheck.connected.includes('Connected'), true);
+  assert.equal(afterCheck.modelCount > 0, true);
+  assert.equal(Boolean(afterCheck.modelSearchCount), true);
+  assert.equal(afterCheck.currentProfileId, savedProfile.id);
+
+  const beforeLoad = await page.evaluate('window.__browserAcceptance.requests.length');
+  await page.click('#loadModelsBtn');
+  await page.waitFor(`window.__browserAcceptance.requests.slice(${beforeLoad}).some((request) => request.path === '/models') && document.querySelector('#loadModelsBtn')?.textContent.includes('Загрузить')`, 8_000);
+
+  const afterLoad = await page.evaluate(`((beforeLoad) => {
+    const modelRequests = window.__browserAcceptance.requests.slice(beforeLoad).filter((request) => request.path === '/models');
+    return {
+      requestCount: modelRequests.length,
+      authPresent: modelRequests.every((request) => request.authPresent === true),
+      buttonText: document.querySelector('#loadModelsBtn')?.textContent || '',
+      statusText: document.querySelector('#modelSearchStatus')?.textContent || '',
+      optionCount: document.querySelectorAll('#modelSearchResults [data-model-pick]').length,
+    };
+  })(${beforeLoad})`);
+
+  assert.equal(afterLoad.requestCount >= 1, true);
+  assert.equal(afterLoad.authPresent, true);
+  assert.equal(afterLoad.buttonText.includes('Загрузить'), true);
+  assert.equal(Boolean(afterLoad.statusText), true);
+  assert.equal(afterLoad.optionCount > 0, true);
+
+  await page.evaluate(`(() => {
+    document.querySelector('#profileSelect').value = ${JSON.stringify(savedProfile.id)};
+    document.querySelector('#profileSelect').dispatchEvent(new Event('change', { bubbles: true }));
+    document.querySelector('#baseUrl').value = location.origin;
+    document.querySelector('#baseUrl').dispatchEvent(new Event('input', { bubbles: true }));
+    document.querySelector('#apiKey').value = 'test-key';
+    document.querySelector('#apiKey').dispatchEvent(new Event('input', { bubbles: true }));
+    document.querySelector('#modelInput').value = 'browser-mock';
+    document.querySelector('#modelInput').dispatchEvent(new Event('input', { bubbles: true }));
+    document.querySelector('#closeSettingsBtn')?.click();
+  })()`);
+}
+
 export async function assertSettingsFocusTrap(page) {
   await page.click('#openSettingsBtn');
   await page.waitFor('document.querySelector("#settingsPanel")?.classList.contains("open")');
