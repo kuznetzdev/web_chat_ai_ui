@@ -16,6 +16,7 @@ import {
   assertComposerKeyboardShortcuts,
   assertComposerHeightResetsAfterProgrammaticClear,
   assertCurrentStreamComposerDraftAndBlockCopy,
+  assertMessageActionsStoryLoop,
   assertChatDraftSwitchingViaUiControls,
   assertStopChatButtonStopsStreamingRequest,
   assertAbRegenerationCreatesTwoVariants
@@ -27,6 +28,7 @@ export async function runSuite() {
     await configureMockConnection(page, origin);
     await assertCurrentStreamComposerDraftAndBlockCopy(page, origin);
     await assertChatDraftSwitchingViaUiControls(page, origin);
+    await assertMessageActionsStoryLoop(page, origin);
     await assertStopChatButtonStopsStreamingRequest(page, origin);
     await assertAbRegenerationCreatesTwoVariants(page, origin);
     await assertModelPickerSearchAndCompareSelection(page);
@@ -43,6 +45,7 @@ export async function runSuite() {
       'assertParallelChatRuntime',
       'assertCurrentStreamComposerDraftAndBlockCopy',
       'assertChatDraftSwitchingViaUiControls',
+      'assertMessageActionsStoryLoop',
       'assertStopChatButtonStopsStreamingRequest',
       'assertAbRegenerationCreatesTwoVariants',
       'assertModelPickerSearchAndCompareSelection',
