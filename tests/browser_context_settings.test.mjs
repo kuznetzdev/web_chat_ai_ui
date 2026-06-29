@@ -13,6 +13,7 @@ import {
   assertAiBuilderInvalidConfigMessage,
   assertSaveAgentIdbFailureIsHonest,
   assertAgentPersonaPayloadOnSend,
+  assertAgentFileRetrievalPayloadUsesChunks,
   assertEndpointAndAgentSafety,
   assertBrowserExportDoesNotLeakSavedApiKey,
   assertDesktopAndPayload,
@@ -37,6 +38,7 @@ export async function runSuite() {
     await assertAiBuilderInvalidConfigMessage(page);
     await assertSaveAgentIdbFailureIsHonest(page);
     await assertAgentPersonaPayloadOnSend(page);
+    await assertAgentFileRetrievalPayloadUsesChunks(page);
     await assertEndpointAndAgentSafety(page, origin);
     await assertDesktopAndPayload(page);
     await assertAiCompactContext(page, origin);
@@ -57,6 +59,7 @@ export async function runSuite() {
       'assertAiBuilderInvalidConfigMessage',
       'assertSaveAgentIdbFailureIsHonest',
       'assertAgentPersonaPayloadOnSend',
+      'assertAgentFileRetrievalPayloadUsesChunks',
       'assertEndpointAndAgentSafety',
       'assertDesktopAndPayload',
       'assertAiCompactContext',

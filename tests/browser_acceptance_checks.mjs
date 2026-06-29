@@ -4818,6 +4818,131 @@ export async function assertAgentPersonaPayloadOnSend(page) {
   })()`);
 }
 
+export async function assertAgentFileRetrievalPayloadUsesChunks(page) {
+  await closeTransientUi(page);
+  const before = await page.evaluate('window.__browserAcceptance.requests.length');
+  await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    const setValue = (selector, value) => {
+      const element = document.querySelector(selector);
+      if (!element) throw new Error('Missing element: ' + selector);
+      element.value = value;
+      element.dispatchEvent(new Event('input', { bubbles: true }));
+      element.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    const setChecked = (selector, checked) => {
+      const element = document.querySelector(selector);
+      if (!element) throw new Error('Missing element: ' + selector);
+      if (element.checked !== checked) {
+        element.checked = checked;
+        element.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    };
+    const chat = app.state.chats.find((item) => item.id === app.state.currentChatId) || app.state.chats[0];
+    app.state.currentChatId = chat.id;
+    chat.title = 'Agent file retrieval payload';
+    chat.manualTitle = true;
+    chat.projectId = 'inbox';
+    chat.messages = [];
+    chat.compact = { summary: '', throughMessageId: null, sourceCount: 0, updatedAt: null };
+    chat.projectIndex = null;
+    app.state.pendingFiles = [];
+    app.state.activePersonaId = null;
+    const relevantLead = [
+      'ALPHA_CART_LIFETIME_POLICY marker belongs to checkout owner Dana.',
+      'The cart lifetime policy is forty two minutes and rollback is manual.',
+      'Use this relevant beginning when asked about alpha cart lifetime policy.',
+    ].join(' ');
+    const irrelevantTail = 'UNIQUE_AGENT_FULL_FILE_TAIL_SHOULD_NOT_BE_SENT_' + 'omega '.repeat(80);
+    const unrelatedFile = 'UNRELATED_SECOND_AGENT_FILE_SHOULD_NOT_BE_SENT_' + 'sigma '.repeat(60);
+    const agent = {
+      id: 'agent-file-retrieval-payload',
+      name: 'Agent File Retrieval Payload',
+      systemPrompt: 'Use selected agent file sources for answers.',
+      providerOverride: { modelId: 'agent-file-retrieval-model' },
+      generationParams: { temperature: 0.2, maxTokens: 256 },
+      modes: { stream: false, filesOnly: false, citeFiles: true, autoCompact: false },
+      retrieval: { enabled: true, topK: 3, chunkSize: 260, chunkOverlap: 20, threshold: 0.25 },
+      files: [
+        {
+          id: 'agent-relevant-file',
+          name: 'alpha-cart-policy.md',
+          type: 'text/markdown',
+          size: relevantLead.length + irrelevantTail.length + 16,
+          text: relevantLead + '\\n\\n' + 'neutral filler '.repeat(40) + '\\n\\n' + irrelevantTail,
+        },
+        {
+          id: 'agent-unrelated-file',
+          name: 'unrelated-second-file.md',
+          type: 'text/markdown',
+          size: unrelatedFile.length,
+          text: unrelatedFile,
+        },
+      ],
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    app.state.agents = [agent];
+    app.state.activeAgentId = agent.id;
+    setValue('#baseUrl', location.origin);
+    setValue('#apiKey', 'agent-file-retrieval-key');
+    setValue('#modelInput', 'browser-mock');
+    setValue('#systemPrompt', 'BASE_AGENT_FILE_RETRIEVAL_PROMPT');
+    setChecked('#systemPromptToggle', true);
+    setChecked('#streamToggle', false);
+    setChecked('#filesOnlyToggle', false);
+    setChecked('#citeFilesToggle', true);
+    setChecked('#autoCompactToggle', false);
+    setChecked('#compareToggle', false);
+    document.querySelector('input[name="operationMode"][value="chat"]')?.click();
+    app.renderAll();
+  })()`);
+  await page.fill('#messageInput', 'What is the ALPHA_CART_LIFETIME_POLICY marker and owner?');
+  await page.waitFor('!document.querySelector("#sendBtn")?.disabled', 5_000);
+  await page.click('#sendBtn');
+  await page.waitFor(`window.__browserAcceptance.requests.slice(${before}).some((request) => request.path === '/chat/completions' && request.body?.model === 'agent-file-retrieval-model')`, 8_000);
+  const result = await page.evaluate(`((before) => {
+    const request = window.__browserAcceptance.requests
+      .slice(before)
+      .find((item) => item.path === '/chat/completions' && item.body?.model === 'agent-file-retrieval-model');
+    const messages = request?.body?.messages || [];
+    const systemText = messages
+      .filter((message) => message.role === 'system')
+      .map((message) => String(message.content || ''))
+      .join('\\n');
+    const payloadText = messages.map((message) => String(message.content || '')).join('\\n');
+    return {
+      model: request?.body?.model || '',
+      stream: request?.body?.stream,
+      hasAgentSourcesBlock: payloadText.includes('[Agent sources:') || payloadText.includes('Agent sources'),
+      hasAgentRetrievalSources: payloadText.includes('[Agent retrieval sources'),
+      hasRelevantLead: payloadText.includes('ALPHA_CART_LIFETIME_POLICY') && payloadText.includes('checkout owner Dana'),
+      hasA1: payloadText.includes('[A1]') || payloadText.includes('SOURCE [A1]'),
+      hasFullTail: payloadText.includes('UNIQUE_AGENT_FULL_FILE_TAIL_SHOULD_NOT_BE_SENT'),
+      hasUnrelatedSecondFile: payloadText.includes('UNRELATED_SECOND_AGENT_FILE_SHOULD_NOT_BE_SENT'),
+      citeInstruction: systemText,
+      messageCount: messages.length,
+    };
+  })(${before})`);
+  assert.equal(result.model, 'agent-file-retrieval-model');
+  assert.equal(result.stream, false);
+  assert.equal(result.messageCount > 0, true);
+  assert.equal(result.hasAgentSourcesBlock, true);
+  assert.equal(result.hasAgentRetrievalSources, true);
+  assert.equal(result.hasRelevantLead, true);
+  assert.equal(result.hasA1, true);
+  assert.equal(result.hasFullTail, false);
+  assert.equal(result.hasUnrelatedSecondFile, false);
+  assert.match(result.citeInstruction, /agent sources as \[A1\]/);
+  await page.waitFor('window.LocalChatAI.app._activeRequests.size === 0', 8_000);
+  await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    app.state.activeAgentId = '';
+    app.state.agents = app.state.agents.filter((agent) => agent.id !== 'agent-file-retrieval-payload');
+    app.renderAll();
+  })()`);
+}
+
 export async function assertAiCompactContext(page, origin) {
   await page.navigate(`${origin}/`);
   await waitForAppReady(page);
