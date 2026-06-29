@@ -2370,6 +2370,200 @@ export async function assertFilesLibraryLabelsAndEmptyStates(page) {
   await page.waitFor('!document.querySelector("#fileRegistryBackdrop")?.classList.contains("visible")');
 }
 
+export async function assertFileSearchFindsChatSnapshotsAndRegistry(page) {
+  await closeTransientUi(page);
+  await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    const now = new Date().toISOString();
+    const makeAttachment = (id, name, text, extra = {}) => ({
+      id,
+      name,
+      type: 'text/plain',
+      size: text.length,
+      text,
+      extractor: 'text',
+      createdAt: now,
+      ...extra,
+    });
+    const makeChat = (id, title, projectId, attachment) => {
+      const chat = { ...app.createEmptyChat(title), id, title, projectId, createdAt: now, updatedAt: now };
+      chat.messages = [{
+        id: 'msg-' + id,
+        role: 'user',
+        content: 'File search seed ' + title,
+        attachments: [attachment],
+        createdAt: now,
+        status: 'complete',
+      }];
+      app.rebuildChatSearchText(chat);
+      return chat;
+    };
+    app.state.projects = [
+      { id: 'inbox', name: 'Inbox' },
+      { id: 'archive', name: 'Archive' },
+    ];
+    app.state.fileRegistry = [{
+      id: 'search-registry-active',
+      name: 'registry-active.txt',
+      type: 'text/plain',
+      size: 56,
+      text: 'registry needle alpha billing plan',
+      extractor: 'text',
+      fingerprint: 'search-registry-active-fp',
+      projectId: 'archive',
+      createdAt: now,
+      updatedAt: now,
+      deletedAt: null,
+    }];
+    app.state.chats = [
+      makeChat(
+        'file-search-current',
+        'Current file search chat',
+        'inbox',
+        makeAttachment('current-file', 'current-note.txt', 'current needle alpha answer'),
+      ),
+      makeChat(
+        'file-search-snapshot',
+        'Snapshot file search chat',
+        'inbox',
+        makeAttachment('snapshot-file', 'snapshot-deleted.txt', 'snapshot needle alpha archived copy', {
+          fileId: 'deleted-registry-file',
+          snapshot: {
+            id: 'deleted-registry-file',
+            name: 'snapshot-deleted.txt',
+            type: 'text/plain',
+            size: 35,
+            text: 'snapshot needle alpha archived copy',
+            extractor: 'text',
+            fingerprint: 'deleted-registry-file-fp',
+            projectId: 'inbox',
+          },
+        }),
+      ),
+      makeChat(
+        'file-search-other',
+        'Other project file search chat',
+        'archive',
+        makeAttachment('other-file', 'other-note.txt', 'other needle omega answer'),
+      ),
+    ];
+    app.state.currentChatId = 'file-search-current';
+    app.state.projectFilterId = 'all';
+    app.state.pendingFiles = [];
+    app.renderAll();
+  })()`);
+
+  await page.click('#fileSearchBtn');
+  await page.waitFor('document.querySelector("#fileSearchBackdrop")?.classList.contains("visible")');
+  await page.fill('#fileSearchInput', 'needle');
+  await page.waitFor('document.querySelectorAll("#fileSearchResults .file-result").length >= 4');
+
+  const allResults = await page.evaluate(`(() => {
+    const text = document.querySelector('#fileSearchResults')?.textContent || '';
+    return {
+      resultCount: document.querySelectorAll('#fileSearchResults .file-result').length,
+      hasRegistry: text.includes('registry-active.txt'),
+      hasCurrent: text.includes('current-note.txt'),
+      hasSnapshot: text.includes('snapshot-deleted.txt'),
+      hasOther: text.includes('other-note.txt'),
+      highlighted: document.querySelectorAll('#fileSearchResults mark.hl').length,
+      addButtons: Array.from(document.querySelectorAll('#fileSearchResults [data-file-add]'))
+        .filter((button) => button.dataset.fileAdd === 'search-registry-active').length,
+      openButtons: document.querySelectorAll('#fileSearchResults [data-file-open]').length,
+      quoteButtons: document.querySelectorAll('#fileSearchResults [data-file-quote]').length,
+    };
+  })()`);
+  assert.deepEqual(allResults, {
+    resultCount: 4,
+    hasRegistry: true,
+    hasCurrent: true,
+    hasSnapshot: true,
+    hasOther: true,
+    highlighted: 4,
+    addButtons: 1,
+    openButtons: 3,
+    quoteButtons: 4,
+  });
+
+  await page.fill('#fileSearchTypeFilter', 'text/plain');
+  await page.waitFor('document.querySelectorAll("#fileSearchResults .file-result").length === 4');
+  await page.fill('#fileSearchTypeFilter', 'snapshot');
+  await page.waitFor('document.querySelectorAll("#fileSearchResults .file-result").length === 1');
+  const typeFiltered = await page.evaluate(`(() => {
+    const text = document.querySelector('#fileSearchResults')?.textContent || '';
+    return {
+      hasSnapshot: text.includes('snapshot-deleted.txt'),
+      hasCurrent: text.includes('current-note.txt'),
+      hasRegistry: text.includes('registry-active.txt'),
+      hasOther: text.includes('other-note.txt'),
+    };
+  })()`);
+  assert.deepEqual(typeFiltered, {
+    hasSnapshot: true,
+    hasCurrent: false,
+    hasRegistry: false,
+    hasOther: false,
+  });
+  await page.fill('#fileSearchTypeFilter', '');
+  await page.waitFor('document.querySelectorAll("#fileSearchResults .file-result").length === 4');
+
+  await page.click('#fileSearchCurrentChatOnly');
+  await page.waitFor('document.querySelectorAll("#fileSearchResults .file-result").length === 1');
+  const currentOnly = await page.evaluate(`(() => {
+    const text = document.querySelector('#fileSearchResults')?.textContent || '';
+    return {
+      hasCurrent: text.includes('current-note.txt'),
+      hasRegistry: text.includes('registry-active.txt'),
+      hasSnapshot: text.includes('snapshot-deleted.txt'),
+      hasOther: text.includes('other-note.txt'),
+    };
+  })()`);
+  assert.deepEqual(currentOnly, {
+    hasCurrent: true,
+    hasRegistry: false,
+    hasSnapshot: false,
+    hasOther: false,
+  });
+
+  await page.click('#fileSearchResults [data-file-quote]');
+  const quoted = await page.evaluate(`(() => ({
+    value: document.querySelector('#messageInput')?.value || '',
+    sendEnabled: !document.querySelector('#sendBtn')?.disabled,
+  }))()`);
+  assert.equal(quoted.value.includes('current needle alpha answer'), true);
+  assert.equal(quoted.value.includes('[Источник: current-note.txt]') || quoted.value.includes('[Source: current-note.txt]'), true);
+  assert.equal(quoted.sendEnabled, true);
+
+  await page.click('#fileSearchCurrentChatOnly');
+  await page.fill('#fileSearchInput', 'registry');
+  await page.waitFor('document.querySelectorAll("#fileSearchResults .file-result").length === 1');
+  await page.click('#fileSearchResults [data-file-add]');
+  const pending = await page.evaluate(`(() => ({
+    pendingCount: window.LocalChatAI.app.state.pendingFiles.length,
+    pendingName: window.LocalChatAI.app.state.pendingFiles[0]?.name || '',
+    chipText: document.querySelector('#pendingFiles')?.textContent || '',
+  }))()`);
+  assert.equal(pending.pendingCount, 1);
+  assert.equal(pending.pendingName, 'registry-active.txt');
+  assert.equal(pending.chipText.includes('registry-active.txt'), true);
+
+  await page.evaluate(`(() => {
+    const filter = document.querySelector('#fileSearchProjectFilter');
+    filter.value = 'archive';
+    filter.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  await page.fill('#fileSearchInput', 'other');
+  await page.waitFor('document.querySelectorAll("#fileSearchResults .file-result").length === 1');
+  await page.click('#fileSearchResults [data-file-open]');
+  await page.waitFor('!document.querySelector("#fileSearchBackdrop")?.classList.contains("visible")');
+  const opened = await page.evaluate(`(() => ({
+    currentChatId: window.LocalChatAI.app.state.currentChatId,
+    title: document.querySelector('#currentChatTitle')?.textContent || '',
+  }))()`);
+  assert.equal(opened.currentChatId, 'file-search-other');
+  assert.equal(opened.title.includes('Other project file search chat'), true);
+}
+
 export async function assertFileRegistryNoMatchState(page) {
   await page.evaluate(`(() => {
     const app = window.LocalChatAI.app;

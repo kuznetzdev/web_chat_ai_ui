@@ -9,6 +9,7 @@ import {
   assertProjectApiUnavailableMessage,
   assertFileRegistryFlow,
   assertFilesLibraryLabelsAndEmptyStates,
+  assertFileSearchFindsChatSnapshotsAndRegistry,
   assertFileRegistryNoMatchState,
   assertGeneratedImagePreviewsAndLightbox,
   assertMarkdownImagePreviewSafety,
@@ -26,6 +27,7 @@ export async function runSuite() {
     await assertProjectApiUnavailableMessage(page);
     await assertFileRegistryFlow(page);
     await assertFilesLibraryLabelsAndEmptyStates(page);
+    await assertFileSearchFindsChatSnapshotsAndRegistry(page);
     await assertFileRegistryNoMatchState(page);
     await assertGeneratedImagePreviewsAndLightbox(page);
     await assertMarkdownImagePreviewSafety(page);
@@ -41,6 +43,7 @@ export async function runSuite() {
       'assertProjectApiUnavailableMessage',
       'assertFileRegistryFlow',
       'assertFilesLibraryLabelsAndEmptyStates',
+      'assertFileSearchFindsChatSnapshotsAndRegistry',
       'assertFileRegistryNoMatchState',
       'assertGeneratedImagePreviewsAndLightbox',
       'assertMarkdownImagePreviewSafety',
