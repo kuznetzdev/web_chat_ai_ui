@@ -1900,6 +1900,86 @@ assert.equal(budgetedAttachmentPayloadText.includes('Redis ttl checkout owner ro
 assert.equal(budgetedAttachmentPayloadText.includes('LOW_PRIORITY_CHUNK_SHOULD_NOT_BE_SENT'), false, 'budgeted attachment search must drop lower-priority chunks when source budget is exhausted');
 assert.ok(appContext.approxTokens(budgetedAttachmentPayloadText) < 900, 'budgeted attachment payload must stay compact');
 
+appContext.window.LocalChatAI.app.state.modelDetails.payload_budget_model = { contextWindow: 4096 };
+const finalBudgetChat = {
+  id: 'final_payload_budget_gate',
+  projectId: 'inbox',
+  messages: [
+    ...Array.from({ length: 24 }, (_, index) => ({
+      id: `old_budget_${index}`,
+      role: index % 2 ? 'assistant' : 'user',
+      content: `OLD_HISTORY_${index}_SHOULD_BE_TRIMMED ${'historical filler '.repeat(90)}`,
+      status: 'complete',
+      attachments: [],
+    })),
+    {
+      id: 'current_budget_user',
+      role: 'user',
+      content: 'Find Redis ttl checkout owner rollback guidance in attached files.',
+      status: 'complete',
+      attachments: [{
+        id: 'final_budget_source',
+        sourceId: 'F1',
+        name: 'budget-final.md',
+        type: 'text/markdown',
+        size: 6000,
+        text: `Redis ttl checkout owner rollback guidance: page the platform owner and keep rollback script ready.\n${'source filler '.repeat(160)}\nFINAL_BUDGET_WHOLE_FILE_TAIL_SHOULD_NOT_BE_SENT`,
+        extractor: 'text',
+      }],
+    },
+  ],
+  compact: { summary: '', throughMessageId: null },
+};
+const finalBudgetPayload = appContext.buildPayload(finalBudgetChat, {
+  baseUrl: 'https://api.openai.com/v1',
+  modelId: 'payload_budget_model',
+  temperature: 0.2,
+  maxTokens: 3000,
+  systemPromptEnabled: true,
+  systemPrompt: 'Budget gate system instruction must stay.',
+  stream: false,
+  filesOnly: false,
+  citeFiles: true,
+}, false);
+const finalBudgetPayloadText = JSON.stringify(finalBudgetPayload.messages);
+assert.ok(
+  appContext.approxTokens(finalBudgetPayloadText) <= 4096 - finalBudgetPayload.max_tokens,
+  'final payload gate must fit prompt messages into context_window minus max_tokens',
+);
+assert.equal(finalBudgetPayload.messages[0].content.includes('Budget gate system instruction must stay'), true, 'final payload gate must preserve system instructions');
+assert.equal(finalBudgetPayloadText.includes('Redis ttl checkout owner rollback guidance'), true, 'final payload gate must preserve selected source context');
+assert.equal(finalBudgetPayloadText.includes('Find Redis ttl checkout owner rollback guidance'), true, 'final payload gate must preserve the current user request');
+assert.equal(finalBudgetPayloadText.includes('OLD_HISTORY_0_SHOULD_BE_TRIMMED'), false, 'final payload gate must trim old history first');
+assert.equal(finalBudgetPayloadText.includes('FINAL_BUDGET_WHOLE_FILE_TAIL_SHOULD_NOT_BE_SENT'), false, 'final payload gate must not expand attached files beyond selected chunks');
+
+appContext.window.LocalChatAI.app.state.modelDetails.payload_tiny_reserve_model = { contextWindow: 4096 };
+const tinyReservePayload = appContext.buildPayload({
+  id: 'payload_tiny_reserve',
+  projectId: 'inbox',
+  messages: [
+    { id: 'tiny_old', role: 'assistant', content: 'TINY_OLD_HISTORY_SHOULD_BE_TRIMMED '.repeat(50), status: 'complete' },
+    { id: 'tiny_user', role: 'user', content: 'Short current request must remain.', status: 'complete' },
+  ],
+  compact: { summary: '', throughMessageId: null },
+}, {
+  baseUrl: 'https://api.openai.com/v1',
+  modelId: 'payload_tiny_reserve_model',
+  temperature: 0.2,
+  maxTokens: 3980,
+  systemPromptEnabled: false,
+  systemPrompt: '',
+  stream: false,
+  filesOnly: false,
+  citeFiles: false,
+}, false);
+const tinyReservePayloadText = JSON.stringify(tinyReservePayload.messages);
+assert.ok(
+  appContext.approxTokens(tinyReservePayloadText) <= 4096 - tinyReservePayload.max_tokens,
+  'final payload gate must not use a prompt minimum larger than the remaining context window',
+);
+assert.equal(tinyReservePayloadText.includes('Short current request'), true, 'tiny reserve payload must preserve the current user request');
+assert.equal(tinyReservePayloadText.includes('TINY_OLD_HISTORY_SHOULD_BE_TRIMMED'), false, 'tiny reserve payload must trim old history first');
+
 const filesOnlySourceChat = {
   id: 'files_only_sources',
   projectId: 'code',
@@ -1946,6 +2026,27 @@ assert.equal(filesOnlyPayloadText.includes('alpha raw project memory forbidden')
 assert.equal((filesOnlyPayloadText.match(/alpha attached file body/g) || []).length, 1);
 assert.equal((filesOnlyPayloadText.match(/alpha project source body/g) || []).length, 1);
 assert.equal((filesOnlyPayloadText.match(/alpha agent source body/g) || []).length, 1);
+
+appContext.window.LocalChatAI.app.state.modelDetails.files_only_budget_model = { contextWindow: 4096 };
+const filesOnlyBudgetPayload = appContext.buildPayload(filesOnlySourceChat, {
+  baseUrl: 'https://api.openai.com/v1',
+  modelId: 'files_only_budget_model',
+  temperature: 0.2,
+  maxTokens: 3000,
+  systemPromptEnabled: true,
+  systemPrompt: 'Files-only system instruction.',
+  stream: false,
+  filesOnly: true,
+  citeFiles: true,
+}, false);
+const filesOnlyBudgetPayloadText = JSON.stringify(filesOnlyBudgetPayload.messages);
+assert.ok(
+  appContext.approxTokens(filesOnlyBudgetPayloadText) <= 4096 - filesOnlyBudgetPayload.max_tokens,
+  'files-only final payload gate must fit prompt messages into context_window minus max_tokens',
+);
+assert.equal(filesOnlyBudgetPayload.messages[0].content.includes('FILES-ONLY MODE'), true, 'files-only budget gate must preserve the mode guard');
+assert.equal(filesOnlyBudgetPayloadText.includes('alpha question'), true, 'files-only budget gate must preserve the current question');
+assert.equal(filesOnlyBudgetPayloadText.includes('alpha attached file body'), true, 'files-only budget gate must preserve file source context');
 
 const semanticFilesOnlyPayload = appContext.buildPayload(filesOnlySourceChat, {
   baseUrl: 'https://api.openai.com/v1',
