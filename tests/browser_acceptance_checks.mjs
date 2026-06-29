@@ -558,6 +558,113 @@ export async function assertCurrentStreamComposerDraftAndBlockCopy(page, origin)
   await configureMockConnection(page, origin);
 }
 
+export async function assertChatDraftSwitchingViaUiControls(page, origin) {
+  await page.navigate(`${origin}/`);
+  await waitForAppReady(page);
+  await configureMockConnection(page, origin);
+
+  const firstChatId = await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    const chat = app.state.chats[0];
+    chat.title = 'UI001 Draft A';
+    chat.projectId = 'inbox';
+    app.renderAll();
+    return chat.id;
+  })()`);
+
+  await page.fill('#messageInput', 'draft from first chat');
+  await page.click('#newChatBtn');
+  await page.waitFor(`window.LocalChatAI.app.state.currentChatId !== ${JSON.stringify(firstChatId)}`);
+  await page.waitFor(`document.querySelector('#messageInput')?.value === ''`);
+
+  const secondChatId = await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    const chat = app.state.chats.find((item) => item.id === app.state.currentChatId);
+    chat.title = 'UI001 Draft B';
+    chat.projectId = 'inbox';
+    app.renderAll();
+    return chat.id;
+  })()`);
+
+  await page.fill('#messageInput', 'draft from second chat');
+  await page.evaluate(`(() => {
+    const id = ${JSON.stringify(firstChatId)};
+    const button = Array.from(document.querySelectorAll('[data-chat-switch]')).find((item) => item.dataset.chatSwitch === id);
+    if (!button) throw new Error('Missing first chat switch button');
+    button.click();
+  })()`);
+  await page.waitFor(`document.querySelector('#messageInput')?.value === 'draft from first chat'`);
+
+  const firstState = await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    const first = app.state.chats.find((chat) => chat.id === ${JSON.stringify(firstChatId)});
+    const second = app.state.chats.find((chat) => chat.id === ${JSON.stringify(secondChatId)});
+    return {
+      currentChatId: app.state.currentChatId,
+      input: document.querySelector('#messageInput')?.value || '',
+      firstDraft: first?.draft?.text || '',
+      secondDraft: second?.draft?.text || '',
+      activeRows: document.querySelectorAll('.chat-row.active').length,
+      activeTitle: document.querySelector('.chat-row.active .chat-name')?.textContent || '',
+    };
+  })()`);
+
+  assert.deepEqual(firstState, {
+    currentChatId: firstChatId,
+    input: 'draft from first chat',
+    firstDraft: 'draft from first chat',
+    secondDraft: 'draft from second chat',
+    activeRows: 1,
+    activeTitle: 'UI001 Draft A',
+  });
+
+  await page.evaluate(`(() => {
+    const id = ${JSON.stringify(secondChatId)};
+    const button = Array.from(document.querySelectorAll('[data-chat-switch]')).find((item) => item.dataset.chatSwitch === id);
+    if (!button) throw new Error('Missing second chat switch button');
+    button.click();
+  })()`);
+  await page.waitFor(`document.querySelector('#messageInput')?.value === 'draft from second chat'`);
+
+  const secondState = await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    return {
+      currentChatId: app.state.currentChatId,
+      input: document.querySelector('#messageInput')?.value || '',
+      activeRows: document.querySelectorAll('.chat-row.active').length,
+      activeTitle: document.querySelector('.chat-row.active .chat-name')?.textContent || '',
+    };
+  })()`);
+
+  assert.deepEqual(secondState, {
+    currentChatId: secondChatId,
+    input: 'draft from second chat',
+    activeRows: 1,
+    activeTitle: 'UI001 Draft B',
+  });
+
+  await page.waitFor(`!(window.LocalChatAI.app.state.storage.dirtyChatIds instanceof Set) || window.LocalChatAI.app.state.storage.dirtyChatIds.size === 0`, 2_000);
+  await page.navigate(`${origin}/`);
+  await waitForAppReady(page);
+  await page.evaluate(`(() => {
+    const id = ${JSON.stringify(firstChatId)};
+    const button = Array.from(document.querySelectorAll('[data-chat-switch]')).find((item) => item.dataset.chatSwitch === id);
+    if (!button) throw new Error('Missing persisted first chat switch button');
+    button.click();
+  })()`);
+  await page.waitFor(`document.querySelector('#messageInput')?.value === 'draft from first chat'`);
+
+  const persistedState = await page.evaluate(`(() => ({
+    input: document.querySelector('#messageInput')?.value || '',
+    activeTitle: document.querySelector('.chat-row.active .chat-name')?.textContent || '',
+  }))()`);
+
+  assert.deepEqual(persistedState, {
+    input: 'draft from first chat',
+    activeTitle: 'UI001 Draft A',
+  });
+}
+
 export async function assertStopChatButtonStopsStreamingRequest(page, origin) {
   await page.navigate(`${origin}/`);
   await waitForAppReady(page);
