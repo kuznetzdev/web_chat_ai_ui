@@ -3504,6 +3504,40 @@ export async function assertChatMenuAndProjectActionDialog(page) {
   const selectedDialogText = await page.evaluate('document.querySelector("#dialogText")?.textContent || ""');
   assert.equal(selectedDialogText.includes('2'), true);
   assert.equal(selectedDialogText.includes('3'), false);
+  await page.click('#dialogCancel');
+  await page.waitFor('!document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
+  const afterSelectedDeleteCancel = await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    return {
+      selectedStillPresent: app.state.chats.some((chat) => chat.id === 'select-delete-1') && app.state.chats.some((chat) => chat.id === 'select-delete-3'),
+      keptStillPresent: app.state.chats.some((chat) => chat.id === 'select-delete-2'),
+      selectionStillVisible: Boolean(document.querySelector('[data-chat-selected-count]')),
+      selectedRequestStillActive: app._activeRequests.has('select-delete-1') && !window.__selectDeleteAbort.selected.signal.aborted,
+    };
+  })()`);
+  assert.deepEqual(afterSelectedDeleteCancel, {
+    selectedStillPresent: true,
+    keptStillPresent: true,
+    selectionStillVisible: true,
+    selectedRequestStillActive: true,
+  });
+  await page.click('[data-chat-clear-selection]');
+  const afterClearSelection = await page.evaluate(`(() => ({
+    countVisible: Boolean(document.querySelector('[data-chat-selected-count]')),
+    checkedCount: document.querySelectorAll('#chatList [data-chat-select]:checked').length,
+    selectedStillPresent: window.LocalChatAI.app.state.chats.some((chat) => chat.id === 'select-delete-1') && window.LocalChatAI.app.state.chats.some((chat) => chat.id === 'select-delete-3'),
+    selectedRequestStillActive: window.LocalChatAI.app._activeRequests.has('select-delete-1') && !window.__selectDeleteAbort.selected.signal.aborted,
+  }))()`);
+  assert.deepEqual(afterClearSelection, {
+    countVisible: false,
+    checkedCount: 0,
+    selectedStillPresent: true,
+    selectedRequestStillActive: true,
+  });
+  await page.click('[data-chat-select="select-delete-1"]');
+  await page.click('[data-chat-select="select-delete-3"]');
+  await page.click('[data-chat-delete-selected]');
+  await page.waitFor('document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
   await page.click('#dialogOk');
   await page.waitFor('!window.LocalChatAI.app.state.chats.some((chat) => chat.id === "select-delete-1" || chat.id === "select-delete-3")');
   const afterSelectedDelete = await page.evaluate(`(() => {
