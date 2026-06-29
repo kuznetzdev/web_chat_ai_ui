@@ -474,7 +474,8 @@ function mockApiInitScript() {
 (() => {
   const realFetch = window.fetch.bind(window);
   const requests = [];
-  window.__browserAcceptance = { requests };
+  const streamErrors = [];
+  window.__browserAcceptance = { requests, streamErrors };
 
   function jsonResponse(body, status = 200) {
     return new Response(JSON.stringify(body), {
@@ -529,7 +530,9 @@ function mockApiInitScript() {
         abortHandler = () => {
           try {
             controller.error(new DOMException('Aborted', 'AbortError'));
-          } catch {}
+          } catch (error) {
+            streamErrors.push(String(error?.message || error));
+          }
         };
         if (signal?.aborted) abortHandler();
         else signal?.addEventListener('abort', abortHandler, { once: true });
@@ -539,6 +542,75 @@ function mockApiInitScript() {
       },
     });
     return new Response(stream, {
+      status: 200,
+      headers: { 'Content-Type': 'text/event-stream; charset=utf-8' },
+    });
+  }
+
+  function scheduledSseStream(events, signal) {
+    const encoder = new TextEncoder();
+    const newline = String.fromCharCode(10);
+    const timers = [];
+    let abortHandler = null;
+    let closed = false;
+    const cleanup = () => {
+      while (timers.length) clearTimeout(timers.pop());
+      if (signal && abortHandler) signal.removeEventListener('abort', abortHandler);
+    };
+    const encodeEvent = (event) => {
+      if (event === '[DONE]') return 'data: [DONE]' + newline + newline;
+      return 'data: ' + JSON.stringify(event) + newline + newline;
+    };
+    const stream = new ReadableStream({
+      start(controller) {
+        abortHandler = () => {
+          if (closed) return;
+          closed = true;
+          cleanup();
+          try {
+            controller.error(new DOMException('Aborted', 'AbortError'));
+          } catch (error) {
+            streamErrors.push(String(error?.message || error));
+          }
+        };
+        if (signal?.aborted) {
+          abortHandler();
+          return;
+        }
+        signal?.addEventListener('abort', abortHandler, { once: true });
+        for (const item of events) {
+          const timer = setTimeout(() => {
+            if (closed) return;
+            try {
+              controller.enqueue(encoder.encode(encodeEvent(item.event)));
+              if (item.event === '[DONE]') {
+                closed = true;
+                cleanup();
+                controller.close();
+              }
+            } catch (error) {
+              streamErrors.push(String(error?.message || error));
+              closed = true;
+              cleanup();
+            }
+          }, item.delay || 0);
+          timers.push(timer);
+        }
+      },
+      cancel() {
+        closed = true;
+        cleanup();
+      },
+    });
+    return new Response(stream, {
+      status: 200,
+      headers: { 'Content-Type': 'text/event-stream; charset=utf-8' },
+    });
+  }
+
+  function invalidOnlySseStream() {
+    const newline = String.fromCharCode(10);
+    return new Response('data: {not-json}' + newline + newline, {
       status: 200,
       headers: { 'Content-Type': 'text/event-stream; charset=utf-8' },
     });
@@ -723,6 +795,20 @@ function mockApiInitScript() {
       if (body.stream) {
         if (lastUserText(body).includes('ui006-partial-stop')) {
           return partialAbortableStream('ui006 partial answer before stop', init.signal);
+        }
+        if (lastUserText(body).includes('ui008-progressive-stream')) {
+          return scheduledSseStream([
+            { delay: 40, event: { choices: [{ delta: { reasoning_content: 'ui008 reasoning step' } }] } },
+            { delay: 110, event: { choices: [{ delta: { content: 'ui008 first chunk [F1]' } }] } },
+            { delay: 230, event: { choices: [{ delta: { content: '\\n\\nui008 second chunk' } }], usage: { prompt_tokens: 12, completion_tokens: 6, total_tokens: 18 } } },
+            { delay: 320, event: '[DONE]' },
+          ], init.signal);
+        }
+        if (lastUserText(body).includes('ui008-stream-fallback')) {
+          return jsonResponse({ message: 'stream not supported by this mock route' });
+        }
+        if (lastUserText(body).includes('ui008-invalid-stream')) {
+          return invalidOnlySseStream();
         }
 
         const plan = delayedStreamPlan(lastUserText(body));

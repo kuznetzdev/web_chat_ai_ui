@@ -1137,6 +1137,192 @@ export async function assertComposerSendStopStoryLoop(page, origin) {
   await configureMockConnection(page, origin);
 }
 
+export async function assertStreamingResponseStoryLoop(page, origin) {
+  await page.navigate(`${origin}/`);
+  await waitForAppReady(page);
+  await configureMockConnection(page, origin);
+  await page.setViewport({ width: 1366, height: 900, mobile: false });
+  await closeTransientUi(page);
+
+  await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    const setChecked = (selector, checked) => {
+      const node = document.querySelector(selector);
+      if (!node) throw new Error('Missing UI-008 toggle: ' + selector);
+      node.checked = checked;
+      node.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    app.setOperationMode('chat');
+    setChecked('#streamToggle', true);
+    setChecked('#compareToggle', false);
+    setChecked('#filesOnlyToggle', false);
+    setChecked('#thinkingToggle', false);
+    setChecked('#autoCompactToggle', false);
+    document.querySelector('#modelInput').value = 'browser-mock';
+    document.querySelector('#modelInput').dispatchEvent(new Event('input', { bubbles: true }));
+    document.querySelector('#baseUrl').value = location.origin;
+    document.querySelector('#baseUrl').dispatchEvent(new Event('input', { bubbles: true }));
+    document.querySelector('#apiKey').value = 'ui008-key';
+    document.querySelector('#apiKey').dispatchEvent(new Event('input', { bubbles: true }));
+    app.saveSettingsToCurrentChat();
+  })()`);
+
+  const beforeProgressive = await page.evaluate('window.__browserAcceptance.requests.length');
+  await page.fill('#messageInput', 'ui008-progressive-stream render story');
+  await page.waitFor('!document.querySelector("#sendBtn")?.disabled', 5_000);
+  await page.click('#sendBtn');
+  await page.waitFor('document.querySelector("#messageList")?.textContent.includes("ui008 first chunk")', 5_000);
+
+  const during = await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    const chat = app.state.chats.find((item) => item.id === app.state.currentChatId);
+    const assistant = [...(chat?.messages || [])].reverse().find((message) => message.role === 'assistant');
+    const node = Array.from(document.querySelectorAll('.msg-assistant')).at(-1);
+    const content = node?.querySelector('[data-message-content]');
+    return {
+      requestActive: app._activeRequests.size === 1,
+      assistantStatus: assistant?.status || '',
+      assistantContent: assistant?.content || '',
+      streamCursor: content?.classList.contains('stream-cursor') === true,
+      nodeStreaming: node?.classList.contains('is-streaming') === true,
+      actionsHidden: node?.querySelector('.msg-actions')?.classList.contains('hidden') === true,
+      tagRowHidden: !node?.querySelector('.tag-row'),
+      sourceChipsHidden: !node?.querySelector('.source-list'),
+      thinkingVisible: Boolean(node?.querySelector('.thinking-block')),
+      sendHidden: document.querySelector('#sendBtn')?.classList.contains('hidden') === true,
+      stopVisible: document.querySelector('#stopBtn')?.classList.contains('hidden') === false,
+    };
+  })()`);
+
+  assert.equal(during.requestActive, true);
+  assert.equal(during.assistantStatus, 'streaming');
+  assert.equal(during.assistantContent.includes('ui008 first chunk [F1]'), true);
+  assert.equal(during.streamCursor, true);
+  assert.equal(during.nodeStreaming, true);
+  assert.equal(during.actionsHidden, true);
+  assert.equal(during.tagRowHidden, true);
+  assert.equal(during.sourceChipsHidden, true);
+  assert.equal(during.thinkingVisible, true);
+  assert.equal(during.sendHidden, true);
+  assert.equal(during.stopVisible, true);
+
+  await page.waitFor('window.LocalChatAI.app._activeRequests.size === 0 && document.querySelector("#messageList")?.textContent.includes("ui008 second chunk")', 8_000);
+  const finalState = await page.evaluate(`((beforeProgressive) => {
+    const app = window.LocalChatAI.app;
+    const chat = app.state.chats.find((item) => item.id === app.state.currentChatId);
+    const assistant = [...(chat?.messages || [])].reverse().find((message) => message.role === 'assistant');
+    const node = Array.from(document.querySelectorAll('.msg-assistant')).at(-1);
+    const content = node?.querySelector('[data-message-content]');
+    const requests = window.__browserAcceptance.requests.slice(beforeProgressive).filter((request) => request.path === '/chat/completions');
+    return {
+      requestCount: requests.length,
+      streamRequest: requests[0]?.body?.stream === true,
+      assistantStatus: assistant?.status || '',
+      assistantContent: assistant?.content || '',
+      assistantThinking: assistant?.thinking || '',
+      invalidSseChunks: assistant?.invalidSseChunks || 0,
+      streamCursor: content?.classList.contains('stream-cursor') === true,
+      nodeStreaming: node?.classList.contains('is-streaming') === true,
+      actionsVisible: node?.querySelector('.msg-actions')?.classList.contains('hidden') === false,
+      sourceChipVisible: Boolean(node?.querySelector('.source-chip')),
+      tokenBadgeVisible: Boolean(node?.querySelector('.token-badge')),
+      stopHidden: document.querySelector('#stopBtn')?.classList.contains('hidden') === true,
+      sendVisible: document.querySelector('#sendBtn')?.classList.contains('hidden') === false,
+    };
+  })(${beforeProgressive})`);
+
+  assert.equal(finalState.requestCount, 1);
+  assert.equal(finalState.streamRequest, true);
+  assert.equal(finalState.assistantStatus, 'complete');
+  assert.equal(finalState.assistantContent.includes('ui008 first chunk [F1]'), true);
+  assert.equal(finalState.assistantContent.includes('ui008 second chunk'), true);
+  assert.equal(finalState.assistantThinking.includes('ui008 reasoning step'), true);
+  assert.equal(finalState.invalidSseChunks, 0);
+  assert.equal(finalState.streamCursor, false);
+  assert.equal(finalState.nodeStreaming, false);
+  assert.equal(finalState.actionsVisible, true);
+  assert.equal(finalState.sourceChipVisible, true);
+  assert.equal(finalState.tokenBadgeVisible, true);
+  assert.equal(finalState.stopHidden, true);
+  assert.equal(finalState.sendVisible, true);
+
+  const beforeFallback = await page.evaluate('window.__browserAcceptance.requests.length');
+  await page.fill('#messageInput', 'ui008-stream-fallback story');
+  await page.waitFor('!document.querySelector("#sendBtn")?.disabled', 5_000);
+  await page.click('#sendBtn');
+  await page.waitFor(`(() => {
+    const app = window.LocalChatAI.app;
+    const chat = app.state.chats.find((item) => item.id === app.state.currentChatId);
+    const assistant = [...(chat?.messages || [])].reverse().find((message) => message.role === 'assistant');
+    const requests = window.__browserAcceptance.requests.slice(${beforeFallback}).filter((request) => request.path === '/chat/completions');
+    return app._activeRequests.size === 0 &&
+      requests.length === 2 &&
+      assistant?.status === 'complete' &&
+      assistant?.content?.includes('mock API');
+  })()`, 8_000);
+
+  const fallback = await page.evaluate(`((beforeFallback) => {
+    const app = window.LocalChatAI.app;
+    const chat = app.state.chats.find((item) => item.id === app.state.currentChatId);
+    const assistant = [...(chat?.messages || [])].reverse().find((message) => message.role === 'assistant');
+    const requests = window.__browserAcceptance.requests.slice(beforeFallback).filter((request) => request.path === '/chat/completions');
+    return {
+      requestStreams: requests.map((request) => request.body?.stream),
+      assistantStatus: assistant?.status || '',
+      assistantContent: assistant?.content || '',
+      errorMessages: (chat?.messages || []).filter((message) => message.role === 'error').length,
+      stopHidden: document.querySelector('#stopBtn')?.classList.contains('hidden') === true,
+      sendVisible: document.querySelector('#sendBtn')?.classList.contains('hidden') === false,
+    };
+  })(${beforeFallback})`);
+
+  assert.deepEqual(fallback.requestStreams, [true, false]);
+  assert.equal(fallback.assistantStatus, 'complete');
+  assert.equal(fallback.assistantContent.includes('mock API'), true);
+  assert.equal(fallback.errorMessages, 0);
+  assert.equal(fallback.stopHidden, true);
+  assert.equal(fallback.sendVisible, true);
+
+  const beforeInvalid = await page.evaluate('window.__browserAcceptance.requests.length');
+  await page.fill('#messageInput', 'ui008-invalid-stream story');
+  await page.waitFor('!document.querySelector("#sendBtn")?.disabled', 5_000);
+  await page.click('#sendBtn');
+  await page.waitFor(`(() => {
+    const app = window.LocalChatAI.app;
+    const chat = app.state.chats.find((item) => item.id === app.state.currentChatId);
+    const assistant = [...(chat?.messages || [])].reverse().find((message) => message.role === 'assistant');
+    const requests = window.__browserAcceptance.requests.slice(${beforeInvalid}).filter((request) => request.path === '/chat/completions');
+    return app._activeRequests.size === 0 &&
+      requests.length === 2 &&
+      assistant?.status === 'complete' &&
+      assistant?.content?.includes('mock API');
+  })()`, 8_000);
+
+  const invalidFallback = await page.evaluate(`((beforeInvalid) => {
+    const app = window.LocalChatAI.app;
+    const chat = app.state.chats.find((item) => item.id === app.state.currentChatId);
+    const assistant = [...(chat?.messages || [])].reverse().find((message) => message.role === 'assistant');
+    const requests = window.__browserAcceptance.requests.slice(beforeInvalid).filter((request) => request.path === '/chat/completions');
+    return {
+      requestStreams: requests.map((request) => request.body?.stream),
+      assistantStatus: assistant?.status || '',
+      assistantContent: assistant?.content || '',
+      errorMessages: (chat?.messages || []).filter((message) => message.role === 'error').length,
+      stopHidden: document.querySelector('#stopBtn')?.classList.contains('hidden') === true,
+      sendVisible: document.querySelector('#sendBtn')?.classList.contains('hidden') === false,
+    };
+  })(${beforeInvalid})`);
+
+  assert.deepEqual(invalidFallback.requestStreams, [true, false]);
+  assert.equal(invalidFallback.assistantStatus, 'complete');
+  assert.equal(invalidFallback.assistantContent.includes('mock API'), true);
+  assert.equal(invalidFallback.errorMessages, 0);
+  assert.equal(invalidFallback.stopHidden, true);
+  assert.equal(invalidFallback.sendVisible, true);
+
+  await configureMockConnection(page, origin);
+}
+
 export async function assertAbRegenerationCreatesTwoVariants(page, origin) {
   await page.navigate(`${origin}/`);
   await waitForAppReady(page);
