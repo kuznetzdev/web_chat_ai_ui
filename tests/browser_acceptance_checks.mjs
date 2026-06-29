@@ -3471,6 +3471,65 @@ export async function assertReleaseAuditAccessibility(page) {
   await page.waitFor('document.querySelector("#markdownPreviewContainer")?.classList.contains("hidden")');
 }
 
+export async function assertChatStatisticsCommand(page) {
+  await closeTransientUi(page);
+  await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    const chat = app.state.chats.find((item) => item.id === app.state.currentChatId);
+    chat.title = 'Stats audit chat';
+    chat.messages = [
+      {
+        id: 'stats-user-1',
+        role: 'user',
+        content: 'Need chat stats',
+        favorite: true,
+        attachments: [{
+          id: 'stats-file-1',
+          name: 'stats.txt',
+          text: 'file body for stats',
+          size: 19,
+        }],
+        tokenMetrics: { input: 7 },
+        createdAt: '2026-06-29T10:00:00.000Z',
+      },
+      {
+        id: 'stats-assistant-1',
+        role: 'assistant',
+        content: 'Stats answer',
+        tokenMetrics: { output: 11 },
+        createdAt: '2026-06-29T10:01:00.000Z',
+      },
+    ];
+    chat.createdAt = '2026-06-29T09:59:00.000Z';
+    chat.updatedAt = '2026-06-29T10:02:00.000Z';
+    app.rebuildChatSearchText(chat);
+    app.renderAll();
+  })()`);
+  await page.click('#commandMenuBtn');
+  await page.fill('#commandSearch', 'статистика');
+  await page.waitFor('document.querySelector("[data-command-id=\\"chat-stats\\"]")');
+  await page.click('[data-command-id="chat-stats"]');
+  await page.waitFor('document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
+  const stats = await page.evaluate(`(() => {
+    const text = document.querySelector('#dialogExtra textarea')?.value || '';
+    return JSON.parse(text);
+  })()`);
+  assert.equal(stats.title, 'Stats audit chat');
+  assert.equal(stats.messages, 2);
+  assert.equal(stats.userMessages, 1);
+  assert.equal(stats.assistantMessages, 1);
+  assert.equal(stats.favorites, 1);
+  assert.equal(stats.files, 1);
+  assert.equal(stats.fileTextChars, 'file body for stats'.length);
+  assert.equal(stats.tokenMetrics.inputTokens, 7);
+  assert.equal(stats.tokenMetrics.outputTokens, 11);
+  assert.equal(stats.tokenMetrics.total, 18);
+  assert.equal(Boolean(stats.createdAt), true);
+  assert.equal(Boolean(stats.updatedAt), true);
+  await page.click('#dialogOk');
+  await page.waitFor('!document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
+}
+
 export async function assertEscapeClosesOnlyTopLayer(page) {
   await closeTransientUi(page);
 
