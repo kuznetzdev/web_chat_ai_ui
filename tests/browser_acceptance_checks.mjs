@@ -1258,7 +1258,11 @@ export async function assertAgentFolderReadModeUsesProjectRead(page) {
       message: 'ready',
       chunks: [],
       results: [],
-      fileResults: [],
+      fileResults: [
+        { sourceId: 'P1', fileId: 'PF-beta', path: 'src/beta.js', text: 'beta project source text for full read', score: 9, startLine: 10, endLine: 18 },
+        { sourceId: 'P2', fileId: 'PF-env', path: 'secrets/.env', text: 'secret file preview should be skipped by project-read', score: 8, startLine: 1, endLine: 1 },
+        { sourceId: 'P3', fileId: 'PF-gamma', path: 'src/gamma.js', text: 'gamma project source should not be read past maxResults', score: 7, startLine: 1, endLine: 2 },
+      ],
       lastSearchResults: [],
       selectedSourceIds: [],
       query: '',
@@ -1277,7 +1281,7 @@ export async function assertAgentFolderReadModeUsesProjectRead(page) {
         chunkSize: 500,
         chunkOverlap: 50,
         threshold: 0.7,
-        folderRead: { enabled: true, maxResults: 1, maxFileBytes: 1234, maxDepth: 4 },
+        folderRead: { enabled: true, maxResults: 2, maxFileBytes: 1234, maxDepth: 4 },
       },
       files: [],
       createdAt: new Date().toISOString(),
@@ -1301,32 +1305,85 @@ export async function assertAgentFolderReadModeUsesProjectRead(page) {
     };
     chat.settings = settings;
     const before = window.__browserAcceptance.requests.length;
-    await app.startAssistantRequest(chat.id, settings);
+    const realFetch = window.fetch;
+    window.fetch = async (input, init = {}) => {
+      const rawUrl = typeof input === 'string' ? input : input?.url;
+      const url = new URL(rawUrl, location.href);
+      if (url.pathname === '/api/project-search') {
+        const headers = new Headers(init.headers || {});
+        const body = JSON.parse(String(init.body || '{}'));
+        window.__browserAcceptance.requests.push({
+          path: url.pathname,
+          method: init.method || 'POST',
+          body,
+          token: headers.get('X-Web-Chat-Token') || '',
+        });
+        return new Response(JSON.stringify({
+          ok: true,
+          root: { id: body.rootId || 'R1', path: 'C:/mock/project', label: 'Mock Project' },
+          files: [
+            { sourceId: 'P1', fileId: 'PF-beta', path: 'src/beta.js', text: 'beta project source text for full read', score: 9, startLine: 10, endLine: 18 },
+            { sourceId: 'P2', fileId: 'PF-env', path: 'secrets/.env', text: 'secret file preview should be skipped by project-read', score: 8, startLine: 1, endLine: 1 },
+            { sourceId: 'P3', fileId: 'PF-gamma', path: 'src/gamma.js', text: 'gamma project source should not be read past maxResults', score: 7, startLine: 1, endLine: 2 },
+          ],
+          chunks: [],
+        }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json; charset=utf-8' },
+        });
+      }
+      return realFetch(input, init);
+    };
+    try {
+      await app.startAssistantRequest(chat.id, settings);
+    } finally {
+      window.fetch = realFetch;
+    }
     const requests = window.__browserAcceptance.requests.slice(before);
     const readRequests = requests.filter((request) => request.path === '/api/project-read');
     const chatRequests = requests.filter((request) => request.path === '/chat/completions');
-    const payloadText = JSON.stringify(chatRequests.at(-1)?.body?.messages || []);
+    const payloadMessages = chatRequests.at(-1)?.body?.messages || [];
+    const payloadText = payloadMessages.map((message) => String(message.content || '')).join('\\n');
+    const readBlockStart = payloadText.indexOf('[Repository file reads.');
+    const readBlockEnd = payloadText.indexOf('[End repository file reads]', readBlockStart);
+    const readBlock = readBlockStart >= 0
+      ? payloadText.slice(readBlockStart, readBlockEnd >= 0 ? readBlockEnd : undefined)
+      : '';
+    const toastText = document.querySelector('#toastBox')?.textContent || '';
     return {
+      chatRequestCount: chatRequests.length,
       readCount: readRequests.length,
-      readBody: readRequests[0]?.body || null,
-      readToken: readRequests[0]?.token || '',
-      payloadHasFullRead: payloadText.includes('full beta project read content from /api/project-read'),
-      payloadHasReadBlock: payloadText.includes('Repository file reads'),
+      readBodies: readRequests.map((request) => request.body),
+      readTokens: readRequests.map((request) => request.token),
+      readBlockHasFullRead: readBlock.includes('full beta project read content from /api/project-read'),
+      readBlockHasSecretRead: readBlock.includes('secret file preview should be skipped by project-read') || readBlock.includes('secrets/.env'),
+      readBlockHasGammaRead: readBlock.includes('gamma project source should not be read past maxResults') || readBlock.includes('src/gamma.js'),
+      payloadHasReadBlock: readBlock.includes('Repository file reads'),
       persistedHasFullRead: JSON.stringify(chat).includes('full beta project read content from /api/project-read'),
+      assistantCompleteCount: chat.messages.filter((message) => message.role === 'assistant' && message.status === 'complete').length,
+      toastText,
+      toastHasSecretPreview: toastText.includes('secret file preview should be skipped by project-read'),
       selected: app.selectedProjectSources(chat).map((item) => item.path),
     };
   })()`);
 
-  assert.equal(result.readCount, 1);
-  assert.equal(result.readToken, 'mock-root-token');
-  assert.equal(result.readBody.path, 'src/beta.js');
-  assert.equal(result.readBody.maxBytes, 1234);
-  assert.equal(result.readBody.maxFileBytes, 1234);
-  assert.equal(result.readBody.maxDepth, 4);
-  assert.equal(result.payloadHasFullRead, true);
+  assert.equal(result.chatRequestCount, 1);
+  assert.equal(result.readCount, 2);
+  assert.deepEqual(result.readTokens, ['mock-root-token', 'mock-root-token']);
+  assert.deepEqual(result.readBodies.map((body) => body.path), ['src/beta.js', 'secrets/.env']);
+  assert.deepEqual(result.readBodies.map((body) => body.maxBytes), [1234, 1234]);
+  assert.deepEqual(result.readBodies.map((body) => body.maxFileBytes), [1234, 1234]);
+  assert.deepEqual(result.readBodies.map((body) => body.maxDepth), [4, 4]);
+  assert.equal(result.readBlockHasFullRead, true);
+  assert.equal(result.readBlockHasSecretRead, false);
+  assert.equal(result.readBlockHasGammaRead, false);
   assert.equal(result.payloadHasReadBlock, true);
   assert.equal(result.persistedHasFullRead, false);
-  assert.deepEqual(result.selected, ['src/beta.js']);
+  assert.equal(result.assistantCompleteCount, 1);
+  assert.match(result.toastText, /Часть файлов не прочитана/);
+  assert.match(result.toastText, /secrets\/\.env: binary_or_secret/);
+  assert.equal(result.toastHasSecretPreview, false);
+  assert.deepEqual(result.selected, ['src/beta.js', 'secrets/.env', 'src/gamma.js']);
 }
 
 export async function assertProjectRootSelectCancelledAndAutoSearchGuards(page) {

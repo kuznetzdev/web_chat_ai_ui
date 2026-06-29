@@ -583,7 +583,7 @@ function mockApiInitScript() {
       const body = JSON.parse(String(init.body || '{}'));
       requests.push({ path: url.pathname, method: init.method || 'POST', body, token: headers.get('X-Web-Chat-Token') || '' });
       if (String(body.path || '').includes('.env')) {
-        return jsonResponse({ ok: false, error: { code: 'binary_or_secret', message: 'project file is not readable by this endpoint' } }, { status: 415 });
+        return jsonResponse({ ok: false, error: { code: 'binary_or_secret', message: 'project file is not readable by this endpoint' } }, 415);
       }
       return jsonResponse({
         ok: true,
