@@ -606,7 +606,7 @@ dom.messageInput.addEventListener('input',()=>{autoResizeComposer();saveDraft(st
 dom.messageInput.addEventListener('keydown',handleComposerKeydown);
 dom.attachBtn.addEventListener('click',()=>dom.fileInput.click());
 dom.fileInput.addEventListener('change',e=>{addFiles(e.target.files);dom.fileInput.value=''});
-dom.importJsonInput.addEventListener('change',e=>{importJsonChat(e.target.files?.[0]);dom.importJsonInput.value=''});
+dom.importJsonInput.addEventListener('change',e=>{const file=e.target.files?.[0];Promise.resolve(importJsonChat(file)).finally(()=>{dom.importJsonInput.value=''})});
 dom.pendingFiles.addEventListener('click',e=>{const b=e.target.closest('[data-remove-file]');if(b)removePendingFile(b.dataset.removeFile)});
 const _dragHasFiles=e=>Array.from(e.dataTransfer?.types||[]).includes('Files');
 document.addEventListener('dragenter',e=>{if(!_dragHasFiles(e))return;e.preventDefault();if(++dragOverlayCounter===1)showDropOverlay();else scheduleDropOverlayFailsafe()});

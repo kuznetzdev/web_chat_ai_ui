@@ -5536,8 +5536,7 @@ export async function assertLocalPersistenceAfterReload(page, origin) {
 export async function assertSemanticSettingsPersistAndRenderStatus(page, origin) {
   await page.setViewport({ width: 1366, height: 900, mobile: false });
   await page.navigate(`${origin}/`);
-  await page.waitFor('window.LocalChatAI?.app && document.querySelector("#messageInput")', 10_000);
-  await page.waitFor('Boolean(window.LocalChatAI.app.state.currentChatId)', 10_000);
+  await waitForAppReady(page);
   await configureMockConnection(page, origin);
 
   const before = await page.evaluate(`(async () => {
@@ -5624,8 +5623,7 @@ export async function assertSemanticSettingsPersistAndRenderStatus(page, origin)
   assert.equal(before.statusDataset, 'idle');
 
   await page.navigate(`${origin}/`);
-  await page.waitFor('window.LocalChatAI?.app && document.querySelector("#messageInput")', 10_000);
-  await page.waitFor('Boolean(window.LocalChatAI.app.state.currentChatId)', 10_000);
+  await waitForAppReady(page);
   await page.evaluate('new Promise((resolve) => setTimeout(resolve, 500))');
 
   const after = await page.evaluate(`(() => {
@@ -5843,6 +5841,213 @@ export async function assertBrowserExportDoesNotLeakSavedApiKey(page, origin) {
   assert.equal(result.markdownDirectText.includes('- [F1] notes.txt (123 B), обрезан'), true);
   assert.equal(result.markdownDirectText.includes('## Ассистент · browser-mock'), true);
   assert.equal(result.markdownDirectText.includes('Ответ ассистента для Markdown.'), true);
+}
+
+export async function assertBrowserImportJsonCreatesSanitizedChat(page, origin) {
+  await page.setViewport({ width: 1366, height: 900, mobile: false });
+  await page.navigate(`${origin}/`);
+  await page.waitFor('window.LocalChatAI?.app && document.querySelector("#messageInput")', 10_000);
+  await page.waitFor('Boolean(window.LocalChatAI.app.state.currentChatId)', 10_000);
+
+  const before = await page.evaluate(`(async () => {
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const waitUntil = async (fn, timeout = 5000) => {
+      const deadline = Date.now() + timeout;
+      while (Date.now() < deadline) {
+        if (fn()) return true;
+        await sleep(25);
+      }
+      throw new Error('Timed out waiting for import assertion');
+    };
+    const setValue = (selector, value) => {
+      const element = document.querySelector(selector);
+      if (!element) throw new Error('Missing element: ' + selector);
+      element.value = value;
+      element.dispatchEvent(new Event('input', { bubbles: true }));
+      element.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+
+    const importedSecret = 'sk-proj-' + 'I'.repeat(48);
+    const importedMessageSecret = 'sk-proj-' + 'M'.repeat(48);
+    const importedAttachmentSecret = 'sk-proj-' + 'A'.repeat(48);
+    const payload = {
+      app: 'web_chat_ai_ui',
+      version: 'browser-test',
+      chat: {
+        id: 'legacy-chat-id',
+        title: 'Imported Browser JSON Story',
+        projectId: 'missing-project',
+        settings: {
+          baseUrl: 'https://import.example/v1',
+          apiKey: importedSecret,
+          modelId: 'imported-model',
+          operationMode: 'chat',
+          temperature: 0.4,
+          stream: false,
+        },
+        draft: {
+          text: 'Imported draft text',
+          operationMode: 'chat',
+          settings: {
+            apiKey: importedSecret,
+            modelId: 'draft-secret-model',
+          },
+        },
+        compact: {
+          summary: 'Imported compact summary',
+          throughMessageId: 'legacy-user',
+          sourceCount: 2,
+          method: 'legacy',
+          model: 'legacy-model',
+        },
+        messages: [
+          {
+            id: 'legacy-user',
+            role: 'user',
+            content: 'Imported user body ' + importedMessageSecret,
+            attachments: [{
+              id: 'legacy-file',
+              sourceId: 'F9',
+              name: 'imported-notes.txt',
+              type: 'text/plain',
+              size: 42,
+              text: 'Imported attachment body ' + importedAttachmentSecret,
+              extractor: 'legacy-import',
+              truncated: true,
+            }],
+            createdAt: '2026-06-29T10:00:00.000Z',
+            status: 'complete',
+          },
+          {
+            id: 'legacy-assistant',
+            role: 'assistant',
+            content: 'Imported assistant body',
+            modelId: 'imported-model',
+            createdAt: '2026-06-29T10:01:00.000Z',
+            status: 'complete',
+          },
+        ],
+      },
+    };
+
+    setValue('#baseUrl', location.origin);
+    setValue('#apiKey', 'local-import-key');
+    setValue('#modelInput', 'browser-mock');
+    const app = window.LocalChatAI.app;
+    const beforeCount = app.state.chats.length;
+    app.state.favoriteOnly = true;
+    const input = document.querySelector('#importJsonInput');
+    if (!input) throw new Error('Missing import input');
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([JSON.stringify(payload)], 'imported-browser-chat.json', { type: 'application/json' }));
+    input.files = transfer.files;
+    const inputFilesBeforeDispatch = input.files?.length || 0;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    await waitUntil(() => app.state.chats.length === beforeCount + 1 && app.state.chats[0]?.title === payload.chat.title).catch((error) => {
+      throw new Error([
+        error.message,
+        'chats=' + app.state.chats.length,
+        'first=' + (app.state.chats[0]?.title || ''),
+        'toast=' + (document.querySelector('#toastBox')?.textContent || ''),
+        'inputFilesBeforeDispatch=' + inputFilesBeforeDispatch,
+        'inputFiles=' + (input.files?.length || 0),
+      ].join(' | '));
+    });
+    await sleep(250);
+
+    const chat = app.state.chats[0];
+    const attachment = chat.messages[0]?.attachments?.[0] || {};
+    return {
+      importedSecret,
+      importedMessageSecret,
+      importedAttachmentSecret,
+      beforeCount,
+      afterCount: app.state.chats.length,
+      currentChatId: app.state.currentChatId,
+      firstChatId: chat.id,
+      title: chat.title,
+      projectId: chat.projectId,
+      favoriteOnly: app.state.favoriteOnly,
+      messageRoles: chat.messages.map((message) => message.role),
+      messageTexts: chat.messages.map((message) => message.content),
+      legacyIdsKept: chat.messages.some((message) => String(message.id || '').startsWith('legacy-')),
+      attachmentName: attachment.name || '',
+      attachmentText: attachment.text || '',
+      attachmentExtractor: attachment.extractor || '',
+      attachmentTruncated: Boolean(attachment.truncated),
+      compactSummary: chat.compact?.summary || '',
+      settingsBaseUrl: chat.settings?.baseUrl || '',
+      settingsModelId: chat.settings?.modelId || '',
+      settingsApiKey: chat.settings?.apiKey,
+      settingsApiKeyConfigured: Boolean(chat.settings?.apiKeyConfigured),
+      draftText: chat.draft?.text || '',
+      draftSettingsApiKey: chat.draft?.settings?.apiKey,
+      baseUrlControl: document.querySelector('#baseUrl')?.value || '',
+      apiKeyControl: document.querySelector('#apiKey')?.value || '',
+      modelControl: document.querySelector('#modelInput')?.value || '',
+      importInputReset: document.querySelector('#importJsonInput')?.value || '',
+      listHasTitle: Boolean([...document.querySelectorAll('#chatList [data-chat-switch]')].find((node) => node.textContent.includes(payload.chat.title))),
+      toastText: document.querySelector('#toastBox')?.textContent || '',
+      publicStateText: JSON.stringify(app.state),
+    };
+  })()`);
+
+  assert.equal(before.afterCount, before.beforeCount + 1);
+  assert.equal(before.currentChatId, before.firstChatId);
+  assert.equal(before.title, 'Imported Browser JSON Story');
+  assert.equal(before.projectId, 'inbox');
+  assert.equal(before.favoriteOnly, false);
+  assert.deepEqual(before.messageRoles, ['user', 'assistant']);
+  assert.equal(before.messageTexts[0].includes('Imported user body'), true);
+  assert.equal(before.messageTexts[0].includes(before.importedMessageSecret), false);
+  assert.equal(before.messageTexts[1], 'Imported assistant body');
+  assert.equal(before.legacyIdsKept, false);
+  assert.equal(before.attachmentName, 'imported-notes.txt');
+  assert.equal(before.attachmentText.includes('Imported attachment body'), true);
+  assert.equal(before.attachmentText.includes(before.importedAttachmentSecret), false);
+  assert.equal(before.attachmentExtractor, 'legacy-import');
+  assert.equal(before.attachmentTruncated, true);
+  assert.equal(before.compactSummary, 'Imported compact summary');
+  assert.equal(before.settingsBaseUrl, 'https://import.example/v1');
+  assert.equal(before.settingsModelId, 'imported-model');
+  assert.equal(String(before.settingsApiKey || '').includes('sk-proj-'), false);
+  assert.equal(before.settingsApiKeyConfigured, true);
+  assert.equal(before.draftText, 'Imported draft text');
+  assert.equal(String(before.draftSettingsApiKey || '').includes('sk-proj-'), false);
+  assert.equal(before.baseUrlControl, 'https://import.example/v1');
+  assert.equal(before.apiKeyControl, 'local-import-key');
+  assert.equal(before.modelControl, 'imported-model');
+  assert.equal(before.importInputReset, '');
+  assert.equal(before.listHasTitle, true);
+  assert.match(before.toastText, /Imported Browser JSON Story/);
+  assert.equal(before.publicStateText.includes(before.importedSecret), false);
+
+  await page.navigate(`${origin}/`);
+  await page.waitFor('window.LocalChatAI?.app && document.querySelector("#messageInput")', 10_000);
+  await page.waitFor('Boolean(window.LocalChatAI.app.state.currentChatId)', 10_000);
+  await page.evaluate('new Promise((resolve) => setTimeout(resolve, 500))');
+
+  const after = await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    const chat = app.state.chats.find((item) => item.title === 'Imported Browser JSON Story');
+    return {
+      found: Boolean(chat),
+      currentTitle: app.state.chats.find((item) => item.id === app.state.currentChatId)?.title || '',
+      messageTexts: (chat?.messages || []).map((message) => message.content),
+      attachmentName: chat?.messages?.[0]?.attachments?.[0]?.name || '',
+      compactSummary: chat?.compact?.summary || '',
+      apiKeyLeaked: JSON.stringify(chat || {}).includes('sk-proj-'),
+    };
+  })()`);
+
+  assert.equal(after.found, true);
+  assert.equal(after.currentTitle, 'Imported Browser JSON Story');
+  assert.equal(after.messageTexts[0].includes('Imported user body'), true);
+  assert.equal(after.messageTexts[0].includes('sk-proj-'), false);
+  assert.equal(after.messageTexts[1], 'Imported assistant body');
+  assert.equal(after.attachmentName, 'imported-notes.txt');
+  assert.equal(after.compactSummary, 'Imported compact summary');
+  assert.equal(after.apiKeyLeaked, false);
 }
 
 export async function runViewportSmoke(page, origin, viewport) {

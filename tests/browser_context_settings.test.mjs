@@ -16,6 +16,7 @@ import {
   assertAgentFileRetrievalPayloadUsesChunks,
   assertEndpointAndAgentSafety,
   assertBrowserExportDoesNotLeakSavedApiKey,
+  assertBrowserImportJsonCreatesSanitizedChat,
   assertDesktopAndPayload,
   assertAiCompactContext,
   assertLocalPersistenceAfterReload,
@@ -46,6 +47,7 @@ export async function runSuite() {
     await assertLocalPersistenceAfterReload(page, origin);
     await assertSemanticSettingsPersistAndRenderStatus(page, origin);
     await assertBrowserExportDoesNotLeakSavedApiKey(page, origin);
+    await assertBrowserImportJsonCreatesSanitizedChat(page, origin);
 
     return [
       'uploadTextFixtures',
@@ -68,6 +70,7 @@ export async function runSuite() {
       'assertLocalPersistenceAfterReload',
       'assertSemanticSettingsPersistAndRenderStatus',
       'assertBrowserExportDoesNotLeakSavedApiKey',
+      'assertBrowserImportJsonCreatesSanitizedChat',
     ];
   });
 }

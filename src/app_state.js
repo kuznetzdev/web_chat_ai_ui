@@ -37,7 +37,7 @@ function getCurrentChat(){return state.chats.find(c=>c.id===state.currentChatId)
 function getChat(id){return state.chats.find(c=>c.id===id)||null}
 function currentMessages(){return getCurrentChat()?.messages||[]}
 function getLastMessageAt(chat){const msg=[...(chat?.messages||[])].reverse().find(m=>['user','assistant','error'].includes(m.role)&&m.createdAt);return msg?.createdAt||null}
-function getChatActivityAt(chat){return getLastMessageAt(chat)||chat?.createdAt||chat?.updatedAt||''}
+function getChatActivityAt(chat){return[getLastMessageAt(chat),chat?.updatedAt,chat?.createdAt].filter(Boolean).sort().at(-1)||''}
 function formatChatListTime(chat){const last=getLastMessageAt(chat);if(last)return '\u0441\u043e\u043e\u0431\u0449\u0435\u043d\u0438\u0435 \u00b7 '+formatDateShort(last);const created=chat?.createdAt||chat?.updatedAt;return created?'\u043f\u0443\u0441\u0442\u043e\u0439 \u00b7 '+formatDateShort(created):'\u043f\u0443\u0441\u0442\u043e\u0439 \u0447\u0430\u0442'}
 function markChatSearchDirty(chat){if(chat)chat.searchTextDirty=true;return chat}
 const CHAT_SEARCH_PART_MAX_LENGTH=1600;

@@ -116,8 +116,9 @@ function createExportImportController(deps) {
       settings: sanitizeSettingsForStorage(src.settings || defaultSettings),
     };
     chat.draft = normalizeChatDraft(src.draft || {}, chat);
-    rebuildChatSearchText(chat);
-    return chat;
+    const cleanChat = typeof redactWorkspaceSecrets === 'function' ? redactWorkspaceSecrets(chat) : chat;
+    rebuildChatSearchText(cleanChat);
+    return cleanChat;
   }
 
   async function importJsonChat(file) {
