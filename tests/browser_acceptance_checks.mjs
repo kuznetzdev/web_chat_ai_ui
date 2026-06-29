@@ -4054,11 +4054,37 @@ export async function runAiBuilder(page) {
   assert.match(changedSummary, /plain/);
   await page.click('#agentDialogSave');
   await page.waitFor('!document.querySelector("#agentDialogBackdrop")?.classList.contains("visible")');
-  const saved = await page.evaluate(`(() => ({
-    count: window.LocalChatAI.app.state.agents.length,
-    listText: document.querySelector('#agentList')?.textContent || '',
-    toastText: document.querySelector('#toastBox')?.textContent || '',
-    row: (() => {
+  const saved = await page.evaluate(`(async () => {
+    const savedAgent = window.LocalChatAI.app.state.agents.find((agent) => agent.name === 'Browser Agent');
+    const persistedAgent = typeof idbAllAgents === 'function'
+      ? (await idbAllAgents()).find((agent) => agent.id === savedAgent?.id)
+      : null;
+    return {
+      count: window.LocalChatAI.app.state.agents.length,
+      listText: document.querySelector('#agentList')?.textContent || '',
+      toastText: document.querySelector('#toastBox')?.textContent || '',
+      agent: savedAgent ? {
+        advancedMode: savedAgent.advancedMode,
+        systemPromptLength: String(savedAgent.systemPrompt || '').length,
+        temperature: savedAgent.generationParams?.temperature,
+        retrievalEnabled: savedAgent.retrieval?.enabled,
+        retrievalTopK: savedAgent.retrieval?.topK,
+        retrievalChunkSize: savedAgent.retrieval?.chunkSize,
+        retrievalChunkOverlap: savedAgent.retrieval?.chunkOverlap,
+        retrievalThreshold: savedAgent.retrieval?.threshold,
+        outputLanguage: savedAgent.outputStyle?.language,
+        outputVerbosity: savedAgent.outputStyle?.verbosity,
+        outputFormat: savedAgent.outputStyle?.format,
+        timeoutMs: savedAgent.retryPolicy?.timeoutMs,
+      } : null,
+      persistedAgent: persistedAgent ? {
+        advancedMode: persistedAgent.advancedMode,
+        temperature: persistedAgent.generationParams?.temperature,
+        retrievalTopK: persistedAgent.retrieval?.topK,
+        outputFormat: persistedAgent.outputStyle?.format,
+        timeoutMs: persistedAgent.retryPolicy?.timeoutMs,
+      } : null,
+      row: (() => {
       const button = Array.from(document.querySelectorAll('[data-agent-select]'))
         .find((item) => item.textContent?.includes('Browser Agent'));
       const row = button?.closest('.agent-row');
@@ -4069,9 +4095,29 @@ export async function runAiBuilder(page) {
         markerText: row?.querySelector('.agent-active-marker')?.textContent.trim() || '',
       };
     })(),
-  }))()`);
+    };
+  })()`);
   assert.equal(saved.count, beforeOpen.count + 1);
   assert.match(saved.listText, /Browser Agent/);
+  assert.equal(saved.agent.advancedMode, true);
+  assert.equal(saved.agent.systemPromptLength > 20, true);
+  assert.equal(saved.agent.temperature, 0.65);
+  assert.equal(saved.agent.retrievalEnabled, true);
+  assert.equal(saved.agent.retrievalTopK, 4);
+  assert.equal(saved.agent.retrievalChunkSize, 800);
+  assert.equal(saved.agent.retrievalChunkOverlap, 80);
+  assert.equal(saved.agent.retrievalThreshold, 0.2);
+  assert.equal(saved.agent.outputLanguage, 'ru');
+  assert.equal(saved.agent.outputVerbosity, 'concise');
+  assert.equal(saved.agent.outputFormat, 'plain');
+  assert.equal(saved.agent.timeoutMs, 45000);
+  assert.deepEqual(saved.persistedAgent, {
+    advancedMode: true,
+    temperature: 0.65,
+    retrievalTopK: 4,
+    outputFormat: 'plain',
+    timeoutMs: 45000,
+  });
   assert.equal(saved.row.hasMeta, true);
   assert.equal(saved.row.tagCount >= 3, true);
   assert.match(saved.row.editLabel, /Browser Agent/);
@@ -4112,6 +4158,142 @@ export async function runAiBuilder(page) {
     if (savedAgent) {
       app.state.agents = app.state.agents.filter((agent) => agent.id !== savedAgent.id);
       if (typeof idbDeleteAgent === 'function') await idbDeleteAgent(savedAgent.id);
+      app.renderAll();
+    }
+  })()`);
+}
+
+export async function assertManualAgentEditorSavesAdvancedRetrievalAndFiles(page) {
+  await closeTransientUi(page);
+  await page.click('#newAgentBtn');
+  await page.waitFor('document.querySelector("#agentDialogBackdrop")?.classList.contains("visible")');
+  await page.fill('#agentNameInput', 'Manual Agent Story');
+  await page.fill('#agentSystemPrompt', 'Manual agent story prompt must be saved with advanced retrieval settings.');
+  await page.evaluate(`(() => {
+    const setValue = (selector, value) => {
+      const el = document.querySelector(selector);
+      if (!el) throw new Error('Missing ' + selector);
+      el.value = value;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    document.querySelector('#agentTemperature').value = '0.55';
+    document.querySelector('#agentTemperature').dispatchEvent(new Event('input', { bubbles: true }));
+    document.querySelector('#agentAdvancedToggle').checked = true;
+    document.querySelector('#agentAdvancedToggle').dispatchEvent(new Event('change', { bubbles: true }));
+    setValue('#agentTopP', '0.77');
+    setValue('#agentMaxOutputTokens', '1536');
+    setValue('#agentPresencePenalty', '0.4');
+    setValue('#agentFrequencyPenalty', '-0.3');
+    setValue('#agentTimeoutMs', '65000');
+    setValue('#agentOutputLang', 'ru');
+    setValue('#agentOutputFormat', 'json');
+    setValue('#agentVerbosity', 'detailed');
+    document.querySelector('#agentRetrievalToggle').checked = true;
+    document.querySelector('#agentRetrievalToggle').dispatchEvent(new Event('change', { bubbles: true }));
+    setValue('#agentTopK', '7');
+    setValue('#agentChunkSize', '700');
+  })()`);
+  await page.evaluate(`(async () => {
+    const input = document.querySelector('#agentFileInput');
+    const transfer = new DataTransfer();
+    transfer.items.add(new File(['Manual agent file retrieval text.'], 'manual-agent.txt', { type: 'text/plain' }));
+    transfer.items.add(new File(['Manual agent retained file text.'], 'manual-keep.txt', { type: 'text/plain' }));
+    input.files = transfer.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline) {
+      const text = document.querySelector('#agentFileList')?.textContent || '';
+      if (text.includes('manual-agent.txt') && text.includes('manual-keep.txt')) return;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    throw new Error('Timed out waiting for agent file chip');
+  })()`);
+  const fileChip = await page.evaluate(`(() => ({
+    text: document.querySelector('#agentFileList')?.textContent || '',
+    removeButtons: document.querySelectorAll('#agentFileList [data-agent-remove-file]').length,
+  }))()`);
+  assert.match(fileChip.text, /manual-agent\.txt/);
+  assert.match(fileChip.text, /manual-keep\.txt/);
+  assert.equal(fileChip.removeButtons, 2);
+  const afterRemove = await page.evaluate(`(() => {
+    const firstRemove = document.querySelector('#agentFileList [data-agent-remove-file]');
+    firstRemove?.click();
+    return {
+      text: document.querySelector('#agentFileList')?.textContent || '',
+      removeButtons: document.querySelectorAll('#agentFileList [data-agent-remove-file]').length,
+      draftFiles: (document.querySelector('#agentDialogBox')._files || []).map((file) => file.name),
+    };
+  })()`);
+  assert.doesNotMatch(afterRemove.text, /manual-agent\.txt/);
+  assert.match(afterRemove.text, /manual-keep\.txt/);
+  assert.equal(afterRemove.removeButtons, 1);
+  assert.deepEqual(afterRemove.draftFiles, ['manual-keep.txt']);
+  await page.click('#agentDialogSave');
+  await page.waitFor('!document.querySelector("#agentDialogBackdrop")?.classList.contains("visible")');
+  const saved = await page.evaluate(`(async () => {
+    const app = window.LocalChatAI.app;
+    const agent = app.state.agents.find((item) => item.name === 'Manual Agent Story');
+    const persisted = typeof idbAllAgents === 'function'
+      ? (await idbAllAgents()).find((item) => item.id === agent?.id)
+      : null;
+    return {
+      agent: agent ? {
+        id: agent.id,
+        advancedMode: agent.advancedMode,
+        topP: agent.generationParams?.topP,
+        maxTokens: agent.generationParams?.maxTokens,
+        presencePenalty: agent.generationParams?.presencePenalty,
+        frequencyPenalty: agent.generationParams?.frequencyPenalty,
+        retrievalEnabled: agent.retrieval?.enabled,
+        topK: agent.retrieval?.topK,
+        chunkSize: agent.retrieval?.chunkSize,
+        language: agent.outputStyle?.language,
+        verbosity: agent.outputStyle?.verbosity,
+        format: agent.outputStyle?.format,
+        timeoutMs: agent.retryPolicy?.timeoutMs,
+        files: (agent.files || []).map((file) => ({ id: file.id, name: file.name, text: file.text })),
+      } : null,
+      persisted: persisted ? {
+        advancedMode: persisted.advancedMode,
+        topP: persisted.generationParams?.topP,
+        maxTokens: persisted.generationParams?.maxTokens,
+        topK: persisted.retrieval?.topK,
+        format: persisted.outputStyle?.format,
+        files: (persisted.files || []).map((file) => file.name),
+      } : null,
+      toast: document.querySelector('#toastBox')?.textContent || '',
+    };
+  })()`);
+  assert.equal(saved.agent.advancedMode, true);
+  assert.equal(saved.agent.topP, 0.77);
+  assert.equal(saved.agent.maxTokens, 1536);
+  assert.equal(saved.agent.presencePenalty, 0.4);
+  assert.equal(saved.agent.frequencyPenalty, -0.3);
+  assert.equal(saved.agent.retrievalEnabled, true);
+  assert.equal(saved.agent.topK, 7);
+  assert.equal(saved.agent.chunkSize, 700);
+  assert.equal(saved.agent.language, 'ru');
+  assert.equal(saved.agent.verbosity, 'detailed');
+  assert.equal(saved.agent.format, 'json');
+  assert.equal(saved.agent.timeoutMs, 65000);
+  assert.deepEqual(saved.agent.files.map((file) => file.name), ['manual-keep.txt']);
+  assert.equal(saved.agent.files[0].text.includes('Manual agent retained file text'), true);
+  assert.deepEqual(saved.persisted, {
+    advancedMode: true,
+    topP: 0.77,
+    maxTokens: 1536,
+    topK: 7,
+    format: 'json',
+    files: ['manual-keep.txt'],
+  });
+  assert.match(saved.toast, /сохран/);
+  await page.evaluate(`(async () => {
+    const app = window.LocalChatAI.app;
+    const agent = app.state.agents.find((item) => item.name === 'Manual Agent Story');
+    if (agent) {
+      app.state.agents = app.state.agents.filter((item) => item.id !== agent.id);
+      if (typeof idbDeleteAgent === 'function') await idbDeleteAgent(agent.id);
       app.renderAll();
     }
   })()`);

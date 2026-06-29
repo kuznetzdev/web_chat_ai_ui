@@ -7,6 +7,7 @@ import {
   assertPromptAndProjectContextToggles,
   assertAgentBuilderScrollContainment,
   runAiBuilder,
+  assertManualAgentEditorSavesAdvancedRetrievalAndFiles,
   assertAiBuilderFollowUpClearsDraft,
   assertAiBuilderLateResponseIgnored,
   assertAiBuilderInvalidConfigMessage,
@@ -30,6 +31,7 @@ export async function runSuite() {
     await assertPromptAndProjectContextToggles(page);
     await assertAgentBuilderScrollContainment(page);
     await runAiBuilder(page);
+    await assertManualAgentEditorSavesAdvancedRetrievalAndFiles(page);
     await assertAiBuilderFollowUpClearsDraft(page);
     await assertAiBuilderLateResponseIgnored(page);
     await assertAiBuilderInvalidConfigMessage(page);
@@ -49,6 +51,7 @@ export async function runSuite() {
       'assertPromptAndProjectContextToggles',
       'assertAgentBuilderScrollContainment',
       'runAiBuilder',
+      'assertManualAgentEditorSavesAdvancedRetrievalAndFiles',
       'assertAiBuilderFollowUpClearsDraft',
       'assertAiBuilderLateResponseIgnored',
       'assertAiBuilderInvalidConfigMessage',
