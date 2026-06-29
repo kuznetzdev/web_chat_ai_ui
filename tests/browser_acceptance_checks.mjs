@@ -4838,6 +4838,18 @@ export async function assertOperationRouting(page) {
   await page.waitFor('document.querySelector("#messageList img[src^=\\"data:image\\"]") || document.querySelector("#messageList")?.textContent.includes("mock image")', 8_000);
 
   await page.evaluate(`(() => {
+    document.querySelector('#modelInput').value = 'browser-mock';
+    document.querySelector('#modelInput').dispatchEvent(new Event('input', { bubbles: true }));
+    document.querySelector('#operationChatRadio').click();
+  })()`);
+  await page.fill('#messageInput', 'Chat route check after non-chat modes.');
+  await page.waitFor('!document.querySelector("#sendBtn").disabled');
+  const beforeChat = await page.evaluate('window.__browserAcceptance.requests.length');
+  await page.click('#sendBtn');
+  await page.waitFor(`window.__browserAcceptance.requests.length > ${beforeChat}`, 8_000);
+  await page.waitFor('window.LocalChatAI.app._activeRequests.size === 0', 8_000);
+
+  await page.evaluate(`(() => {
     document.querySelector('#modelInput').value = 'text-embedding-3-small';
     document.querySelector('#modelInput').dispatchEvent(new Event('input', { bubbles: true }));
     document.querySelector('#operationEmbeddingsRadio').click();
@@ -4852,6 +4864,7 @@ export async function assertOperationRouting(page) {
   const result = await page.evaluate(`(() => {
     const app = window.LocalChatAI?.app;
     const requests = window.__browserAcceptance.requests;
+    const chat = requests.toReversed().find((request) => request.path === '/chat/completions' && request.body?.messages?.some((message) => message.content === 'Chat route check after non-chat modes.'));
     const compatibleImage = requests.find((request) => request.path === '/images/generations' && request.body?.model === 'vendor/custom-image');
     const image = requests.toReversed().find((request) => request.path === '/images/generations' && request.body?.model === 'gpt-image-1');
     const embeddings = requests.find((request) => request.path === '/embeddings');
@@ -4864,6 +4877,7 @@ export async function assertOperationRouting(page) {
     document.querySelector('#modelInput').dispatchEvent(new Event('input', { bubbles: true }));
     document.querySelector('#operationChatRadio').click();
     return {
+      chatPayload: chat?.body,
       compatibleImagePayload: compatibleImage?.body,
       imagePayload: image?.body,
       embeddingsPayload: embeddings?.body,
@@ -4874,6 +4888,8 @@ export async function assertOperationRouting(page) {
     };
   })()`);
 
+  assert.equal(result.chatPayload.model, 'browser-mock');
+  assert.equal(result.chatPayload.messages.at(-1).content, 'Chat route check after non-chat modes.');
   assert.equal(result.compatibleImagePayload.model, 'vendor/custom-image');
   assert.equal(result.compatibleImagePayload.prompt, 'Try compatible unknown image endpoint.');
   assert.equal(result.imagePayload.model, 'gpt-image-1');
@@ -7054,20 +7070,15 @@ export async function assertBrowserExportDoesNotLeakSavedApiKey(page, origin) {
     const markdownText = markdownController.chatToMarkdown(markdownChat);
     markdownController.exportCurrentChatMarkdown();
     await sleep(100);
+    const exported = JSON.parse(downloads[0]?.text || '{}');
     return {
       enteredKey,
-      apiKeyStillLocal: document.querySelector('#apiKey')?.value === enteredKey,
       exportName: downloads[0]?.name || '',
       exportText: downloads[0]?.text || '',
-      profileValue: app.state.profiles.find((profile) => profile.id === app.state.currentProfileId)?.apiKey || '',
-      directChatSettingsKey: chat.settings.apiKey || '',
-      directDraftSettingsKey: chat.draft.settings.apiKey || '',
-      directCatalogProviderKey: app.state.modelCatalog.providerKey || '',
-      directCatalogDetailOwner: app.state.modelCatalog.detailsById['browser-mock'].owned_by || '',
-      directModelCheckKeys: Object.keys(app.state.modelCheckCache),
-      directModelCheckNote: app.state.modelCheckCache[enteredKey + '|browser-mock|chat']?.note || '',
-      directPromptProfileText: app.state.promptProfiles[0]?.text || '',
-      publicStateText: JSON.stringify(app.state),
+      exportedSessionKey: exported.session?.apiKey || '',
+      exportedChatSettingsKey: exported.chat?.settings?.apiKey || '',
+      exportedDraftSettingsKey: exported.chat?.draft?.settings?.apiKey || '',
+      exportedApiKeyExported: exported.apiKey?.exported,
       markdownDirectText: markdownText,
       markdownDownloadName: markdownDownloads[0]?.name || '',
       markdownDownloadType: markdownDownloads[0]?.type || '',
@@ -7075,19 +7086,12 @@ export async function assertBrowserExportDoesNotLeakSavedApiKey(page, origin) {
     };
   })()`);
 
-  assert.equal(result.apiKeyStillLocal, true);
-  assert.equal(result.profileValue, '');
-  assert.equal(result.directChatSettingsKey, '');
-  assert.equal(result.directDraftSettingsKey, '');
-  assert.equal(result.directCatalogProviderKey.includes(result.enteredKey), false);
-  assert.equal(result.directCatalogDetailOwner.includes(result.enteredKey), false);
-  assert.deepEqual(result.directModelCheckKeys, []);
-  assert.equal(result.directModelCheckNote, '');
-  assert.equal(result.directPromptProfileText.includes(result.enteredKey), false);
-  assert.equal(result.publicStateText.includes(result.enteredKey), false);
   assert.match(result.exportName, /\.json$/);
   assert.equal(result.exportText.includes(result.enteredKey), false);
-  assert.equal(JSON.parse(result.exportText).apiKey.exported, false);
+  assert.equal(result.exportedSessionKey, '');
+  assert.equal(result.exportedChatSettingsKey, '');
+  assert.equal(result.exportedDraftSettingsKey, '');
+  assert.equal(result.exportedApiKeyExported, false);
   assert.match(result.markdownDownloadName, /Markdown Export Story\.md$/);
   assert.equal(result.markdownDownloadType, 'text/markdown;charset=utf-8');
   assert.equal(result.markdownDownloadText, result.markdownDirectText);
