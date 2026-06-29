@@ -3452,6 +3452,243 @@ export async function assertChatMenuAndProjectActionDialog(page) {
   await page.evaluate(`(() => {
     const app = window.LocalChatAI.app;
     const ts = new Date().toISOString();
+    const makeChat = (id, title, projectId) => {
+      const chat = { ...app.createEmptyChat(title), id, title, projectId, createdAt: ts, updatedAt: ts };
+      chat.messages = [
+        { id: 'msg-' + id + '-user', role: 'user', content: title + ' user', createdAt: ts },
+        { id: 'msg-' + id + '-assistant', role: 'assistant', content: title + ' answer', createdAt: ts, status: 'complete' },
+      ];
+      chat.compact = { summary: 'Compact for ' + title, throughMessageId: 'msg-' + id + '-assistant', updatedAt: ts, sourceCount: 2 };
+      chat.projectIndex = { projectId, selectedSourceIds: ['old-source'], results: [{ sourceId: 'old-source', path: 'old.js' }] };
+      app.rebuildChatSearchText(chat);
+      return chat;
+    };
+    app.state.projects = [
+      { id: 'inbox', name: 'Inbox' },
+      { id: 'menu-source', name: 'Menu source' },
+      { id: 'menu-target', name: 'Menu target' },
+      { id: 'menu-copy', name: 'Menu copy' },
+    ];
+    app.state.chats = [
+      makeChat('menu-action-source', 'Menu action source', 'menu-source'),
+      makeChat('menu-action-peer', 'Menu action peer', 'menu-source'),
+      makeChat('menu-copy-conflict', 'Menu action source — копия', 'menu-copy'),
+    ];
+    app.state.currentChatId = 'menu-action-source';
+    app.state.projectFilterId = 'all';
+    app.state.favoriteOnly = false;
+    app.state.activeTagFilter = '';
+    app.state.chatListExpanded = true;
+    document.querySelector('#chatSearch').value = '';
+    app.renderAll();
+  })()`);
+  await page.waitFor('document.querySelector("[data-chat-menu=\\"menu-action-source\\"]")');
+  await page.evaluate(`(() => {
+    window.__ui004OriginalPrompt = window.prompt;
+    window.__ui004PromptCalls = [];
+    window.prompt = (message, value) => {
+      window.__ui004PromptCalls.push({ message: String(message || ''), value: String(value || '') });
+      return 'Renamed menu action';
+    };
+  })()`);
+  await page.click('[data-chat-menu="menu-action-source"]');
+  await page.waitFor('!document.querySelector("#chatMenuDropdown")?.classList.contains("hidden")');
+  const actionMenuInventory = await page.evaluate(`(() => ({
+    actions: Array.from(document.querySelectorAll('#chatMenuDropdown [data-chat-menu-action]')).map((node) => node.dataset.chatMenuAction),
+    compactDisabled: document.querySelector('[data-chat-menu-action="compact"]')?.disabled || false,
+  }))()`);
+  assert.deepEqual(actionMenuInventory.actions, ['rename', 'tags', 'select', 'pin', 'compact', 'clone', 'move', 'copy', 'delete-project-chats', 'delete']);
+  assert.equal(actionMenuInventory.compactDisabled, false);
+  await page.click('[data-chat-menu-action="rename"]');
+  await page.waitFor('window.LocalChatAI.app.state.chats.find((chat) => chat.id === "menu-action-source")?.title === "Renamed menu action"');
+  const afterRename = await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    const chat = app.state.chats.find((item) => item.id === 'menu-action-source');
+    const calls = window.__ui004PromptCalls || [];
+    window.prompt = window.__ui004OriginalPrompt;
+    delete window.__ui004OriginalPrompt;
+    delete window.__ui004PromptCalls;
+    return {
+      title: chat?.title || '',
+      manualTitle: Boolean(chat?.manualTitle),
+      promptDefault: calls.at(-1)?.value || '',
+    };
+  })()`);
+  assert.deepEqual(afterRename, { title: 'Renamed menu action', manualTitle: true, promptDefault: 'Menu action source' });
+
+  await page.click('[data-chat-menu="menu-action-source"]');
+  await page.waitFor('!document.querySelector("#chatMenuDropdown")?.classList.contains("hidden")');
+  await page.click('[data-chat-menu-action="tags"]');
+  await page.waitFor('!document.querySelector("#chatTagEditor")?.classList.contains("hidden")');
+  await page.evaluate(`(() => {
+    const input = document.querySelector('#chatTagInput');
+    input.value = 'menu-tag';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  })()`);
+  await page.waitFor('window.LocalChatAI.app.state.chats.find((chat) => chat.id === "menu-action-source")?.tags?.includes("menu-tag")');
+  const afterTags = await page.evaluate(`(() => ({
+    currentChatId: window.LocalChatAI.app.state.currentChatId,
+    tags: Array.from(window.LocalChatAI.app.state.chats.find((chat) => chat.id === 'menu-action-source')?.tags || []),
+    chipVisible: Array.from(document.querySelectorAll('#chatTagChipRow [data-remove-chat-tag]')).some((node) => node.dataset.removeChatTag === 'menu-tag'),
+  }))()`);
+  assert.deepEqual(afterTags, { currentChatId: 'menu-action-source', tags: ['menu-tag'], chipVisible: true });
+  await page.click('#chatTagsBtn');
+  await page.waitFor('document.querySelector("#chatTagEditor")?.classList.contains("hidden")');
+
+  await page.click('[data-chat-menu="menu-action-source"]');
+  await page.waitFor('!document.querySelector("#chatMenuDropdown")?.classList.contains("hidden")');
+  await page.click('[data-chat-menu-action="pin"]');
+  await page.waitFor('window.LocalChatAI.app.state.chats.find((chat) => chat.id === "menu-action-source")?.pinned === true');
+  await page.click('[data-chat-menu="menu-action-source"]');
+  await page.waitFor('!document.querySelector("#chatMenuDropdown")?.classList.contains("hidden")');
+  const pinLabelAfterPin = await page.evaluate('document.querySelector("[data-chat-menu-action=\\"pin\\"]")?.textContent.trim() || ""');
+  assert.match(pinLabelAfterPin, /Открепить/);
+  await page.click('[data-chat-menu-action="pin"]');
+  await page.waitFor('window.LocalChatAI.app.state.chats.find((chat) => chat.id === "menu-action-source")?.pinned === false');
+
+  await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    const chat = app.state.chats.find((item) => item.id === 'menu-action-source');
+    const ts = new Date().toISOString();
+    chat.compact = { summary: '', throughMessageId: null, updatedAt: null, sourceCount: 0 };
+    chat.messages = Array.from({ length: 14 }, (_item, index) => ({
+      id: 'compact-menu-' + index,
+      role: index % 2 ? 'assistant' : 'user',
+      content: ('Important UI-004 compact menu evidence ' + index + ' file app_views.js project context. ').repeat(90),
+      createdAt: ts,
+      status: 'complete',
+    }));
+    chat.settings = { ...(chat.settings || {}), baseUrl: '', apiKey: '', modelId: '', operationMode: 'chat' };
+    app.state.currentChatId = chat.id;
+    app.state.compactionSettings = { ...(app.state.compactionSettings || {}), triggerChars: 4000, recentMessages: 4, maxSummaryChars: 3000, retryAttempts: 1 };
+    document.querySelector('#baseUrl').value = '';
+    document.querySelector('#apiKey').value = '';
+    document.querySelector('#modelInput').value = '';
+    app.rebuildChatSearchText(chat);
+    app.renderAll();
+  })()`);
+  await page.waitFor('document.querySelector("[data-chat-menu=\\"menu-action-source\\"]")');
+  await page.click('[data-chat-menu="menu-action-source"]');
+  await page.waitFor('!document.querySelector("#chatMenuDropdown")?.classList.contains("hidden")');
+  await page.click('[data-chat-menu-action="compact"]');
+  await page.waitFor('document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
+  const compactText = await page.evaluate('document.querySelector("#dialogText")?.textContent || ""');
+  assert.equal(compactText.includes('Будет сжато'), true);
+  await page.click('#dialogOk');
+  await page.waitFor('window.LocalChatAI.app.state.chats.find((chat) => chat.id === "menu-action-source")?.compact?.summary?.length > 0', 10_000);
+  const afterCompact = await page.evaluate(`(() => {
+    const chat = window.LocalChatAI.app.state.chats.find((item) => item.id === 'menu-action-source');
+    return {
+      method: chat?.compact?.method || '',
+      sourceCount: Number(chat?.compact?.sourceCount || 0),
+      throughMessageId: chat?.compact?.throughMessageId || '',
+      summaryHasEvidence: String(chat?.compact?.summary || '').includes('UI-004 compact menu evidence'),
+    };
+  })()`);
+  assert.deepEqual(afterCompact, {
+    method: 'local-compact',
+    sourceCount: 10,
+    throughMessageId: 'compact-menu-9',
+    summaryHasEvidence: true,
+  });
+
+  await page.click('[data-chat-menu="menu-action-source"]');
+  await page.waitFor('!document.querySelector("#chatMenuDropdown")?.classList.contains("hidden")');
+  await page.click('[data-chat-menu-action="clone"]');
+  await page.waitFor('window.LocalChatAI.app.state.currentChatId !== "menu-action-source" && window.LocalChatAI.app.state.chats[0]?.title.includes("копия")');
+  const afterDuplicate = await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    const duplicate = app.state.chats[0];
+    const source = app.state.chats.find((chat) => chat.id === 'menu-action-source');
+    return {
+      sourceStillExists: Boolean(source),
+      duplicateIdDifferent: duplicate?.id !== source?.id,
+      duplicateCurrent: app.state.currentChatId === duplicate?.id,
+      duplicateProject: duplicate?.projectId || '',
+      duplicatePinned: Boolean(duplicate?.pinned),
+      duplicateMessageIdsDistinct: duplicate?.messages?.every((message, index) => message.id !== source?.messages?.[index]?.id) || false,
+      duplicateCompactMapped: Boolean(duplicate?.compact?.summary && duplicate.compact.throughMessageId !== source?.compact?.throughMessageId),
+    };
+  })()`);
+  assert.deepEqual(afterDuplicate, {
+    sourceStillExists: true,
+    duplicateIdDifferent: true,
+    duplicateCurrent: true,
+    duplicateProject: 'menu-source',
+    duplicatePinned: false,
+    duplicateMessageIdsDistinct: true,
+    duplicateCompactMapped: true,
+  });
+
+  await page.click('[data-chat-menu="menu-action-source"]');
+  await page.waitFor('!document.querySelector("#chatMenuDropdown")?.classList.contains("hidden")');
+  await page.click('[data-chat-menu-action="copy"]');
+  await page.waitFor('document.querySelector("#projectActionBackdrop")?.classList.contains("visible")');
+  await page.click('#projectActionList [data-project-action-target="menu-copy"]');
+  await page.waitFor('window.LocalChatAI.app.state.chats.some((chat) => chat.projectId === "menu-copy" && chat.title === "Renamed menu action — копия")');
+  const afterCopy = await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    const source = app.state.chats.find((chat) => chat.id === 'menu-action-source');
+    const copied = app.state.chats.find((chat) => chat.projectId === 'menu-copy' && chat.title === 'Renamed menu action — копия');
+    return {
+      sourceProject: source?.projectId || '',
+      copiedExists: Boolean(copied),
+      copiedIdDifferent: copied?.id !== source?.id,
+      copiedIndexProject: copied?.projectIndex?.projectId || '',
+      copiedPinned: Boolean(copied?.pinned),
+    };
+  })()`);
+  assert.deepEqual(afterCopy, {
+    sourceProject: 'menu-source',
+    copiedExists: true,
+    copiedIdDifferent: true,
+    copiedIndexProject: 'menu-copy',
+    copiedPinned: false,
+  });
+
+  await page.click('[data-chat-menu="menu-action-source"]');
+  await page.waitFor('!document.querySelector("#chatMenuDropdown")?.classList.contains("hidden")');
+  await page.click('[data-chat-menu-action="move"]');
+  await page.waitFor('document.querySelector("#projectActionBackdrop")?.classList.contains("visible")');
+  await page.click('#projectActionList [data-project-action-target="menu-target"]');
+  await page.waitFor('document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
+  const moveText = await page.evaluate('document.querySelector("#dialogText")?.textContent || ""');
+  assert.equal(moveText.includes('Renamed menu action'), true);
+  await page.click('#dialogOk');
+  await page.waitFor('window.LocalChatAI.app.state.chats.find((chat) => chat.id === "menu-action-source")?.projectId === "menu-target"');
+  const afterMove = await page.evaluate(`(() => {
+    const chat = window.LocalChatAI.app.state.chats.find((item) => item.id === 'menu-action-source');
+    return {
+      projectId: chat?.projectId || '',
+      indexProject: chat?.projectIndex?.projectId || '',
+      indexEmpty: !(chat?.projectIndex?.selectedSourceIds || []).length && !(chat?.projectIndex?.results || []).length,
+    };
+  })()`);
+  assert.deepEqual(afterMove, { projectId: 'menu-target', indexProject: 'menu-target', indexEmpty: true });
+
+  await page.click('[data-chat-menu="menu-action-source"]');
+  await page.waitFor('!document.querySelector("#chatMenuDropdown")?.classList.contains("hidden")');
+  await page.click('[data-chat-menu-action="delete"]');
+  await page.waitFor('document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
+  const deleteText = await page.evaluate('document.querySelector("#dialogText")?.textContent || ""');
+  assert.equal(deleteText.includes('Renamed menu action'), true);
+  await page.click('#dialogOk');
+  await page.waitFor('!window.LocalChatAI.app.state.chats.some((chat) => chat.id === "menu-action-source")');
+  const afterSingleDelete = await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    return {
+      sourceExists: app.state.chats.some((chat) => chat.id === 'menu-action-source'),
+      peerExists: app.state.chats.some((chat) => chat.id === 'menu-action-peer'),
+      copiedExists: app.state.chats.some((chat) => chat.projectId === 'menu-copy' && chat.title === 'Renamed menu action — копия'),
+      hasCurrentChat: Boolean(app.state.currentChatId && app.state.chats.some((chat) => chat.id === app.state.currentChatId)),
+    };
+  })()`);
+  assert.deepEqual(afterSingleDelete, { sourceExists: false, peerExists: true, copiedExists: true, hasCurrentChat: true });
+
+  await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    const ts = new Date().toISOString();
     const makeChat = (id, title, projectId, favorite = false) => {
       const chat = { ...app.createEmptyChat(title), id, title, projectId, createdAt: ts, updatedAt: ts };
       chat.messages = [{ id: 'msg-' + id, role: 'user', content: title, createdAt: ts, favorite }];
