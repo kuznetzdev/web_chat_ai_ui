@@ -138,7 +138,10 @@ function buildPayloadMessages(chat,settings){
   const compactThroughMessageId=chat.compact?.throughMessageId||null;
   if(filesOnly){
     const sources=collectFileSources(chat);
-    const content=[lastUser?.content||'Answer using attached files.',untrustedContextBlock('Semantic file search',semanticSourcesContext),untrustedContextBlock('Attached files',attachedSourcesContext||formatAttachmentsForModel(sources)),untrustedContextBlock('Project sources',projectSourcesContext),untrustedContextBlock('Project file reads',projectReadSourcesContext),untrustedContextBlock('Agent sources',agentSourcesContext)].filter(Boolean).join('\n\n');
+    const attachedFilesOnlyContext=semanticKinds.has('attachment')?'':(attachedSourcesContext||formatAttachmentsForModel(sources));
+    const projectFilesOnlyContext=semanticKinds.has('project_file')?'':projectSourcesContext;
+    const agentFilesOnlyContext=semanticKinds.has('agent_file')?'':agentSourcesContext;
+    const content=[lastUser?.content||'Answer using attached files.',untrustedContextBlock('Semantic file search',semanticSourcesContext),untrustedContextBlock('Attached files',attachedFilesOnlyContext),untrustedContextBlock('Project sources',projectFilesOnlyContext),untrustedContextBlock('Project file reads',projectReadSourcesContext),untrustedContextBlock('Agent sources',agentFilesOnlyContext)].filter(Boolean).join('\n\n');
     historyMessages.push({role:'user',content});
     return mergePayloadMessages(systemMessages,contextMessages,historyMessages);
   }
