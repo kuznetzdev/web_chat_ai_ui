@@ -2762,6 +2762,45 @@ export async function assertModelPickerSearchAndCompareSelection(page) {
     filter.value = 'all';
     filter.dispatchEvent(new Event('change', { bubbles: true }));
   })()`);
+  await page.fill('#modelSearchInput', 'vision');
+  await page.click('#modelSearchResults [data-model-pick="vision-small"]');
+  const beforeFailedModelCheck = await page.evaluate('window.__browserAcceptance.requests.length');
+  await page.click('#checkSelectedModelsBtn');
+  await page.waitFor(`document.querySelector('#checkSelectedModelsBtn') && !document.querySelector('#checkSelectedModelsBtn').disabled`, 8_000);
+  const failedFilterState = await page.evaluate(`((beforeFailedModelCheck) => {
+    const filter = document.querySelector('#modelAvailabilityFilter');
+    filter.value = 'failed';
+    filter.dispatchEvent(new Event('change', { bubbles: true }));
+    const requests = window.__browserAcceptance.requests
+      .slice(beforeFailedModelCheck)
+      .filter((request) => request.path === '/chat/completions')
+      .map((request) => request.body?.model)
+      .filter(Boolean);
+    return {
+      requests,
+      results: Array.from(document.querySelectorAll('#modelSearchResults [data-model-pick]')).map((button) => button.dataset.modelPick),
+      options: Array.from(document.querySelector('#modelSelect').options).map((option) => option.value).filter(Boolean),
+      summaryText: document.querySelector('#modelAvailabilitySummary')?.textContent || '',
+      statusText: document.querySelector('#modelSearchStatus')?.textContent || '',
+      failedDot: document.querySelector('#modelSearchResults [data-model-pick="vision-small"] .model-availability-dot')?.className || '',
+      failedLabel: document.querySelector('#modelSearchResults [data-model-pick="vision-small"] .model-availability-label')?.textContent || '',
+    };
+  })(${beforeFailedModelCheck})`);
+  assert.deepEqual([...new Set(failedFilterState.requests)].sort(), ['vision-small']);
+  assert.deepEqual(failedFilterState.results, ['vision-small']);
+  assert.equal(failedFilterState.options.includes('vision-small'), true);
+  assert.equal(failedFilterState.summaryText.includes('1 '), true);
+  assert.equal(Boolean(failedFilterState.statusText.trim()), true);
+  assert.equal(failedFilterState.failedDot.includes('failed'), true);
+  assert.equal(Boolean(failedFilterState.failedLabel.trim()), true);
+
+  await page.evaluate(`(() => {
+    const filter = document.querySelector('#modelAvailabilityFilter');
+    filter.value = 'all';
+    filter.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  await page.fill('#modelSearchInput', 'browser');
+  await page.click('#modelSearchResults [data-model-pick="browser-mock"]');
   await page.fill('#modelSearchInput', 'deepseek');
   const searchState = await page.evaluate(`(() => ({
     options: Array.from(document.querySelector('#modelSelect').options).map((option) => option.value).filter(Boolean),
@@ -2949,6 +2988,87 @@ export async function assertModelPickerSearchAndCompareSelection(page) {
   assert.equal(compareState.manual.includes(longCompareModel), false);
   assert.equal(compareState.manual.includes('compare-beta'), true);
   assert.equal(compareState.longChecked, false);
+
+  const compareAvailabilityState = await page.evaluate(`(() => {
+    const filter = document.querySelector('#modelAvailabilityFilter');
+    filter.value = 'all';
+    filter.dispatchEvent(new Event('change', { bubbles: true }));
+    const search = document.querySelector('#modelSearchInput');
+    search.value = '';
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+    return {
+      targets: (document.querySelector('#checkSelectedModelsBtn')?.dataset.checkModels || '').split('|').filter(Boolean),
+      disabled: Boolean(document.querySelector('#checkSelectedModelsBtn')?.disabled),
+    };
+  })()`);
+  assert.deepEqual(compareAvailabilityState.targets.sort(), ['browser-mock', 'compare-beta']);
+  assert.equal(compareAvailabilityState.disabled, false);
+
+  const beforeCompareAvailabilityCheck = await page.evaluate('window.__browserAcceptance.requests.length');
+  await page.click('#checkSelectedModelsBtn');
+  await page.waitFor(`document.querySelector('#checkSelectedModelsBtn') && !document.querySelector('#checkSelectedModelsBtn').disabled`, 8_000);
+  const compareAvailabilityChecked = await page.evaluate(`((beforeCompareAvailabilityCheck) => {
+    const requests = window.__browserAcceptance.requests
+      .slice(beforeCompareAvailabilityCheck)
+      .filter((request) => request.path === '/chat/completions')
+      .map((request) => request.body?.model)
+      .filter(Boolean);
+    return {
+      requests,
+      summaryText: document.querySelector('#modelAvailabilitySummary')?.textContent || '',
+      statusText: document.querySelector('#modelSearchStatus')?.textContent || '',
+      browserDot: document.querySelector('#modelSearchResults [data-model-pick="browser-mock"] .model-availability-dot')?.className || '',
+      compareDot: document.querySelector('#modelSearchResults [data-model-pick="compare-beta"] .model-availability-dot')?.className || '',
+    };
+  })(${beforeCompareAvailabilityCheck})`);
+  assert.deepEqual([...new Set(compareAvailabilityChecked.requests)].sort(), ['browser-mock', 'compare-beta']);
+  assert.equal(compareAvailabilityChecked.summaryText.includes('2 '), true);
+  assert.equal(Boolean(compareAvailabilityChecked.statusText.trim()), true);
+  assert.equal(compareAvailabilityChecked.browserDot.includes('ok'), true);
+  assert.equal(compareAvailabilityChecked.compareDot.includes('ok'), true);
+
+  await page.evaluate(`(() => {
+    document.querySelector('#compareModels').value = '';
+    document.querySelector('#compareModels').dispatchEvent(new Event('input', { bubbles: true }));
+    document.querySelector('#operationImageRadio').checked = true;
+    document.querySelector('#operationImageRadio').dispatchEvent(new Event('change', { bubbles: true }));
+    const filter = document.querySelector('#modelAvailabilityFilter');
+    filter.value = 'all';
+    filter.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  await page.click('#checkSelectedModelsBtn');
+  await page.waitFor(`document.querySelector('#checkSelectedModelsBtn') && !document.querySelector('#checkSelectedModelsBtn').disabled`, 8_000);
+  const warnFilterState = await page.evaluate(`(() => {
+    const filter = document.querySelector('#modelAvailabilityFilter');
+    filter.value = 'warn-timeout';
+    filter.dispatchEvent(new Event('change', { bubbles: true }));
+    return {
+      results: Array.from(document.querySelectorAll('#modelSearchResults [data-model-pick]')).map((button) => button.dataset.modelPick),
+      options: Array.from(document.querySelector('#modelSelect').options).map((option) => option.value).filter(Boolean),
+      summaryText: document.querySelector('#modelAvailabilitySummary')?.textContent || '',
+      warnDot: document.querySelector('#modelSearchResults [data-model-pick="browser-mock"] .model-availability-dot')?.className || '',
+      warnLabel: document.querySelector('#modelSearchResults [data-model-pick="browser-mock"] .model-availability-label')?.textContent || '',
+    };
+  })()`);
+  assert.deepEqual(warnFilterState.results, ['browser-mock']);
+  assert.equal(warnFilterState.options.includes('browser-mock'), true);
+  assert.equal(warnFilterState.summaryText.includes('требует'), true);
+  assert.equal(warnFilterState.warnDot.includes('warn'), true);
+  assert.equal(Boolean(warnFilterState.warnLabel.trim()), true);
+
+  await page.evaluate(`(() => {
+    document.querySelector('#operationChatRadio').checked = true;
+    document.querySelector('#operationChatRadio').dispatchEvent(new Event('change', { bubbles: true }));
+    document.querySelector('#compareModels').value = 'compare-beta';
+    document.querySelector('#compareModels').dispatchEvent(new Event('input', { bubbles: true }));
+    const filter = document.querySelector('#modelAvailabilityFilter');
+    filter.value = 'all';
+    filter.dispatchEvent(new Event('change', { bubbles: true }));
+    const search = document.querySelector('#modelSearchInput');
+    search.value = '';
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+
   await page.click('#closeSettingsBtn');
   await page.waitFor('!document.querySelector("#settingsPanel")?.classList.contains("open")');
 
