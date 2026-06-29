@@ -519,6 +519,31 @@ function mockApiInitScript() {
     return null;
   }
 
+  function partialAbortableStream(content, signal) {
+    const encoder = new TextEncoder();
+    const newline = String.fromCharCode(10);
+    let abortHandler = null;
+    const stream = new ReadableStream({
+      start(controller) {
+        controller.enqueue(encoder.encode('data: ' + JSON.stringify({ choices: [{ delta: { content } }] }) + newline + newline));
+        abortHandler = () => {
+          try {
+            controller.error(new DOMException('Aborted', 'AbortError'));
+          } catch {}
+        };
+        if (signal?.aborted) abortHandler();
+        else signal?.addEventListener('abort', abortHandler, { once: true });
+      },
+      cancel() {
+        if (signal && abortHandler) signal.removeEventListener('abort', abortHandler);
+      },
+    });
+    return new Response(stream, {
+      status: 200,
+      headers: { 'Content-Type': 'text/event-stream; charset=utf-8' },
+    });
+  }
+
   window.fetch = async (input, init = {}) => {
     const rawUrl = typeof input === 'string' ? input : input?.url;
     const url = new URL(rawUrl, location.href);
@@ -696,6 +721,10 @@ function mockApiInitScript() {
       }
 
       if (body.stream) {
+        if (lastUserText(body).includes('ui006-partial-stop')) {
+          return partialAbortableStream('ui006 partial answer before stop', init.signal);
+        }
+
         const plan = delayedStreamPlan(lastUserText(body));
         if (plan) {
           await abortableDelay(plan.delay, init.signal);

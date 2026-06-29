@@ -1026,6 +1026,117 @@ export async function assertStopChatButtonStopsStreamingRequest(page, origin) {
   await configureMockConnection(page, origin);
 }
 
+export async function assertComposerSendStopStoryLoop(page, origin) {
+  await page.navigate(`${origin}/`);
+  await waitForAppReady(page);
+  await configureMockConnection(page, origin);
+  await page.setViewport({ width: 1366, height: 900, mobile: false });
+  await closeTransientUi(page);
+  await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    const setChecked = (selector, checked) => {
+      const node = document.querySelector(selector);
+      if (!node) throw new Error('Missing UI-006 toggle: ' + selector);
+      node.checked = checked;
+      node.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    app.setOperationMode('chat');
+    setChecked('#streamToggle', true);
+    setChecked('#compareToggle', false);
+    setChecked('#filesOnlyToggle', false);
+    setChecked('#thinkingToggle', false);
+    setChecked('#autoCompactToggle', false);
+    document.querySelector('#modelInput').value = 'browser-mock';
+    document.querySelector('#modelInput').dispatchEvent(new Event('input', { bubbles: true }));
+    document.querySelector('#baseUrl').value = location.origin;
+    document.querySelector('#baseUrl').dispatchEvent(new Event('input', { bubbles: true }));
+    document.querySelector('#apiKey').value = 'ui006-key';
+    document.querySelector('#apiKey').dispatchEvent(new Event('input', { bubbles: true }));
+    app.saveSettingsToCurrentChat();
+  })()`);
+
+  const before = await page.evaluate('window.__browserAcceptance.requests.length');
+  await page.fill('#messageInput', 'ui006-partial-stop composer send stop story');
+  await page.waitFor('!document.querySelector("#sendBtn")?.disabled && document.querySelector("#stopBtn")?.classList.contains("hidden")', 5_000);
+  await page.click('#sendBtn');
+
+  await page.waitFor('window.LocalChatAI.app._activeRequests.size === 1 && !document.querySelector("#stopBtn")?.classList.contains("hidden")', 5_000);
+  const runningState = await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    const currentChat = app.state.chats.find((chat) => chat.id === app.state.currentChatId);
+    const assistant = [...(currentChat?.messages || [])].reverse().find((message) => message.role === 'assistant');
+    return {
+      inputCleared: document.querySelector('#messageInput')?.value === '',
+      sendHidden: document.querySelector('#sendBtn')?.classList.contains('hidden') === true,
+      stopVisible: document.querySelector('#stopBtn')?.classList.contains('hidden') === false,
+      composerStreaming: document.querySelector('#composer')?.classList.contains('is-streaming') === true,
+      inputEnabled: document.querySelector('#messageInput')?.disabled === false,
+      assistantStatus: assistant?.status || '',
+      assistantActionsHidden: Array.from(document.querySelectorAll('.msg-assistant')).at(-1)?.querySelector('.msg-actions')?.classList.contains('hidden') === true,
+      currentRequestCount: app._activeRequests.size,
+    };
+  })()`);
+
+  assert.deepEqual(runningState, {
+    inputCleared: true,
+    sendHidden: true,
+    stopVisible: true,
+    composerStreaming: true,
+    inputEnabled: true,
+    assistantStatus: 'streaming',
+    assistantActionsHidden: true,
+    currentRequestCount: 1,
+  });
+
+  await page.waitFor('document.querySelector("#messageList")?.textContent.includes("ui006 partial answer before stop")', 5_000);
+  await page.click('#stopBtn');
+  await page.waitFor('window.LocalChatAI.app._activeRequests.size === 0 && document.querySelector("#stopBtn")?.classList.contains("hidden")', 8_000);
+  await page.waitFor('document.querySelector(".msg-assistant") && !document.querySelector(".msg-assistant")?.classList.contains("is-streaming")', 5_000);
+
+  const stoppedState = await page.evaluate(`((before) => {
+    const app = window.LocalChatAI.app;
+    const currentChat = app.state.chats.find((chat) => chat.id === app.state.currentChatId);
+    const user = [...(currentChat?.messages || [])].reverse().find((message) => message.role === 'user');
+    const assistant = [...(currentChat?.messages || [])].reverse().find((message) => message.role === 'assistant');
+    document.querySelector('#messageInput').value = 'second request after stop';
+    document.querySelector('#messageInput').dispatchEvent(new Event('input', { bubbles: true }));
+    const chatRequests = window.__browserAcceptance.requests
+      .slice(before)
+      .filter((request) => request.path === '/chat/completions');
+    return {
+      requestCount: chatRequests.length,
+      requestPromptIncluded: chatRequests.some((request) => JSON.stringify(request.body || {}).includes('ui006-partial-stop composer send stop story')),
+      userMessage: user?.content || '',
+      assistantStatus: assistant?.status || '',
+      assistantContent: assistant?.content || '',
+      assistantHasPartialAnswer: String(assistant?.content || '').includes('ui006 partial answer before stop'),
+      stopHidden: document.querySelector('#stopBtn')?.classList.contains('hidden') === true,
+      sendVisible: document.querySelector('#sendBtn')?.classList.contains('hidden') === false,
+      composerStreaming: document.querySelector('#composer')?.classList.contains('is-streaming') === true,
+      inputEnabled: document.querySelector('#messageInput')?.disabled === false,
+      sendEnabledAfterNewText: document.querySelector('#sendBtn')?.disabled === false,
+      assistantActionsVisible: Array.from(document.querySelectorAll('.msg-assistant')).at(-1)?.querySelector('.msg-actions')?.classList.contains('hidden') === false,
+    };
+  })(${before})`);
+
+  assert.deepEqual(stoppedState, {
+    requestCount: 1,
+    requestPromptIncluded: true,
+    userMessage: 'ui006-partial-stop composer send stop story',
+    assistantStatus: 'stopped',
+    assistantContent: 'ui006 partial answer before stop',
+    assistantHasPartialAnswer: true,
+    stopHidden: true,
+    sendVisible: true,
+    composerStreaming: false,
+    inputEnabled: true,
+    sendEnabledAfterNewText: true,
+    assistantActionsVisible: true,
+  });
+
+  await configureMockConnection(page, origin);
+}
+
 export async function assertAbRegenerationCreatesTwoVariants(page, origin) {
   await page.navigate(`${origin}/`);
   await waitForAppReady(page);
