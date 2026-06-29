@@ -4,6 +4,7 @@ import { runBrowserAcceptanceSuite } from './browser_harness.mjs';
 import {
   inspectContext,
   assertContextInspectorStaleCompactExcluded,
+  assertContextInspectorPayloadBudgetDiagnostics,
   assertPromptAndProjectContextToggles,
   assertAgentBuilderScrollContainment,
   runAiBuilder,
@@ -31,6 +32,7 @@ export async function runSuite() {
     await sendChatMessage(page);
     await inspectContext(page);
     await assertContextInspectorStaleCompactExcluded(page);
+    await assertContextInspectorPayloadBudgetDiagnostics(page);
     await assertPromptAndProjectContextToggles(page);
     await assertAgentBuilderScrollContainment(page);
     await runAiBuilder(page);
@@ -54,6 +56,7 @@ export async function runSuite() {
       'sendChatMessage',
       'inspectContext',
       'assertContextInspectorStaleCompactExcluded',
+      'assertContextInspectorPayloadBudgetDiagnostics',
       'assertPromptAndProjectContextToggles',
       'assertAgentBuilderScrollContainment',
       'runAiBuilder',

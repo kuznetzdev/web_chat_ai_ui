@@ -3028,6 +3028,80 @@ export async function assertContextInspectorStaleCompactExcluded(page) {
   await page.waitFor('!document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
 }
 
+export async function assertContextInspectorPayloadBudgetDiagnostics(page) {
+  await closeTransientUi(page);
+  await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    const chat = app.state.chats.find((item) => item.id === app.state.currentChatId) || app.state.chats[0];
+    app.state.currentChatId = chat.id;
+    app.state.modelDetails = { ...(app.state.modelDetails || {}), 'inspector-budget-model': { contextWindow: 4096 } };
+    chat.projectId = 'inbox';
+    chat.messages = [
+      ...Array.from({ length: 18 }, (_, index) => ({
+        id: 'budget-inspector-old-' + index,
+        role: index % 2 ? 'assistant' : 'user',
+        content: 'INSPECTOR_OLD_HISTORY_' + index + '_SHOULD_BE_DROPPED ' + 'history filler '.repeat(90),
+        attachments: [],
+        createdAt: new Date().toISOString(),
+        status: 'complete',
+      })),
+      {
+        id: 'budget-inspector-current',
+        role: 'user',
+        content: 'Inspect budget source context.',
+        attachments: [{
+          id: 'budget-inspector-file',
+          sourceId: 'F1',
+          name: 'budget-inspector.md',
+          type: 'text/markdown',
+          size: 1200,
+          text: 'budget inspector source context must stay visible',
+          extractor: 'text',
+        }],
+        createdAt: new Date().toISOString(),
+        status: 'complete',
+      },
+    ];
+    chat.compact = { summary: '', throughMessageId: null, updatedAt: null, sourceCount: 0 };
+    const setValue = (selector, value) => {
+      const node = document.querySelector(selector);
+      if (!node) return;
+      node.value = value;
+      node.dispatchEvent(new Event('input', { bubbles: true }));
+      node.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    setValue('#modelInput', 'inspector-budget-model');
+    setValue('#maxTokens', '3000');
+    const filesOnly = document.querySelector('#filesOnlyToggle');
+    if (filesOnly?.checked) filesOnly.click();
+    const systemPromptToggle = document.querySelector('#systemPromptToggle');
+    if (systemPromptToggle?.checked) systemPromptToggle.click();
+    document.querySelector('#messageInput').value = '';
+    app.renderAll();
+  })()`);
+  await page.click('#contextInspectorBtn');
+  await page.waitFor('document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
+  const inspector = await page.evaluate(`(() => {
+    const raw = document.querySelector('#dialogExtra textarea')?.value || '{}';
+    const view = JSON.parse(raw);
+    const payloadText = JSON.stringify(view.payload?.messages || []);
+    return {
+      applied: Boolean(view.payloadBudget?.applied),
+      droppedHistory: Number(view.payloadBudget?.history?.droppedCount || 0),
+      keptContext: Number(view.payloadBudget?.context?.keptCount || 0),
+      payloadHasOldHistory: payloadText.includes('INSPECTOR_OLD_HISTORY_0_SHOULD_BE_DROPPED'),
+      payloadHasSource: payloadText.includes('budget inspector source context must stay visible'),
+    };
+  })()`);
+  assert.equal(inspector.applied, true);
+  assert.equal(inspector.droppedHistory > 0, true);
+  assert.equal(inspector.keptContext > 0, true);
+  assert.equal(inspector.payloadHasOldHistory, false);
+  assert.equal(inspector.payloadHasSource, true);
+  await page.click('#dialogOk');
+  await page.waitFor('!document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
+}
+
 export async function assertPromptAndProjectContextToggles(page) {
   await page.click('#openSettingsBtn');
   await page.waitFor('document.querySelector("#settingsPanel")?.classList.contains("open")');

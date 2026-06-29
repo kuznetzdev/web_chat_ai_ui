@@ -90,6 +90,41 @@ function createDialogController({dom, document}) {
     focusWithin(backdrop, focusTarget);
   }
 
+  function nearestScrollableElement(target) {
+    let node = target instanceof Element ? target : target?.parentElement || null;
+    while (node && node !== document.body) {
+      if (node instanceof HTMLElement) {
+        const style = document.defaultView.getComputedStyle(node);
+        const canScrollY = node.scrollHeight > node.clientHeight && /(auto|scroll)/.test(style.overflowY);
+        const canScrollX = node.scrollWidth > node.clientWidth && /(auto|scroll)/.test(style.overflowX);
+        if (node._scrollContainmentBound || canScrollY || canScrollX) return node;
+      }
+      node = node.parentElement;
+    }
+    return null;
+  }
+
+  function canScrollWithWheel(node, event) {
+    if (!(node instanceof HTMLElement) || node._scrollContainmentBound) return false;
+    const down = Number(event.deltaY || 0) > 0;
+    const up = Number(event.deltaY || 0) < 0;
+    const right = Number(event.deltaX || 0) > 0;
+    const left = Number(event.deltaX || 0) < 0;
+    return (down && node.scrollTop + node.clientHeight < node.scrollHeight)
+      || (up && node.scrollTop > 0)
+      || (right && node.scrollLeft + node.clientWidth < node.scrollWidth)
+      || (left && node.scrollLeft > 0);
+  }
+
+  function containActiveBackdropScroll(event) {
+    const backdrop = activeBackdrop();
+    if (!backdrop || !backdrop.contains(event.target)) return;
+    const scrollable = nearestScrollableElement(event.target);
+    if (event.type === 'wheel' && canScrollWithWheel(scrollable, event)) return;
+    if (event.type === 'touchmove' && scrollable && !scrollable._scrollContainmentBound) return;
+    event.preventDefault();
+  }
+
   function fallbackFocus(backdrop) {
     const active = document.activeElement;
     if (active instanceof HTMLElement && backdrop?.contains(active)) active.blur();
@@ -133,6 +168,8 @@ function createDialogController({dom, document}) {
   addSafeEventListener(document, 'pointerdown', rememberPotentialOpener, true);
   addSafeEventListener(document, 'mousedown', rememberPotentialOpener, true);
   addSafeEventListener(document, 'click', rememberPotentialOpener, true);
+  addSafeEventListener(document, 'wheel', containActiveBackdropScroll, { capture: true, passive: false });
+  addSafeEventListener(document, 'touchmove', containActiveBackdropScroll, { capture: true, passive: false });
 
   return {
     focusableSelector,

@@ -1951,6 +1951,11 @@ assert.equal(finalBudgetPayloadText.includes('Redis ttl checkout owner rollback 
 assert.equal(finalBudgetPayloadText.includes('Find Redis ttl checkout owner rollback guidance'), true, 'final payload gate must preserve the current user request');
 assert.equal(finalBudgetPayloadText.includes('OLD_HISTORY_0_SHOULD_BE_TRIMMED'), false, 'final payload gate must trim old history first');
 assert.equal(finalBudgetPayloadText.includes('FINAL_BUDGET_WHOLE_FILE_TAIL_SHOULD_NOT_BE_SENT'), false, 'final payload gate must not expand attached files beyond selected chunks');
+const finalBudgetDiagnostics = appContext.payloadBudgetDiagnosticsForPayload(finalBudgetPayload);
+assert.equal(finalBudgetDiagnostics.applied, true, 'final payload gate must expose diagnostics when it trims payload context');
+assert.equal(finalBudgetDiagnostics.history.droppedCount > 0, true, 'final payload diagnostics must count dropped history messages');
+assert.equal(finalBudgetDiagnostics.context.keptCount > 0, true, 'final payload diagnostics must show preserved source context');
+assert.equal(JSON.stringify(finalBudgetPayload).includes('payloadBudget'), false, 'final payload diagnostics must not be sent to the provider');
 
 appContext.window.LocalChatAI.app.state.modelDetails.payload_tiny_reserve_model = { contextWindow: 4096 };
 const tinyReservePayload = appContext.buildPayload({
