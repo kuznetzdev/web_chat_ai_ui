@@ -2629,6 +2629,12 @@ export async function assertSidebarCloseButtonResponsive(page) {
 export async function assertModelPickerSearchAndCompareSelection(page) {
   await page.click('#openSettingsBtn');
   await page.waitFor('document.querySelector("#settingsPanel")?.classList.contains("open")');
+  const modelRequestBaseline = await page.evaluate(`(() => ({
+    totalModelsRequests: window.__browserAcceptance.requests.filter((request) => request.path === '/models').length,
+    authenticatedModelsRequests: window.__browserAcceptance.requests.filter((request) => request.path === '/models' && request.authPresent === true).length,
+  }))()`);
+  assert.equal(modelRequestBaseline.totalModelsRequests >= 1, true);
+  assert.equal(modelRequestBaseline.authenticatedModelsRequests >= 1, true);
   await page.fill('#modelSearchInput', '');
   await page.waitFor(`document.querySelectorAll("#modelSearchResults [data-model-pick]").length === ${MOCK_MODELS.length} && document.querySelectorAll("#modelSearchResults .model-availability-dot.checking").length === 0`, 10_000);
   const fullModelState = await page.evaluate(`(() => ({
@@ -2773,11 +2779,13 @@ export async function assertModelPickerSearchAndCompareSelection(page) {
   await page.click('#modelSearchResults [data-model-pick="deepseek-chat"]');
   let picked = await page.evaluate(`(() => ({
     modelInput: document.querySelector('#modelInput')?.value,
+    modelSelect: document.querySelector('#modelSelect')?.value,
     topSelect: document.querySelector('#topModelSelect')?.value,
     topInput: document.querySelector('#topModelSearchInput')?.value,
   }))()`);
   assert.deepEqual(picked, {
     modelInput: 'deepseek-chat',
+    modelSelect: 'deepseek-chat',
     topSelect: 'deepseek-chat',
     topInput: 'deepseek-chat',
   });
@@ -2809,14 +2817,55 @@ export async function assertModelPickerSearchAndCompareSelection(page) {
   await page.click('#topModelSearchResults [data-model-pick="browser-mock"]');
   picked = await page.evaluate(`(() => ({
     modelInput: document.querySelector('#modelInput')?.value,
+    modelSelect: document.querySelector('#modelSelect')?.value,
     topSelect: document.querySelector('#topModelSelect')?.value,
     topInput: document.querySelector('#topModelSearchInput')?.value,
   }))()`);
   assert.deepEqual(picked, {
     modelInput: 'browser-mock',
+    modelSelect: 'browser-mock',
     topSelect: 'browser-mock',
     topInput: 'browser-mock',
   });
+
+  await page.fill('#modelInput', 'manual-catalog-model');
+  const manualModelState = await page.evaluate(`(() => ({
+    modelInput: document.querySelector('#modelInput')?.value,
+    modelSelect: document.querySelector('#modelSelect')?.value,
+    topSelect: document.querySelector('#topModelSelect')?.value,
+    topInput: document.querySelector('#topModelSearchInput')?.value,
+    hiddenSelectHasManual: Array.from(document.querySelector('#modelSelect')?.options || []).some((option) => option.value === 'manual-catalog-model'),
+    topSelectHasManual: Array.from(document.querySelector('#topModelSelect')?.options || []).some((option) => option.value === 'manual-catalog-model'),
+    searchResultsHasManual: Array.from(document.querySelectorAll('#modelSearchResults [data-model-pick]')).some((button) => button.dataset.modelPick === 'manual-catalog-model'),
+  }))()`);
+  assert.deepEqual(manualModelState, {
+    modelInput: 'manual-catalog-model',
+    modelSelect: '',
+    topSelect: 'manual-catalog-model',
+    topInput: 'manual-catalog-model',
+    hiddenSelectHasManual: false,
+    topSelectHasManual: true,
+    searchResultsHasManual: true,
+  });
+
+  await page.fill('#topModelSearchInput', 'browser');
+  await page.waitFor('!document.querySelector("#topModelSearchResults")?.hidden');
+  await page.click('#topModelSearchResults [data-model-pick="browser-mock"]');
+  picked = await page.evaluate(`(() => ({
+    modelInput: document.querySelector('#modelInput')?.value,
+    modelSelect: document.querySelector('#modelSelect')?.value,
+    topSelect: document.querySelector('#topModelSelect')?.value,
+    topInput: document.querySelector('#topModelSearchInput')?.value,
+  }))()`);
+  assert.deepEqual(picked, {
+    modelInput: 'browser-mock',
+    modelSelect: 'browser-mock',
+    topSelect: 'browser-mock',
+    topInput: 'browser-mock',
+  });
+
+  const modelRequestAfterPickers = await page.evaluate('window.__browserAcceptance.requests.filter((request) => request.path === "/models").length');
+  assert.equal(modelRequestAfterPickers, modelRequestBaseline.totalModelsRequests);
 
   await page.fill('#compareModelSearchInput', 'compare');
   await page.evaluate(`(() => {
