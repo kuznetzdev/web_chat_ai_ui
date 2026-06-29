@@ -6352,6 +6352,205 @@ export async function assertDesktopAndPayload(page) {
   assert.equal(result.sendWidth >= 30, true);
 }
 
+export async function assertResponseParametersPayloadStoryLoop(page, origin) {
+  await closeTransientUi(page);
+  await page.evaluate(`(() => {
+    const originalFetch = window.fetch.bind(window);
+    window.__ui013RestoreFetch?.();
+    window.__ui013RestoreFetch = () => {
+      window.fetch = originalFetch;
+      delete window.__ui013RestoreFetch;
+    };
+    window.fetch = async (input, init = {}) => {
+      const rawUrl = typeof input === 'string' ? input : input?.url;
+      const url = new URL(rawUrl, location.href);
+      if (url.hostname === 'openrouter.ai' && url.pathname === '/api/v1/chat/completions') {
+        const body = JSON.parse(String(init.body || '{}'));
+        window.__browserAcceptance.requests.push({ path: '/chat/completions', method: init.method || 'POST', body });
+        return new Response(JSON.stringify({
+          choices: [{ message: { content: 'ui013 mock response' } }],
+          usage: { prompt_tokens: 8, completion_tokens: 3, total_tokens: 11 },
+        }), { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' } });
+      }
+      return originalFetch(input, init);
+    };
+  })()`);
+
+  try {
+    const before = await page.evaluate(`(async () => {
+      const app = window.LocalChatAI.app;
+      const chat = await app.createChat({ switchTo: true });
+      chat.title = 'UI-013 response parameters';
+      chat.manualTitle = true;
+      chat.projectId = 'inbox';
+      chat.messages = [];
+      chat.compact = { summary: '', throughMessageId: null, updatedAt: null, sourceCount: 0 };
+      app.state.pendingFiles = [];
+      app.state.activeAgentId = '';
+      app.state.activePersonaId = null;
+      app.renderAll();
+      return window.__browserAcceptance.requests.length;
+    })()`);
+
+    await page.click('#openSettingsBtn');
+    await page.waitFor('document.querySelector("#settingsPanel")?.classList.contains("open")');
+    await page.fill('#baseUrl', 'https://openrouter.ai/api/v1');
+    await page.fill('#apiKey', 'ui013-key');
+    await page.fill('#modelInput', 'openrouter/anthropic-claude-3.5-sonnet');
+    await page.fill('#maxTokens', '321');
+    await page.fill('#thinkingBudget', '2048');
+    await page.evaluate(`(() => {
+      const setValue = (selector, value) => {
+        const element = document.querySelector(selector);
+        if (!element) throw new Error('Missing element: ' + selector);
+        element.value = value;
+        element.dispatchEvent(new Event('input', { bubbles: true }));
+        element.dispatchEvent(new Event('change', { bubbles: true }));
+      };
+      const setChecked = (selector, checked) => {
+        const element = document.querySelector(selector);
+        if (!element) throw new Error('Missing element: ' + selector);
+        if (element.checked !== checked) {
+          element.checked = checked;
+          element.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+      };
+      setValue('#temperature', '0.75');
+      setChecked('#streamToggle', false);
+      setChecked('#thinkingToggle', true);
+      setChecked('#jsonToggle', true);
+      setChecked('#structuredToggle', false);
+      setChecked('#filesOnlyToggle', false);
+      setChecked('#compareToggle', false);
+      setChecked('#autoCompactToggle', false);
+      setChecked('#systemPromptToggle', false);
+      document.querySelector('input[name="operationMode"][value="chat"]')?.click();
+      document.querySelector('#closeSettingsBtn')?.click();
+    })()`);
+    await page.waitFor('!document.querySelector("#settingsPanel")?.classList.contains("open")');
+    await page.fill('#messageInput', 'ui013 json parameters story');
+    await page.waitFor('!document.querySelector("#sendBtn")?.disabled', 5_000);
+    await page.click('#sendBtn');
+    await page.waitFor(`window.__browserAcceptance.requests.slice(${before}).some((request) => request.path === '/chat/completions' && request.body?.messages?.some((message) => String(message.content || '').includes('ui013 json parameters story')))`, 8_000);
+    await page.waitFor('window.LocalChatAI.app._activeRequests.size === 0', 8_000);
+
+    await page.click('#openSettingsBtn');
+    await page.waitFor('document.querySelector("#settingsPanel")?.classList.contains("open")');
+    const schema = {
+      title: 'ui013_result',
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        answer: { type: 'string' },
+      },
+      required: ['answer'],
+    };
+    await page.fill('#jsonSchemaEditor', JSON.stringify(schema));
+    await page.evaluate(`(() => {
+      const setChecked = (selector, checked) => {
+        const element = document.querySelector(selector);
+        if (!element) throw new Error('Missing element: ' + selector);
+        if (element.checked !== checked) {
+          element.checked = checked;
+          element.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+      };
+      setChecked('#jsonToggle', false);
+      setChecked('#structuredToggle', true);
+      document.querySelector('#closeSettingsBtn')?.click();
+    })()`);
+    await page.waitFor('!document.querySelector("#settingsPanel")?.classList.contains("open")');
+    await page.fill('#messageInput', 'ui013 structured schema story');
+    await page.waitFor('!document.querySelector("#sendBtn")?.disabled', 5_000);
+    await page.click('#sendBtn');
+    await page.waitFor(`window.__browserAcceptance.requests.slice(${before}).some((request) => request.path === '/chat/completions' && request.body?.messages?.some((message) => String(message.content || '').includes('ui013 structured schema story')))`, 8_000);
+    await page.waitFor('window.LocalChatAI.app._activeRequests.size === 0', 8_000);
+
+    const result = await page.evaluate(`((before) => {
+      const requests = window.__browserAcceptance.requests.slice(before)
+        .filter((request) => request.path === '/chat/completions');
+      const byPrompt = (needle) => requests.find((request) =>
+        request.body?.messages?.some((message) => String(message.content || '').includes(needle)));
+      const first = byPrompt('ui013 json parameters story')?.body || {};
+      const second = byPrompt('ui013 structured schema story')?.body || {};
+      return {
+        first: {
+          model: first.model,
+          temperature: first.temperature,
+          maxTokens: first.max_tokens,
+          stream: first.stream,
+          responseFormat: first.response_format,
+          reasoning: first.reasoning,
+        },
+        second: {
+          responseFormat: second.response_format,
+        },
+      };
+    })(${before})`);
+
+    assert.deepEqual(result.first, {
+      model: 'openrouter/anthropic-claude-3.5-sonnet',
+      temperature: 0.75,
+      maxTokens: 321,
+      stream: false,
+      responseFormat: { type: 'json_object' },
+      reasoning: { max_tokens: 2048, exclude: false },
+    });
+    assert.deepEqual(result.second.responseFormat, {
+      type: 'json_schema',
+      json_schema: {
+        name: 'ui013_result',
+        strict: true,
+        schema,
+      },
+    });
+  } finally {
+    await page.evaluate(`(() => {
+      window.__ui013RestoreFetch?.();
+      const setValue = (selector, value) => {
+        const element = document.querySelector(selector);
+        if (!element) return;
+        element.value = value;
+        element.dispatchEvent(new Event('input', { bubbles: true }));
+        element.dispatchEvent(new Event('change', { bubbles: true }));
+      };
+      const setChecked = (selector, checked) => {
+        const element = document.querySelector(selector);
+        if (!element) return;
+        if (element.checked !== checked) {
+          element.checked = checked;
+          element.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+      };
+      setChecked('#jsonToggle', false);
+      setChecked('#structuredToggle', false);
+      setChecked('#streamToggle', true);
+      setChecked('#thinkingToggle', false);
+      setValue('#thinkingBudget', '8000');
+      setValue('#maxTokens', '');
+      setValue('#temperature', '0.2');
+      document.querySelector('input[name="operationMode"][value="chat"]')?.click();
+    })()`);
+    await configureMockConnection(page, origin);
+    await page.evaluate(`(() => {
+      const setChecked = (selector, checked) => {
+        const element = document.querySelector(selector);
+        if (!element) return;
+        if (element.checked !== checked) {
+          element.checked = checked;
+          element.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+      };
+      setChecked('#jsonToggle', false);
+      setChecked('#structuredToggle', false);
+      setChecked('#streamToggle', true);
+      setChecked('#thinkingToggle', false);
+      document.querySelector('#closeSettingsBtn')?.click();
+    })()`);
+    await page.waitFor('!document.querySelector("#settingsPanel")?.classList.contains("open")');
+  }
+}
+
 export async function assertEndpointAndAgentSafety(page, origin) {
   const result = await page.evaluate(`(() => {
     const app = window.LocalChatAI?.app;

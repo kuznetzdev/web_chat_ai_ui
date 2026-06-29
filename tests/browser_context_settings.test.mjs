@@ -20,6 +20,7 @@ import {
   assertBrowserExportDoesNotLeakSavedApiKey,
   assertBrowserImportJsonCreatesSanitizedChat,
   assertDesktopAndPayload,
+  assertResponseParametersPayloadStoryLoop,
   assertAiCompactContext,
   assertLocalPersistenceAfterReload,
   assertSemanticSettingsPersistAndRenderStatus,
@@ -52,6 +53,7 @@ export async function runSuite() {
     await assertSemanticSettingsPersistAndRenderStatus(page, origin);
     await assertBrowserExportDoesNotLeakSavedApiKey(page, origin);
     await assertBrowserImportJsonCreatesSanitizedChat(page, origin);
+    await assertResponseParametersPayloadStoryLoop(page, origin);
 
     return [
       'uploadTextFixtures',
@@ -77,6 +79,7 @@ export async function runSuite() {
       'assertSemanticSettingsPersistAndRenderStatus',
       'assertBrowserExportDoesNotLeakSavedApiKey',
       'assertBrowserImportJsonCreatesSanitizedChat',
+      'assertResponseParametersPayloadStoryLoop',
     ];
   });
 }
