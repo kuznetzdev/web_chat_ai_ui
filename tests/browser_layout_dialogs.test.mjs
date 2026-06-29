@@ -17,6 +17,7 @@ import {
   assertEscapeClosesOnlyTopLayer,
   assertChatMenuAndProjectActionDialog,
   assertChatListCollapseControls,
+  assertChatListSearchAndFilters,
   assertDialogsReturnFocusToOpeners,
   assertResponsiveInteractiveLayout,
   assertInteractivePanelsResponsivePolish,
@@ -40,6 +41,7 @@ export async function runSuite() {
     await assertEscapeClosesOnlyTopLayer(page);
     await assertChatMenuAndProjectActionDialog(page);
     await assertChatListCollapseControls(page);
+    await assertChatListSearchAndFilters(page);
     await assertDialogsReturnFocusToOpeners(page);
     await assertResponsiveInteractiveLayout(page, origin);
     await assertInteractivePanelsResponsivePolish(page, origin);
@@ -65,6 +67,7 @@ export async function runSuite() {
       'assertEscapeClosesOnlyTopLayer',
       'assertChatMenuAndProjectActionDialog',
       'assertChatListCollapseControls',
+      'assertChatListSearchAndFilters',
       'assertDialogsReturnFocusToOpeners',
       'assertResponsiveInteractiveLayout',
       'assertInteractivePanelsResponsivePolish',

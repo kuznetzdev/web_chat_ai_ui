@@ -1787,7 +1787,9 @@ export async function assertMessageReadabilityAndPinnedTopbar(page, origin) {
     const state = await page.evaluate(`(() => {
       const app = window.LocalChatAI.app;
       const fence = String.fromCharCode(96).repeat(3);
-      const chat = app.state.chats[0];
+      const chat = app.state.chats[0] || app.createEmptyChat('Readability fixture');
+      if (!app.state.chats.length) app.state.chats = [chat];
+      app.state.currentChatId = chat.id;
       chat.messages = [
         {
           id: 'message-user',
@@ -3400,6 +3402,7 @@ export async function assertChatMenuAndProjectActionDialog(page) {
       boundedOverflow: Boolean(menu.style.maxHeight) && ['auto', 'scroll', 'visible'].includes(style.overflowY),
       fitsViewport: rect.top >= 0 && rect.left >= 0 && rect.right <= window.innerWidth + 1 && rect.bottom <= window.innerHeight + 1,
       hasTags: Boolean(menu.querySelector('[data-chat-menu-action="tags"]')),
+      hasSelect: Boolean(menu.querySelector('[data-chat-menu-action="select"]')),
       hasMove: Boolean(menu.querySelector('[data-chat-menu-action="move"]')),
       hasCopy: Boolean(menu.querySelector('[data-chat-menu-action="copy"]')),
       focusedFirst: document.activeElement === menu.querySelector('[role="menuitem"]'),
@@ -3409,6 +3412,7 @@ export async function assertChatMenuAndProjectActionDialog(page) {
   assert.equal(menuState.boundedOverflow, true);
   assert.equal(menuState.fitsViewport, true);
   assert.equal(menuState.hasTags, true);
+  assert.equal(menuState.hasSelect, true);
   assert.equal(menuState.hasMove, true);
   assert.equal(menuState.hasCopy, true);
   assert.equal(menuState.focusedFirst, true);
@@ -3542,6 +3546,88 @@ export async function assertChatMenuAndProjectActionDialog(page) {
     };
   })()`);
   assert.deepEqual(afterProjectDelete, { deletedProject: false, deletedChats: 0, keepChats: 1 });
+
+  await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    const ts = new Date().toISOString();
+    const makeChat = (id, title, projectId) => {
+      const chat = { ...app.createEmptyChat(title), id, title, projectId, createdAt: ts, updatedAt: ts };
+      chat.messages = [{ id: 'msg-' + id, role: 'user', content: title, createdAt: ts }];
+      chat.projectIndex = { projectId, selectedSourceIds: ['stale-source'], results: [{ sourceId: 'stale-source', path: 'old.txt' }] };
+      app.rebuildChatSearchText(chat);
+      return chat;
+    };
+    app.state.projects = [
+      { id: 'inbox', name: 'Inbox' },
+      { id: 'move-source', name: 'Move source' },
+      { id: 'move-target', name: 'Move target' },
+      { id: 'move-keep', name: 'Move keep' },
+    ];
+    app.state.chats = [
+      makeChat('menu-move-1', 'Menu move one', 'move-source'),
+      makeChat('menu-move-2', 'Menu move two', 'move-source'),
+      makeChat('menu-move-keep', 'Menu move keep', 'move-keep'),
+    ];
+    app.state.currentChatId = 'menu-move-1';
+    app.state.projectFilterId = 'all';
+    app.state.favoriteOnly = false;
+    app.state.activeTagFilter = '';
+    app.state.chatListExpanded = true;
+    document.querySelector('#chatSearch').value = '';
+    app.renderAll();
+  })()`);
+  await page.waitFor('document.querySelectorAll("#chatList [data-chat-menu]").length === 3');
+  await page.click('[data-chat-menu="menu-move-1"]');
+  await page.waitFor('!document.querySelector("#chatMenuDropdown")?.classList.contains("hidden")');
+  const selectActionVisible = await page.evaluate('Boolean(document.querySelector("[data-chat-menu-action=\\"select\\"]"))');
+  assert.equal(selectActionVisible, true);
+  await page.click('[data-chat-menu-action="select"]');
+  await page.waitFor('document.querySelector("[data-chat-selected-count]")?.textContent.includes("1")');
+  await page.click('[data-chat-menu="menu-move-2"]');
+  await page.waitFor('!document.querySelector("#chatMenuDropdown")?.classList.contains("hidden")');
+  await page.click('[data-chat-menu-action="select"]');
+  await page.waitFor('document.querySelector("[data-chat-selected-count]")?.textContent.includes("2")');
+  const selectedMoveToolbar = await page.evaluate(`(() => ({
+    countText: document.querySelector('[data-chat-selected-count]')?.textContent || '',
+    checked: Array.from(document.querySelectorAll('#chatList [data-chat-select]:checked')).map((node) => node.dataset.chatSelect).sort(),
+    moveDisabled: document.querySelector('[data-chat-move-selected]')?.disabled,
+  }))()`);
+  assert.equal(selectedMoveToolbar.countText.includes('2'), true);
+  assert.deepEqual(selectedMoveToolbar.checked, ['menu-move-1', 'menu-move-2']);
+  assert.equal(selectedMoveToolbar.moveDisabled, false);
+  await page.click('[data-chat-move-selected]');
+  await page.waitFor('document.querySelector("#projectActionBackdrop")?.classList.contains("visible")');
+  const moveDialog = await page.evaluate(`(() => ({
+    title: document.querySelector('#projectActionTitle')?.textContent || '',
+    text: document.querySelector('#projectActionText')?.textContent || '',
+    targets: Array.from(document.querySelectorAll('#projectActionList [data-project-action-target]')).map((node) => node.dataset.projectActionTarget),
+  }))()`);
+  assert.equal(moveDialog.title.includes('выбран'), true);
+  assert.equal(moveDialog.text.includes('2'), true);
+  assert.equal(moveDialog.targets.includes('move-target'), true);
+  await page.click('#projectActionList [data-project-action-target="move-target"]');
+  await page.waitFor('document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
+  const confirmMoveText = await page.evaluate('document.querySelector("#dialogText")?.textContent || ""');
+  assert.equal(confirmMoveText.includes('2'), true);
+  await page.click('#dialogOk');
+  await page.waitFor('window.LocalChatAI.app.state.chats.filter((chat) => chat.projectId === "move-target").length === 2');
+  const afterSelectedMove = await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    return {
+      moved: app.state.chats.filter((chat) => ['menu-move-1', 'menu-move-2'].includes(chat.id) && chat.projectId === 'move-target').length,
+      movedIndexesReset: app.state.chats.filter((chat) => ['menu-move-1', 'menu-move-2'].includes(chat.id)).every((chat) => chat.projectIndex?.projectId === 'move-target' && !(chat.projectIndex?.selectedSourceIds || []).length),
+      kept: app.state.chats.find((chat) => chat.id === 'menu-move-keep')?.projectId || '',
+      selectionVisible: Boolean(document.querySelector('[data-chat-selected-count]')),
+      checked: document.querySelectorAll('#chatList [data-chat-select]:checked').length,
+    };
+  })()`);
+  assert.deepEqual(afterSelectedMove, {
+    moved: 2,
+    movedIndexesReset: true,
+    kept: 'move-keep',
+    selectionVisible: false,
+    checked: 0,
+  });
 
   await page.evaluate(`(() => {
     const app = window.LocalChatAI.app;
@@ -3720,6 +3806,179 @@ export async function assertChatListCollapseControls(page) {
   assert.match(state.expandedOverflow, /auto|scroll/);
   assert.equal(state.searchRows, 1);
   assert.equal(state.searchToggle, false);
+}
+
+export async function assertChatListSearchAndFilters(page) {
+  const state = await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    const snapshot = {
+      projects: app.state.projects.map((project) => ({ ...project })),
+      chats: JSON.parse(JSON.stringify(app.state.chats)),
+      currentChatId: app.state.currentChatId,
+      projectFilterId: app.state.projectFilterId,
+      favoriteOnly: app.state.favoriteOnly,
+      activeTagFilter: app.state.activeTagFilter,
+      chatListExpanded: app.state.chatListExpanded,
+      searchValue: document.querySelector('#chatSearch')?.value || '',
+    };
+    const ts = new Date().toISOString();
+    const makeChat = ({ id, title, projectId, tags = [], content = '', attachments = [], favorite = false }) => {
+      const chat = { ...app.createEmptyChat(title), id, title, projectId, tags, createdAt: ts, updatedAt: ts };
+      chat.messages = [{
+        id: 'msg-' + id,
+        role: 'user',
+        content,
+        attachments,
+        favorite,
+        createdAt: ts,
+        status: 'complete',
+      }];
+      app.rebuildChatSearchText(chat);
+      return chat;
+    };
+    app.state.projects = [
+      { id: 'inbox', name: 'Общее' },
+      { id: 'alpha-project', name: 'Alpha Space' },
+      { id: 'beta-project', name: 'Beta Desk' },
+    ];
+    app.state.chats = [
+      makeChat({
+        id: 'ui002-alpha',
+        title: 'Alpha Roadmap',
+        projectId: 'alpha-project',
+        tags: ['urgent'],
+        content: 'quarterly roadmap discussion',
+        attachments: [{ id: 'file-alpha', name: 'alpha-spec.txt', text: 'budget anchor details' }],
+      }),
+      makeChat({
+        id: 'ui002-beta',
+        title: 'Beta Support',
+        projectId: 'beta-project',
+        tags: ['support'],
+        content: 'billing workflow note',
+        attachments: [{ id: 'file-beta', name: 'invoice.csv', text: 'invoice payload text' }],
+        favorite: true,
+      }),
+      makeChat({
+        id: 'ui002-gamma',
+        title: 'Gamma Archive',
+        projectId: 'alpha-project',
+        tags: ['archive'],
+        content: 'ordinary archive text',
+        attachments: [{ id: 'file-gamma', name: 'gamma-log.txt', text: 'archived log entry' }],
+      }),
+    ];
+    app.state.currentChatId = 'ui002-alpha';
+    app.state.projectFilterId = 'all';
+    app.state.favoriteOnly = false;
+    app.state.activeTagFilter = '';
+    app.state.chatListExpanded = true;
+    document.querySelector('#chatSearch').value = '';
+    app.renderAll();
+
+    const titles = () => Array.from(document.querySelectorAll('#chatList .chat-name')).map((node) => node.textContent.trim());
+    const visibleIds = () => Array.from(document.querySelectorAll('#chatList [data-chat-switch]')).map((node) => node.dataset.chatSwitch);
+    const applySearch = (value) => {
+      const input = document.querySelector('#chatSearch');
+      input.value = value;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      return visibleIds();
+    };
+    const applyProject = (value) => {
+      const select = document.querySelector('#projectFilter');
+      select.value = value;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      return visibleIds();
+    };
+    const clickTag = (tag) => {
+      const button = Array.from(document.querySelectorAll('#chatTagFilterBar [data-tag-filter]')).find((item) => item.dataset.tagFilter === tag);
+      if (!button) throw new Error('Missing tag filter: ' + tag);
+      button.click();
+      return visibleIds();
+    };
+    const clickFavorites = () => {
+      document.querySelector('#favoriteFilterBtn').click();
+      return visibleIds();
+    };
+    const resetFilters = () => {
+      app.state.projectFilterId = 'all';
+      app.state.favoriteOnly = false;
+      app.state.activeTagFilter = '';
+      document.querySelector('#chatSearch').value = '';
+      app.renderAll();
+    };
+    try {
+      const initialIds = visibleIds();
+      const initialTitles = titles();
+      const searchByTitle = applySearch('Roadmap');
+      const searchByProjectName = applySearch('Alpha Space');
+      const searchByTag = applySearch('urgent');
+      const searchByMessage = applySearch('billing workflow');
+      const searchByFavoriteMarker = applySearch('избранное');
+      const searchByAttachment = applySearch('invoice.csv');
+      const emptyText = (() => {
+        applySearch('not-found-ui002');
+        return document.querySelector('#chatList .chat-empty')?.textContent || '';
+      })();
+
+      resetFilters();
+      const projectFilter = applyProject('alpha-project');
+      resetFilters();
+      const tagFilter = clickTag('support');
+      resetFilters();
+      const favoriteFilter = clickFavorites();
+      const betaButton = document.querySelector('#chatList [data-chat-switch="ui002-beta"]');
+      if (!betaButton) throw new Error('Missing beta result after favorite filter');
+      betaButton.click();
+
+      return {
+        initialIds,
+        initialTitles,
+        favoriteCount: document.querySelector('#favoriteCount')?.textContent.trim() || '',
+        favoritePressed: document.querySelector('#favoriteFilterBtn')?.getAttribute('aria-pressed') || '',
+        currentChatId: app.state.currentChatId,
+        searchByTitle,
+        searchByProjectName,
+        searchByTag,
+        searchByMessage,
+        searchByFavoriteMarker,
+        searchByAttachment,
+        emptyText,
+        projectFilter,
+        tagFilter,
+        favoriteFilter,
+        tagButtons: Array.from(document.querySelectorAll('#chatTagFilterBar [data-tag-filter]')).map((node) => node.dataset.tagFilter),
+      };
+    } finally {
+      app.state.projects = snapshot.projects;
+      app.state.chats = snapshot.chats;
+      app.state.currentChatId = snapshot.currentChatId;
+      app.state.projectFilterId = snapshot.projectFilterId;
+      app.state.favoriteOnly = snapshot.favoriteOnly;
+      app.state.activeTagFilter = snapshot.activeTagFilter;
+      app.state.chatListExpanded = snapshot.chatListExpanded;
+      const search = document.querySelector('#chatSearch');
+      if (search) search.value = snapshot.searchValue;
+      app.renderAll();
+    }
+  })()`);
+
+  assert.deepEqual(state.initialIds, ['ui002-alpha', 'ui002-beta', 'ui002-gamma']);
+  assert.equal(state.initialTitles.length, 3);
+  assert.deepEqual(state.searchByTitle, ['ui002-alpha']);
+  assert.deepEqual(state.searchByProjectName, ['ui002-alpha', 'ui002-gamma']);
+  assert.deepEqual(state.searchByTag, ['ui002-alpha']);
+  assert.deepEqual(state.searchByMessage, ['ui002-beta']);
+  assert.deepEqual(state.searchByFavoriteMarker, ['ui002-beta']);
+  assert.deepEqual(state.searchByAttachment, ['ui002-beta']);
+  assert.match(state.emptyText, /Чаты не найдены/);
+  assert.deepEqual(state.projectFilter, ['ui002-alpha', 'ui002-gamma']);
+  assert.deepEqual(state.tagFilter, ['ui002-beta']);
+  assert.deepEqual(state.favoriteFilter, ['ui002-beta']);
+  assert.equal(state.favoriteCount, '1');
+  assert.equal(state.favoritePressed, 'true');
+  assert.equal(state.currentChatId, 'ui002-beta');
+  assert.deepEqual(state.tagButtons, ['', 'archive', 'support', 'urgent']);
 }
 
 export async function assertOperationRouting(page) {
@@ -6307,7 +6566,34 @@ export async function assertResponsiveInteractiveLayout(page, origin) {
     const layout = await page.evaluate(`(async () => {
       const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
       const app = window.LocalChatAI.app;
+      const snapshot = {
+        projects: JSON.parse(JSON.stringify(app.state.projects)),
+        chats: JSON.parse(JSON.stringify(app.state.chats)),
+        currentChatId: app.state.currentChatId,
+        projectFilterId: app.state.projectFilterId,
+        favoriteOnly: app.state.favoriteOnly,
+        activeTagFilter: app.state.activeTagFilter,
+        chatListExpanded: app.state.chatListExpanded,
+        models: JSON.parse(JSON.stringify(app.state.models || [])),
+        compareUi: JSON.parse(JSON.stringify(app.state.compareUi || {})),
+        searchValue: document.querySelector('#chatSearch')?.value || '',
+      };
       app.state.models = ${JSON.stringify(MOCK_MODELS)};
+      const ts = new Date().toISOString();
+      const responsiveChat = { ...app.createEmptyChat('Responsive layout chat'), id: 'responsive-layout-chat', title: 'Responsive layout chat', projectId: 'inbox', createdAt: ts, updatedAt: ts };
+      responsiveChat.messages = [{ id: 'responsive-layout-msg', role: 'user', content: 'Responsive menu fixture', createdAt: ts }];
+      app.state.projects = [{ id: 'inbox', name: 'Inbox' }];
+      app.state.chats = [responsiveChat];
+      app.state.currentChatId = responsiveChat.id;
+      app.state.projectFilterId = 'all';
+      app.state.favoriteOnly = false;
+      app.state.activeTagFilter = '';
+      app.state.chatListExpanded = true;
+      app.rebuildChatSearchText(responsiveChat);
+      const chatSearch = document.querySelector('#chatSearch');
+      if (chatSearch) chatSearch.value = '';
+      app.renderAll();
+      await sleep(50);
       const modelSearchInput = document.querySelector('#modelSearchInput');
       const modelStatusFilter = document.querySelector('#modelAvailabilityFilter');
       if (modelSearchInput) modelSearchInput.value = '';
@@ -6382,11 +6668,23 @@ export async function assertResponsiveInteractiveLayout(page, origin) {
         return { width: box.width, height: box.height };
       });
 
-      document.querySelector('[data-chat-menu]')?.click();
+      const openSidebar = document.querySelector('#openSidebarBtn');
+      const sidebarBox = openSidebar?.getBoundingClientRect();
+      const openedSidebarForMenu = Boolean(openSidebar && sidebarBox && sidebarBox.width > 0 && sidebarBox.height > 0);
+      if (openedSidebarForMenu) {
+        openSidebar.click();
+        await sleep(50);
+      }
+      const chatMenuButton = Array.from(document.querySelectorAll('[data-chat-menu]')).find((node) => visible('[data-chat-menu="' + node.dataset.chatMenu + '"]')) || document.querySelector('[data-chat-menu]');
+      chatMenuButton?.click();
       await sleep(50);
       const chatMenu = rect('#chatMenuDropdown');
       const chatMenuVisible = !document.querySelector('#chatMenuDropdown')?.classList.contains('hidden');
       document.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      if (openedSidebarForMenu) {
+        document.querySelector('#closeSidebarBtn')?.click();
+        await sleep(50);
+      }
 
       document.querySelector('#fileRegistryBtn')?.click();
       await sleep(50);
@@ -6414,7 +6712,7 @@ export async function assertResponsiveInteractiveLayout(page, origin) {
       document.querySelector('#compareCloseBtn')?.click();
       await sleep(50);
 
-      return {
+      const result = {
         width: window.innerWidth,
         height: window.innerHeight,
         noPageOverflow: document.documentElement.scrollWidth <= window.innerWidth + 1 && document.body.scrollWidth <= window.innerWidth + 1,
@@ -6435,6 +6733,19 @@ export async function assertResponsiveInteractiveLayout(page, origin) {
         compareFits: fits(compareBox),
         compareColumnsFit: Boolean(compareColumns && compareCards.every((card) => card.width <= compareColumns.width + 1 && card.left >= compareColumns.left - 1 && card.right <= compareColumns.right + 1)),
       };
+      app.state.projects = snapshot.projects;
+      app.state.chats = snapshot.chats;
+      app.state.currentChatId = snapshot.currentChatId;
+      app.state.projectFilterId = snapshot.projectFilterId;
+      app.state.favoriteOnly = snapshot.favoriteOnly;
+      app.state.activeTagFilter = snapshot.activeTagFilter;
+      app.state.chatListExpanded = snapshot.chatListExpanded;
+      app.state.models = snapshot.models;
+      app.state.compareUi = snapshot.compareUi;
+      const restoredSearch = document.querySelector('#chatSearch');
+      if (restoredSearch) restoredSearch.value = snapshot.searchValue;
+      app.renderAll();
+      return result;
     })()`);
 
     assert.equal(layout.noPageOverflow, true, `page overflow at ${viewport.width}x${viewport.height}`);
