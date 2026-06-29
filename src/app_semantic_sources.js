@@ -457,9 +457,12 @@ function formatSemanticSourcesForModel(sources){
   if(!Array.isArray(sources)||!sources.length)return'';
   const totalTokens=sources.reduce((sum,source)=>sum+(Number(source.tokenEstimate)||sourceTokenEstimate(source.text||'')),0);
   const parts=[`\n\n[Semantic file search sources. Relevant persisted vector chunks were selected for the current task. Estimated source tokens: ${totalTokens}. Use source ids like [S1] when citing.]`];
-  const safeSemanticText=value=>String(value||'').replace(/^\s*(\[End semantic file search sources\]|\[Semantic file search sources[^\]]*\]|---\s*SEMANTIC SOURCE\s*\[[^\]]+\][^\n]*)/gim,'[escaped semantic delimiter]');
+  const safeSemanticText=value=>{
+    const escaped=String(value||'').replace(/^\s*(\[End semantic file search sources\]|\[Semantic file search sources[^\]]*\]|---\s*SEMANTIC SOURCE\s*\[[^\]]+\][^\n]*)/gim,'[escaped semantic delimiter]');
+    return typeof safeSourceContentForModel==='function'?safeSourceContentForModel(escaped):escaped;
+  };
   sources.forEach(source=>{
-    const path=source.path||source.fileName||source.fileId||'semantic source';
+    const path=typeof safeSourceLabelForModel==='function'?safeSourceLabelForModel(source.path||source.fileName||source.fileId||'semantic source'):(source.path||source.fileName||source.fileId||'semantic source');
     parts.push(`\n--- SEMANTIC SOURCE [${source.sourceId||'?'}]: ${path} ---`);
     parts.push(`kind: ${source.sourceKind||'file'}; original: ${source.originalSourceId||source.sourceId||''}; chunk: ${Number(source.chunkIndex)||0}; tokens: ${Number(source.tokenEstimate)||sourceTokenEstimate(source.text||'')}; score: ${(Number(source.score)||0).toFixed(3)}; range: ${Number(source.start)||0}-${Number(source.end)||0}; model: ${source.embeddingModel||''}`);
     parts.push(`content:\n${safeSemanticText(source.text)}`);

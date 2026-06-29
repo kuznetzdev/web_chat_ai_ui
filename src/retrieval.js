@@ -39,6 +39,14 @@
     return Math.max(1, Math.ceil(String(value || '').length / 4));
   }
 
+  function safeSourceContentForModel(value) {
+    return String(value || '').replace(/^\s*(\[(?:End\s+)?(?:attached file search sources|attached file sources|file sources|workspace file sources|repository sources|repository file reads|agent retrieval sources|semantic file search sources)[^\]]*\]|---\s*(?:SOURCE|REPOSITORY SOURCE|REPOSITORY FILE READ|SEMANTIC SOURCE)\s*\[[^\]]+\][^\n]*)/gim, '[escaped source delimiter]');
+  }
+
+  function safeSourceLabelForModel(value) {
+    return String(value || '').replace(/[\r\n]+/g, ' ').replace(/\[(?:End\s+)?(?:attached file search sources|attached file sources|file sources|workspace file sources|repository sources|repository file reads|agent retrieval sources|semantic file search sources)[^\]]*\]/gi, '[escaped source delimiter]').replace(/---\s*(?:SOURCE|REPOSITORY SOURCE|REPOSITORY FILE READ|SEMANTIC SOURCE)\s*\[[^\]]+\][^-]*/gi, '[escaped source delimiter]').trim();
+  }
+
   function countTokens(tokens) {
     const counts = new Map();
     tokens.forEach((token) => counts.set(token, (counts.get(token) || 0) + 1));
@@ -299,9 +307,9 @@
     if (!Array.isArray(chunks) || !chunks.length) return '';
     const parts = ['\n\n[Agent retrieval sources. Use source ids like [A1] when citing.]'];
     chunks.forEach((chunk) => {
-      parts.push(`\n--- SOURCE [${chunk.sourceId || '?'}]: ${chunk.fileName || 'agent source'} ---`);
+      parts.push(`\n--- SOURCE [${chunk.sourceId || '?'}]: ${safeSourceLabelForModel(chunk.fileName || 'agent source')} ---`);
       parts.push(`type: ${chunk.type || 'text/plain'}; chars: ${String(chunk.text || '').length}; score: ${(Number(chunk.score) || 0).toFixed(3)}`);
-      parts.push(`content:\n${String(chunk.text || '')}`);
+      parts.push(`content:\n${safeSourceContentForModel(chunk.text)}`);
     });
     parts.push('\n[End agent retrieval sources]');
     return parts.join('\n');
