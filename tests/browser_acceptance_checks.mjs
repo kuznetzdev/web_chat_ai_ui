@@ -3090,13 +3090,131 @@ export async function assertModelPickerSearchAndCompareSelection(page) {
       .filter((request) => JSON.stringify(request.body?.messages || []).includes('Compare payload check'))
       .filter((request) => !JSON.stringify(request.body?.messages || []).includes('РєРѕСЂРѕС‚РєРѕРµ СЂСѓСЃСЃРєРѕРµ РЅР°Р·РІР°РЅРёРµ С‡Р°С‚Р°'));
     return {
-      models: compareRequests.map((request) => request.body.model).sort(),
+      models: compareRequests.map((request) => request.body.model),
       visible: document.querySelector('#compareBackdrop')?.classList.contains('visible'),
     };
   })(${beforeCompare})`);
   assert.deepEqual(comparePayload.models, ['browser-mock', 'compare-beta']);
   assert.equal(comparePayload.visible, true);
   await page.waitFor('!document.querySelector("#stopBtn") || document.querySelector("#stopBtn").classList.contains("hidden")', 8_000);
+
+  const compareResultState = await page.evaluate(`(() => {
+    const columns = Array.from(document.querySelectorAll('#compareColumns .compare-col'));
+    return {
+      modelOrder: columns.map((column) => column.querySelector('.compare-col-title')?.textContent.trim() || ''),
+      badges: columns.map((column) => column.querySelector('.compare-model-badge')?.textContent.trim() || ''),
+      statuses: columns.map((column) => column.querySelector('.compare-status')?.textContent.trim() || ''),
+      statusClasses: columns.map((column) => column.querySelector('.compare-status')?.className || ''),
+      metrics: columns.map((column) => Array.from(column.querySelectorAll('.compare-col-metrics span')).map((item) => item.textContent.trim())),
+      actions: columns.map((column) => ({
+        collapse: Boolean(column.querySelector('[data-compare-collapse]')),
+        copy: Boolean(column.querySelector('[data-compare-copy]')),
+        pick: Boolean(column.querySelector('[data-compare-pick]')),
+        labels: Array.from(column.querySelectorAll('.compare-actions button')).map((button) => button.textContent.trim()),
+      })),
+      resultModels: window.LocalChatAI.app.state.compareUi.results.map((item) => item.modelId),
+      resultStatuses: window.LocalChatAI.app.state.compareUi.results.map((item) => item.status),
+      bodyTexts: columns.map((column) => column.querySelector('.compare-col-body')?.textContent.trim() || ''),
+    };
+  })()`);
+  assert.deepEqual(compareResultState.modelOrder, ['browser-mock', 'compare-beta']);
+  assert.deepEqual(compareResultState.resultModels, ['browser-mock', 'compare-beta']);
+  assert.deepEqual(compareResultState.badges, ['A', 'B']);
+  assert.deepEqual(compareResultState.statuses, ['Готово', 'Готово']);
+  assert.deepEqual(compareResultState.resultStatuses, ['complete', 'complete']);
+  assert.equal(compareResultState.statusClasses.every((className) => className.includes('ok')), true);
+  assert.equal(compareResultState.metrics.every((items) => items.length === 3), true);
+  assert.equal(compareResultState.metrics.every((items) => items[0].includes('мс') && items[1].includes('ток.') && items[2].includes('зн.')), true);
+  assert.equal(compareResultState.actions.every((item) => item.collapse && item.copy && item.pick), true);
+  assert.equal(compareResultState.actions.every((item) => item.labels.includes('Свернуть') && item.labels.includes('Копировать') && item.labels.includes('В чат')), true);
+  assert.equal(compareResultState.bodyTexts.every((text) => text.includes('mock API')), true);
+
+  await page.click('[data-compare-collapse="1"]');
+  const collapsedState = await page.evaluate(`(() => {
+    const column = document.querySelector('#compareColumns .compare-col[data-compare-col="1"]');
+    return {
+      collapsed: Boolean(column?.classList.contains('compare-result-collapsed')),
+      buttonLabel: column?.querySelector('[data-compare-collapse="1"]')?.textContent.trim() || '',
+      bodyHidden: column ? getComputedStyle(column.querySelector('.compare-col-body')).display === 'none' : false,
+      stateCollapsed: Boolean(window.LocalChatAI.app.state.compareUi.results[1]?.collapsed),
+    };
+  })()`);
+  assert.deepEqual(collapsedState, {
+    collapsed: true,
+    buttonLabel: 'Развернуть',
+    bodyHidden: true,
+    stateCollapsed: true,
+  });
+
+  await page.click('[data-compare-collapse="1"]');
+  await page.evaluate(`(() => {
+    window.__compareClipboardWrites = [];
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: async (text) => {
+          window.__compareClipboardWrites.push(String(text));
+        },
+      },
+    });
+  })()`);
+  await page.click('[data-compare-copy="1"]');
+  await page.waitFor('window.__compareClipboardWrites?.length === 1', 4_000);
+  const copyState = await page.evaluate(`(() => ({
+    writes: window.__compareClipboardWrites || [],
+    expected: window.LocalChatAI.app.state.compareUi.results[1]?.content || '',
+  }))()`);
+  assert.deepEqual(copyState.writes, [copyState.expected]);
+  assert.equal(copyState.expected.includes('mock API'), true);
+
+  const syncScrollState = await page.evaluate(`(() => {
+    const toggle = document.querySelector('#compareSyncScrollToggle');
+    const bodies = Array.from(document.querySelectorAll('#compareColumns .compare-col-body'));
+    if (!toggle || bodies.length < 2) return { enoughBodies: false };
+    for (const body of bodies) {
+      body.style.maxHeight = '18px';
+      body.style.height = '18px';
+      body.style.overflow = 'auto';
+    }
+    toggle.checked = true;
+    toggle.dispatchEvent(new Event('change', { bubbles: true }));
+    bodies[0].scrollTop = Math.max(1, bodies[0].scrollHeight - bodies[0].clientHeight);
+    bodies[0].dispatchEvent(new Event('scroll', { bubbles: true }));
+    return {
+      enoughBodies: true,
+      syncEnabled: Boolean(window.LocalChatAI.app.state.compareUi.syncScroll),
+      firstScrollable: bodies[0].scrollHeight > bodies[0].clientHeight,
+      secondScrollable: bodies[1].scrollHeight > bodies[1].clientHeight,
+      secondScrolled: bodies[1].scrollTop > 0,
+    };
+  })()`);
+  assert.equal(syncScrollState.enoughBodies, true);
+  assert.equal(syncScrollState.syncEnabled, true);
+  assert.equal(syncScrollState.firstScrollable, true);
+  assert.equal(syncScrollState.secondScrollable, true);
+  assert.equal(syncScrollState.secondScrolled, true);
+
+  const pickState = await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    const chat = app.state.chats.find((item) => item.id === app.state.currentChatId);
+    const before = chat?.messages.length || 0;
+    document.querySelector('[data-compare-pick="1"]')?.click();
+    const afterChat = app.state.chats.find((item) => item.id === app.state.currentChatId);
+    const added = afterChat?.messages.at(-1);
+    return {
+      before,
+      after: afterChat?.messages.length || 0,
+      role: added?.role || '',
+      modelId: added?.modelId || '',
+      content: added?.content || '',
+    };
+  })()`);
+  assert.equal(pickState.after, pickState.before + 1);
+  assert.equal(pickState.role, 'assistant');
+  assert.equal(pickState.modelId, 'compare-beta');
+  assert.equal(pickState.content.includes('[Сравнение: compare-beta]'), true);
+  assert.equal(pickState.content.includes('mock API'), true);
+
   await page.click('#compareCloseBtn');
   await page.waitFor('!document.querySelector("#compareBackdrop")?.classList.contains("visible")');
   await page.evaluate(`(() => {
