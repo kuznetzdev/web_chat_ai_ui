@@ -9218,6 +9218,14 @@ export async function assertBrowserExportDoesNotLeakSavedApiKey(page, origin) {
   const result = await page.evaluate(`(async () => {
     const enteredKey = 'sk-proj-' + 'E'.repeat(48);
     const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const waitUntil = async (fn, timeout = 5000) => {
+      const deadline = Date.now() + timeout;
+      while (Date.now() < deadline) {
+        if (fn()) return true;
+        await sleep(25);
+      }
+      throw new Error('Timed out waiting for export assertion');
+    };
     const setValue = (selector, value) => {
       const element = document.querySelector(selector);
       if (!element) throw new Error('Missing element: ' + selector);
@@ -9248,7 +9256,36 @@ export async function assertBrowserExportDoesNotLeakSavedApiKey(page, origin) {
     chat.title = 'Export secret guard';
     chat.settings = { ...(chat.settings || {}), apiKey: enteredKey, apiKeyConfigured: true };
     chat.draft = { ...(chat.draft || {}), settings: { apiKey: enteredKey, apiKeyConfigured: true } };
-    chat.compact = { summary: 'compact contains ' + enteredKey, throughMessageId: null, sourceCount: 0 };
+    chat.compact = { summary: 'compact contains ' + enteredKey, throughMessageId: 'export-user', sourceCount: 1 };
+    chat.messages = [
+      {
+        id: 'export-user',
+        role: 'user',
+        content: 'Export user body ' + enteredKey,
+        attachments: [{
+          id: 'export-file',
+          sourceId: 'F8',
+          name: 'export-notes.txt',
+          type: 'text/plain',
+          size: 123,
+          text: 'Export attachment body ' + enteredKey,
+          extractor: 'text',
+          warning: 'export warning ' + enteredKey,
+          truncated: true,
+        }],
+        createdAt: new Date().toISOString(),
+        status: 'complete',
+      },
+      {
+        id: 'export-assistant',
+        role: 'assistant',
+        modelId: 'browser-mock',
+        content: 'Export assistant body',
+        attachments: [],
+        createdAt: new Date().toISOString(),
+        status: 'complete',
+      },
+    ];
     app.state.modelCatalog = {
       providerKey: enteredKey,
       models: ['browser-mock'],
@@ -9259,6 +9296,49 @@ export async function assertBrowserExportDoesNotLeakSavedApiKey(page, origin) {
     };
     app.state.promptProfiles = [{ id: 'prompt-secret', text: 'prompt ' + enteredKey }];
     app.markChatSearchDirty(chat);
+    app.renderAll();
+
+    window.__ui032Downloads = [];
+    if (!window.__ui032DownloadHooked) {
+      window.__ui032DownloadHooked = true;
+      const originalCreateObjectURL = URL.createObjectURL.bind(URL);
+      URL.createObjectURL = (blob) => {
+        const url = originalCreateObjectURL(blob);
+        if (blob instanceof Blob) {
+          blob.text().then((text) => {
+            const item = window.__ui032Downloads.find((entry) => entry.url === url);
+            if (item) {
+              item.text = text;
+              item.type = blob.type || '';
+              item.size = blob.size || 0;
+            } else {
+              window.__ui032Downloads.push({ phase: 'create', url, text, type: blob.type || '', size: blob.size || 0, download: '' });
+            }
+          });
+        }
+        return url;
+      };
+      const originalAnchorClick = HTMLAnchorElement.prototype.click;
+      HTMLAnchorElement.prototype.click = function patchedClick() {
+        if (this.download) {
+          const item = window.__ui032Downloads.find((entry) => entry.url === this.href);
+          if (item) {
+            item.phase = 'click';
+            item.download = this.download;
+          } else {
+            window.__ui032Downloads.push({ phase: 'click', url: this.href, download: this.download, text: '', type: '', size: 0 });
+          }
+        }
+        return originalAnchorClick.call(this);
+      };
+    }
+
+    document.querySelector('#exportJsonBtn')?.click();
+    await waitUntil(() => window.__ui032Downloads.some((item) => item.download.endsWith('.json') && item.text));
+    document.querySelector('#exportMdBtn')?.click();
+    await waitUntil(() => window.__ui032Downloads.some((item) => item.download.endsWith('.md') && item.text));
+    const uiJsonDownload = window.__ui032Downloads.find((item) => item.download.endsWith('.json')) || {};
+    const uiMarkdownDownload = window.__ui032Downloads.find((item) => item.download.endsWith('.md')) || {};
 
     const downloads = [];
     const controller = window.LocalChatAI.viewExportImport.createExportImportController({
@@ -9345,6 +9425,7 @@ export async function assertBrowserExportDoesNotLeakSavedApiKey(page, origin) {
     markdownController.exportCurrentChatMarkdown();
     await sleep(100);
     const exported = JSON.parse(downloads[0]?.text || '{}');
+    const uiExported = JSON.parse(uiJsonDownload.text || '{}');
     return {
       enteredKey,
       exportName: downloads[0]?.name || '',
@@ -9357,9 +9438,48 @@ export async function assertBrowserExportDoesNotLeakSavedApiKey(page, origin) {
       markdownDownloadName: markdownDownloads[0]?.name || '',
       markdownDownloadType: markdownDownloads[0]?.type || '',
       markdownDownloadText: markdownDownloads[0]?.text || '',
+      uiJsonName: uiJsonDownload.download || '',
+      uiJsonText: uiJsonDownload.text || '',
+      uiJsonType: uiJsonDownload.type || '',
+      uiJsonApp: uiExported.app || '',
+      uiJsonTitle: uiExported.chat?.title || '',
+      uiJsonMessageCount: uiExported.chat?.messages?.length || 0,
+      uiJsonAttachmentName: uiExported.chat?.messages?.[0]?.attachments?.[0]?.name || '',
+      uiJsonAttachmentText: uiExported.chat?.messages?.[0]?.attachments?.[0]?.text || '',
+      uiJsonAttachmentWarning: uiExported.chat?.messages?.[0]?.attachments?.[0]?.warning || '',
+      uiJsonCompactSummary: uiExported.chat?.compact?.summary || '',
+      uiJsonApiKeyExported: uiExported.apiKey?.exported,
+      uiJsonSessionKey: uiExported.session?.apiKey || '',
+      uiJsonChatSettingsKey: uiExported.chat?.settings?.apiKey || '',
+      uiJsonDraftSettingsKey: uiExported.chat?.draft?.settings?.apiKey || '',
+      uiMarkdownName: uiMarkdownDownload.download || '',
+      uiMarkdownText: uiMarkdownDownload.text || '',
+      uiMarkdownType: uiMarkdownDownload.type || '',
+      uiToastText: document.querySelector('#toastBox')?.textContent || '',
     };
   })()`);
 
+  assert.match(result.uiJsonName, /Export secret guard\.json$/);
+  assert.equal(result.uiJsonType, 'application/json;charset=utf-8');
+  assert.equal(result.uiJsonApp, 'web_chat_ai_ui');
+  assert.equal(result.uiJsonTitle, 'Export secret guard');
+  assert.equal(result.uiJsonMessageCount, 2);
+  assert.equal(result.uiJsonAttachmentName, 'export-notes.txt');
+  assert.equal(result.uiJsonAttachmentText.includes('Export attachment body'), true);
+  assert.equal(result.uiJsonAttachmentText.includes(result.enteredKey), false);
+  assert.equal(result.uiJsonAttachmentWarning.includes(result.enteredKey), false);
+  assert.equal(result.uiJsonCompactSummary.includes(result.enteredKey), false);
+  assert.equal(result.uiJsonText.includes(result.enteredKey), false);
+  assert.equal(result.uiJsonSessionKey, '');
+  assert.equal(result.uiJsonChatSettingsKey, '');
+  assert.equal(result.uiJsonDraftSettingsKey, '');
+  assert.equal(result.uiJsonApiKeyExported, false);
+  assert.match(result.uiMarkdownName, /Export secret guard\.md$/);
+  assert.equal(result.uiMarkdownType, 'text/markdown;charset=utf-8');
+  assert.equal(result.uiMarkdownText.includes('# Export secret guard'), true);
+  assert.equal(result.uiMarkdownText.includes(result.enteredKey), false);
+  assert.match(result.uiToastText, /JSON/);
+  assert.match(result.uiToastText, /Markdown/);
   assert.match(result.exportName, /\.json$/);
   assert.equal(result.exportText.includes(result.enteredKey), false);
   assert.equal(result.exportedSessionKey, '');
@@ -9381,6 +9501,16 @@ export async function assertBrowserImportJsonCreatesSanitizedChat(page, origin) 
   await page.navigate(`${origin}/`);
   await page.waitFor('window.LocalChatAI?.app && document.querySelector("#messageInput")', 10_000);
   await page.waitFor('Boolean(window.LocalChatAI.app.state.currentChatId)', 10_000);
+  await page.evaluate(`(() => {
+    const input = document.querySelector('#importJsonInput');
+    if (!input) throw new Error('Missing import input');
+    window.__ui032ImportInputClicks = 0;
+    input.addEventListener('click', () => {
+      window.__ui032ImportInputClicks += 1;
+    }, { once: true });
+  })()`);
+  await page.click('#importJsonBtn');
+  await page.waitFor('window.__ui032ImportInputClicks === 1', 5_000);
 
   const before = await page.evaluate(`(async () => {
     const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -9519,6 +9649,7 @@ export async function assertBrowserImportJsonCreatesSanitizedChat(page, origin) 
       apiKeyControl: document.querySelector('#apiKey')?.value || '',
       modelControl: document.querySelector('#modelInput')?.value || '',
       importInputReset: document.querySelector('#importJsonInput')?.value || '',
+      importInputClicks: window.__ui032ImportInputClicks || 0,
       listHasTitle: Boolean([...document.querySelectorAll('#chatList [data-chat-switch]')].find((node) => node.textContent.includes(payload.chat.title))),
       toastText: document.querySelector('#toastBox')?.textContent || '',
       publicStateText: JSON.stringify(app.state),
@@ -9551,6 +9682,7 @@ export async function assertBrowserImportJsonCreatesSanitizedChat(page, origin) 
   assert.equal(before.apiKeyControl, 'local-import-key');
   assert.equal(before.modelControl, 'imported-model');
   assert.equal(before.importInputReset, '');
+  assert.equal(before.importInputClicks, 1);
   assert.equal(before.listHasTitle, true);
   assert.match(before.toastText, /Imported Browser JSON Story/);
   assert.equal(before.publicStateText.includes(before.importedSecret), false);
