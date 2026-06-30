@@ -3893,24 +3893,32 @@ export async function assertFileRegistryNoMatchState(page) {
 export async function assertGeneratedImagePreviewsAndLightbox(page) {
   await page.click('#newChatBtn');
   await page.waitFor('window.LocalChatAI.app.state.chats.find((item) => item.id === window.LocalChatAI.app.state.currentChatId)?.messages.length === 0');
+  const prompt = 'Generate four clean UI image previews.';
   await page.evaluate(`(() => {
     document.querySelector('#modelInput').value = 'gpt-image-1';
     document.querySelector('#modelInput').dispatchEvent(new Event('input', { bubbles: true }));
     document.querySelector('input[name="operationMode"][value="image"]')?.click();
+    document.querySelector('#imageSizeSelect').value = '1024x1024';
+    document.querySelector('#imageSizeSelect').dispatchEvent(new Event('change', { bubbles: true }));
     document.querySelector('#imageCountInput').value = '4';
     document.querySelector('#imageCountInput').dispatchEvent(new Event('input', { bubbles: true }));
   })()`);
-  await page.fill('#messageInput', 'РќР°СЂРёСЃСѓР№ С‡РёСЃС‚СѓСЋ СЃС…РµРјСѓ РёРЅС‚РµСЂС„РµР№СЃР° Р±РµР· Р»РёС€РЅРµРіРѕ С€СѓРјР°');
+  await page.fill('#messageInput', prompt);
   await page.waitFor('!document.querySelector("#sendBtn").disabled');
+  const beforeImageRequests = await page.evaluate('window.__browserAcceptance.requests.length');
   const triggerFocusedBefore = await page.evaluate('document.activeElement?.id');
   await page.click('#sendBtn');
   await page.waitFor('document.querySelectorAll(".message-image-preview").length === 4', 8_000);
   await page.waitFor('!document.querySelector("#stopBtn") || document.querySelector("#stopBtn").classList.contains("hidden")', 8_000);
 
-  const previewState = await page.evaluate(`(() => {
+  const previewState = await page.evaluate(`((beforeImageRequests) => {
     const previews = Array.from(document.querySelectorAll('.message-image-preview'));
     const grid = document.querySelector('.message-image-grid');
     const chat = document.querySelector('#chatScroll');
+    const requests = window.__browserAcceptance.requests.slice(beforeImageRequests);
+    const imageRequest = requests.find((request) => request.path === '/images/generations');
+    const current = window.LocalChatAI.app.state.chats.find((item) => item.id === window.LocalChatAI.app.state.currentChatId);
+    const assistant = current?.messages?.find((message) => message.role === 'assistant' && message.modelId === 'gpt-image-1');
     return {
       count: previews.length,
       gridRole: grid?.getAttribute('role') || '',
@@ -3919,9 +3927,16 @@ export async function assertGeneratedImagePreviewsAndLightbox(page) {
       aria: previews.every((node) => Boolean(node.getAttribute('aria-label'))),
       alt: previews.every((node) => node.querySelector('img')?.alt),
       noChatOverflow: chat.scrollWidth <= chat.clientWidth + 1,
-      title: window.LocalChatAI.app.state.chats.find((item) => item.id === window.LocalChatAI.app.state.currentChatId)?.title || '',
+      requestPath: imageRequest?.path || '',
+      requestModel: imageRequest?.body?.model || '',
+      requestPrompt: imageRequest?.body?.prompt || '',
+      requestSize: imageRequest?.body?.size || '',
+      requestCount: imageRequest?.body?.n || 0,
+      assistantStatus: assistant?.status || '',
+      assistantMarkdownImages: (assistant?.content || '').match(/!\\[Generated image \\d+\\]\\(/g)?.length || 0,
+      title: current?.title || '',
     };
-  })()`);
+  })(${beforeImageRequests})`);
   assert.equal(previewState.count, 4);
   assert.equal(previewState.gridRole, 'list');
   assert.equal(previewState.maxWidth <= 282, true, `image preview width ${previewState.maxWidth}`);
@@ -3929,6 +3944,13 @@ export async function assertGeneratedImagePreviewsAndLightbox(page) {
   assert.equal(previewState.aria, true);
   assert.equal(previewState.alt, true);
   assert.equal(previewState.noChatOverflow, true);
+  assert.equal(previewState.requestPath, '/images/generations');
+  assert.equal(previewState.requestModel, 'gpt-image-1');
+  assert.equal(previewState.requestPrompt, prompt);
+  assert.equal(previewState.requestSize, '1024x1024');
+  assert.equal(previewState.requestCount, 4);
+  assert.equal(previewState.assistantStatus, 'complete');
+  assert.equal(previewState.assistantMarkdownImages, 4);
   assert.equal(typeof previewState.title, 'string');
 
   await page.click('.message-image-preview');
@@ -3953,8 +3975,11 @@ export async function assertGeneratedImagePreviewsAndLightbox(page) {
   assert.equal(lightboxState.fits, true);
   await page.evaluate('document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))');
   await page.waitFor('!document.querySelector("#imageLightboxBackdrop")?.classList.contains("visible")');
-  const focusAfterEscape = await page.evaluate(`(() => document.activeElement?.classList.contains('message-image-preview') || document.activeElement?.id === ${JSON.stringify(triggerFocusedBefore)})()`);
-  assert.equal(focusAfterEscape, true);
+  const focusAfterEscape = await page.evaluate(`(() => ({
+    focusOk: document.activeElement?.classList.contains('message-image-preview') || document.activeElement?.id === ${JSON.stringify(triggerFocusedBefore)},
+    srcCleared: !document.querySelector('#imageLightboxImage')?.getAttribute('src'),
+  }))()`);
+  assert.deepEqual(focusAfterEscape, { focusOk: true, srcCleared: true });
 
   await page.click('.message-image-preview');
   await page.waitFor('document.querySelector("#imageLightboxBackdrop")?.classList.contains("visible")');
@@ -3984,9 +4009,26 @@ export async function assertMarkdownImagePreviewSafety(page) {
       status: 'complete',
     });
     document.querySelector('#messageList').appendChild(app.createMessageNode(chat.messages.at(-1)));
+    chat.messages.push({
+      id: 'markdown-image-unsafe',
+      role: 'assistant',
+      modelId: 'browser-mock',
+      content: [
+        'Unsafe samples',
+        '![Bad js](javascript:alert(1))',
+        '![Bad svg](data:image/svg+xml;base64,PHN2Zy8+)',
+        '![Bad space](https://example.test/bad image.png)',
+        '![Bad control](https://example.test/bad\\u0001.png)',
+      ].join('\\n\\n'),
+      createdAt: new Date().toISOString(),
+      status: 'complete',
+    });
+    document.querySelector('#messageList').appendChild(app.createMessageNode(chat.messages.at(-1)));
     const button = document.querySelector('[data-message-id="markdown-image-safety"] .message-image-preview');
     const img = button?.querySelector('img');
     const rect = button?.getBoundingClientRect();
+    const unsafeNode = document.querySelector('[data-message-id="markdown-image-unsafe"]');
+    const unsafeHtml = unsafeNode?.innerHTML || '';
     return {
       hasButton: Boolean(button),
       src: img?.getAttribute('src') || '',
@@ -3994,6 +4036,9 @@ export async function assertMarkdownImagePreviewSafety(page) {
       width: rect?.width || 0,
       height: rect?.height || 0,
       rawImgWithoutButton: Boolean(document.querySelector('[data-message-id="markdown-image-safety"] .md > p > img')),
+      unsafePreviewCount: unsafeNode?.querySelectorAll('.message-image-preview').length || 0,
+      unsafeImgCount: unsafeNode?.querySelectorAll('img').length || 0,
+      unsafeHtml,
     };
   })()`);
   assert.equal(result.hasButton, true);
@@ -4002,6 +4047,11 @@ export async function assertMarkdownImagePreviewSafety(page) {
   assert.equal(result.width <= 282, true);
   assert.equal(result.height <= 222, true);
   assert.equal(result.rawImgWithoutButton, false);
+  assert.equal(result.unsafePreviewCount, 0);
+  assert.equal(result.unsafeImgCount, 0);
+  assert.equal(result.unsafeHtml.includes('javascript:'), false);
+  assert.equal(result.unsafeHtml.includes('data:image/svg+xml'), false);
+  assert.equal(result.unsafeHtml.includes('src="https://example.test/bad'), false);
 }
 
 export async function assertTitleSanitizationAndPrompt(page) {
