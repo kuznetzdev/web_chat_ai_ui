@@ -371,8 +371,10 @@ try {
   assert.deepEqual(mutableRootsFile.roots, [mutableRealPath]);
 
   const selectableRoot = join(tempRoot, 'selectable-repo');
+  const cancelExistingRoot = join(tempRoot, 'cancel-existing-repo');
   const selectableStoreFile = join(tempRoot, '.local', 'selectable-web-chat-roots.json');
   await mkdir(selectableRoot, { recursive: true });
+  await mkdir(cancelExistingRoot, { recursive: true });
   let folderDialogCalls = 0;
   const selectableStore = createProjectRootStore({
     env: {},
@@ -516,6 +518,37 @@ try {
     assert.equal(selectedPayload.roots.length, 1);
     assert.equal(selectedPayload.roots[0].path, selectableRealPath);
     assert.equal(folderDialogCalls, 1);
+  });
+
+  let cancelFolderDialogCalls = 0;
+  const cancelStore = createProjectRootStore({
+    env: {},
+    argv: ['--project-root', cancelExistingRoot],
+    cwd: tempRoot,
+    localFile: join(tempRoot, '.local', 'cancel-web-chat-roots.json'),
+    selectProjectRoot: async () => {
+      cancelFolderDialogCalls += 1;
+      return null;
+    },
+  });
+  await withListeningServer(createStaticServer(tempRoot, { projectRootStore: cancelStore }), async (cancelPort) => {
+    const origin = `http://127.0.0.1:${cancelPort}`;
+    const rootsResponse = await fetch(`${origin}/api/project-roots`);
+    assert.equal(rootsResponse.status, 200);
+    const rootsPayload = await rootsResponse.json();
+    const cancelResponse = await fetch(`${origin}/api/project-roots/select`, {
+      method: 'POST',
+      headers: projectPostHeaders(origin, rootsPayload.token),
+      body: '{}',
+    });
+    assert.equal(cancelResponse.status, 200);
+    const cancelPayload = await cancelResponse.json();
+    const cancelExistingRealPath = await realpath(cancelExistingRoot);
+    assert.equal(cancelPayload.ok, true);
+    assert.equal(cancelPayload.cancelled, true);
+    assert.equal(cancelPayload.roots.length, 1);
+    assert.equal(cancelPayload.roots[0].path, cancelExistingRealPath);
+    assert.equal(cancelFolderDialogCalls, 1);
   });
 
   const getRootResponse = await fetch(`http://127.0.0.1:${port}/`);
@@ -808,6 +841,7 @@ console.log(JSON.stringify({
     'mutable project root store add and dedupe',
     'project roots select guards before folder dialog',
     'project roots select ignores browser-provided path',
+    'project roots select cancel returns existing roots',
     'project roots select route markers',
   ],
 }, null, 2));
