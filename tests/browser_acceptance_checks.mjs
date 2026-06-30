@@ -4234,11 +4234,13 @@ export async function assertContextInspectorStaleCompactExcluded(page) {
     const view = JSON.parse(raw);
     const payloadText = JSON.stringify(view.payload?.messages || []);
     return {
+      compactSummary: view.compact?.summary || '',
       includedInPayload: Boolean(view.compact?.includedInPayload),
       payloadHasSummary: payloadText.includes('STALE_COMPACT_SUMMARY_SHOULD_NOT_BE_REPORTED_AS_INCLUDED'),
       warning: view.compact?.warning || '',
     };
   })()`);
+  assert.equal(inspector.compactSummary, 'STALE_COMPACT_SUMMARY_SHOULD_NOT_BE_REPORTED_AS_INCLUDED');
   assert.equal(inspector.includedInPayload, false);
   assert.equal(inspector.payloadHasSummary, false);
   assert.match(inspector.warning, /throughMessageId|history|full history/i);
@@ -8378,8 +8380,35 @@ export async function assertAiCompactContext(page, origin) {
     const compactRequest = compactRequests.at(-1);
     const requestText = JSON.stringify(compactRequest?.body || {});
     const eligibility = app.getCompactState(chat, settings);
+    const setValue = (selector, value) => {
+      const element = document.querySelector(selector);
+      if (!element) throw new Error('Missing element: ' + selector);
+      element.value = value;
+      element.dispatchEvent(new Event('input', { bubbles: true }));
+      element.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    const setChecked = (selector, checked) => {
+      const element = document.querySelector(selector);
+      if (!element) throw new Error('Missing toggle: ' + selector);
+      if (element.checked !== checked) {
+        element.checked = checked;
+        element.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    };
+    setValue('#baseUrl', location.origin);
+    setValue('#apiKey', 'compact-key');
+    setValue('#modelInput', 'browser-mock');
+    setValue('#maxTokens', '');
+    document.querySelector('#operationChatRadio')?.click();
+    setChecked('#streamToggle', false);
+    setChecked('#compareToggle', false);
+    setChecked('#filesOnlyToggle', false);
+    setChecked('#citeFilesToggle', true);
+    setChecked('#autoCompactToggle', false);
+    app.saveSettingsToCurrentChat();
     app.showContextInspector();
     const inspectorText = document.querySelector('#dialogExtra textarea')?.value || '';
+    const inspectorView = JSON.parse(inspectorText || '{}');
     document.querySelector('#dialogOk')?.click();
     return {
       method: chat.compact?.method,
@@ -8394,10 +8423,16 @@ export async function assertAiCompactContext(page, origin) {
       eligibility,
       requestText,
       inspectorText,
+      inspectorCompactIncluded: Boolean(inspectorView.compact?.includedInPayload),
+      inspectorCompactSummary: inspectorView.compact?.summary || '',
+      inspectorPayloadHasSummary: (inspectorView.payload?.messages || []).some((message) =>
+        String(message.content || '').includes(chat.compact?.summary || '__missing__')
+      ),
       nextPayloadText,
       inputDisabled: document.querySelector('#messageInput')?.disabled,
       sendDisabled: document.querySelector('#sendBtn')?.disabled,
       bannerText: document.querySelector('.compact-complete')?.textContent || '',
+      showSummaryButton: Boolean(document.querySelector('[data-show-compact]')),
     };
   })(${JSON.stringify(setup.chatId)})`);
   assert.equal(compactState.method, 'llm-compact');
@@ -8420,12 +8455,50 @@ export async function assertAiCompactContext(page, origin) {
   assert.doesNotMatch(compactState.nextPayloadText, /compact-msg-0/);
   assert.equal(compactState.inputDisabled, false);
   assert.equal(compactState.sendDisabled, false);
+  assert.equal(compactState.showSummaryButton, true);
   assert.match(compactState.bannerText, /browser-mock/);
   assert.match(compactState.bannerText, /%|safe/);
   assert.match(compactState.inspectorText, /"includedInPayload": true/);
   assert.match(compactState.inspectorText, /"compactState"/);
   assert.match(compactState.inspectorText, /"status": "safe"/);
   assert.match(compactState.inspectorText, /compact/);
+  assert.equal(compactState.inspectorCompactIncluded, true);
+  assert.equal(compactState.inspectorCompactSummary, compactState.summary);
+  assert.equal(compactState.inspectorPayloadHasSummary, true);
+
+  await page.click('[data-show-compact]');
+  await page.waitFor('document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
+  const summaryDialog = await page.evaluate(`(() => {
+    const title = document.querySelector('#dialogTitle')?.textContent || '';
+    const meta = document.querySelector('#dialogText')?.textContent || '';
+    const textarea = document.querySelector('#dialogExtra textarea');
+    const chat = window.LocalChatAI.app.state.chats.find((item) => item.id === ${JSON.stringify(setup.chatId)});
+    return {
+      title,
+      meta,
+      readOnly: Boolean(textarea?.readOnly),
+      value: textarea?.value || '',
+      compactSummary: chat?.compact?.summary || '',
+      sourceCount: chat?.compact?.sourceCount || 0,
+      method: chat?.compact?.method || '',
+      model: chat?.compact?.model || '',
+      afterTokens: chat?.compact?.metrics?.afterTokens || 0,
+      reductionPercent: chat?.compact?.metrics?.reductionPercent || 0,
+      summaryTokens: chat?.compact?.metrics?.summaryTokens || 0,
+    };
+  })()`);
+  assert.match(summaryDialog.title, /Краткая сводка|РљСЂР°С‚РєР°СЏ СЃРІРѕРґРєР°/);
+  assert.equal(summaryDialog.readOnly, true);
+  assert.equal(summaryDialog.value, compactState.summary);
+  assert.equal(summaryDialog.value, summaryDialog.compactSummary);
+  assert.match(summaryDialog.meta, new RegExp(String(summaryDialog.sourceCount)));
+  assert.match(summaryDialog.meta, new RegExp(summaryDialog.method));
+  assert.match(summaryDialog.meta, new RegExp(summaryDialog.model));
+  assert.match(summaryDialog.meta, new RegExp(String(summaryDialog.afterTokens.toLocaleString()).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  assert.match(summaryDialog.meta, new RegExp(String(summaryDialog.reductionPercent)));
+  assert.match(summaryDialog.meta, new RegExp(String(summaryDialog.summaryTokens.toLocaleString()).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  await page.click('#dialogOk');
+  await page.waitFor('!document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
 
   const repeatBlocked = await page.evaluate(`((chatId, previousCount) => {
     const app = window.LocalChatAI.app;
@@ -8804,7 +8877,9 @@ export async function assertAiCompactContext(page, origin) {
       (request.body.messages || []).some((message) => String(message.content || '').includes('auto compact after response trigger'))
     );
     const compactRequest = requests[compactIndex] || null;
-    const nextPayloadText = JSON.stringify(app.buildPayload(chat, { ...chat.settings, apiKey: 'compact-key', autoCompact: false }, false));
+    const nextPayload = app.buildPayload(chat, { ...chat.settings, apiKey: 'compact-key', autoCompact: false }, false);
+    const nextPayloadMessages = nextPayload.messages || [];
+    const nextPayloadText = JSON.stringify(nextPayload);
     return {
       requestCount: requests.filter((request) => request.path === '/chat/completions').length,
       chatIndex,
@@ -8819,7 +8894,9 @@ export async function assertAiCompactContext(page, origin) {
       assistantComplete: [...(chat?.messages || [])].reverse().find((message) => message.role === 'assistant')?.status === 'complete',
       hasCompactBanner: Boolean(document.querySelector('.compact-complete')),
       runningVisible: Boolean(document.querySelector('.compact-running')),
-      nextPayloadHasSummary: nextPayloadText.includes(chat?.compact?.summary || '__missing__'),
+      nextPayloadHasSummary: nextPayloadMessages.some((message) =>
+        String(message.content || '').includes(chat?.compact?.summary || '__missing__')
+      ),
       nextPayloadHasCompactBlock: nextPayloadText.includes('Compact summary'),
       nextPayloadHasOldSource: nextPayloadText.includes('auto-compact-old-0'),
       compactWarning: chat?.compact?.warning || '',
@@ -8841,6 +8918,7 @@ export async function assertAiCompactContext(page, origin) {
   assert.equal(autoState.assistantComplete, true);
   assert.equal(autoState.hasCompactBanner, true);
   assert.equal(autoState.runningVisible, false);
+  assert.equal(autoState.nextPayloadHasSummary, true, JSON.stringify(autoState));
   assert.equal(autoState.nextPayloadHasCompactBlock, true, JSON.stringify(autoState));
   assert.equal(autoState.nextPayloadHasOldSource, false);
   await page.evaluate(`(async (chatId) => {
