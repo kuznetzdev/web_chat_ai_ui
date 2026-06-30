@@ -7977,19 +7977,21 @@ export async function assertAgentPersonaPayloadOnSend(page) {
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     }];
-    app.state.activeAgentId = 'agent-persona-payload';
+    app.state.activeAgentId = '';
     setValue('#baseUrl', location.origin);
     setValue('#apiKey', 'agent-persona-key');
     setValue('#modelInput', 'browser-mock');
     setValue('#systemPrompt', 'BASE_PAYLOAD_PROMPT');
     setChecked('#systemPromptToggle', false);
-    setChecked('#streamToggle', false);
-    setChecked('#filesOnlyToggle', false);
-    setChecked('#citeFilesToggle', true);
-    setChecked('#autoCompactToggle', false);
+    setChecked('#streamToggle', true);
+    setChecked('#filesOnlyToggle', true);
+    setChecked('#citeFilesToggle', false);
+    setChecked('#autoCompactToggle', true);
     setChecked('#compareToggle', false);
     document.querySelector('input[name="operationMode"][value="chat"]')?.click();
     app.renderAll();
+    app.selectAgent('agent-persona-payload');
+    setChecked('#systemPromptToggle', false);
   })()`);
   await page.fill('#messageInput', 'agent persona payload check');
   await page.waitFor('!document.querySelector("#sendBtn")?.disabled', 5_000);
@@ -8010,34 +8012,140 @@ export async function assertAgentPersonaPayloadOnSend(page) {
     });
     const systemMessages = messages.filter((message) => message.role === 'system');
     const systemText = systemMessages.map((message) => String(message.content || '')).join('\\n');
+    const chat = window.LocalChatAI.app.state.chats.find((item) => item.id === window.LocalChatAI.app.state.currentChatId);
+    const assistant = chat?.messages?.find((message) => message.role === 'assistant');
     return {
       model: request?.body?.model || '',
       temperature: request?.body?.temperature,
       maxTokens: request?.body?.max_tokens,
       stream: request?.body?.stream,
+      messageCount: messages.length,
       systemCount: systemMessages.length,
       firstRole: messages[0]?.role || '',
       systemMessagesFirst,
       systemText,
+      hasBasePrompt: systemText.includes('BASE_PAYLOAD_PROMPT'),
+      hasCiteInstruction: systemText.includes('Do not invent citations.'),
+      hasLanguageInstruction: /Отвечай на языке:\\s*ru\\./.test(systemText),
+      hasVerbosityInstruction: /Краткость:\\s*concise\\./.test(systemText),
+      hasUserMessage: messages.some((message) => message.role === 'user' && String(message.content || '').includes('agent persona payload check')),
+      assistantModelId: assistant?.modelId || '',
+      selectedAgentId: window.LocalChatAI.app.state.activeAgentId || '',
+      selectedPersonaId: window.LocalChatAI.app.state.activePersonaId || '',
+      streamToggleChecked: Boolean(document.querySelector('#streamToggle')?.checked),
+      filesOnlyToggleChecked: Boolean(document.querySelector('#filesOnlyToggle')?.checked),
+      citeFilesToggleChecked: Boolean(document.querySelector('#citeFilesToggle')?.checked),
+      autoCompactToggleChecked: Boolean(document.querySelector('#autoCompactToggle')?.checked),
     };
   })(${before})`);
   assert.equal(result.model, 'agent-persona-model');
   assert.equal(result.temperature, 0.66);
   assert.equal(result.maxTokens, 123);
   assert.equal(result.stream, false);
+  assert.equal(result.messageCount > 1, true);
   assert.equal(result.firstRole, 'system');
   assert.equal(result.systemCount > 0, true);
   assert.equal(result.systemMessagesFirst, true);
   assert.match(result.systemText, /PERSONA_PAYLOAD_PROMPT/);
   assert.match(result.systemText, /AGENT_PAYLOAD_PROMPT/);
-  assert.match(result.systemText, /ru/);
-  assert.match(result.systemText, /concise/);
+  assert.equal(result.hasBasePrompt, false);
+  assert.equal(result.hasCiteInstruction, true);
+  assert.equal(result.hasUserMessage, true);
+  assert.equal(result.hasLanguageInstruction, true);
+  assert.equal(result.hasVerbosityInstruction, true);
+  assert.equal(result.assistantModelId, 'agent-persona-model');
+  assert.equal(result.selectedAgentId, 'agent-persona-payload');
+  assert.equal(result.selectedPersonaId, 'persona-payload');
+  assert.equal(result.streamToggleChecked, false);
+  assert.equal(result.filesOnlyToggleChecked, false);
+  assert.equal(result.citeFilesToggleChecked, true);
+  assert.equal(result.autoCompactToggleChecked, false);
+  await page.waitFor('window.LocalChatAI.app._activeRequests.size === 0', 8_000);
+  const fallbackBefore = await page.evaluate('window.__browserAcceptance.requests.length');
+  await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    const setValue = (selector, value) => {
+      const element = document.querySelector(selector);
+      if (!element) throw new Error('Missing element: ' + selector);
+      element.value = value;
+      element.dispatchEvent(new Event('input', { bubbles: true }));
+      element.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    const setChecked = (selector, checked) => {
+      const element = document.querySelector(selector);
+      if (!element) throw new Error('Missing element: ' + selector);
+      if (element.checked !== checked) {
+        element.checked = checked;
+        element.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    };
+    const chat = app.state.chats.find((item) => item.id === app.state.currentChatId) || app.state.chats[0];
+    chat.messages = [];
+    app.state.pendingFiles = [];
+    app.state.activePersonaId = null;
+    app.state.agents = [{
+      id: 'agent-fallback-payload',
+      name: 'Agent Fallback Payload',
+      systemPrompt: '',
+      personaId: 'persona-payload',
+      generationParams: { temperature: 0.31, maxTokens: 77 },
+      providerOverride: { modelId: 'agent-fallback-model' },
+      outputStyle: { language: 'auto', verbosity: '', format: 'markdown' },
+      modes: { stream: false, filesOnly: false, citeFiles: false, autoCompact: false },
+      retrieval: { enabled: false, topK: 1, chunkSize: 500, chunkOverlap: 50, threshold: 0 },
+      files: [],
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    }];
+    app.state.activeAgentId = 'agent-fallback-payload';
+    setValue('#systemPrompt', 'BASE_FALLBACK_PROMPT');
+    setChecked('#systemPromptToggle', false);
+    setChecked('#streamToggle', false);
+    setChecked('#filesOnlyToggle', false);
+    setChecked('#citeFilesToggle', false);
+    setChecked('#autoCompactToggle', false);
+    app.renderAll();
+  })()`);
+  await page.fill('#messageInput', 'agent fallback payload check');
+  await page.waitFor('!document.querySelector("#sendBtn")?.disabled', 5_000);
+  await page.click('#sendBtn');
+  await page.waitFor(`window.__browserAcceptance.requests.slice(${fallbackBefore}).some((request) => request.path === '/chat/completions' && request.body?.model === 'agent-fallback-model')`, 8_000);
+  const fallback = await page.evaluate(`((before) => {
+    const request = window.__browserAcceptance.requests
+      .slice(before)
+      .find((item) => item.path === '/chat/completions' && item.body?.model === 'agent-fallback-model');
+    const messages = request?.body?.messages || [];
+    const systemText = messages
+      .filter((message) => message.role === 'system')
+      .map((message) => String(message.content || ''))
+      .join('\\n');
+    return {
+      model: request?.body?.model || '',
+      temperature: request?.body?.temperature,
+      maxTokens: request?.body?.max_tokens,
+      stream: request?.body?.stream,
+      hasPersonaPrompt: systemText.includes('PERSONA_PAYLOAD_PROMPT'),
+      hasFallbackPrompt: systemText.includes('BASE_FALLBACK_PROMPT'),
+      hasAgentPrompt: systemText.includes('AGENT_PAYLOAD_PROMPT'),
+      hasCiteInstruction: systemText.includes('Do not invent citations.'),
+      hasUserMessage: messages.some((message) => message.role === 'user' && String(message.content || '').includes('agent fallback payload check')),
+    };
+  })(${fallbackBefore})`);
+  assert.equal(fallback.model, 'agent-fallback-model');
+  assert.equal(fallback.temperature, 0.31);
+  assert.equal(fallback.maxTokens, 77);
+  assert.equal(fallback.stream, false);
+  assert.equal(fallback.hasPersonaPrompt, true);
+  assert.equal(fallback.hasFallbackPrompt, true);
+  assert.equal(fallback.hasAgentPrompt, false);
+  assert.equal(fallback.hasCiteInstruction, false);
+  assert.equal(fallback.hasUserMessage, true);
   await page.waitFor('window.LocalChatAI.app._activeRequests.size === 0', 8_000);
   await page.evaluate(`(() => {
     const app = window.LocalChatAI.app;
     app.state.activeAgentId = '';
     app.state.activePersonaId = null;
-    app.state.agents = app.state.agents.filter((agent) => agent.id !== 'agent-persona-payload');
+    app.state.agents = app.state.agents.filter((agent) => !['agent-persona-payload', 'agent-fallback-payload'].includes(agent.id));
     app.state.personas = app.state.personas.filter((persona) => persona.id !== 'persona-payload');
     app.renderAll();
   })()`);
