@@ -4056,6 +4056,151 @@ export async function assertContextInspectorPayloadBudgetDiagnostics(page) {
 export async function assertPromptAndProjectContextToggles(page) {
   await page.click('#openSettingsBtn');
   await page.waitFor('document.querySelector("#settingsPanel")?.classList.contains("open")');
+
+  await page.fill('#globalSystemPrompt', 'GLOBAL_PROMPT_AUDIT_ONLY');
+  await page.click('#saveGlobalSystemPromptBtn');
+  await page.fill('#systemPrompt', 'LOCAL_PROMPT_BEFORE_GLOBAL_APPLY');
+  await page.click('#applyGlobalSystemPromptBtn');
+  const globalPromptState = await page.evaluate(`(() => {
+    const app = window.LocalChatAI?.app;
+    const chat = app?.state?.chats?.find((item) => item.id === app.state.currentChatId);
+    return {
+      globalPrompt: app?.state?.globalSystemPrompt,
+      systemPrompt: document.querySelector('#systemPrompt')?.value || '',
+      toggleChecked: Boolean(document.querySelector('#systemPromptToggle')?.checked),
+      chatPrompt: chat?.settings?.systemPrompt || '',
+      status: document.querySelector('#systemPromptDefaultStatus')?.textContent || '',
+    };
+  })()`);
+  assert.equal(globalPromptState.globalPrompt, 'GLOBAL_PROMPT_AUDIT_ONLY');
+  assert.equal(globalPromptState.systemPrompt, 'GLOBAL_PROMPT_AUDIT_ONLY');
+  assert.equal(globalPromptState.toggleChecked, true);
+  assert.equal(globalPromptState.chatPrompt, 'GLOBAL_PROMPT_AUDIT_ONLY');
+  assert.equal(globalPromptState.status.includes('Глобальный'), true);
+
+  await page.evaluate(`(() => {
+    const select = document.querySelector('#promptTemplateSelect');
+    select.value = 'code';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  await page.click('#applyTemplateBtn');
+  await page.click('#insertTemplateBtn');
+  const templateState = await page.evaluate(`(() => {
+    const app = window.LocalChatAI?.app;
+    const chat = app?.state?.chats?.find((item) => item.id === app.state.currentChatId);
+    return {
+      systemPrompt: document.querySelector('#systemPrompt')?.value || '',
+      messageInput: document.querySelector('#messageInput')?.value || '',
+      chatPrompt: chat?.settings?.systemPrompt || '',
+      status: document.querySelector('#systemPromptDefaultStatus')?.textContent || '',
+    };
+  })()`);
+  assert.equal(templateState.systemPrompt, 'Ты senior code reviewer. Сначала перечисляй дефекты и риски, затем исправления и тесты.');
+  assert.equal(templateState.chatPrompt, 'Ты senior code reviewer. Сначала перечисляй дефекты и риски, затем исправления и тесты.');
+  assert.equal(templateState.messageInput.includes('Проведи ревью кода: баги, риски, архитектура, тесты.'), true);
+  assert.equal(templateState.status.includes('Переопределён'), true);
+
+  await page.fill('#systemPrompt', 'PROFILE_PROMPT_AUDIT_ONLY');
+  await page.evaluate(`(() => {
+    window.__ui014OriginalPrompt = window.prompt;
+    window.prompt = () => 'UI014 profile';
+  })()`);
+  await page.click('#savePromptProfileBtn');
+  const profileId = await page.evaluate(`(() => {
+    window.prompt = window.__ui014OriginalPrompt;
+    delete window.__ui014OriginalPrompt;
+    const app = window.LocalChatAI?.app;
+    const profile = app?.state?.promptProfiles?.find((item) => item.name === 'UI014 profile');
+    return profile?.id || '';
+  })()`);
+  assert.equal(Boolean(profileId), true);
+  await page.fill('#systemPrompt', 'LOCAL_PROMPT_BEFORE_PROFILE_APPLY');
+  await page.evaluate(`(() => {
+    const select = document.querySelector('#promptProfileSelect');
+    select.value = ${JSON.stringify(profileId)};
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  const profileAppliedState = await page.evaluate(`(() => {
+    const app = window.LocalChatAI?.app;
+    const chat = app?.state?.chats?.find((item) => item.id === app.state.currentChatId);
+    return {
+      systemPrompt: document.querySelector('#systemPrompt')?.value || '',
+      toggleChecked: Boolean(document.querySelector('#systemPromptToggle')?.checked),
+      chatPrompt: chat?.settings?.systemPrompt || '',
+      selectedProfile: document.querySelector('#promptProfileSelect')?.value || '',
+    };
+  })()`);
+  assert.equal(profileAppliedState.systemPrompt, 'PROFILE_PROMPT_AUDIT_ONLY');
+  assert.equal(profileAppliedState.toggleChecked, true);
+  assert.equal(profileAppliedState.chatPrompt, 'PROFILE_PROMPT_AUDIT_ONLY');
+  assert.equal(profileAppliedState.selectedProfile, profileId);
+
+  await page.evaluate(`(() => {
+    const app = window.LocalChatAI?.app;
+    const setValue = (selector, value) => {
+      const element = document.querySelector(selector);
+      element.value = value;
+      element.dispatchEvent(new Event('input', { bubbles: true }));
+      element.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    setValue('#baseUrl', location.origin);
+    setValue('#apiKey', 'ui014-key');
+    setValue('#modelInput', 'browser-mock');
+    document.querySelector('#streamToggle').checked = false;
+    document.querySelector('#streamToggle').dispatchEvent(new Event('change', { bubbles: true }));
+    document.querySelector('#autoCompactToggle').checked = false;
+    document.querySelector('#autoCompactToggle').dispatchEvent(new Event('change', { bubbles: true }));
+    app.saveSettingsToCurrentChat();
+    document.querySelector('#closeSettingsBtn')?.click();
+  })()`);
+  await page.waitFor('!document.querySelector("#settingsPanel")?.classList.contains("open")');
+  const beforeProfileSend = await page.evaluate('window.__browserAcceptance.requests.length');
+  await page.fill('#messageInput', 'ui014 profile payload story');
+  await page.waitFor('!document.querySelector("#sendBtn")?.disabled', 5_000);
+  await page.click('#sendBtn');
+  await page.waitFor(`window.__browserAcceptance.requests.slice(${beforeProfileSend}).some((request) => request.path === '/chat/completions' && request.body?.messages?.some((message) => String(message.content || '').includes('ui014 profile payload story')))`, 8_000);
+  await page.waitFor('window.LocalChatAI.app._activeRequests.size === 0', 8_000);
+  const profilePayloadState = await page.evaluate(`((beforeProfileSend) => {
+    const request = window.__browserAcceptance.requests
+      .slice(beforeProfileSend)
+      .find((item) => item.path === '/chat/completions' && item.body?.messages?.some((message) => String(message.content || '').includes('ui014 profile payload story')));
+    const messages = request?.body?.messages || [];
+    const first = messages[0] || {};
+    return {
+      requestFound: Boolean(request),
+      firstRole: first.role || '',
+      firstHasProfilePrompt: String(first.content || '').includes('PROFILE_PROMPT_AUDIT_ONLY'),
+      userPromptSent: messages.some((message) => message.role === 'user' && String(message.content || '').includes('ui014 profile payload story')),
+    };
+  })(${beforeProfileSend})`);
+  assert.deepEqual(profilePayloadState, {
+    requestFound: true,
+    firstRole: 'system',
+    firstHasProfilePrompt: true,
+    userPromptSent: true,
+  });
+
+  await page.click('#openSettingsBtn');
+  await page.waitFor('document.querySelector("#settingsPanel")?.classList.contains("open")');
+  await page.evaluate(`(() => {
+    const select = document.querySelector('#promptProfileSelect');
+    select.value = ${JSON.stringify(profileId)};
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  await page.click('#deletePromptProfileBtn');
+  await page.waitFor('document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
+  await page.click('#dialogOk');
+  await page.waitFor('!document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
+  const profileDeletedState = await page.evaluate(`(() => {
+    const app = window.LocalChatAI?.app;
+    return {
+      hasProfileInState: Boolean(app?.state?.promptProfiles?.some((item) => item.id === '${profileId}')),
+      hasProfileOption: Boolean(document.querySelector('#promptProfileSelect option[value="${profileId}"]')),
+    };
+  })()`);
+  assert.equal(profileDeletedState.hasProfileInState, false);
+  assert.equal(profileDeletedState.hasProfileOption, false);
+
   await page.fill('#systemPrompt', 'SYS_PROMPT_AUDIT_ONLY');
   await page.evaluate(`(() => {
     const app = window.LocalChatAI?.app;
