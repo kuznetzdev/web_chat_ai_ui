@@ -15,6 +15,7 @@ import {
   assertAiBuilderLateResponseIgnored,
   assertAiBuilderInvalidConfigMessage,
   assertSaveAgentIdbFailureIsHonest,
+  assertPersonaEditorStoryLoop,
   assertAgentPersonaPayloadOnSend,
   assertAgentFileRetrievalPayloadUsesChunks,
   assertEndpointAndAgentSafety,
@@ -48,6 +49,7 @@ export async function runSuite() {
     await assertAiBuilderLateResponseIgnored(page);
     await assertAiBuilderInvalidConfigMessage(page);
     await assertSaveAgentIdbFailureIsHonest(page);
+    await assertPersonaEditorStoryLoop(page);
     await assertAgentPersonaPayloadOnSend(page);
     await assertAgentFileRetrievalPayloadUsesChunks(page);
     await assertAgentListActiveMarkerStoryLoop(page);
@@ -77,6 +79,7 @@ export async function runSuite() {
       'assertAiBuilderLateResponseIgnored',
       'assertAiBuilderInvalidConfigMessage',
       'assertSaveAgentIdbFailureIsHonest',
+      'assertPersonaEditorStoryLoop',
       'assertAgentPersonaPayloadOnSend',
       'assertAgentFileRetrievalPayloadUsesChunks',
       'assertAgentListActiveMarkerStoryLoop',

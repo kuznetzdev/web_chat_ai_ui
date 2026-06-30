@@ -7665,6 +7665,208 @@ export async function assertAgentListActiveMarkerStoryLoop(page) {
   }
 }
 
+export async function assertPersonaEditorStoryLoop(page) {
+  await closeTransientUi(page);
+  try {
+    await page.evaluate(`(() => {
+      const app = window.LocalChatAI.app;
+      app.state.personas = (app.state.personas || []).filter((persona) => !String(persona.id || '').startsWith('ui027-'));
+      app.state.agents = (app.state.agents || []).filter((agent) => !String(agent.id || '').startsWith('ui027-'));
+      if (String(app.state.activePersonaId || '').startsWith('ui027-')) app.state.activePersonaId = null;
+      app.renderAll();
+    })()`);
+
+    await page.click('#newAgentBtn');
+    await page.waitFor('document.querySelector("#agentDialogBackdrop")?.classList.contains("visible")');
+    await page.click('#agentPersonaCreateBtn');
+    await page.waitFor('document.querySelector("#personaDialogBackdrop")?.classList.contains("visible")');
+    await page.fill('#personaNameInput', 'UI027 Persona');
+    await page.fill('#personaEmojiInput', 'P');
+    await page.fill('#personaSystemPrompt', 'UI027_PERSONA_PROMPT');
+    await page.evaluate(`(() => {
+      const temperature = document.querySelector('#personaTemperature');
+      temperature.value = '0.75';
+      temperature.dispatchEvent(new Event('input', { bubbles: true }));
+      temperature.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    await page.fill('#personaMemoryNotes', 'UI027 memory notes');
+    await page.click('#personaDialogSaveBtn');
+    await page.waitFor('!document.querySelector("#personaDialogBackdrop")?.classList.contains("visible")');
+
+    const created = await page.evaluate(`(() => {
+      const app = window.LocalChatAI.app;
+      const persona = app.state.personas.find((item) => item.name === 'UI027 Persona');
+      return {
+        id: persona?.id || '',
+        personaFields: {
+          name: persona?.name,
+          emoji: persona?.emoji,
+          systemPrompt: persona?.systemPrompt,
+          temperature: persona?.temperature,
+          memoryNotes: persona?.memoryNotes,
+        },
+        activePersonaId: app.state.activePersonaId || '',
+        selectValue: document.querySelector('#agentPersonaSelect')?.value || '',
+        summary: document.querySelector('#agentPersonaSummary')?.textContent || '',
+        agentTemperature: document.querySelector('#agentTemperature')?.value || '',
+        personaRowText: document.querySelector('#personaList')?.textContent || '',
+        systemPrompt: document.querySelector('#systemPrompt')?.value || '',
+        settingsTemperature: document.querySelector('#temperature')?.value || '',
+        temperatureChip: document.querySelector('#personaTemperatureValue')?.textContent || '',
+      };
+    })()`);
+    assert.equal(Boolean(created.id), true);
+    assert.equal(created.activePersonaId, created.id);
+    assert.equal(created.selectValue, created.id);
+    assert.match(created.summary, /UI027 Persona/);
+    assert.equal(created.agentTemperature, '0.75');
+    assert.match(created.personaRowText, /UI027 Persona/);
+    assert.equal(created.systemPrompt, 'UI027_PERSONA_PROMPT');
+    assert.equal(created.settingsTemperature, '0.75');
+    assert.deepEqual(created.personaFields, {
+      name: 'UI027 Persona',
+      emoji: 'P',
+      systemPrompt: 'UI027_PERSONA_PROMPT',
+      temperature: 0.75,
+      memoryNotes: 'UI027 memory notes',
+    });
+
+    await page.click('#agentPersonaEditBtn');
+    await page.waitFor('document.querySelector("#personaDialogBackdrop")?.classList.contains("visible")');
+    await page.fill('#personaNameInput', 'UI027 Persona Edited');
+    await page.fill('#personaEmojiInput', 'PE');
+    await page.fill('#personaSystemPrompt', 'UI027_PERSONA_PROMPT_EDITED');
+    await page.evaluate(`(() => {
+      const temperature = document.querySelector('#personaTemperature');
+      temperature.value = '0.9';
+      temperature.dispatchEvent(new Event('input', { bubbles: true }));
+      temperature.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    await page.fill('#personaMemoryNotes', 'UI027 edited memory notes');
+    await page.click('#personaDialogSaveBtn');
+    await page.waitFor('!document.querySelector("#personaDialogBackdrop")?.classList.contains("visible")');
+
+    const edited = await page.evaluate(`((personaId) => {
+      const app = window.LocalChatAI.app;
+      const persona = app.state.personas.find((item) => item.id === personaId);
+      return {
+        personaFields: {
+          name: persona?.name,
+          emoji: persona?.emoji,
+          systemPrompt: persona?.systemPrompt,
+          temperature: persona?.temperature,
+          memoryNotes: persona?.memoryNotes,
+        },
+        activePersonaId: app.state.activePersonaId || '',
+        selectText: document.querySelector('#agentPersonaSelect')?.selectedOptions?.[0]?.textContent || '',
+        summary: document.querySelector('#agentPersonaSummary')?.textContent || '',
+        agentTemperature: document.querySelector('#agentTemperature')?.value || '',
+        systemPrompt: document.querySelector('#systemPrompt')?.value || '',
+        settingsTemperature: document.querySelector('#temperature')?.value || '',
+      };
+    })(${JSON.stringify(created.id)})`);
+    assert.equal(edited.activePersonaId, created.id);
+    assert.match(edited.selectText, /UI027 Persona Edited/);
+    assert.match(edited.summary, /UI027 Persona Edited/);
+    assert.equal(edited.agentTemperature, '0.9');
+    assert.equal(edited.systemPrompt, 'UI027_PERSONA_PROMPT_EDITED');
+    assert.equal(edited.settingsTemperature, '0.9');
+    assert.deepEqual(edited.personaFields, {
+      name: 'UI027 Persona Edited',
+      emoji: 'PE',
+      systemPrompt: 'UI027_PERSONA_PROMPT_EDITED',
+      temperature: 0.9,
+      memoryNotes: 'UI027 edited memory notes',
+    });
+
+    const newChatSettings = await page.evaluate(`((personaId) => {
+      const app = window.LocalChatAI.app;
+      document.querySelector('#agentDialogCancel')?.click();
+      const chat = app.createChat({ switchTo: true });
+      return Promise.resolve(chat).then((createdChat) => ({
+        activePersonaId: app.state.activePersonaId || '',
+        chatSystemPrompt: createdChat.settings?.systemPrompt || '',
+        chatTemperature: createdChat.settings?.temperature,
+      }));
+    })(${JSON.stringify(created.id)})`);
+    assert.equal(newChatSettings.activePersonaId, created.id);
+    assert.equal(newChatSettings.chatSystemPrompt, 'UI027_PERSONA_PROMPT_EDITED');
+    assert.equal(newChatSettings.chatTemperature, 0.9);
+
+    const personaPayload = await page.evaluate(`(() => {
+      const app = window.LocalChatAI.app;
+      const chat = app.state.chats.find((item) => item.id === app.state.currentChatId);
+      chat.messages = [{ id: 'ui027-user', role: 'user', content: 'ui027 persona memory payload', createdAt: new Date().toISOString() }];
+      const payload = app.buildPayload(chat, {
+        ...(chat.settings || {}),
+        baseUrl: location.origin,
+        apiKey: 'ui027-key',
+        modelId: 'browser-mock',
+        operationMode: 'chat',
+        stream: false,
+      }, false);
+      const systemText = (payload.messages || [])
+        .filter((message) => message.role === 'system')
+        .map((message) => String(message.content || ''))
+        .join('\\n');
+      return {
+        stream: payload.stream,
+        firstRole: payload.messages?.[0]?.role || '',
+        systemText,
+      };
+    })()`);
+    assert.equal(personaPayload.stream, false);
+    assert.equal(personaPayload.firstRole, 'system');
+    assert.match(personaPayload.systemText, /UI027_PERSONA_PROMPT_EDITED/);
+    assert.match(personaPayload.systemText, /UI027 edited memory notes/);
+
+    await page.click('#newAgentBtn');
+    await page.waitFor('document.querySelector("#agentDialogBackdrop")?.classList.contains("visible")');
+    await page.evaluate(`((personaId) => {
+      const select = document.querySelector('#agentPersonaSelect');
+      select.value = personaId;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    })(${JSON.stringify(created.id)})`);
+    await page.click('#agentPersonaDeleteBtn');
+    await page.waitFor('document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
+    await page.click('#dialogOk');
+    await page.waitFor('!document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
+
+    const removed = await page.evaluate(`((personaId) => {
+      const app = window.LocalChatAI.app;
+      return {
+        exists: app.state.personas.some((persona) => persona.id === personaId),
+        activePersonaId: app.state.activePersonaId || '',
+        selectValue: document.querySelector('#agentPersonaSelect')?.value || '',
+        editDisabled: document.querySelector('#agentPersonaEditBtn')?.disabled || false,
+        deleteDisabled: document.querySelector('#agentPersonaDeleteBtn')?.disabled || false,
+        rowText: document.querySelector('#personaList')?.textContent || '',
+      };
+    })(${JSON.stringify(created.id)})`);
+    assert.deepEqual(removed, {
+      exists: false,
+      activePersonaId: '',
+      selectValue: '',
+      editDisabled: true,
+      deleteDisabled: true,
+      rowText: 'Личностей нет',
+    });
+  } finally {
+    await page.evaluate(`(() => {
+      const app = window.LocalChatAI?.app;
+      if (!app) return;
+      app.state.personas = (app.state.personas || []).filter((persona) => !String(persona.name || '').startsWith('UI027'));
+      app.state.agents = (app.state.agents || []).filter((agent) => !String(agent.id || '').startsWith('ui027-'));
+      if (String(app.state.activePersonaId || '').startsWith('ui027-')) app.state.activePersonaId = null;
+      app.renderAll();
+      document.querySelector('#agentDialogCancel')?.click();
+      document.querySelector('#personaDialogCancelBtn')?.click();
+      if (document.querySelector('#dialogBackdrop')?.classList.contains('visible')) document.querySelector('#dialogCancel')?.click();
+    })()`);
+    await closeTransientUi(page);
+  }
+}
+
 export async function assertSaveAgentIdbFailureIsHonest(page) {
   await closeTransientUi(page);
   await page.evaluate(`(() => {
