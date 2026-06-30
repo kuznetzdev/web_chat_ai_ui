@@ -4272,6 +4272,222 @@ export async function assertPromptAndProjectContextToggles(page) {
   await page.waitFor('!document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
 }
 
+export async function assertProjectMemoryStoryLoop(page) {
+  await closeTransientUi(page);
+  await page.click('#openSettingsBtn');
+  await page.waitFor('document.querySelector("#settingsPanel")?.classList.contains("open")');
+  await page.evaluate(`(() => {
+    const app = window.LocalChatAI?.app;
+    const chat = app.state.chats.find((item) => item.id === app.state.currentChatId) || app.state.chats[0];
+    app.state.currentChatId = chat.id;
+    chat.projectId = 'inbox';
+    chat.useProjectMemory = null;
+    chat.messages = [
+      ...(chat.messages || []),
+      {
+        id: 'ui015-memory-user',
+        role: 'user',
+        content: 'UI015_RECALC_USER_FACT',
+        createdAt: new Date().toISOString(),
+        status: 'complete',
+      },
+      {
+        id: 'ui015-memory-assistant',
+        role: 'assistant',
+        content: 'UI015_RECALC_ASSISTANT_DECISION',
+        createdAt: new Date().toISOString(),
+        status: 'complete',
+      },
+    ];
+    app.state.projectMemories.inbox = {
+      raw: '',
+      enabled: false,
+      sourceCount: 0,
+      updatedAt: null,
+    };
+    app.renderAll();
+  })()`);
+
+  await page.click('#projectMemoryRecalcBtn');
+  await page.waitFor(`document.querySelector('#projectMemoryView')?.value.includes('UI015_RECALC_USER_FACT')`, 5_000);
+  const recalcState = await page.evaluate(`(() => {
+    const memory = window.LocalChatAI.app.state.projectMemories.inbox || {};
+    return {
+      raw: memory.raw || '',
+      sourceCount: Number(memory.sourceCount || 0),
+      view: document.querySelector('#projectMemoryView')?.value || '',
+    };
+  })()`);
+  assert.equal(recalcState.raw.includes('UI015_RECALC_USER_FACT'), true);
+  assert.equal(recalcState.raw.includes('UI015_RECALC_ASSISTANT_DECISION'), true);
+  assert.equal(recalcState.sourceCount >= 2, true);
+  assert.equal(recalcState.view.includes('UI015_RECALC_USER_FACT'), true);
+
+  await page.evaluate(`(() => {
+    window.__ui015OriginalPrompt = window.prompt;
+    window.prompt = () => 'UI015_EDITED_PROJECT_MEMORY';
+  })()`);
+  await page.click('#projectMemoryEditBtn');
+  const editState = await page.evaluate(`(() => {
+    window.prompt = window.__ui015OriginalPrompt;
+    delete window.__ui015OriginalPrompt;
+    const memory = window.LocalChatAI.app.state.projectMemories.inbox || {};
+    return {
+      raw: memory.raw || '',
+      view: document.querySelector('#projectMemoryView')?.value || '',
+    };
+  })()`);
+  assert.equal(editState.raw, 'UI015_EDITED_PROJECT_MEMORY');
+  assert.equal(editState.view, 'UI015_EDITED_PROJECT_MEMORY');
+
+  await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    const chat = app.state.chats.find((item) => item.id === app.state.currentChatId);
+    chat.useProjectMemory = null;
+    app.renderAll();
+  })()`);
+  await page.evaluate(`(() => {
+    const toggle = document.querySelector('#projectMemoryDefaultToggle');
+    if (!toggle.checked) {
+      toggle.checked = true;
+      toggle.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  })()`);
+  const defaultToggleState = await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    const chat = app.state.chats.find((item) => item.id === app.state.currentChatId);
+    return {
+      enabled: Boolean(app.state.projectMemories.inbox?.enabled),
+      chatOverride: chat?.useProjectMemory ?? null,
+      chatToggle: Boolean(document.querySelector('#chatUseProjectMemoryToggle')?.checked),
+    };
+  })()`);
+  assert.deepEqual(defaultToggleState, {
+    enabled: true,
+    chatOverride: null,
+    chatToggle: true,
+  });
+
+  await page.evaluate(`(() => {
+    const setValue = (selector, value) => {
+      const element = document.querySelector(selector);
+      element.value = value;
+      element.dispatchEvent(new Event('input', { bubbles: true }));
+      element.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    setValue('#baseUrl', location.origin);
+    setValue('#apiKey', 'ui015-key');
+    setValue('#modelInput', 'browser-mock');
+    document.querySelector('#streamToggle').checked = false;
+    document.querySelector('#streamToggle').dispatchEvent(new Event('change', { bubbles: true }));
+    document.querySelector('#autoCompactToggle').checked = false;
+    document.querySelector('#autoCompactToggle').dispatchEvent(new Event('change', { bubbles: true }));
+    window.LocalChatAI.app.saveSettingsToCurrentChat();
+    document.querySelector('#closeSettingsBtn')?.click();
+  })()`);
+  await page.waitFor('!document.querySelector("#settingsPanel")?.classList.contains("open")');
+  const beforeDefaultSend = await page.evaluate('window.__browserAcceptance.requests.length');
+  await page.fill('#messageInput', 'ui015 default memory payload story');
+  await page.waitFor('!document.querySelector("#sendBtn")?.disabled', 5_000);
+  await page.click('#sendBtn');
+  await page.waitFor(`window.__browserAcceptance.requests.slice(${beforeDefaultSend}).some((request) => request.path === '/chat/completions' && request.body?.messages?.some((message) => String(message.content || '').includes('ui015 default memory payload story')))`, 8_000);
+  await page.waitFor('window.LocalChatAI.app._activeRequests.size === 0', 8_000);
+  const defaultPayloadState = await page.evaluate(`((beforeDefaultSend) => {
+    const request = window.__browserAcceptance.requests
+      .slice(beforeDefaultSend)
+      .find((item) => item.path === '/chat/completions' && item.body?.messages?.some((message) => String(message.content || '').includes('ui015 default memory payload story')));
+    const payloadText = JSON.stringify(request?.body?.messages || []);
+    return {
+      requestFound: Boolean(request),
+      hasProjectMemoryLabel: payloadText.includes('Project Memory'),
+      hasEditedMemory: payloadText.includes('UI015_EDITED_PROJECT_MEMORY'),
+    };
+  })(${beforeDefaultSend})`);
+  assert.deepEqual(defaultPayloadState, {
+    requestFound: true,
+    hasProjectMemoryLabel: true,
+    hasEditedMemory: true,
+  });
+
+  await page.click('#openSettingsBtn');
+  await page.waitFor('document.querySelector("#settingsPanel")?.classList.contains("open")');
+  await page.evaluate(`(() => {
+    const toggle = document.querySelector('#chatUseProjectMemoryToggle');
+    if (toggle.checked) {
+      toggle.checked = false;
+      toggle.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    document.querySelector('#closeSettingsBtn')?.click();
+  })()`);
+  await page.waitFor('!document.querySelector("#settingsPanel")?.classList.contains("open")');
+  const beforeDisabledSend = await page.evaluate('window.__browserAcceptance.requests.length');
+  await page.fill('#messageInput', 'ui015 disabled memory payload story');
+  await page.waitFor('!document.querySelector("#sendBtn")?.disabled', 5_000);
+  await page.click('#sendBtn');
+  await page.waitFor(`window.__browserAcceptance.requests.slice(${beforeDisabledSend}).some((request) => request.path === '/chat/completions' && request.body?.messages?.some((message) => String(message.content || '').includes('ui015 disabled memory payload story')))`, 8_000);
+  await page.waitFor('window.LocalChatAI.app._activeRequests.size === 0', 8_000);
+  const disabledPayloadState = await page.evaluate(`((beforeDisabledSend) => {
+    const request = window.__browserAcceptance.requests
+      .slice(beforeDisabledSend)
+      .find((item) => item.path === '/chat/completions' && item.body?.messages?.some((message) => String(message.content || '').includes('ui015 disabled memory payload story')));
+    const payloadText = JSON.stringify(request?.body?.messages || []);
+    return {
+      requestFound: Boolean(request),
+      hasEditedMemory: payloadText.includes('UI015_EDITED_PROJECT_MEMORY'),
+    };
+  })(${beforeDisabledSend})`);
+  assert.deepEqual(disabledPayloadState, {
+    requestFound: true,
+    hasEditedMemory: false,
+  });
+
+  await page.click('#openSettingsBtn');
+  await page.waitFor('document.querySelector("#settingsPanel")?.classList.contains("open")');
+  await page.evaluate(`(() => {
+    const toggle = document.querySelector('#chatUseProjectMemoryToggle');
+    if (!toggle.checked) {
+      toggle.checked = true;
+      toggle.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  })()`);
+  const explicitChatState = await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    const chat = app.state.chats.find((item) => item.id === app.state.currentChatId);
+    return {
+      chatOverride: chat?.useProjectMemory,
+      chatToggle: Boolean(document.querySelector('#chatUseProjectMemoryToggle')?.checked),
+    };
+  })()`);
+  assert.deepEqual(explicitChatState, {
+    chatOverride: true,
+    chatToggle: true,
+  });
+
+  await page.click('#projectMemoryClearBtn');
+  await page.waitFor('document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
+  await page.click('#dialogOk');
+  await page.waitFor('!document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
+  const clearedState = await page.evaluate(`(() => {
+    const memory = window.LocalChatAI.app.state.projectMemories.inbox || {};
+    return {
+      raw: memory.raw || '',
+      enabled: Boolean(memory.enabled),
+      sourceCount: Number(memory.sourceCount || 0),
+      view: document.querySelector('#projectMemoryView')?.value || '',
+      defaultToggle: Boolean(document.querySelector('#projectMemoryDefaultToggle')?.checked),
+    };
+  })()`);
+  assert.deepEqual(clearedState, {
+    raw: '',
+    enabled: false,
+    sourceCount: 0,
+    view: '',
+    defaultToggle: false,
+  });
+  await page.click('#closeSettingsBtn');
+  await page.waitFor('!document.querySelector("#settingsPanel")?.classList.contains("open")');
+}
+
 export async function assertSettingsPanelLayout(page) {
   await page.click('#openSettingsBtn');
   await page.waitFor('document.querySelector("#settingsPanel")?.classList.contains("open")');
@@ -6779,20 +6995,22 @@ export async function assertSaveAgentIdbFailureIsHonest(page) {
     assert.equal(result.count, beforeCount + 1);
     assert.match(result.toastText, /IndexedDB|РїР°РјСЏС‚|РѕС€РёР±|РЅРµ СѓРґР°Р»РѕСЃСЊ/i);
     assert.doesNotMatch(result.toastClass, /\bsuccess\b/);
-    const toastCount = await page.evaluate('document.querySelectorAll("#toastBox .toast").length');
+    await page.fill('#agentNameInput', 'IDB Failure Agent Retry');
     await page.click('#agentDialogSave');
-    await page.waitFor(`document.querySelectorAll('#toastBox .toast').length > ${toastCount}`, 5_000);
+    await page.waitFor(`(document.querySelector('#toastBox .toast:last-child')?.textContent || '').includes('IDB Failure Agent Retry')`, 5_000);
     const retryResult = await page.evaluate(`(() => ({
       dialogVisible: document.querySelector('#agentDialogBackdrop')?.classList.contains('visible'),
       count: window.LocalChatAI.app.state.agents.length,
+      toastText: document.querySelector('#toastBox .toast:last-child')?.textContent || '',
     }))()`);
     assert.equal(retryResult.dialogVisible, true);
     assert.equal(retryResult.count, beforeCount + 1);
+    assert.match(retryResult.toastText, /IDB Failure Agent Retry/);
   } finally {
     await page.evaluate(`(() => {
       window.__restoreFailingAgentPut?.();
       const app = window.LocalChatAI.app;
-      app.state.agents = app.state.agents.filter((agent) => agent.name !== 'IDB Failure Agent');
+      app.state.agents = app.state.agents.filter((agent) => !String(agent.name || '').startsWith('IDB Failure Agent'));
       app.state.activeAgentId = '';
       app.renderAll();
       document.querySelector('#agentDialogCancel')?.click();

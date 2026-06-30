@@ -6,6 +6,7 @@ import {
   assertContextInspectorStaleCompactExcluded,
   assertContextInspectorPayloadBudgetDiagnostics,
   assertPromptAndProjectContextToggles,
+  assertProjectMemoryStoryLoop,
   assertAgentBuilderScrollContainment,
   runAiBuilder,
   assertManualAgentEditorSavesAdvancedRetrievalAndFiles,
@@ -36,6 +37,7 @@ export async function runSuite() {
     await assertContextInspectorStaleCompactExcluded(page);
     await assertContextInspectorPayloadBudgetDiagnostics(page);
     await assertPromptAndProjectContextToggles(page);
+    await assertProjectMemoryStoryLoop(page);
     await assertAgentBuilderScrollContainment(page);
     await runAiBuilder(page);
     await assertManualAgentEditorSavesAdvancedRetrievalAndFiles(page);
@@ -62,6 +64,7 @@ export async function runSuite() {
       'assertContextInspectorStaleCompactExcluded',
       'assertContextInspectorPayloadBudgetDiagnostics',
       'assertPromptAndProjectContextToggles',
+      'assertProjectMemoryStoryLoop',
       'assertAgentBuilderScrollContainment',
       'runAiBuilder',
       'assertManualAgentEditorSavesAdvancedRetrievalAndFiles',
