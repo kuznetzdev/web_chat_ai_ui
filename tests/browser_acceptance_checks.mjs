@@ -4053,6 +4053,228 @@ export async function assertContextInspectorPayloadBudgetDiagnostics(page) {
   await page.waitFor('!document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
 }
 
+export async function assertContextInspectorPayloadContract(page) {
+  await closeTransientUi(page);
+  await page.evaluate(`(async () => {
+    const app = window.LocalChatAI.app;
+    const chat = await app.createChat({ switchTo: true });
+    const setValue = (selector, value) => {
+      const element = document.querySelector(selector);
+      if (!element) throw new Error('Missing element: ' + selector);
+      element.value = value;
+      element.dispatchEvent(new Event('input', { bubbles: true }));
+      element.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    const setChecked = (selector, checked) => {
+      const element = document.querySelector(selector);
+      if (!element) throw new Error('Missing element: ' + selector);
+      if (element.checked !== checked) {
+        element.checked = checked;
+        element.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    };
+    app.state.modelDetails = { ...(app.state.modelDetails || {}), 'ui016-budget-model': { contextWindow: 8192 } };
+    app.state.projectMemories.inbox = {
+      ...(app.state.projectMemories.inbox || {}),
+      raw: 'UI016_PROJECT_MEMORY_INCLUDED',
+      enabled: true,
+      sourceCount: 1,
+      updatedAt: new Date().toISOString(),
+    };
+    const oldHistory = Array.from({ length: 22 }, (_, index) => ({
+      id: 'ui016-old-' + index,
+      role: index % 2 ? 'assistant' : 'user',
+      content: 'UI016_OLD_HISTORY_SHOULD_DROP_' + index + ' ' + 'history filler '.repeat(95),
+      attachments: [],
+      createdAt: new Date(Date.now() - (30 - index) * 1000).toISOString(),
+      status: 'complete',
+    }));
+    chat.title = 'UI-016 context inspector contract';
+    chat.manualTitle = true;
+    chat.projectId = 'inbox';
+    chat.useProjectMemory = true;
+    chat.compact = { summary: '', throughMessageId: null, updatedAt: null, sourceCount: 0 };
+    chat.messages = [
+      ...oldHistory,
+      {
+        id: 'ui016-current',
+        role: 'user',
+        content: 'Use UI016_SHARED_SOURCE_MARKER and explain payload diagnostics.',
+        attachments: [{
+          id: 'ui016-attachment',
+          sourceId: 'F1',
+          name: 'ui016-contract.md',
+          type: 'text/markdown',
+          size: 420,
+          text: 'UI016_ATTACHMENT_SOURCE_KEEP. Use UI016_SHARED_SOURCE_MARKER and explain payload diagnostics from attached source body.',
+          extractor: 'text',
+        }],
+        createdAt: new Date().toISOString(),
+        status: 'complete',
+      },
+    ];
+    chat.projectIndex = {
+      projectId: 'inbox',
+      enabled: true,
+      rootId: 'R-UI016',
+      rootPath: 'C:/mock/ui016',
+      rootLabel: 'UI016 Mock Root',
+      status: 'ready',
+      message: 'ready',
+      query: 'UI016_SHARED_SOURCE_MARKER',
+      files: [],
+      chunks: [],
+      lastSearchResults: [],
+      selectedSourceIds: [],
+      fileResults: [{
+        sourceId: 'P1',
+        fileId: 'PF-UI016',
+        path: 'src/ui016-contract.js',
+        text: 'UI016_PROJECT_SOURCE_KEEP UI016_SHARED_SOURCE_MARKER project source body.',
+        score: 9,
+        startLine: 3,
+        endLine: 9,
+      }],
+      results: [{
+        sourceId: 'P1',
+        fileId: 'PF-UI016',
+        path: 'src/ui016-contract.js',
+        text: 'UI016_PROJECT_SOURCE_KEEP UI016_SHARED_SOURCE_MARKER project source body.',
+        score: 9,
+        startLine: 3,
+        endLine: 9,
+      }],
+      panelOpen: false,
+      updatedAt: new Date().toISOString(),
+    };
+    app.state.agents = [{
+      id: 'ui016-agent',
+      name: 'UI016 Agent',
+      systemPrompt: 'Use UI016_SHARED_SOURCE_MARKER agent material.',
+      generationParams: { temperature: 0.2, maxTokens: 256 },
+      modes: { stream: false, filesOnly: false, citeFiles: true, autoCompact: true },
+      retrieval: { enabled: true, topK: 2, chunkSize: 220, chunkOverlap: 20, threshold: 0 },
+      files: [{
+        id: 'ui016-agent-file',
+        name: 'ui016-agent.md',
+        type: 'text/markdown',
+        size: 360,
+        text: 'UI016_AGENT_SOURCE_KEEP UI016_SHARED_SOURCE_MARKER explain payload diagnostics agent source body.',
+      }],
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    }];
+    app.state.activeAgentId = 'ui016-agent';
+    app.state.pendingFiles = [];
+    app.state.activePersonaId = null;
+    setValue('#baseUrl', location.origin);
+    setValue('#apiKey', 'ui016-key');
+    setValue('#modelInput', 'ui016-budget-model');
+    setValue('#maxTokens', '5600');
+    setValue('#systemPrompt', 'UI016_SYSTEM_PROMPT_INCLUDED');
+    setChecked('#systemPromptToggle', true);
+    setChecked('#streamToggle', false);
+    setChecked('#filesOnlyToggle', false);
+    setChecked('#citeFilesToggle', true);
+    setChecked('#autoCompactToggle', true);
+    setChecked('#compareToggle', false);
+    document.querySelector('input[name="operationMode"][value="chat"]')?.click();
+    document.querySelector('#messageInput').value = '';
+    app.renderAll();
+  })()`);
+
+  const indicator = await page.evaluate(`(() => ({
+    text: document.querySelector('#payloadIndicator')?.textContent || '',
+    title: document.querySelector('#payloadIndicator')?.getAttribute('title') || '',
+    meterText: document.querySelector('#tokenMeterText')?.textContent || '',
+  }))()`);
+  assert.match(indicator.text, /[\d.,]+/);
+  assert.match(indicator.text, /(?:Б|КБ|МБ|bytes|b)/i);
+
+  await page.click('#contextInspectorBtn');
+  await page.waitFor('document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
+  const result = await page.evaluate(`(() => {
+    const raw = document.querySelector('#dialogExtra textarea')?.value || '{}';
+    const view = JSON.parse(raw);
+    const payloadText = JSON.stringify(view.payload?.messages || []);
+    const compactLabel = String(view.compactState?.label || '');
+    const sourceIncluded = (items) => Array.isArray(items) && items.length > 0 && items.every((item) => item.includedInPayload === true);
+    return {
+      rawLength: raw.length,
+      estimated: view.estimated,
+      hasPayloadMessages: Array.isArray(view.payload?.messages) && view.payload.messages.length > 0,
+      payloadBudget: view.payloadBudget,
+      compactState: view.compactState,
+      indicatorText: ${JSON.stringify(indicator.text)},
+      indicatorTitle: ${JSON.stringify(indicator.title)},
+      meterText: ${JSON.stringify(indicator.meterText)},
+      semanticSearchType: typeof view.semanticSearch,
+      mode: view.mode,
+      systemPrompt: view.systemPrompt,
+      projectContext: view.projectContext,
+      projectIndex: view.projectIndex,
+      compact: view.compact,
+      fileSources: view.fileSources,
+      projectSources: view.projectSources,
+      agentSources: view.agentSources,
+      payloadHasOldHistory: payloadText.includes('UI016_OLD_HISTORY_SHOULD_DROP_0'),
+      payloadHasAttachment: payloadText.includes('UI016_ATTACHMENT_SOURCE_KEEP'),
+      payloadHasProject: payloadText.includes('UI016_PROJECT_SOURCE_KEEP'),
+      payloadHasAgent: payloadText.includes('UI016_AGENT_SOURCE_KEEP'),
+      payloadHasSystemPrompt: payloadText.includes('UI016_SYSTEM_PROMPT_INCLUDED'),
+      compactVisible: Boolean(compactLabel) && (
+        ${JSON.stringify(indicator.text)}.includes(compactLabel) ||
+        ${JSON.stringify(indicator.title)}.includes(compactLabel) ||
+        ${JSON.stringify(indicator.meterText)}.includes(compactLabel)
+      ),
+      compactVisibleInPill: Boolean(compactLabel) && ${JSON.stringify(indicator.text)}.includes(compactLabel),
+      included: {
+        fileSources: sourceIncluded(view.fileSources),
+        projectSources: sourceIncluded(view.projectSources),
+        agentSources: sourceIncluded(view.agentSources),
+      },
+    };
+  })()`);
+
+  assert.equal(result.rawLength > 0, true);
+  assert.equal(Number.isFinite(result.estimated?.bytes) && result.estimated.bytes > 0, true);
+  assert.equal(Number.isFinite(result.estimated?.tokens) && result.estimated.tokens > 0, true);
+  assert.equal(result.hasPayloadMessages, true);
+  assert.equal(result.payloadBudget?.applied, true);
+  assert.equal(result.payloadBudget?.history?.droppedCount > 0, true);
+  assert.equal(result.payloadBudget?.context?.keptCount > 0, true);
+  assert.equal(result.payloadBudget?.savedTokens > 0, true);
+  assert.equal(Boolean(result.compactState?.label), true);
+  assert.equal(result.compactVisible, true);
+  assert.equal(result.compactVisibleInPill, true);
+  assert.equal(result.semanticSearchType, 'object');
+  assert.deepEqual(result.mode, { filesOnly: false, citeFiles: true, autoCompact: true });
+  assert.equal(result.systemPrompt?.includedInPayload, true);
+  assert.equal(result.payloadHasSystemPrompt, true);
+  assert.equal(result.projectContext?.enabled, true);
+  assert.equal(result.projectContext?.sourceCount, 1);
+  assert.equal(result.projectIndex?.status, 'ready');
+  assert.equal(result.projectIndex?.rootId, 'R-UI016');
+  assert.equal(Boolean(result.compact), true);
+  assert.equal(Array.isArray(result.fileSources) && result.fileSources.length === 1, true);
+  assert.equal(Array.isArray(result.projectSources) && result.projectSources.length === 1, true);
+  assert.equal(Array.isArray(result.agentSources) && result.agentSources.length >= 1, true);
+  assert.equal(result.payloadHasOldHistory, false);
+  assert.equal(result.payloadHasAttachment, true);
+  assert.equal(result.payloadHasProject, true);
+  assert.equal(result.payloadHasAgent, true);
+  assert.deepEqual(result.included, { fileSources: true, projectSources: true, agentSources: true });
+
+  await page.click('#dialogOk');
+  await page.waitFor('!document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
+  await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    app.state.activeAgentId = '';
+    app.state.agents = app.state.agents.filter((agent) => agent.id !== 'ui016-agent');
+    app.renderAll();
+  })()`);
+}
+
 export async function assertPromptAndProjectContextToggles(page) {
   await page.click('#openSettingsBtn');
   await page.waitFor('document.querySelector("#settingsPanel")?.classList.contains("open")');

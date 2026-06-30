@@ -5,6 +5,7 @@ import {
   inspectContext,
   assertContextInspectorStaleCompactExcluded,
   assertContextInspectorPayloadBudgetDiagnostics,
+  assertContextInspectorPayloadContract,
   assertPromptAndProjectContextToggles,
   assertProjectMemoryStoryLoop,
   assertAgentBuilderScrollContainment,
@@ -36,6 +37,7 @@ export async function runSuite() {
     await inspectContext(page);
     await assertContextInspectorStaleCompactExcluded(page);
     await assertContextInspectorPayloadBudgetDiagnostics(page);
+    await assertContextInspectorPayloadContract(page);
     await assertPromptAndProjectContextToggles(page);
     await assertProjectMemoryStoryLoop(page);
     await assertAgentBuilderScrollContainment(page);
@@ -63,6 +65,7 @@ export async function runSuite() {
       'inspectContext',
       'assertContextInspectorStaleCompactExcluded',
       'assertContextInspectorPayloadBudgetDiagnostics',
+      'assertContextInspectorPayloadContract',
       'assertPromptAndProjectContextToggles',
       'assertProjectMemoryStoryLoop',
       'assertAgentBuilderScrollContainment',
