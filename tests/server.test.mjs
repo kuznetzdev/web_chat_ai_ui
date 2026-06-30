@@ -116,6 +116,7 @@ await mkdir(storedProjectRoot, { recursive: true });
 await mkdir(outsideRoot, { recursive: true });
 await writeFile(childProjectRootsFile, `${JSON.stringify({ roots: [storedProjectRoot] }, null, 2)}\n`, 'utf8');
 await writeFile(join(projectRoot, 'docs', 'readme.md'), 'Alpha needle\nsecond line\nthird line', 'utf8');
+await writeFile(join(projectRoot, 'docs', 'leaky-note.md'), 'Authorization: Bearer needle-secret', 'utf8');
 await writeFile(join(projectRoot, 'src', 'app.js'), 'export function run() {\n  return "needle from source";\n}\n', 'utf8');
 await writeFile(join(projectRoot, 'src', 'search-repeated.js'), [
   'export const repeated = [',
@@ -798,10 +799,17 @@ try {
   await assertProjectReadError({ rootId: envRoot.id, path: 'large.txt', maxBytes: 4096 }, 413, 'too_large');
   await assertProjectReadError({ rootId: envRoot.id, path: 'binary.bin' }, 415, 'binary_or_secret');
   await assertProjectReadError({ rootId: envRoot.id, path: '.env.local' }, 415, 'binary_or_secret');
+  await assertProjectReadError({ rootId: envRoot.id, path: 'secret.txt' }, 415, 'binary_or_secret');
+  await assertProjectReadError({ rootId: envRoot.id, path: 'docs/leaky-note.md' }, 415, 'binary_or_secret');
   await assertProjectReadError({ rootId: envRoot.id, path: 'private.pem' }, 415, 'binary_or_secret');
   await assertProjectReadError({ rootId: envRoot.id, path: 'deep/a/b/c/d/e/too-deep.txt', maxDepth: 3 }, 403, 'depth_limit');
 
   const readOnlyBefore = await readFile(join(projectRoot, 'docs', 'readme.md'), 'utf8');
+  await assertProjectReadError({
+    rootId: envRoot.id,
+    path: 'docs/readme.md',
+    mode: 'write',
+  }, 403, 'not_allowed');
   await assertProjectReadError({
     rootId: envRoot.id,
     path: 'docs/readme.md',
@@ -880,6 +888,7 @@ console.log(JSON.stringify({
     'project search scores and file ranges',
     'project search rewards multi-term coverage',
     'project read-on-demand read-only file contract',
+    'project read-on-demand blocks write mode and secret content',
     'project read-on-demand structured safe errors',
     'project API traversal block',
     'project API symlink escape block',

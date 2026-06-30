@@ -216,7 +216,11 @@ export async function readProjectFileOnDemand(roots, request = {}) {
     throw new ProjectFileError(400, 'invalid_json', 'request body must be a JSON object');
   }
 
-  if (hasOwnRequestKey(request, 'write') || hasOwnRequestKey(request, 'content')) {
+  if (
+    hasOwnRequestKey(request, 'write')
+    || hasOwnRequestKey(request, 'content')
+    || String(request.mode || '').trim().toLowerCase() === 'write'
+  ) {
     throw new ProjectFileError(403, 'not_allowed', 'project files are read-only');
   }
 
