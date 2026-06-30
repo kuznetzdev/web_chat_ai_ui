@@ -379,6 +379,72 @@ try {
     assert.equal((await foreignOriginResponse.json()).error.code, 'same_origin_required');
   });
 
+  await withListeningServer(createStaticServer(tempRoot, {
+    env: {
+      WEB_CHAT_WEB_SEARCH_ENGINE: 'searxng',
+      WEB_CHAT_SEARXNG_QUERY_URL: `http://127.0.0.1:${tempStaticPort}/searx/search`,
+      WEB_CHAT_SEARXNG_LANGUAGE: 'ru',
+    },
+    fetchImpl: async (url, init = {}) => {
+      const parsed = new URL(url);
+      assert.equal(parsed.href.startsWith(`http://127.0.0.1:${tempStaticPort}/searx/search?`), true);
+      assert.equal(parsed.searchParams.get('q'), 'searx local search');
+      assert.equal(parsed.searchParams.get('format'), 'json');
+      assert.equal(parsed.searchParams.get('language'), 'ru');
+      assert.equal(parsed.searchParams.get('pageno'), '1');
+      assert.equal(parsed.searchParams.get('categories'), 'general');
+      assert.equal(init.method, 'GET');
+      return new Response(JSON.stringify({
+        results: [
+          {
+            title: 'SearXNG first',
+            url: 'https://example.com/searx-a',
+            content: '<b>fresh</b> searx snippet',
+            publishedDate: '2026-06-30',
+            score: 7,
+          },
+          { title: 'Drop unsafe', url: 'ftp://example.com/unsafe', content: 'drop' },
+          { title: 'SearXNG second', url: 'https://example.com/searx-b', content: 'second snippet' },
+        ],
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    },
+  }), async (searxPort) => {
+    const origin = `http://127.0.0.1:${searxPort}`;
+    const searxResponse = await fetch(`${origin}/api/web-search`, {
+      method: 'POST',
+      headers: localJsonHeaders(origin),
+      body: JSON.stringify({ query: 'searx local search', limit: 2 }),
+    });
+    assert.equal(searxResponse.status, 200);
+    const searxPayload = await searxResponse.json();
+    assert.equal(searxPayload.ok, true);
+    assert.equal(searxPayload.engine, 'searxng');
+    assert.equal(searxPayload.results.length, 2);
+    assert.deepEqual(searxPayload.results.map((item) => item.sourceId), ['W1', 'W2']);
+    assert.deepEqual(searxPayload.results.map((item) => item.url), ['https://example.com/searx-a', 'https://example.com/searx-b']);
+    assert.equal(searxPayload.results[0].snippet, 'fresh searx snippet');
+    assert.equal(searxPayload.results[0].publishedAt, '2026-06-30');
+  });
+
+  await withListeningServer(createStaticServer(tempRoot, {
+    env: {
+      WEB_CHAT_WEB_SEARCH_ENGINE: 'searxng',
+      WEB_CHAT_SEARXNG_QUERY_URL: '',
+    },
+    fetchImpl: async () => {
+      throw new Error('default DuckDuckGo fallback must not be called by missing SearXNG config test');
+    },
+  }), async (missingSearxPort) => {
+    const origin = `http://127.0.0.1:${missingSearxPort}`;
+    const missingConfigResponse = await fetch(`${origin}/api/web-search`, {
+      method: 'POST',
+      headers: localJsonHeaders(origin),
+      body: JSON.stringify({ query: 'missing searx config' }),
+    });
+    assert.equal(missingConfigResponse.status, 502);
+    assert.equal((await missingConfigResponse.json()).error.code, 'web_search_provider_not_configured');
+  });
+
   const directWebServer = createStaticServer(tempRoot, {
     webSearchProvider: async () => ({ engine: 'unused', results: [] }),
   });
@@ -1028,5 +1094,7 @@ console.log(JSON.stringify({
     'project roots select ignores browser-provided path',
     'project roots select cancel returns existing roots',
     'project roots select route markers',
+    'web search SearXNG provider contract',
+    'web search provider missing config error',
   ],
 }, null, 2));

@@ -85,6 +85,7 @@ const MAX_WEB_SEARCH_BODY_BYTES = 16 * 1024;
 const WEB_SEARCH_MAX_QUERY_CHARS = 4000;
 const WEB_SEARCH_MAX_RESULTS = 8;
 const WEB_SEARCH_TIMEOUT_MS = 8000;
+const DEFAULT_WEB_SEARCH_ENGINE = 'duckduckgo';
 
 export function safeResolve(root, reqPath) {
   const normalizedRoot = resolve(root);
@@ -727,31 +728,120 @@ export function parseDuckDuckGoHtmlResults(html, limit = WEB_SEARCH_MAX_RESULTS)
   return results;
 }
 
-async function defaultWebSearchProvider({ query, limit, fetchImpl = fetch }) {
+function readFirstEnv(env, names) {
+  for (const name of names) {
+    const value = env?.[name];
+    if (typeof value === 'string' && value.trim()) {
+      return value.trim();
+    }
+  }
+  return '';
+}
+
+function configuredWebSearchEngine(env = process.env) {
+  return readFirstEnv(env, ['WEB_CHAT_WEB_SEARCH_ENGINE', 'WEB_SEARCH_ENGINE'])
+    .toLowerCase()
+    .replace(/[_\s]+/g, '-')
+    || DEFAULT_WEB_SEARCH_ENGINE;
+}
+
+function parseSearxngJsonResults(payload, limit = WEB_SEARCH_MAX_RESULTS) {
+  const results = [];
+  const rawItems = Array.isArray(payload?.results) ? payload.results : [];
+  for (const raw of rawItems) {
+    const item = normalizeWebSearchItem({
+      title: raw?.title,
+      url: raw?.url,
+      snippet: raw?.content || raw?.snippet,
+      publishedAt: raw?.publishedDate || raw?.publishedAt || raw?.date,
+      score: raw?.score,
+    }, results.length);
+    if (item) {
+      results.push(item);
+    }
+    if (results.length >= limit) {
+      break;
+    }
+  }
+  return results;
+}
+
+async function searxngWebSearchProvider({ query, limit, fetchImpl = fetch, env = process.env, signal }) {
+  const queryUrl = readFirstEnv(env, ['WEB_CHAT_SEARXNG_QUERY_URL', 'SEARXNG_QUERY_URL']);
+  if (!queryUrl) {
+    throw new ProjectFileError(502, 'web_search_provider_not_configured', 'SEARXNG_QUERY_URL is required for SearXNG web search');
+  }
+  let url;
+  try {
+    url = new URL(queryUrl);
+  } catch {
+    throw new ProjectFileError(502, 'web_search_provider_not_configured', 'SEARXNG_QUERY_URL must be an absolute URL');
+  }
+  url.searchParams.set('q', query);
+  url.searchParams.set('format', 'json');
+  url.searchParams.set('pageno', '1');
+  url.searchParams.set('categories', 'general');
+  url.searchParams.set('safesearch', '1');
+  const language = readFirstEnv(env, ['WEB_CHAT_SEARXNG_LANGUAGE', 'SEARXNG_LANGUAGE']);
+  if (language) {
+    url.searchParams.set('language', language);
+  }
+  const response = await fetchImpl(url.href, {
+    method: 'GET',
+    headers: {
+      'User-Agent': 'Mozilla/5.0 WebChatAI/0.17 local web search',
+      Accept: 'application/json',
+    },
+    signal,
+  });
+  if (!response.ok) {
+    throw new ProjectFileError(502, 'web_search_failed', `SearXNG returned HTTP ${response.status}`);
+  }
+  let payload;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new ProjectFileError(502, 'web_search_failed', 'SearXNG returned invalid JSON');
+  }
+  return { engine: 'searxng', results: parseSearxngJsonResults(payload, limit) };
+}
+
+async function duckDuckGoHtmlWebSearchProvider({ query, limit, fetchImpl = fetch, signal }) {
+  const url = new URL('https://html.duckduckgo.com/html/');
+  url.searchParams.set('q', query);
+  const response = await fetchImpl(url.href, {
+    method: 'GET',
+    headers: {
+      'User-Agent': 'Mozilla/5.0 WebChatAI/0.17 local web search',
+      Accept: 'text/html,application/xhtml+xml',
+    },
+    signal,
+  });
+  if (!response.ok) {
+    throw new ProjectFileError(502, 'web_search_failed', `web search provider returned HTTP ${response.status}`);
+  }
+  const html = await response.text();
+  return { engine: 'duckduckgo-html', results: parseDuckDuckGoHtmlResults(html, limit) };
+}
+
+async function defaultWebSearchProvider({ query, limit, fetchImpl = fetch, env = process.env }) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), WEB_SEARCH_TIMEOUT_MS);
   try {
-    const url = new URL('https://html.duckduckgo.com/html/');
-    url.searchParams.set('q', query);
-    const response = await fetchImpl(url.href, {
-      method: 'GET',
-      headers: {
-        'User-Agent': 'Mozilla/5.0 WebChatAI/0.17 local web search',
-        Accept: 'text/html,application/xhtml+xml',
-      },
-      signal: controller.signal,
-    });
-    if (!response.ok) {
-      throw new ProjectFileError(502, 'web_search_failed', `web search provider returned HTTP ${response.status}`);
+    const engine = configuredWebSearchEngine(env);
+    if (engine === 'searxng' || engine === 'searx') {
+      return await searxngWebSearchProvider({ query, limit, fetchImpl, env, signal: controller.signal });
     }
-    const html = await response.text();
-    return { engine: 'duckduckgo-html', results: parseDuckDuckGoHtmlResults(html, limit) };
+    if (engine === 'duckduckgo' || engine === 'duckduckgo-html' || engine === 'ddg') {
+      return await duckDuckGoHtmlWebSearchProvider({ query, limit, fetchImpl, signal: controller.signal });
+    }
+    throw new ProjectFileError(502, 'web_search_provider_not_configured', `Unsupported web search engine: ${engine}`);
   } finally {
     clearTimeout(timer);
   }
 }
 
-async function handleWebSearchApi(req, res, webSearchProvider = defaultWebSearchProvider) {
+async function handleWebSearchApi(req, res, webSearchProvider = defaultWebSearchProvider, providerOptions = {}) {
   try {
     if (req.method !== 'POST') {
       sendMethodNotAllowed(res, 'POST', req.method);
@@ -775,7 +865,12 @@ async function handleWebSearchApi(req, res, webSearchProvider = defaultWebSearch
     }
 
     const limit = Math.max(1, Math.min(WEB_SEARCH_MAX_RESULTS, Math.floor(Number(body.limit) || 5)));
-    const providerResult = await webSearchProvider({ query, limit, fetchImpl: fetch });
+    const providerResult = await webSearchProvider({
+      query,
+      limit,
+      fetchImpl: providerOptions.fetchImpl ?? fetch,
+      env: providerOptions.env ?? process.env,
+    });
     const rawResults = Array.isArray(providerResult) ? providerResult : providerResult?.results;
     const results = [];
     for (const item of Array.isArray(rawResults) ? rawResults : []) {
@@ -906,7 +1001,10 @@ export function createStaticServer(root = __dirname, options = {}) {
         sendJson(res, 403, { ok: false, error: { code: 'loopback_required', message: 'Web search API is available only from loopback.' } }, req.method);
         return;
       }
-      void handleWebSearchApi(req, res, options.webSearchProvider);
+      void handleWebSearchApi(req, res, options.webSearchProvider, {
+        fetchImpl: options.fetchImpl,
+        env: options.env,
+      });
       return;
     }
 
