@@ -16,6 +16,7 @@ import {
   assertChatStatisticsCommand,
   assertCommandMenuStoryLoop,
   assertEscapeClosesOnlyTopLayer,
+  assertDialogPanelsBackgroundScrollContainment,
   assertChatMenuAndProjectActionDialog,
   assertChatListCollapseControls,
   assertChatListSearchAndFilters,
@@ -41,6 +42,7 @@ export async function runSuite() {
     await assertChatStatisticsCommand(page);
     await assertCommandMenuStoryLoop(page);
     await assertEscapeClosesOnlyTopLayer(page);
+    await assertDialogPanelsBackgroundScrollContainment(page);
     await assertChatMenuAndProjectActionDialog(page);
     await assertChatListCollapseControls(page);
     await assertChatListSearchAndFilters(page);
@@ -68,6 +70,7 @@ export async function runSuite() {
       'assertChatStatisticsCommand',
       'assertCommandMenuStoryLoop',
       'assertEscapeClosesOnlyTopLayer',
+      'assertDialogPanelsBackgroundScrollContainment',
       'assertChatMenuAndProjectActionDialog',
       'assertChatListCollapseControls',
       'assertChatListSearchAndFilters',

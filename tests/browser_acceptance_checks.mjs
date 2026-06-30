@@ -6757,6 +6757,80 @@ export async function assertAgentBuilderScrollContainment(page) {
   })()`);
 }
 
+export async function assertDialogPanelsBackgroundScrollContainment(page) {
+  await closeTransientUi(page);
+  const setup = await page.evaluate(`(() => {
+    const chatScroll = document.querySelector('#chatScroll');
+    if (!chatScroll) throw new Error('Missing chat surface');
+    document.querySelector('#ui034ScrollContainmentFixture')?.remove();
+    chatScroll.dataset.ui034ScrollContainmentStyle = chatScroll.getAttribute('style') || '';
+    chatScroll.style.height = '320px';
+    chatScroll.style.maxHeight = '320px';
+    chatScroll.style.overflow = 'auto';
+    chatScroll.style.scrollBehavior = 'auto';
+    const fixture = document.createElement('div');
+    fixture.id = 'ui034ScrollContainmentFixture';
+    fixture.style.cssText = 'display:block;height:2600px;min-height:2600px;padding:8px;box-sizing:border-box;';
+    fixture.textContent = 'ui034 background scroll fixture';
+    chatScroll.appendChild(fixture);
+    chatScroll.scrollTop = 210;
+    return {
+      scrollTop: chatScroll.scrollTop,
+      scrollHeight: chatScroll.scrollHeight,
+      clientHeight: chatScroll.clientHeight,
+    };
+  })()`);
+  assert.equal(setup.scrollHeight > setup.clientHeight, true);
+  assert.equal(setup.scrollTop > 0, true);
+
+  await page.click('#fileSearchBtn');
+  await page.waitFor('document.querySelector("#fileSearchBackdrop")?.classList.contains("visible")');
+  await assertBackgroundScrollLocked(page, () => dispatchWheelAtCenter(page, '#fileSearchBackdrop'), 'file search backdrop wheel');
+  await assertBackgroundScrollLocked(page, () => dispatchTouchMoveAtCenter(page, '#fileSearchBackdrop'), 'file search backdrop touch');
+  await page.click('#fileSearchCloseBtn');
+  await page.waitFor('!document.querySelector("#fileSearchBackdrop")?.classList.contains("visible")');
+
+  await page.click('#fileRegistryBtn');
+  await page.waitFor('document.querySelector("#fileRegistryBackdrop")?.classList.contains("visible")');
+  await assertBackgroundScrollLocked(page, () => dispatchWheelAtCenter(page, '#fileRegistryBackdrop'), 'file registry backdrop wheel');
+  await assertBackgroundScrollLocked(page, () => dispatchTouchMoveAtCenter(page, '#fileRegistryBackdrop'), 'file registry backdrop touch');
+  await page.click('#fileRegistryCloseBtn');
+  await page.waitFor('!document.querySelector("#fileRegistryBackdrop")?.classList.contains("visible")');
+
+  await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    app.state.compareUi.lastPrompt = 'ui034 compare scroll containment';
+    app.state.compareUi.results = [
+      { modelId: 'browser-mock', status: 'complete', content: 'Compare scroll fixture\\n\\n'.repeat(30), meta: { durationMs: 100 }, collapsed: false },
+      { modelId: 'compare-beta', status: 'complete', content: 'Compare scroll fixture B\\n\\n'.repeat(30), meta: { durationMs: 120 }, collapsed: false },
+    ];
+    app.renderComparePanel();
+  })()`);
+  await page.waitFor('document.querySelector("#compareBackdrop")?.classList.contains("visible")');
+  await assertBackgroundScrollLocked(page, () => dispatchWheelAtCenter(page, '#compareBackdrop'), 'compare backdrop wheel');
+  await assertBackgroundScrollLocked(page, () => dispatchTouchMoveAtCenter(page, '#compareBackdrop'), 'compare backdrop touch');
+  await page.click('#compareCloseBtn');
+  await page.waitFor('!document.querySelector("#compareBackdrop")?.classList.contains("visible")');
+
+  await page.click('#openSettingsBtn');
+  await page.waitFor('document.querySelector("#settingsPanel")?.classList.contains("open")');
+  await assertBackgroundScrollLocked(page, () => dispatchWheelAtCenter(page, '#settingsPanel'), 'settings panel wheel');
+  await assertBackgroundScrollLocked(page, () => dispatchTouchMoveAtCenter(page, '#settingsPanel'), 'settings panel touch');
+  await page.click('#closeSettingsBtn');
+  await page.waitFor('!document.querySelector("#settingsPanel")?.classList.contains("open")');
+
+  await page.evaluate(`(() => {
+    document.querySelector('#ui034ScrollContainmentFixture')?.remove();
+    const chatScroll = document.querySelector('#chatScroll');
+    if (chatScroll) {
+      const original = chatScroll.dataset.ui034ScrollContainmentStyle || '';
+      if (original) chatScroll.setAttribute('style', original);
+      else chatScroll.removeAttribute('style');
+      delete chatScroll.dataset.ui034ScrollContainmentStyle;
+    }
+  })()`);
+}
+
 export async function runAiBuilder(page) {
   await page.click('#agentBuilderBtn');
   await page.waitFor('document.querySelector("#builderBackdrop")?.classList.contains("visible")');
