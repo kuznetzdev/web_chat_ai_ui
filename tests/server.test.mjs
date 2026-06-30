@@ -645,6 +645,14 @@ try {
   assert.ok(indexedReadme);
   assert.match(indexedReadme.textPreview, /Alpha needle/);
   assert.ok(indexPayload.files.every((file) => typeof file.textPreview === 'string' && file.textPreview.trim().length > 0));
+  assert.equal(indexPayload.files.every((file) => Object.hasOwn(file, 'realPath') === false), true);
+  assert.equal(typeof indexPayload.meta.indexFingerprint, 'string');
+  assert.equal(typeof indexPayload.meta.scanFingerprint, 'string');
+  assert.equal(indexPayload.meta.scanFingerprint, indexPayload.meta.indexFingerprint);
+  assert.equal(indexPayload.meta.scanCacheHit, false);
+  assert.ok(indexPayload.meta.chunks > 0);
+  assert.ok(indexPayload.meta.bytesIndexed > 0);
+  assert.ok(indexPayload.meta.entriesVisited > 0);
   assert.equal(new Set(indexPayload.files.map((file) => file.realPathKey)).size, indexPayload.files.length);
   if (linkedInsideFile) {
     assert.equal(indexPayload.files.filter((file) => file.realPathKey === indexPayload.files.find((file) => file.path === 'docs/readme.md')?.realPathKey).length, 1);
@@ -667,6 +675,24 @@ try {
     assert.ok(indexPayload.files.some((file) => file.path === expectedCodePath), `${expectedCodePath} must be indexed`);
   }
   assert.ok(indexPayload.files.every((file) => !file.path.includes('\\')));
+
+  const scopedIndexResponse = await fetch(`${projectOrigin}/api/project-index`, {
+    method: 'POST',
+    headers: projectPostHeaders(projectOrigin, projectToken),
+    body: JSON.stringify({ rootId: envRoot.id, path: 'src' }),
+  });
+  assert.equal(scopedIndexResponse.status, 200);
+  const scopedIndexPayload = await scopedIndexResponse.json();
+  assert.equal(scopedIndexPayload.ok, true);
+  assert.equal(scopedIndexPayload.root.id, envRoot.id);
+  assert.equal(scopedIndexPayload.target.path, 'src');
+  assert.ok(scopedIndexPayload.files.length >= 2);
+  assert.ok(scopedIndexPayload.files.every((file) => file.path.startsWith('src/')));
+  assert.ok(scopedIndexPayload.files.some((file) => file.path === 'src/app.js'));
+  assert.equal(scopedIndexPayload.files.some((file) => file.path === 'docs/readme.md'), false);
+  assert.equal(scopedIndexPayload.chunks.length, 0);
+  assert.equal(scopedIndexPayload.meta.scanCacheHit, false);
+
   assert.ok(indexPayload.files.every((file) => !file.path.includes('node_modules')));
   assert.ok(indexPayload.files.every((file) => !file.path.includes('.env')));
   assert.ok(indexPayload.files.every((file) => !file.path.includes('secret')));
@@ -840,6 +866,7 @@ console.log(JSON.stringify({
     `project roots from WEB_CHAT_PROJECT_ROOTS split by ${JSON.stringify(delimiter)}`,
     'project roots from CLI --project-root',
     'project index metadata and deduplicated files',
+    'project index scoped path and public file shape',
     'project index modern code file extensions',
     'project search scores and file ranges',
     'project search rewards multi-term coverage',
