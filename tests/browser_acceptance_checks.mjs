@@ -1352,14 +1352,40 @@ export async function assertAbRegenerationCreatesTwoVariants(page, origin) {
     chat.title = 'A/B Regression';
     chat.projectId = 'inbox';
     chat.settings = settings;
-    chat.messages = [{
-      id: 'ab-user',
-      role: 'user',
-      content: 'ab-regression prompt',
-      attachments: [],
-      createdAt: new Date().toISOString(),
-      status: 'complete',
-    }];
+    chat.messages = [
+      {
+        id: 'ab-earlier-user',
+        role: 'user',
+        content: 'ab earlier user context',
+        attachments: [],
+        createdAt: new Date().toISOString(),
+        status: 'complete',
+      },
+      {
+        id: 'ab-earlier-assistant',
+        role: 'assistant',
+        content: 'ab earlier assistant context',
+        attachments: [],
+        createdAt: new Date().toISOString(),
+        status: 'complete',
+      },
+      {
+        id: 'ab-user',
+        role: 'user',
+        content: 'ab-regression prompt',
+        attachments: [],
+        createdAt: new Date().toISOString(),
+        status: 'complete',
+      },
+      {
+        id: 'ab-stale-assistant',
+        role: 'assistant',
+        content: 'ab stale assistant must not be reused',
+        attachments: [],
+        createdAt: new Date().toISOString(),
+        status: 'complete',
+      },
+    ];
     app.renderAll();
     const temperatureInput = document.querySelector('#temperature');
     temperatureInput.value = '0.3';
@@ -1384,7 +1410,7 @@ export async function assertAbRegenerationCreatesTwoVariants(page, origin) {
       .slice(${setup.beforeRequests})
       .filter((request) => request.path === '/chat/completions' && request.body?.messages?.some((message) => String(message.content || '').includes('ab-regression prompt')));
     const assistants = (chat?.messages || [])
-      .filter((message) => message.role === 'assistant')
+      .filter((message) => message.role === 'assistant' && message.variant)
       .map((message) => ({
         variant: message.variant,
         status: message.status,
@@ -1394,6 +1420,10 @@ export async function assertAbRegenerationCreatesTwoVariants(page, origin) {
       requestCount: newRequests.length,
       streams: newRequests.map((request) => request.body?.stream),
       temperatures: newRequests.map((request) => request.body?.temperature),
+      requestMessages: newRequests.map((request) => (request.body?.messages || []).map((message) => ({
+        role: message.role,
+        content: String(message.content || ''),
+      }))),
       assistantCount: assistants.length,
       assistants,
       buttonEnabledAfter: document.querySelector('#abBtn')?.disabled === false,
@@ -1404,6 +1434,13 @@ export async function assertAbRegenerationCreatesTwoVariants(page, origin) {
   assert.equal(result.requestCount, 2);
   assert.deepEqual(result.streams, [false, false]);
   assert.deepEqual(result.temperatures, [0.3, 0.55]);
+  assert.deepEqual(result.requestMessages.map((messages) => messages.map((message) => message.role).slice(-3)), [
+    ['user', 'assistant', 'user'],
+    ['user', 'assistant', 'user'],
+  ]);
+  assert.equal(result.requestMessages.every((messages) => messages.some((message) => message.content.includes('ab earlier assistant context'))), true);
+  assert.equal(result.requestMessages.every((messages) => messages.some((message) => message.content.includes('ab-regression prompt'))), true);
+  assert.equal(result.requestMessages.every((messages) => messages.every((message) => !message.content.includes('ab stale assistant must not be reused'))), true);
   assert.equal(result.assistantCount, 2);
   assert.deepEqual(result.assistants.map((message) => message.variant), ['A', 'B']);
   assert.deepEqual(result.assistants.map((message) => message.status), ['complete', 'complete']);
