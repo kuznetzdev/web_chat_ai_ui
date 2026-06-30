@@ -6697,10 +6697,13 @@ export async function runAiBuilder(page) {
         .find((item) => item.textContent?.includes('Browser Agent'));
       const row = button?.closest('.agent-row');
       return {
+        title: row?.querySelector('.agent-title')?.textContent?.trim() || '',
+        meta: row?.querySelector('.agent-meta')?.textContent || '',
         hasMeta: Boolean(row?.querySelector('.agent-meta')),
-        tagCount: row?.querySelectorAll('.agent-tags .agent-tag').length || 0,
+        tags: Array.from(row?.querySelectorAll('.agent-tags .agent-tag') || []).map((tag) => tag.textContent?.trim() || ''),
         editLabel: row?.querySelector('[data-agent-edit]')?.getAttribute('aria-label') || '',
         markerText: row?.querySelector('.agent-active-marker')?.textContent.trim() || '',
+        activeClass: row?.classList.contains('active-agent') || false,
       };
     })(),
     };
@@ -6726,9 +6729,16 @@ export async function runAiBuilder(page) {
     outputFormat: 'plain',
     timeoutMs: 45000,
   });
+  assert.equal(saved.row.title, 'Browser Agent');
   assert.equal(saved.row.hasMeta, true);
-  assert.equal(saved.row.tagCount >= 3, true);
+  assert.deepEqual(saved.row.tags, ['persona: без личности', 't° 0.65°', 'retrieval 4', 'plain / concise']);
+  assert.match(saved.row.meta, /persona: без личности/);
+  assert.match(saved.row.meta, /t° 0\.65°/);
+  assert.match(saved.row.meta, /retrieval 4/);
+  assert.match(saved.row.meta, /plain \/ concise/);
   assert.match(saved.row.editLabel, /Browser Agent/);
+  assert.equal(saved.row.activeClass, false);
+  assert.equal(saved.row.markerText, '');
   assert.doesNotMatch(saved.row.markerText, /^\d+$/);
   await page.evaluate(`(() => {
     const button = Array.from(document.querySelectorAll('[data-agent-select]'))
@@ -6741,17 +6751,29 @@ export async function runAiBuilder(page) {
     const rect = badge?.getBoundingClientRect();
     const text = (badge?.textContent || '').trim();
     const className = badge?.className || '';
+    const activeRow = Array.from(document.querySelectorAll('.agent-row'))
+      .find((row) => row.textContent?.includes('Browser Agent'));
     return {
       text,
       title: badge?.getAttribute('title') || '',
       ariaLabel: badge?.getAttribute('aria-label') || '',
+      role: badge?.getAttribute('role') || '',
       className,
       visible: Boolean(rect && rect.width > 0 && rect.height > 0),
+      rowActive: activeRow?.classList.contains('active-agent') || false,
+      rowMarkerText: activeRow?.querySelector('.agent-active-marker')?.textContent.trim() || '',
+      rowMarkerLabel: activeRow?.querySelector('.agent-active-marker')?.getAttribute('aria-label') || '',
     };
   })()`);
   assert.notEqual(activeMarker.text, '1');
   assert.equal(/^\d+$/.test(activeMarker.text), false);
-  assert.equal(Boolean(activeMarker.title || activeMarker.ariaLabel), true);
+  assert.match(activeMarker.text, /^•$/);
+  assert.match(activeMarker.title, /Browser Agent/);
+  assert.match(activeMarker.ariaLabel, /Browser Agent/);
+  assert.equal(activeMarker.role, 'status');
+  assert.equal(activeMarker.rowActive, true);
+  assert.equal(activeMarker.rowMarkerText, 'активен');
+  assert.equal(activeMarker.rowMarkerLabel, 'Активный агент');
   assert.equal(
     activeMarker.visible && (
       activeMarker.text.length > 0 ||
@@ -6759,6 +6781,33 @@ export async function runAiBuilder(page) {
     ),
     true,
   );
+  const inactiveMarker = await page.evaluate(`(() => {
+    const button = Array.from(document.querySelectorAll('[data-agent-select]'))
+      .find((item) => item.textContent?.includes('Browser Agent'));
+    if (!button) throw new Error('Saved Browser Agent selector was not rendered');
+    button.click();
+    const badge = document.querySelector('#activeAgentBadge');
+    const row = Array.from(document.querySelectorAll('.agent-row'))
+      .find((item) => item.textContent?.includes('Browser Agent'));
+    return {
+      hidden: badge?.hidden === true,
+      text: (badge?.textContent || '').trim(),
+      title: badge?.getAttribute('title') || '',
+      ariaLabel: badge?.getAttribute('aria-label') || '',
+      role: badge?.getAttribute('role') || '',
+      rowActive: row?.classList.contains('active-agent') || false,
+      rowMarkerText: row?.querySelector('.agent-active-marker')?.textContent.trim() || '',
+    };
+  })()`);
+  assert.deepEqual(inactiveMarker, {
+    hidden: true,
+    text: '',
+    title: '',
+    ariaLabel: '',
+    role: '',
+    rowActive: false,
+    rowMarkerText: '',
+  });
   assert.equal(saved.toastText.includes('Browser Agent'), true);
   await page.evaluate(`(async () => {
     const app = window.LocalChatAI.app;
@@ -7447,6 +7496,138 @@ export async function assertEndpointAndAgentSafety(page, origin) {
   assert.equal(result.after.filesOnly, true);
   assert.equal(result.after.citeFiles, false);
   assert.equal(result.after.autoCompact, false);
+}
+
+export async function assertAgentListActiveMarkerStoryLoop(page) {
+  await closeTransientUi(page);
+  try {
+    const initial = await page.evaluate(`(() => {
+      const app = window.LocalChatAI.app;
+      app.state.activeAgentId = '';
+      app.state.personas = [{
+        id: 'ui024-persona',
+        name: 'UI024 Persona',
+        emoji: 'U',
+        systemPrompt: 'UI024 persona prompt',
+        temperature: 0.42,
+        memoryNotes: 'UI024 memory',
+      }];
+      app.state.agents = [
+        {
+          id: 'ui024-retrieval-agent',
+          name: 'UI024 Retrieval Agent',
+          personaId: 'ui024-persona',
+          systemPrompt: 'UI024 retrieval agent prompt',
+          generationParams: { temperature: 0.37 },
+          retrieval: { enabled: true, topK: 7, chunkSize: 500 },
+          outputStyle: { format: 'json', verbosity: 'brief', language: 'ru' },
+          files: [],
+        },
+        {
+          id: 'ui024-file-agent',
+          name: 'UI024 File Agent',
+          systemPrompt: 'UI024 file agent prompt',
+          generationParams: { temperature: 0.2 },
+          retrieval: { enabled: false },
+          outputStyle: { format: 'markdown', verbosity: 'normal', language: 'auto' },
+          files: [{ id: 'ui024-file', name: 'agent-note.txt', text: 'agent note', size: 10 }],
+        },
+      ];
+      app.renderAll();
+      const rows = Array.from(document.querySelectorAll('#agentList .agent-row')).map((row) => ({
+        title: row.querySelector('.agent-title')?.textContent?.trim() || '',
+        active: row.classList.contains('active-agent'),
+        markerText: row.querySelector('.agent-active-marker')?.textContent?.trim() || '',
+        markerLabel: row.querySelector('.agent-active-marker')?.getAttribute('aria-label') || '',
+        tags: Array.from(row.querySelectorAll('.agent-tags .agent-tag')).map((tag) => tag.textContent?.trim() || ''),
+        meta: row.querySelector('.agent-meta')?.textContent || '',
+        editLabel: row.querySelector('[data-agent-edit]')?.getAttribute('aria-label') || '',
+      }));
+      const badge = document.querySelector('#activeAgentBadge');
+      return {
+        rows,
+        badgeHidden: badge?.hidden === true,
+        badgeText: badge?.textContent?.trim() || '',
+        badgeRole: badge?.getAttribute('role') || '',
+      };
+    })()`);
+    assert.equal(initial.badgeHidden, true);
+    assert.equal(initial.badgeText, '');
+    assert.equal(initial.badgeRole, '');
+    assert.equal(initial.rows.length, 2);
+    assert.deepEqual(initial.rows[0].tags, ['persona: UI024 Persona', 't° 0.37°', 'retrieval 7', 'json / brief']);
+    assert.match(initial.rows[0].meta, /persona: UI024 Persona/);
+    assert.match(initial.rows[0].meta, /retrieval 7/);
+    assert.match(initial.rows[0].editLabel, /UI024 Retrieval Agent/);
+    assert.deepEqual(initial.rows[1].tags, ['persona: без личности', 't° 0.20°', 'файлы 1', 'markdown / normal']);
+    assert.match(initial.rows[1].meta, /файлы 1/);
+    assert.equal(initial.rows.every((row) => row.active === false && row.markerText === ''), true);
+
+    await page.click('[data-agent-select="ui024-retrieval-agent"]');
+    const active = await page.evaluate(`(() => {
+      const row = document.querySelector('[data-agent-select="ui024-retrieval-agent"]')?.closest('.agent-row');
+      const badge = document.querySelector('#activeAgentBadge');
+      const rect = badge?.getBoundingClientRect();
+      return {
+        activeAgentId: window.LocalChatAI.app.state.activeAgentId,
+        rowActive: row?.classList.contains('active-agent') || false,
+        rowMarkerText: row?.querySelector('.agent-active-marker')?.textContent?.trim() || '',
+        rowMarkerLabel: row?.querySelector('.agent-active-marker')?.getAttribute('aria-label') || '',
+        badgeHidden: badge?.hidden === true,
+        badgeText: badge?.textContent?.trim() || '',
+        badgeRole: badge?.getAttribute('role') || '',
+        badgeTitle: badge?.getAttribute('title') || '',
+        badgeAriaLabel: badge?.getAttribute('aria-label') || '',
+        badgeVisible: Boolean(rect && rect.width > 0 && rect.height > 0),
+      };
+    })()`);
+    assert.equal(active.activeAgentId, 'ui024-retrieval-agent');
+    assert.equal(active.rowActive, true);
+    assert.equal(active.rowMarkerText, 'активен');
+    assert.equal(active.rowMarkerLabel, 'Активный агент');
+    assert.equal(active.badgeHidden, false);
+    assert.equal(active.badgeText, '•');
+    assert.equal(/^\d+$/.test(active.badgeText), false);
+    assert.equal(active.badgeRole, 'status');
+    assert.match(active.badgeTitle, /UI024 Retrieval Agent/);
+    assert.match(active.badgeAriaLabel, /UI024 Retrieval Agent/);
+    assert.equal(active.badgeVisible, true);
+
+    await page.click('[data-agent-select="ui024-retrieval-agent"]');
+    const inactive = await page.evaluate(`(() => {
+      const row = document.querySelector('[data-agent-select="ui024-retrieval-agent"]')?.closest('.agent-row');
+      const badge = document.querySelector('#activeAgentBadge');
+      return {
+        activeAgentId: window.LocalChatAI.app.state.activeAgentId,
+        rowActive: row?.classList.contains('active-agent') || false,
+        rowMarkerText: row?.querySelector('.agent-active-marker')?.textContent?.trim() || '',
+        badgeHidden: badge?.hidden === true,
+        badgeText: badge?.textContent?.trim() || '',
+        badgeRole: badge?.getAttribute('role') || '',
+        badgeTitle: badge?.getAttribute('title') || '',
+        badgeAriaLabel: badge?.getAttribute('aria-label') || '',
+      };
+    })()`);
+    assert.deepEqual(inactive, {
+      activeAgentId: '',
+      rowActive: false,
+      rowMarkerText: '',
+      badgeHidden: true,
+      badgeText: '',
+      badgeRole: '',
+      badgeTitle: '',
+      badgeAriaLabel: '',
+    });
+  } finally {
+    await page.evaluate(`(() => {
+      const app = window.LocalChatAI?.app;
+      if (!app) return;
+      app.state.agents = (app.state.agents || []).filter((agent) => !String(agent.id || '').startsWith('ui024-'));
+      app.state.personas = (app.state.personas || []).filter((persona) => persona.id !== 'ui024-persona');
+      if (String(app.state.activeAgentId || '').startsWith('ui024-')) app.state.activeAgentId = '';
+      app.renderAll();
+    })()`);
+  }
 }
 
 export async function assertSaveAgentIdbFailureIsHonest(page) {

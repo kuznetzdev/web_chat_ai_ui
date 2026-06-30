@@ -18,6 +18,7 @@ import {
   assertAgentPersonaPayloadOnSend,
   assertAgentFileRetrievalPayloadUsesChunks,
   assertEndpointAndAgentSafety,
+  assertAgentListActiveMarkerStoryLoop,
   assertConnectionSettingsProfileStoryLoop,
   assertBrowserExportDoesNotLeakSavedApiKey,
   assertBrowserImportJsonCreatesSanitizedChat,
@@ -49,6 +50,7 @@ export async function runSuite() {
     await assertSaveAgentIdbFailureIsHonest(page);
     await assertAgentPersonaPayloadOnSend(page);
     await assertAgentFileRetrievalPayloadUsesChunks(page);
+    await assertAgentListActiveMarkerStoryLoop(page);
     await assertEndpointAndAgentSafety(page, origin);
     await assertConnectionSettingsProfileStoryLoop(page, origin);
     await assertDesktopAndPayload(page);
@@ -77,6 +79,7 @@ export async function runSuite() {
       'assertSaveAgentIdbFailureIsHonest',
       'assertAgentPersonaPayloadOnSend',
       'assertAgentFileRetrievalPayloadUsesChunks',
+      'assertAgentListActiveMarkerStoryLoop',
       'assertEndpointAndAgentSafety',
       'assertConnectionSettingsProfileStoryLoop',
       'assertDesktopAndPayload',
