@@ -761,6 +761,33 @@ try {
     assert.ok(searchPayload.files.every((file) => !file.text.includes(value)));
   }
 
+  const rootPathSearchResponse = await fetch(`${projectOrigin}/api/project-search`, {
+    method: 'POST',
+    headers: projectPostHeaders(projectOrigin, projectToken),
+    body: JSON.stringify({ rootPath: projectRoot, query: 'Alpha needle', limit: 2 }),
+  });
+  assert.equal(rootPathSearchResponse.status, 200);
+  const rootPathSearchPayload = await rootPathSearchResponse.json();
+  assert.equal(rootPathSearchPayload.ok, true);
+  assert.equal(rootPathSearchPayload.root.id, envRoot.id);
+  assert.equal(rootPathSearchPayload.files[0].path, 'docs/readme.md');
+
+  const rootAliasSearchResponse = await fetch(`${projectOrigin}/api/project-search`, {
+    method: 'POST',
+    headers: projectPostHeaders(projectOrigin, projectToken),
+    body: JSON.stringify({ root: projectRoot, query: 'Alpha needle', limit: 2 }),
+  });
+  assert.equal(rootAliasSearchResponse.status, 200);
+  assert.equal((await rootAliasSearchResponse.json()).root.id, envRoot.id);
+
+  const unknownRootPathSearchResponse = await fetch(`${projectOrigin}/api/project-search`, {
+    method: 'POST',
+    headers: projectPostHeaders(projectOrigin, projectToken),
+    body: JSON.stringify({ rootPath: outsideRoot, query: 'needle' }),
+  });
+  assert.equal(unknownRootPathSearchResponse.status, 403);
+  assert.equal((await unknownRootPathSearchResponse.json()).error.code, 'root_not_allowed');
+
   const multiTermSearchResponse = await fetch(`${projectOrigin}/api/project-search`, {
     method: 'POST',
     headers: projectPostHeaders(projectOrigin, projectToken),
@@ -800,6 +827,10 @@ try {
   assert.match(readPayload.file.text, /Alpha needle/);
   assert.equal(readPayload.readOnly, true);
   assert.ok(readPayload.meta && Number.isFinite(readPayload.meta.bytesRead));
+
+  const rootPathReadResponse = await postProjectRead({ rootPath: projectRoot, path: 'docs/readme.md', maxBytes: 4096 });
+  assert.equal(rootPathReadResponse.status, 200);
+  assert.equal((await rootPathReadResponse.json()).root.id, envRoot.id);
 
   await assertProjectReadError({ rootId: 'R999', path: 'docs/readme.md' }, 403, 'not_allowed');
   await assertProjectReadError({ rootId: envRoot.id, path: '../outside-project/outside.txt' }, 403, 'not_allowed');
@@ -848,7 +879,15 @@ try {
   });
   assert.equal(absoluteOutsideResponse.status, 403);
 
+  const searchOutsideResponse = await fetch(`${projectOrigin}/api/project-search`, {
+    method: 'POST',
+    headers: projectPostHeaders(projectOrigin, projectToken),
+    body: JSON.stringify({ rootId: envRoot.id, path: join(outsideRoot, 'outside.txt'), query: 'needle' }),
+  });
+  assert.equal(searchOutsideResponse.status, 403);
+
   if (linkedOutside) {
+    await assertProjectReadError({ rootId: envRoot.id, path: 'linked-out/outside.txt' }, 403, 'not_allowed');
     const symlinkResponse = await fetch(`${projectOrigin}/api/project-index`, {
       method: 'POST',
       headers: projectPostHeaders(projectOrigin, projectToken),
@@ -898,6 +937,7 @@ console.log(JSON.stringify({
     'project read-on-demand read-only file contract',
     'project read-on-demand blocks write mode and secret content',
     'project read-on-demand structured safe errors',
+    'project path allowlist rootPath and search outside block',
     'project API traversal block',
     'project API symlink escape block',
     'project API secret, binary and large file exclusions',
