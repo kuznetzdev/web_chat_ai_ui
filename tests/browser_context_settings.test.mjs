@@ -28,6 +28,7 @@ import {
   assertAiCompactContext,
   assertLocalPersistenceAfterReload,
   assertSemanticSettingsPersistAndRenderStatus,
+  assertSemanticDiagnosticsContextInspectorStoryLoop,
   assertSemanticProjectIndexControlsStoryLoop,
   assertWorkspaceBackupBrowserRuntimeContract,
   sendChatMessage,
@@ -62,6 +63,7 @@ export async function runSuite() {
     await assertLocalPersistenceAfterReload(page, origin);
     await assertSemanticSettingsPersistAndRenderStatus(page, origin);
     await assertSemanticProjectIndexControlsStoryLoop(page, origin);
+    await assertSemanticDiagnosticsContextInspectorStoryLoop(page, origin);
     await assertBrowserExportDoesNotLeakSavedApiKey(page, origin);
     await assertWorkspaceBackupBrowserRuntimeContract(page, origin);
     await assertBrowserImportJsonCreatesSanitizedChat(page, origin);
@@ -94,6 +96,7 @@ export async function runSuite() {
       'assertLocalPersistenceAfterReload',
       'assertSemanticSettingsPersistAndRenderStatus',
       'assertSemanticProjectIndexControlsStoryLoop',
+      'assertSemanticDiagnosticsContextInspectorStoryLoop',
       'assertBrowserExportDoesNotLeakSavedApiKey',
       'assertWorkspaceBackupBrowserRuntimeContract',
       'assertBrowserImportJsonCreatesSanitizedChat',
