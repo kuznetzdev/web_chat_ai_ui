@@ -227,6 +227,7 @@ const docParsed = await fileParsers.parseFileToText({
   },
 });
 assert.match(docParsed.text, /Hello/);
+assert.equal(docParsed.extractor, 'doc-best-effort');
 assert.match(docParsed.warning, /DOC/);
 
 const utf16Doc = new Uint8Array([
@@ -297,6 +298,7 @@ assert.match(pdfParsed.warning, /PDF parsed/);
 
 const unsupported = await fileParsers.parseFileToText(makeTextFile('archive.bin', 'binary', 'application/octet-stream'));
 assert.equal(unsupported.text, '');
+assert.equal(unsupported.extractor, 'metadata');
 assert.ok(unsupported.warning.length > 0);
 
 console.log(JSON.stringify({
