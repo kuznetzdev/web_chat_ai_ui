@@ -396,6 +396,21 @@ try {
     assert.equal(typeof token, 'string');
 
     const directProjectServer = createStaticServer(tempRoot, { projectRootStore: selectableStore });
+    const remoteProjectApiResponse = await requestServerDirectly(directProjectServer, {
+      url: '/api/project-index',
+      method: 'POST',
+      headers: {
+        host: `127.0.0.1:${selectPort}`,
+        origin,
+        'content-type': 'application/json',
+        'x-web-chat-token': token,
+      },
+      remoteAddress: '10.0.0.2',
+      body: '{}',
+    });
+    assert.equal(remoteProjectApiResponse.status, 403);
+    assert.equal(JSON.parse(remoteProjectApiResponse.body).error.code, 'loopback_required');
+
     const spoofedProjectRootsResponse = await requestServerDirectly(directProjectServer, {
       url: '/api/project-roots',
       method: 'GET',
@@ -837,6 +852,7 @@ console.log(JSON.stringify({
     'project API visited entries limit',
     'project API stepwise directory walk marker',
     'project API empty roots no_project_roots',
+    'project API loopback-only guard',
     'project API POST token and same-origin guard',
     'mutable project root store add and dedupe',
     'project roots select guards before folder dialog',
