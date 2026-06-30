@@ -103,6 +103,8 @@ await writeFile(join(tempRoot, 'private.key'), 'STATIC_PRIVATE_KEY=1', 'utf8');
 await writeFile(join(externalStaticRoot, 'outside-static.txt'), 'needle outside static root', 'utf8');
 const projectRoot = join(tempRoot, 'project-a');
 const cliProjectRoot = join(tempRoot, 'project-cli');
+const storedProjectRoot = join(tempRoot, 'project-stored');
+const childProjectRootsFile = join(tempRoot, '.local', 'child-web-chat-roots.json');
 const outsideRoot = join(tempRoot, 'outside-project');
 await mkdir(join(projectRoot, 'docs'), { recursive: true });
 await mkdir(join(projectRoot, 'src'), { recursive: true });
@@ -110,7 +112,9 @@ await mkdir(join(projectRoot, 'web'), { recursive: true });
 await mkdir(join(projectRoot, 'infra'), { recursive: true });
 await mkdir(join(projectRoot, 'node_modules', 'hidden'), { recursive: true });
 await mkdir(cliProjectRoot, { recursive: true });
+await mkdir(storedProjectRoot, { recursive: true });
 await mkdir(outsideRoot, { recursive: true });
+await writeFile(childProjectRootsFile, `${JSON.stringify({ roots: [storedProjectRoot] }, null, 2)}\n`, 'utf8');
 await writeFile(join(projectRoot, 'docs', 'readme.md'), 'Alpha needle\nsecond line\nthird line', 'utf8');
 await writeFile(join(projectRoot, 'src', 'app.js'), 'export function run() {\n  return "needle from source";\n}\n', 'utf8');
 await writeFile(join(projectRoot, 'src', 'search-repeated.js'), [
@@ -201,7 +205,7 @@ const serverProcess = spawn(process.execPath, [resolve(root, 'server.js'), '--pr
     ...process.env,
     PORT: String(port),
     WEB_CHAT_PROJECT_ROOTS: projectRoot,
-    WEB_CHAT_PROJECT_ROOTS_FILE: join(tempRoot, '.local', 'child-web-chat-roots.json'),
+    WEB_CHAT_PROJECT_ROOTS_FILE: childProjectRootsFile,
   },
   argv0: process.execPath,
   windowsHide: true,
@@ -562,10 +566,13 @@ try {
   assert.equal(rootsPayload.ok, true);
   const envRoot = rootsPayload.roots.find((item) => item.path === resolve(projectRoot));
   const cliRoot = rootsPayload.roots.find((item) => item.path === resolve(cliProjectRoot));
+  const storedRoot = rootsPayload.roots.find((item) => item.path === resolve(storedProjectRoot));
   assert.ok(envRoot, 'WEB_CHAT_PROJECT_ROOTS root must be exposed');
   assert.ok(cliRoot, '--project-root root must be exposed');
+  assert.ok(storedRoot, 'WEB_CHAT_PROJECT_ROOTS_FILE root must be exposed');
   assert.equal(envRoot.id, 'R1');
   assert.equal(cliRoot.id, 'R2');
+  assert.equal(storedRoot.id, 'R3');
   const projectOrigin = `http://127.0.0.1:${port}`;
   const projectToken = rootsPayload.token;
   assert.equal(typeof projectToken, 'string');
