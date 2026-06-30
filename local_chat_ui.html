@@ -103,6 +103,8 @@
       <div class="card"><div class="card-title">Файлы и контекст</div><div class="fields">
         <div class="toggle-row"><div class="toggle-copy"><span class="toggle-title">Только по файлам</span><span class="toggle-desc">Модель получает строгую инструкцию отвечать только по источникам [F1], [F2]...</span></div><label class="toggle"><input id="filesOnlyToggle" type="checkbox"><span></span></label></div>
         <div class="toggle-row"><div class="toggle-copy"><span class="toggle-title">Цитирование по файлам</span><span class="toggle-desc">Просит указывать ссылки [F1], [F2] рядом с выводами.</span></div><label class="toggle"><input id="citeFilesToggle" type="checkbox" checked><span></span></label></div>
+        <div class="toggle-row"><div class="toggle-copy"><span class="toggle-title">Поиск в интернете</span><span class="toggle-desc">Добавляет короткие внешние источники [W1], [W2] только к текущему запросу.</span></div><label class="toggle"><input id="webSearchToggle" type="checkbox"><span></span></label></div>
+        <div class="field"><label for="webSearchResultCount">Лимит web-источников</label><input class="input" id="webSearchResultCount" type="number" min="1" max="8" step="1" value="5"><div class="field-desc">В prompt попадают только сниппеты и URL, без полных страниц.</div></div>
         <div class="toggle-row"><div class="toggle-copy"><span class="toggle-title">Автосжатие истории</span><span class="toggle-desc">После ответа модели старые сообщения сжимаются в краткую сводку, последние остаются полными.</span></div><label class="toggle"><input id="autoCompactToggle" type="checkbox" checked><span></span></label></div>
         <div class="field"><label for="semanticEmbeddingModelInput">Embedding model для поиска</label><input class="input" id="semanticEmbeddingModelInput" placeholder="text-embedding-3-small"><div class="field-desc">Используется для семантического поиска: в prompt уходят выбранные chunks, а не весь файл.</div></div>
         <div class="compact-settings-grid">
@@ -494,6 +496,7 @@
 <script src="src/provider_adapter.js"></script>
 <script src="src/app_settings.js"></script>
 <script src="src/app_project_sources.js"></script>
+<script src="src/app_web_sources.js"></script>
 <script src="src/app_state.js"></script>
 <script src="src/app_files.js"></script>
 <script src="src/app_compaction.js"></script>

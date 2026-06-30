@@ -3523,6 +3523,115 @@ export async function assertFileAttachmentStoryLoop(page, origin) {
   assert.equal(sentState.registryCount, 15);
 }
 
+export async function assertWebSearchSourcesStoryLoop(page, origin) {
+  await page.navigate(`${origin}/`);
+  await waitForAppReady(page);
+  await configureMockConnection(page, origin);
+
+  const result = await page.evaluate(`(async () => {
+    const app = window.LocalChatAI.app;
+    const originalFetch = window.fetch.bind(window);
+    window.fetch = async (input, init = {}) => {
+      const rawUrl = typeof input === 'string' ? input : input?.url;
+      const url = new URL(rawUrl, location.href);
+      if (url.pathname === '/api/web-search') {
+        const body = init.body ? JSON.parse(init.body) : {};
+        window.__browserAcceptance.requests.push({ path: url.pathname, method: init.method || 'POST', body });
+        return new Response(JSON.stringify({
+          ok: true,
+          engine: 'browser-web',
+          query: body.query,
+          results: [
+            { title: 'Fresh Web Result', url: 'https://example.com/fresh', snippet: 'Fresh web snippet for WEB-001 task.', score: 0.93 },
+            { title: 'Second Web Result', url: 'https://example.com/second', snippet: 'Second web snippet.' },
+          ],
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      return originalFetch(input, init);
+    };
+
+    const settings = {
+      ...(app.state.chats[0]?.settings || {}),
+      baseUrl: location.origin,
+      apiKey: 'test-key',
+      modelId: 'browser-mock',
+      operationMode: 'chat',
+      stream: false,
+      compareMode: false,
+      filesOnly: false,
+      citeFiles: true,
+      webSearch: true,
+      webSearchResultCount: 2,
+      autoCompact: false,
+      thinkingMode: false,
+      systemPromptEnabled: false,
+      systemPrompt: '',
+      temperature: 0.2,
+      maxTokens: 1200,
+    };
+    app.applySettings(settings, { keepApiKey: true });
+    if (!document.querySelector('#webSearchToggle')?.checked) throw new Error('web search toggle did not reflect settings');
+    if (document.querySelector('#webSearchResultCount')?.value !== '2') throw new Error('web search result count did not reflect settings');
+
+    const chat = await app.createChat({ switchTo: true });
+    chat.title = 'WEB-001 sources story';
+    chat.projectId = 'inbox';
+    chat.compact = { summary: '', throughMessageId: null, updatedAt: null, sourceCount: 0 };
+    chat.settings = settings;
+    chat.messages = [{
+      id: 'web-user',
+      role: 'user',
+      content: 'WEB-001 explain the fresh pricing change and use attached note.',
+      status: 'complete',
+      createdAt: new Date().toISOString(),
+      attachments: [{
+        id: 'web-attached-file',
+        sourceId: 'F1',
+        name: 'web-note.txt',
+        type: 'text/plain',
+        size: 64,
+        text: 'Attached note remains available as file context.',
+        extractor: 'text',
+      }],
+    }];
+    app.renderAll();
+
+    const before = window.__browserAcceptance.requests.length;
+    await app.startAssistantRequest(chat.id, settings);
+    const requests = window.__browserAcceptance.requests.slice(before);
+    const webRequest = requests.find((request) => request.path === '/api/web-search');
+    const chatRequest = requests.find((request) => request.path === '/chat/completions');
+    const payloadText = JSON.stringify(chatRequest?.body?.messages || []);
+    const storedChat = app.state.chats.find((item) => item.id === chat.id);
+    const inspector = app.webSearchStatusSnapshot();
+    return {
+      webQuery: webRequest?.body?.query || '',
+      webLimit: webRequest?.body?.limit,
+      payloadHasWebBlock: payloadText.includes('Web search sources'),
+      payloadHasW1: payloadText.includes('--- WEB SOURCE [W1]'),
+      payloadHasWebUrl: payloadText.includes('https://example.com/fresh'),
+      payloadHasWebSnippet: payloadText.includes('Fresh web snippet for WEB-001 task.'),
+      payloadHasAttached: payloadText.includes('Attached note remains available as file context.') && payloadText.includes('[F1]'),
+      payloadHasWebCitationInstruction: payloadText.includes('web sources as [W1], [W2]'),
+      storedHasWebSnippet: JSON.stringify(storedChat?.messages || []).includes('Fresh web snippet for WEB-001 task.'),
+      webStatus: inspector.status,
+      webStatusCount: inspector.resultCount,
+    };
+  })()`);
+
+  assert.match(result.webQuery, /WEB-001/);
+  assert.equal(result.webLimit, 2);
+  assert.equal(result.payloadHasWebBlock, true);
+  assert.equal(result.payloadHasW1, true);
+  assert.equal(result.payloadHasWebUrl, true);
+  assert.equal(result.payloadHasWebSnippet, true);
+  assert.equal(result.payloadHasAttached, true);
+  assert.equal(result.payloadHasWebCitationInstruction, true);
+  assert.equal(result.storedHasWebSnippet, false);
+  assert.equal(result.webStatus, 'ready');
+  assert.equal(result.webStatusCount, 2);
+}
+
 export async function assertFileRegistryFlow(page) {
   const uploaded = await page.evaluate(`(() => {
     const composer = document.querySelector('#composer');

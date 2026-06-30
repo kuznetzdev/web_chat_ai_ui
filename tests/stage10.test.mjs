@@ -31,6 +31,7 @@ const coreScriptOrder = [
 const appScriptOrder = [
   'src/app_settings.js',
   'src/app_project_sources.js',
+  'src/app_web_sources.js',
   'src/app_state.js',
   'src/app_files.js',
   'src/app_compaction.js',
@@ -78,6 +79,8 @@ const fileParserDomIds = [
   'pendingFiles',
   'filesOnlyToggle',
   'citeFilesToggle',
+  'webSearchToggle',
+  'webSearchResultCount',
   'autoCompactToggle',
   'chatUseProjectMemoryToggle',
   'systemPromptToggle',
@@ -210,6 +213,9 @@ const appFunctions = [
   'renderAgentOptions',
   'renderComparePanel',
   'openProjectActionDialog',
+  'prepareWebSearchSources',
+  'formatWebSearchSourcesForModel',
+  'webSearchStatusSnapshot',
   'autoTitleFromText',
 ];
 for (const fn of appFunctions) {
@@ -334,6 +340,20 @@ const projectFileMarkers = [
 ];
 for (const marker of projectFileMarkers) {
   requireText(allSource, marker, `project files marker ${marker}`);
+}
+
+const webSearchMarkers = [
+  '/api/web-search',
+  'webSearchToggle',
+  'webSearchResultCount',
+  'transientWebSources',
+  'Web search sources',
+  'WEB SOURCE',
+  '[W1]',
+  '[End web search sources]',
+];
+for (const marker of webSearchMarkers) {
+  requireText(allSource, marker, `web search marker ${marker}`);
 }
 
 const providerAdapterMarkers = [

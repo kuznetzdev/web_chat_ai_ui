@@ -81,6 +81,10 @@ const BLOCKED_STATIC_FILE_NAMES = new Set([
 const BLOCKED_STATIC_FILE_EXTENSIONS = new Set(['.key', '.pem', '.p12', '.pfx', '.ppk']);
 
 const MAX_JSON_BODY_BYTES = 64 * 1024;
+const MAX_WEB_SEARCH_BODY_BYTES = 16 * 1024;
+const WEB_SEARCH_MAX_QUERY_CHARS = 4000;
+const WEB_SEARCH_MAX_RESULTS = 8;
+const WEB_SEARCH_TIMEOUT_MS = 8000;
 
 export function safeResolve(root, reqPath) {
   const normalizedRoot = resolve(root);
@@ -451,6 +455,26 @@ function validateProjectPostRequest(req, token) {
   return null;
 }
 
+function validateLocalJsonPostRequest(req) {
+  if (!isJsonContentType(req)) {
+    return {
+      status: 415,
+      code: 'json_required',
+      message: 'Content-Type must be application/json',
+    };
+  }
+
+  if (!isAllowedSameOrigin(req)) {
+    return {
+      status: 403,
+      code: 'same_origin_required',
+      message: 'Origin must match this Web Chat server',
+    };
+  }
+
+  return null;
+}
+
 function validateProjectRootsReadRequest(req) {
   if (!isLoopbackHostHeader(req.headers.host)) {
     return {
@@ -629,6 +653,152 @@ async function handleProjectApi(req, res, projectRootStore) {
   }
 }
 
+function decodeHtmlEntities(value) {
+  return String(value || '')
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>');
+}
+
+function htmlToPlainText(value) {
+  return decodeHtmlEntities(String(value || '').replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
+}
+
+function resolveDuckDuckGoResultUrl(value) {
+  const raw = decodeHtmlEntities(value).trim();
+  if (!raw) {
+    return '';
+  }
+
+  try {
+    const url = new URL(raw, 'https://duckduckgo.com');
+    const target = url.searchParams.get('uddg');
+    if (target) {
+      return new URL(target).href;
+    }
+    return url.href;
+  } catch {
+    return '';
+  }
+}
+
+function normalizeWebSearchItem(item, index) {
+  const source = item && typeof item === 'object' ? item : {};
+  const url = String(source.url || source.href || source.link || '').trim();
+  if (!/^https?:\/\//i.test(url)) {
+    return null;
+  }
+
+  return {
+    sourceId: `W${index + 1}`,
+    title: htmlToPlainText(source.title || url).slice(0, 180) || url,
+    url,
+    snippet: htmlToPlainText(source.snippet || source.content || source.text || '').slice(0, 1600),
+    publishedAt: htmlToPlainText(source.publishedAt || source.date || '').slice(0, 80),
+    score: Number.isFinite(Number(source.score)) ? Number(source.score) : null,
+  };
+}
+
+export function parseDuckDuckGoHtmlResults(html, limit = WEB_SEARCH_MAX_RESULTS) {
+  const results = [];
+  const blocks = String(html || '').split(/<div[^>]+class="[^"]*\bresult\b[^"]*"[^>]*>/i).slice(1);
+  for (const block of blocks) {
+    const linkMatch = block.match(/<a[^>]+class="[^"]*\bresult__a\b[^"]*"[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i);
+    if (!linkMatch) {
+      continue;
+    }
+    const snippetMatch = block.match(/<a[^>]+class="[^"]*\bresult__snippet\b[^"]*"[^>]*>([\s\S]*?)<\/a>/i)
+      || block.match(/<div[^>]+class="[^"]*\bresult__snippet\b[^"]*"[^>]*>([\s\S]*?)<\/div>/i);
+    const url = resolveDuckDuckGoResultUrl(linkMatch[1]);
+    const item = normalizeWebSearchItem({
+      title: htmlToPlainText(linkMatch[2]),
+      url,
+      snippet: htmlToPlainText(snippetMatch?.[1] || ''),
+    }, results.length);
+    if (item) {
+      results.push(item);
+    }
+    if (results.length >= limit) {
+      break;
+    }
+  }
+  return results;
+}
+
+async function defaultWebSearchProvider({ query, limit, fetchImpl = fetch }) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), WEB_SEARCH_TIMEOUT_MS);
+  try {
+    const url = new URL('https://html.duckduckgo.com/html/');
+    url.searchParams.set('q', query);
+    const response = await fetchImpl(url.href, {
+      method: 'GET',
+      headers: {
+        'User-Agent': 'Mozilla/5.0 WebChatAI/0.17 local web search',
+        Accept: 'text/html,application/xhtml+xml',
+      },
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      throw new ProjectFileError(502, 'web_search_failed', `web search provider returned HTTP ${response.status}`);
+    }
+    const html = await response.text();
+    return { engine: 'duckduckgo-html', results: parseDuckDuckGoHtmlResults(html, limit) };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function handleWebSearchApi(req, res, webSearchProvider = defaultWebSearchProvider) {
+  try {
+    if (req.method !== 'POST') {
+      sendMethodNotAllowed(res, 'POST', req.method);
+      return;
+    }
+
+    const guardError = validateLocalJsonPostRequest(req);
+    if (guardError) {
+      sendJson(res, guardError.status, { ok: false, error: { code: guardError.code, message: guardError.message } }, req.method);
+      return;
+    }
+
+    const body = await readJsonBody(req, { maxBytes: MAX_WEB_SEARCH_BODY_BYTES });
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      throw new ProjectFileError(400, 'invalid_json', 'request body must be a JSON object');
+    }
+
+    const query = String(body.query || '').replace(/\s+/g, ' ').trim().slice(0, WEB_SEARCH_MAX_QUERY_CHARS);
+    if (!query) {
+      throw new ProjectFileError(400, 'bad_query', 'query must be a non-empty string');
+    }
+
+    const limit = Math.max(1, Math.min(WEB_SEARCH_MAX_RESULTS, Math.floor(Number(body.limit) || 5)));
+    const providerResult = await webSearchProvider({ query, limit, fetchImpl: fetch });
+    const rawResults = Array.isArray(providerResult) ? providerResult : providerResult?.results;
+    const results = [];
+    for (const item of Array.isArray(rawResults) ? rawResults : []) {
+      const normalized = normalizeWebSearchItem(item, results.length);
+      if (normalized) {
+        results.push(normalized);
+      }
+      if (results.length >= limit) {
+        break;
+      }
+    }
+
+    sendJson(res, 200, { ok: true, engine: String(providerResult?.engine || 'web'), query, results }, req.method);
+  } catch (error) {
+    if (error instanceof ProjectFileError) {
+      sendJson(res, error.status, { ok: false, error: { code: error.code, message: error.message } }, req.method);
+      return;
+    }
+    console.error('Web search API failed', error);
+    sendJson(res, 502, { ok: false, error: { code: 'web_search_failed', message: 'Web search failed' } }, req.method);
+  }
+}
+
 async function sendStaticFile(req, res, root) {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     sendHeaders(res, 405, 'text/plain; charset=utf-8');
@@ -729,6 +899,14 @@ export function createStaticServer(root = __dirname, options = {}) {
         return;
       }
       void handleProjectApi(req, res, projectRootStore);
+      return;
+    }
+    if (rawPath === '/api/web-search') {
+      if (!isLoopbackRequest(req)) {
+        sendJson(res, 403, { ok: false, error: { code: 'loopback_required', message: 'Web search API is available only from loopback.' } }, req.method);
+        return;
+      }
+      void handleWebSearchApi(req, res, options.webSearchProvider);
       return;
     }
 

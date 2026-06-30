@@ -22,7 +22,8 @@ const coreScriptOrder = [
 ];
 const appScriptOrder = [
   'src/app_settings.js',
-  'src/app_project_sources.js',
+    'src/app_project_sources.js',
+    'src/app_web_sources.js',
   'src/app_state.js',
   'src/app_files.js',
   'src/app_compaction.js',

@@ -26,6 +26,8 @@ for (const marker of [
   'X-Web-Chat-Token',
   'X-Web-Chat-Server',
   'web-chat-ai-ui',
+  '/api/web-search',
+  'parseDuckDuckGoHtmlResults',
   'FolderBrowserDialog',
 ]) {
   assert.ok(serverSource.includes(marker), `server route marker must exist: ${marker}`);
@@ -312,12 +314,86 @@ function projectPostHeaders(origin, token, extras = {}) {
   };
 }
 
+function localJsonHeaders(origin, extras = {}) {
+  return {
+    Origin: origin,
+    'Content-Type': 'application/json',
+    ...extras,
+  };
+}
+
 try {
   await waitForServer();
   tempStaticServer = createStaticServer(tempRoot);
   tempStaticServer.listen(0, '127.0.0.1');
   await once(tempStaticServer, 'listening');
   const tempStaticPort = tempStaticServer.address().port;
+
+  await withListeningServer(createStaticServer(tempRoot, {
+    webSearchProvider: async ({ query, limit }) => ({
+      engine: 'test-search',
+      results: [
+        { title: '<b>Fresh source</b>', url: 'https://example.com/a', snippet: '<script>bad()</script> Fresh web snippet', score: 0.91 },
+        { title: 'Unsafe', url: 'javascript:alert(1)', snippet: 'must be dropped' },
+        { title: 'Second source', url: 'https://example.com/b', snippet: `query=${query}; limit=${limit}` },
+      ],
+    }),
+  }), async (webPort) => {
+    const origin = `http://127.0.0.1:${webPort}`;
+    const okResponse = await fetch(`${origin}/api/web-search`, {
+      method: 'POST',
+      headers: localJsonHeaders(origin),
+      body: JSON.stringify({ query: 'fresh local search', limit: 2 }),
+    });
+    assert.equal(okResponse.status, 200);
+    const okPayload = await okResponse.json();
+    assert.equal(okPayload.ok, true);
+    assert.equal(okPayload.engine, 'test-search');
+    assert.equal(okPayload.query, 'fresh local search');
+    assert.equal(okPayload.results.length, 2);
+    assert.deepEqual(okPayload.results.map((item) => item.sourceId), ['W1', 'W2']);
+    assert.equal(okPayload.results[0].title, 'Fresh source');
+    assert.equal(okPayload.results[0].snippet.includes('<script>'), false);
+    assert.equal(okPayload.results.some((item) => item.url.startsWith('javascript:')), false);
+
+    const emptyQueryResponse = await fetch(`${origin}/api/web-search`, {
+      method: 'POST',
+      headers: localJsonHeaders(origin),
+      body: JSON.stringify({ query: '   ' }),
+    });
+    assert.equal(emptyQueryResponse.status, 400);
+    assert.equal((await emptyQueryResponse.json()).error.code, 'bad_query');
+
+    const invalidMethodResponse = await fetch(`${origin}/api/web-search`, {
+      method: 'GET',
+      headers: { Origin: origin },
+    });
+    assert.equal(invalidMethodResponse.status, 405);
+
+    const foreignOriginResponse = await fetch(`${origin}/api/web-search`, {
+      method: 'POST',
+      headers: localJsonHeaders('http://evil.example'),
+      body: JSON.stringify({ query: 'blocked' }),
+    });
+    assert.equal(foreignOriginResponse.status, 403);
+    assert.equal((await foreignOriginResponse.json()).error.code, 'same_origin_required');
+  });
+
+  const directWebServer = createStaticServer(tempRoot, {
+    webSearchProvider: async () => ({ engine: 'unused', results: [] }),
+  });
+  const remoteWebResponse = await requestServerDirectly(directWebServer, {
+    url: '/api/web-search',
+    method: 'POST',
+    remoteAddress: '10.0.0.10',
+    headers: {
+      host: '127.0.0.1:4173',
+      ...localJsonHeaders('http://127.0.0.1:4173'),
+    },
+    body: JSON.stringify({ query: 'remote blocked' }),
+  });
+  assert.equal(remoteWebResponse.status, 403);
+  assert.equal(JSON.parse(remoteWebResponse.body).error.code, 'loopback_required');
 
   const emptyRootStore = createProjectRootStore({
     env: {},
