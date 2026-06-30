@@ -1081,6 +1081,7 @@ function isExcludedFileName(filePath) {
     || name.endsWith('.key')
     || name.endsWith('.p12')
     || name.endsWith('.pfx')
+    || SECRET_LIKE_FILE_NAME_PATTERN.test(name)
   );
 }
 

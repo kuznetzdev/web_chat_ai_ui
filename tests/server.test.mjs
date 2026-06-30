@@ -139,6 +139,8 @@ await writeFile(join(projectRoot, 'Dockerfile.dev'), 'FROM node:20\n# dockerfile
 await writeFile(join(projectRoot, 'Makefile'), 'test:\n\t@echo makefile needle\n', 'utf8');
 await writeFile(join(projectRoot, '.env.local'), 'SHOULD_NOT_LEAK=needle', 'utf8');
 await writeFile(join(projectRoot, 'secret.txt'), 'apiKey = "needle-secret"', 'utf8');
+await writeFile(join(projectRoot, 'credentials.json'), '{"safe":"credential marker without secret value"}', 'utf8');
+await writeFile(join(projectRoot, 'token.txt'), 'benign token-like filename without secret value', 'utf8');
 await writeFile(join(projectRoot, 'openai.txt'), 'OPENAI_API_KEY=needle-secret', 'utf8');
 await writeFile(join(projectRoot, 'aws.txt'), 'AWS_ACCESS_KEY_ID=needle-secret', 'utf8');
 await writeFile(join(projectRoot, 'auth.txt'), 'Authorization: Bearer needle-secret', 'utf8');
@@ -697,10 +699,16 @@ try {
   assert.ok(indexPayload.files.every((file) => !file.path.includes('node_modules')));
   assert.ok(indexPayload.files.every((file) => !file.path.includes('.env')));
   assert.ok(indexPayload.files.every((file) => !file.path.includes('secret')));
+  assert.ok(indexPayload.files.every((file) => !file.path.includes('credentials.json')));
+  assert.ok(indexPayload.files.every((file) => !file.path.includes('token.txt')));
+  assert.ok(indexPayload.files.every((file) => file.path !== 'docs/leaky-note.md'));
+  assert.ok(indexPayload.files.every((file) => file.path !== 'binary.bin'));
+  assert.ok(indexPayload.files.every((file) => file.path !== 'large.txt'));
   assert.ok(indexPayload.files.every((file) => !file.path.includes('openai.txt')));
   assert.ok(indexPayload.files.every((file) => !file.path.includes('aws.txt')));
   assert.ok(indexPayload.files.every((file) => !file.path.includes('auth.txt')));
   assert.ok(indexPayload.files.every((file) => !file.path.includes('private.pem')));
+  assert.ok(indexPayload.meta.filesSkipped > 0);
   for (const [fileName, value] of bareTokenFixtures) {
     assert.ok(indexPayload.files.every((file) => file.path !== fileName), `${fileName} must not be indexed`);
     assert.ok(indexPayload.files.every((file) => !file.textPreview.includes(value)), `${fileName} token must not leak`);
