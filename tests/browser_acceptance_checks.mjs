@@ -6606,16 +6606,44 @@ export async function assertAgentBuilderScrollContainment(page) {
 export async function runAiBuilder(page) {
   await page.click('#agentBuilderBtn');
   await page.waitFor('document.querySelector("#builderBackdrop")?.classList.contains("visible")');
+  const beforeBuilderRequests = await page.evaluate('window.__browserAcceptance.requests.length');
   await page.fill('#builderInput', 'РЎРѕР±РµСЂРё Р°РіРµРЅС‚Р° РґР»СЏ Р°РЅР°Р»РёР·Р° Р»РѕРєР°Р»СЊРЅС‹С… РґРѕРєСѓРјРµРЅС‚РѕРІ.');
   await page.click('#builderSendBtn');
   await page.waitFor('document.querySelector("#builderMessages")?.textContent.includes("Browser Agent")', 8_000);
-  const beforeOpen = await page.evaluate(`(() => ({
-    count: window.LocalChatAI.app.state.agents.length,
-    buttonText: document.querySelector('#builderApplyBtn')?.textContent || '',
-    chatText: document.querySelector('#builderMessages')?.textContent || '',
-  }))()`);
+  const beforeOpen = await page.evaluate(`((beforeBuilderRequests) => {
+    const requests = window.__browserAcceptance.requests.slice(beforeBuilderRequests);
+    const builderRequest = requests.reverse().find((request) => (
+      request.path === '/chat/completions' &&
+      (request.body?.messages || []).some((message) => String(message.content || '').includes('<agent-config>'))
+    ));
+    const requestMessages = builderRequest?.body?.messages || [];
+    const requestText = requestMessages.map((message) => String(message.content || '')).join('\\n');
+    const apply = document.querySelector('#builderApplyBtn');
+    return {
+      count: window.LocalChatAI.app.state.agents.length,
+      buttonText: apply?.textContent || '',
+      applyVisible: Boolean(apply && !apply.classList.contains('hidden')),
+      chatText: document.querySelector('#builderMessages')?.textContent || '',
+      configCallout: document.querySelector('#builderMessages .builder-msg--config')?.textContent || '',
+      builderRequestFound: Boolean(builderRequest),
+      builderStream: builderRequest?.body?.stream,
+      builderPromptHasConfigContract: requestText.includes('<agent-config>') && requestText.includes('agent-config'),
+      builderPromptHasUserAsk: requestMessages.some((message) => (
+        message.role === 'user' &&
+        String(message.content || '').trim().length > 20 &&
+        !String(message.content || '').includes('<agent-config>')
+      )),
+    };
+  })(${beforeBuilderRequests})`);
   assert.equal(Boolean(beforeOpen.buttonText), true);
+  assert.equal(beforeOpen.applyVisible, true);
   assert.equal(beforeOpen.chatText.includes('Browser Agent'), true);
+  assert.doesNotMatch(beforeOpen.chatText, /<agent-config>/);
+  assert.match(beforeOpen.configCallout, /Browser Agent/);
+  assert.equal(beforeOpen.builderRequestFound, true);
+  assert.equal(beforeOpen.builderStream, false);
+  assert.equal(beforeOpen.builderPromptHasConfigContract, true);
+  assert.equal(beforeOpen.builderPromptHasUserAsk, true);
   await page.click('#builderApplyBtn');
   await page.waitFor('document.querySelector("#agentDialogBackdrop")?.classList.contains("visible")');
   const prefill = await page.evaluate(`(() => ({
@@ -6629,6 +6657,11 @@ export async function runAiBuilder(page) {
     outputLang: document.querySelector('#agentOutputLang')?.value,
     verbosity: document.querySelector('#agentVerbosity')?.value,
     agentCount: window.LocalChatAI.app.state.agents.length,
+    builderVisible: document.querySelector('#builderBackdrop')?.classList.contains('visible') || false,
+    builderApplyUserVisible: Boolean(
+      document.querySelector('#builderBackdrop')?.classList.contains('visible') &&
+      !document.querySelector('#builderApplyBtn')?.classList.contains('hidden')
+    ),
     toastText: document.querySelector('#toastBox')?.textContent || '',
     sections: Array.from(document.querySelectorAll('#agentDialogBox .agent-editor-section')).map((section) => section.dataset.section),
     summary: document.querySelector('#agentDialogSummary')?.textContent || '',
@@ -6643,6 +6676,8 @@ export async function runAiBuilder(page) {
   assert.equal(prefill.outputLang, 'ru');
   assert.equal(prefill.verbosity, 'concise');
   assert.equal(prefill.agentCount, beforeOpen.count);
+  assert.equal(prefill.builderVisible, false);
+  assert.equal(prefill.builderApplyUserVisible, false);
   assert.deepEqual(prefill.sections.sort(), ['base', 'files', 'generation', 'persona', 'retrieval'].sort());
   assert.match(prefill.summary, /0\.20/);
   assert.match(prefill.summary, /retrieval/i);
