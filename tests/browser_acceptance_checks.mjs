@@ -10401,6 +10401,210 @@ export async function assertSemanticAttachmentAndAgentPayloadStoryLoop(page, ori
   assert.equal(result.payloadHasLegacyAgentSearch, false);
 }
 
+export async function assertSemanticSupportingContextPayloadStoryLoop(page, origin) {
+  await page.setViewport({ width: 1366, height: 900, mobile: false });
+  await page.navigate(`${origin}/`);
+  await waitForAppReady(page);
+
+  const result = await page.evaluate(`(async () => {
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const waitUntil = async (fn, timeout = 8000) => {
+      const deadline = Date.now() + timeout;
+      while (Date.now() < deadline) {
+        const value = fn();
+        if (value) return value;
+        await sleep(25);
+      }
+      throw new Error('Timed out waiting for semantic supporting context payload');
+    };
+    const app = window.LocalChatAI.app;
+    const model = 'text-embedding-browser-sem008';
+    const primaryPhrase = 'Cache ttl policy: carts expire five minutes after checkout to release inventory quickly.';
+    const supportingPhrase = 'Owner and rollback details: platform team owns the cache policy and rollback restores the prior ttl.';
+    const tailMarker = 'BROWSER_SEM008_WHOLE_FILE_TAIL_SHOULD_NOT_BE_SENT';
+    const snapshot = {
+      chats: JSON.parse(JSON.stringify(app.state.chats)),
+      currentChatId: app.state.currentChatId,
+      semanticSearchStatus: JSON.parse(JSON.stringify(app.state.semanticSearchStatus || {})),
+      storageEnabled: Boolean(app.state.storage?.enabled),
+    };
+    const originals = {
+      fetch: window.fetch,
+      idbAllSemanticChunks: window.idbAllSemanticChunks,
+      idbPutSemanticChunk: window.idbPutSemanticChunk,
+      idbDeleteSemanticChunk: window.idbDeleteSemanticChunk,
+    };
+    try {
+      if (app.state.storage) app.state.storage.enabled = false;
+      const chat = {
+        ...app.createEmptyChat('SEM-008 semantic supporting context'),
+        id: 'sem008-supporting-context-chat',
+        projectId: 'inbox',
+        messages: [{
+          id: 'sem008-user',
+          role: 'user',
+          content: 'Explain cache ttl policy with detail, risk, owner, and rollback guidance.',
+          status: 'complete',
+          createdAt: new Date().toISOString(),
+          attachments: [{
+            id: 'sem008-attachment',
+            fileId: 'browser-sem008-expansion-policy',
+            sourceId: 'F1',
+            name: 'cache-policy.md',
+            type: 'text/markdown',
+            size: 5000,
+            text: [
+              primaryPhrase + ' Primary ttl filler '.repeat(8),
+              supportingPhrase,
+              'Supporting filler '.repeat(20),
+              tailMarker,
+            ].join('\\n\\n'),
+            extractor: 'text',
+            fingerprint: 'browser-sem008-expansion-v1',
+          }],
+        }],
+        compact: { summary: '', throughMessageId: null, updatedAt: null, sourceCount: 0 },
+      };
+      app.state.chats = [chat];
+      app.state.currentChatId = chat.id;
+      app.renderAll();
+
+      const files = normalizeAttachedRetrievalFiles(chat);
+      const chunks = window.LocalChatAI.retrieval.chunkAgentFiles(files, {
+        chunkSize: 200,
+        chunkOverlap: 0,
+        topK: 1,
+        threshold: 0.8,
+        perFileLimit: 2,
+      });
+      const indexedRecords = window.LocalChatAI.semanticIndex.createSemanticChunkRecords({
+        sourceKind: 'attachment',
+        embeddingModel: model,
+        dimensions: 2,
+        chunks,
+        vectors: chunks.map((chunk) => String(chunk.text || '').includes(primaryPhrase) ? [1, 0] : [0, 1]),
+        updatedAt: new Date().toISOString(),
+      });
+      const primaryRecord = indexedRecords.find((record) => String(record.text || '').includes(primaryPhrase));
+      const supportingRecord = indexedRecords.find((record) => String(record.text || '').includes(supportingPhrase));
+      if (!primaryRecord || !supportingRecord) throw new Error('Missing SEM-008 primary/supporting fixture chunks');
+      if (Number(supportingRecord.chunkIndex) !== Number(primaryRecord.chunkIndex) + 1) {
+        throw new Error('SEM-008 supporting fixture must be adjacent to primary chunk');
+      }
+
+      const requests = [];
+      let semanticStore = [...indexedRecords];
+      window.idbAllSemanticChunks = async () => semanticStore;
+      window.idbPutSemanticChunk = async (record) => {
+        semanticStore = semanticStore.filter((item) => item.id !== record.id);
+        semanticStore.push(record);
+      };
+      window.idbDeleteSemanticChunk = async (id) => {
+        semanticStore = semanticStore.filter((item) => item.id !== id);
+      };
+      window.fetch = async (url, init = {}) => {
+        const parsed = new URL(url, location.origin);
+        const body = init.body ? JSON.parse(init.body) : {};
+        requests.push({ path: parsed.pathname, body });
+        if (parsed.pathname.endsWith('/embeddings')) {
+          const inputs = Array.isArray(body.input) ? body.input.map((item) => String(item || '')) : [String(body.input || '')];
+          const data = inputs.map((inputText) => ({
+            embedding: inputText.includes(primaryPhrase) || inputText.includes('Explain cache ttl policy') ? [1, 0] : [0, 1],
+          }));
+          return { ok: true, async text() { return JSON.stringify({ data, model: body.model }); } };
+        }
+        if (parsed.pathname.endsWith('/chat/completions')) {
+          return { ok: true, async text() { return JSON.stringify({ choices: [{ message: { content: 'supporting context ok' } }] }); } };
+        }
+        return originals.fetch(url, init);
+      };
+      const settings = {
+        baseUrl: location.origin,
+        apiKey: 'semantic-support-key',
+        modelId: 'browser-mock',
+        stream: false,
+        compareMode: false,
+        filesOnly: false,
+        citeFiles: true,
+        autoCompact: false,
+        semanticEmbeddingModelId: model,
+        semanticChunkSize: 200,
+        semanticChunkOverlap: 0,
+        semanticTopK: 1,
+        semanticThreshold: 0.8,
+        semanticContextExpansionChunks: 1,
+        sourceContextTokenBudget: 900,
+        systemPromptEnabled: false,
+        systemPrompt: '',
+      };
+      await app.startAssistantRequest(chat.id, settings);
+      await waitUntil(() => app.state.semanticSearchStatus?.status === 'ready');
+      const chatRequest = requests.filter((request) => request.path.endsWith('/chat/completions')).at(-1) || {};
+      const chatPayloadText = JSON.stringify(chatRequest.body?.messages || []);
+      const semanticContent = (chatRequest.body?.messages || [])
+        .map((message) => String(message.content || ''))
+        .find((content) => content.includes('Semantic file search sources')) || '';
+      document.querySelector('#contextInspectorBtn')?.click();
+      const inspectorRaw = document.querySelector('#dialogExtra textarea')?.value || '{}';
+      const inspectorView = JSON.parse(inspectorRaw);
+      document.querySelector('#dialogOk')?.click();
+      const semanticStatus = JSON.parse(JSON.stringify(app.state.semanticSearchStatus || {}));
+      const supportingSource = (semanticStatus.selectedSources || []).find((source) => source.selectionReason?.type === 'supporting_context') || {};
+      const inspectorSupporting = (inspectorView.semanticSearch?.selectedSources || []).find((source) => source.selectionReason?.type === 'supporting_context') || {};
+      return {
+        chatRequestCount: requests.filter((request) => request.path.endsWith('/chat/completions')).length,
+        queryEmbeddingRequestCount: requests.filter((request) => request.path.endsWith('/embeddings') && !Array.isArray(request.body?.input)).length,
+        queryEmbeddingHasTail: requests.some((request) => request.path.endsWith('/embeddings') && JSON.stringify(request.body || {}).includes(tailMarker)),
+        semanticSearch: semanticStatus,
+        semanticSourceBlockCount: (semanticContent.match(/--- SEMANTIC SOURCE \\[/g) || []).length,
+        payloadHasPrimary: chatPayloadText.includes(primaryPhrase),
+        payloadHasSupporting: chatPayloadText.includes(supportingPhrase),
+        payloadHasTail: chatPayloadText.includes(tailMarker),
+        supportingChunkIndex: Number(supportingSource.chunkIndex),
+        supportingReasonType: supportingSource.selectionReason?.type || '',
+        supportingSourceId: supportingSource.selectionReason?.supportingSourceId || '',
+        inspectorSupportingReasonType: inspectorSupporting.selectionReason?.type || '',
+        inspectorHasSupportingContextCount: inspectorRaw.includes('supportingContextCount'),
+        statusText: document.querySelector('#semanticSearchStatus')?.textContent || '',
+      };
+    } finally {
+      window.fetch = originals.fetch;
+      window.idbAllSemanticChunks = originals.idbAllSemanticChunks;
+      window.idbPutSemanticChunk = originals.idbPutSemanticChunk;
+      window.idbDeleteSemanticChunk = originals.idbDeleteSemanticChunk;
+      document.querySelector('#dialogOk')?.click();
+      app.state.chats = snapshot.chats;
+      app.state.currentChatId = snapshot.currentChatId;
+      app.state.semanticSearchStatus = snapshot.semanticSearchStatus;
+      if (app.state.storage) app.state.storage.enabled = snapshot.storageEnabled;
+      if (app.state.saveTimer) {
+        clearTimeout(app.state.saveTimer);
+        app.state.saveTimer = null;
+      }
+      if (app.state.storage?.dirtyChatIds instanceof Set) app.state.storage.dirtyChatIds.clear();
+      app.renderAll();
+    }
+  })()`);
+
+  assert.equal(result.chatRequestCount, 1);
+  assert.equal(result.queryEmbeddingRequestCount, 1);
+  assert.equal(result.queryEmbeddingHasTail, false);
+  assert.equal(result.semanticSearch.status, 'ready');
+  assert.equal(result.semanticSearch.model, 'text-embedding-browser-sem008');
+  assert.equal(result.semanticSearch.selectedCount, 2);
+  assert.equal(result.semanticSearch.supportingContextCount, 1);
+  assert.equal(result.semanticSourceBlockCount, 2);
+  assert.equal(result.payloadHasPrimary, true);
+  assert.equal(result.payloadHasSupporting, true);
+  assert.equal(result.payloadHasTail, false);
+  assert.equal(result.supportingChunkIndex, 1);
+  assert.equal(result.supportingReasonType, 'supporting_context');
+  assert.equal(Boolean(result.supportingSourceId), true);
+  assert.equal(result.inspectorSupportingReasonType, 'supporting_context');
+  assert.equal(result.inspectorHasSupportingContextCount, true);
+  assert.match(result.statusText, /support 1|semantic|Semantic/i);
+}
+
 export async function assertSemanticProjectIndexControlsStoryLoop(page, origin) {
   await page.setViewport({ width: 1366, height: 900, mobile: false });
   await page.navigate(`${origin}/`);
