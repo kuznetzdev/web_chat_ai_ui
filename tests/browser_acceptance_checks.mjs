@@ -9958,6 +9958,242 @@ export async function assertSemanticSettingsPersistAndRenderStatus(page, origin)
   assert.equal(Boolean(after.statusText), true);
 }
 
+export async function assertSemanticProjectIndexControlsStoryLoop(page, origin) {
+  await page.setViewport({ width: 1366, height: 900, mobile: false });
+  await page.navigate(`${origin}/`);
+  await waitForAppReady(page);
+
+  const result = await page.evaluate(`(async () => {
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const waitUntil = async (fn, timeout = 8000) => {
+      const deadline = Date.now() + timeout;
+      while (Date.now() < deadline) {
+        const value = fn();
+        if (value) return value;
+        await sleep(25);
+      }
+      throw new Error('Timed out waiting for semantic project index controls');
+    };
+    const setValue = (selector, value) => {
+      const element = document.querySelector(selector);
+      if (!element) throw new Error('Missing element: ' + selector);
+      element.value = value;
+      element.dispatchEvent(new Event('input', { bubbles: true }));
+      element.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    const setValueSilently = (selector, value) => {
+      const element = document.querySelector(selector);
+      if (element) element.value = value;
+    };
+    const app = window.LocalChatAI.app;
+    const snapshot = {
+      chats: JSON.parse(JSON.stringify(app.state.chats)),
+      currentChatId: app.state.currentChatId,
+      semanticSearchStatus: JSON.parse(JSON.stringify(app.state.semanticSearchStatus || {})),
+      baseUrl: document.querySelector('#baseUrl')?.value || '',
+      apiKey: document.querySelector('#apiKey')?.value || '',
+      modelId: document.querySelector('#modelInput')?.value || '',
+      semanticModel: document.querySelector('#semanticEmbeddingModelInput')?.value || '',
+      semanticMaxIndexBatch: document.querySelector('#semanticMaxIndexBatchInput')?.value || '',
+      semanticMaxBackgroundProjectFiles: document.querySelector('#semanticMaxBackgroundProjectFilesInput')?.value || '',
+      semanticMaxCacheRecords: document.querySelector('#semanticMaxCacheRecordsInput')?.value || '',
+    };
+    const originals = {
+      fetch: window.fetch,
+      idbAllSemanticChunks: window.idbAllSemanticChunks,
+      idbPutSemanticChunk: window.idbPutSemanticChunk,
+      idbDeleteSemanticChunk: window.idbDeleteSemanticChunk,
+    };
+    const storageSnapshot = app.state.storage?.enabled && typeof idbAll === 'function' && typeof idbGet === 'function'
+      ? {
+          chats: JSON.parse(JSON.stringify(await idbAll('chats'))),
+          meta: JSON.parse(JSON.stringify(await idbGet('meta', 'app') || null)),
+        }
+      : null;
+    const makeChat = (id, prefix, count) => ({
+      ...app.createEmptyChat('SEM-007 UI ' + prefix),
+      id,
+      projectId: 'code',
+      messages: [{ id: id + '-user', role: 'user', content: 'Index semantic project from UI', status: 'complete', createdAt: new Date().toISOString() }],
+      projectIndex: {
+        enabled: true,
+        status: 'ready',
+        rootId: 'root-ui',
+        indexFingerprint: prefix + '-fingerprint',
+        files: Array.from({ length: count }, (_, index) => ({
+          fileId: prefix + '-file-' + (index + 1),
+          path: 'src/' + prefix + '-' + (index + 1) + '.md',
+          textPreview: prefix + ' semantic UI chunk ' + (index + 1),
+          fingerprint: prefix + '-fp-' + (index + 1),
+          size: 96,
+        })),
+      },
+    });
+    const configureSettings = () => {
+      setValue('#baseUrl', location.origin);
+      setValue('#apiKey', 'semantic-ui-key');
+      setValue('#modelInput', 'browser-mock');
+      setValue('#semanticEmbeddingModelInput', 'text-embedding-browser-ui');
+      setValue('#semanticMaxIndexBatchInput', '2');
+      setValue('#semanticMaxBackgroundProjectFilesInput', '4');
+      setValue('#semanticMaxCacheRecordsInput', '20');
+    };
+    const setupChat = (chat) => {
+      app.state.chats = [chat];
+      app.state.currentChatId = chat.id;
+      app.renderAll();
+      configureSettings();
+      return chat;
+    };
+    let storageRestored = { enabled: Boolean(storageSnapshot), ok: true, chatCount: 0, leakedSyntheticChats: [] };
+    let resultData = null;
+    try {
+      const mutableStore = [];
+      const requests = [];
+      window.idbAllSemanticChunks = async () => mutableStore;
+      window.idbPutSemanticChunk = async (record) => {
+        if (!mutableStore.some((item) => item.id === record.id)) mutableStore.push(record);
+      };
+      window.idbDeleteSemanticChunk = async (id) => {
+        const index = mutableStore.findIndex((item) => item.id === id);
+        if (index >= 0) mutableStore.splice(index, 1);
+      };
+      let pauseClicked = false;
+      window.fetch = async (url, init = {}) => {
+        const parsed = new URL(url, location.origin);
+        if (!parsed.pathname.endsWith('/embeddings')) return originals.fetch(url, init);
+        const body = init.body ? JSON.parse(init.body) : {};
+        requests.push({ phase: 'pause-retry', inputCount: Array.isArray(body.input) ? body.input.length : 0, model: body.model });
+        if (!pauseClicked) {
+          pauseClicked = true;
+          document.querySelector('#semanticProjectPauseBtn')?.click();
+        }
+        return {
+          ok: true,
+          async text() {
+            return JSON.stringify({ data: body.input.map(() => ({ embedding: [1, 0] })), model: body.model });
+          },
+        };
+      };
+      const pauseChat = setupChat(makeChat('sem-ui-pause', 'pause-ui', 4));
+      document.querySelector('#semanticProjectIndexBtn')?.click();
+      await waitUntil(() => app.state.semanticSearchStatus?.status === 'paused');
+      const paused = JSON.parse(JSON.stringify(app.state.semanticSearchStatus));
+      document.querySelector('#semanticProjectRetryBtn')?.click();
+      await waitUntil(() => app.state.semanticSearchStatus?.status === 'ready');
+      const retried = JSON.parse(JSON.stringify(app.state.semanticSearchStatus));
+      const pauseProjectStatus = JSON.parse(JSON.stringify(pauseChat.projectIndex.semanticIndex || {}));
+
+      const cancelRequests = [];
+      window.fetch = async (url, init = {}) => {
+        const parsed = new URL(url, location.origin);
+        if (!parsed.pathname.endsWith('/embeddings')) return originals.fetch(url, init);
+        const body = init.body ? JSON.parse(init.body) : {};
+        cancelRequests.push({ inputCount: Array.isArray(body.input) ? body.input.length : 0, model: body.model });
+        return new Promise((resolve, reject) => {
+          const signal = init.signal;
+          const onAbort = () => reject(new DOMException('Aborted', 'AbortError'));
+          if (signal?.aborted) onAbort();
+          else signal?.addEventListener('abort', onAbort, { once: true });
+        });
+      };
+      const cancelChat = setupChat(makeChat('sem-ui-cancel', 'cancel-ui', 4));
+      document.querySelector('#semanticProjectIndexBtn')?.click();
+      await waitUntil(() => cancelRequests.length === 1 && app.state.semanticSearchStatus?.status === 'running');
+      document.querySelector('#semanticProjectCancelBtn')?.click();
+      await waitUntil(() => app.state.semanticSearchStatus?.status === 'cancelled');
+      const cancelled = JSON.parse(JSON.stringify(app.state.semanticSearchStatus));
+      const cancelProjectStatus = JSON.parse(JSON.stringify(cancelChat.projectIndex.semanticIndex || {}));
+      await waitUntil(() => document.querySelector('#semanticProjectIndexBtn')?.disabled === false);
+
+      resultData = {
+        paused,
+        retried,
+        cancelled,
+        pauseProjectStatus,
+        cancelProjectStatus,
+        requests,
+        cancelRequests,
+        storeCount: mutableStore.length,
+        statusText: document.querySelector('#semanticSearchStatus')?.textContent || '',
+        indexButtonDisabled: document.querySelector('#semanticProjectIndexBtn')?.disabled === true,
+        storageRestored,
+      };
+    } finally {
+      window.fetch = originals.fetch;
+      window.idbAllSemanticChunks = originals.idbAllSemanticChunks;
+      window.idbPutSemanticChunk = originals.idbPutSemanticChunk;
+      window.idbDeleteSemanticChunk = originals.idbDeleteSemanticChunk;
+      if (app.state.saveTimer) {
+        clearTimeout(app.state.saveTimer);
+        app.state.saveTimer = null;
+      }
+      if (app.state.storage?.dirtyChatIds instanceof Set) app.state.storage.dirtyChatIds.clear();
+      app.state.chats = snapshot.chats;
+      app.state.currentChatId = snapshot.currentChatId;
+      app.state.semanticSearchStatus = snapshot.semanticSearchStatus;
+      setValueSilently('#baseUrl', snapshot.baseUrl);
+      setValueSilently('#apiKey', snapshot.apiKey);
+      setValueSilently('#modelInput', snapshot.modelId);
+      setValueSilently('#semanticEmbeddingModelInput', snapshot.semanticModel);
+      setValueSilently('#semanticMaxIndexBatchInput', snapshot.semanticMaxIndexBatch || '48');
+      setValueSilently('#semanticMaxBackgroundProjectFilesInput', snapshot.semanticMaxBackgroundProjectFiles || '400');
+      setValueSilently('#semanticMaxCacheRecordsInput', snapshot.semanticMaxCacheRecords || '3000');
+      app.renderAll();
+      if (app.state.saveTimer) {
+        clearTimeout(app.state.saveTimer);
+        app.state.saveTimer = null;
+      }
+      if (app.state.storage?.dirtyChatIds instanceof Set) app.state.storage.dirtyChatIds.clear();
+      if (storageSnapshot && typeof idbAll === 'function' && typeof idbPut === 'function' && typeof idbDelete === 'function') {
+        const originalIds = new Set(storageSnapshot.chats.map((chat) => chat.id));
+        const currentStorageChats = await idbAll('chats');
+        await Promise.all(currentStorageChats
+          .filter((chat) => chat?.id && !originalIds.has(chat.id))
+          .map((chat) => idbDelete('chats', chat.id)));
+        await Promise.all(storageSnapshot.chats.map((chat) => idbPut('chats', chat)));
+        if (storageSnapshot.meta) await idbPut('meta', storageSnapshot.meta);
+        else await idbDelete('meta', 'app');
+        const restoredStorageChats = await idbAll('chats');
+        const leakedSyntheticChats = restoredStorageChats
+          .map((chat) => chat?.id || '')
+          .filter((id) => id === 'sem-ui-pause' || id === 'sem-ui-cancel');
+        storageRestored = {
+          enabled: true,
+          ok: restoredStorageChats.length === storageSnapshot.chats.length && leakedSyntheticChats.length === 0,
+          chatCount: restoredStorageChats.length,
+          leakedSyntheticChats,
+        };
+      }
+    }
+    if (resultData) resultData.storageRestored = storageRestored;
+    return resultData;
+  })()`);
+
+  assert.equal(result.paused.status, 'paused');
+  assert.equal(result.paused.operation, 'project_index');
+  assert.equal(result.paused.indexedCount, 2);
+  assert.equal(result.paused.pendingCount, 2);
+  assert.deepEqual(result.requests.map((request) => request.inputCount), [2, 2]);
+  assert.equal(result.requests.every((request) => request.model === 'text-embedding-browser-ui'), true);
+  assert.equal(result.retried.status, 'ready');
+  assert.equal(result.retried.operation, 'project_index');
+  assert.equal(result.retried.reusedCount, 2);
+  assert.equal(result.retried.indexedCount, 2);
+  assert.equal(result.retried.progress, 100);
+  assert.equal(result.pauseProjectStatus.status, 'ready');
+  assert.equal(result.pauseProjectStatus.progress, 100);
+  assert.equal(result.storeCount, 4);
+  assert.equal(result.cancelRequests.length, 1);
+  assert.equal(result.cancelRequests[0].inputCount, 2);
+  assert.equal(result.cancelled.status, 'cancelled');
+  assert.equal(result.cancelled.operation, 'project_index');
+  assert.equal(result.cancelProjectStatus.status, 'cancelled');
+  assert.match(result.statusText, /Отменено|Semantic|Фоновый semantic index/);
+  assert.equal(result.indexButtonDisabled, false);
+  assert.equal(result.storageRestored.ok, true);
+}
+
 export async function assertBrowserExportDoesNotLeakSavedApiKey(page, origin) {
   await page.setViewport({ width: 1366, height: 900, mobile: false });
   await page.navigate(`${origin}/`);

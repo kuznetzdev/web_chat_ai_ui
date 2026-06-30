@@ -28,6 +28,7 @@ import {
   assertAiCompactContext,
   assertLocalPersistenceAfterReload,
   assertSemanticSettingsPersistAndRenderStatus,
+  assertSemanticProjectIndexControlsStoryLoop,
   sendChatMessage,
   uploadTextFixtures
 } from './browser_acceptance_checks.mjs';
@@ -59,6 +60,7 @@ export async function runSuite() {
     await assertAiCompactContext(page, origin);
     await assertLocalPersistenceAfterReload(page, origin);
     await assertSemanticSettingsPersistAndRenderStatus(page, origin);
+    await assertSemanticProjectIndexControlsStoryLoop(page, origin);
     await assertBrowserExportDoesNotLeakSavedApiKey(page, origin);
     await assertBrowserImportJsonCreatesSanitizedChat(page, origin);
     await assertResponseParametersPayloadStoryLoop(page, origin);
@@ -89,6 +91,7 @@ export async function runSuite() {
       'assertAiCompactContext',
       'assertLocalPersistenceAfterReload',
       'assertSemanticSettingsPersistAndRenderStatus',
+      'assertSemanticProjectIndexControlsStoryLoop',
       'assertBrowserExportDoesNotLeakSavedApiKey',
       'assertBrowserImportJsonCreatesSanitizedChat',
       'assertResponseParametersPayloadStoryLoop',
