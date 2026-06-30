@@ -1874,6 +1874,59 @@ export async function assertProjectRootSelectAndAutoSearch(page) {
   assert.equal(result.payloadHasAutoSource, true);
   assert.equal(result.manualToggleWasNotNeeded, true);
 
+  const manualResult = await page.evaluate(`(async () => {
+    const app = window.LocalChatAI.app;
+    const chat = await app.createChat({ switchTo: true });
+    chat.title = 'Repo Manual Search';
+    app.renderAll();
+    document.querySelector('#projectFilesToggleBtn')?.click();
+    document.querySelector('#projectPathInput').value = 'C:/mock/project';
+    document.querySelector('#projectPathInput').dispatchEvent(new Event('input', { bubbles: true }));
+    await app.indexProjectFiles();
+    const before = window.__browserAcceptance.requests.length;
+    document.querySelector('#projectSearchInput').value = 'manual repo beta';
+    document.querySelector('#projectSearchInput').dispatchEvent(new Event('input', { bubbles: true }));
+    document.querySelector('#projectSearchBtn')?.click();
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline && !window.__browserAcceptance.requests.slice(before).some((request) => (
+      request.path === '/api/project-search' && request.body?.query === 'manual repo beta'
+    ))) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    while (Date.now() < deadline && chat.projectIndex?.status !== 'ready') {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    const requests = window.__browserAcceptance.requests.slice(before);
+    const searchRequest = requests.find((request) => request.path === '/api/project-search');
+    const resultNode = document.querySelector('#projectSourcesList .project-source-result');
+    return {
+      panelOpen: document.querySelector('#projectFilesPanel')?.hidden === false,
+      requestQuery: searchRequest?.body?.query || '',
+      requestLimit: searchRequest?.body?.limit || 0,
+      requestRootId: searchRequest?.body?.rootId || '',
+      requestToken: searchRequest?.token || '',
+      status: document.querySelector('#projectFilesStatus')?.textContent || '',
+      stateStatus: chat.projectIndex?.status || '',
+      resultCount: document.querySelectorAll('#projectSourcesList .project-source-result').length,
+      resultPath: resultNode?.querySelector('.project-source-name')?.textContent || '',
+      resultMeta: resultNode?.querySelector('.project-source-meta')?.textContent || '',
+      resultSnippet: resultNode?.querySelector('.project-source-snippet')?.textContent || '',
+    };
+  })()`);
+
+  assert.equal(manualResult.panelOpen, true);
+  assert.equal(manualResult.requestQuery, 'manual repo beta');
+  assert.equal(manualResult.requestLimit, 12);
+  assert.equal(manualResult.requestRootId, 'R1');
+  assert.equal(manualResult.requestToken, 'mock-root-token');
+  assert.match(manualResult.status, /нашла: 1 файлов/);
+  assert.equal(manualResult.stateStatus, 'ready');
+  assert.equal(manualResult.resultCount, 1);
+  assert.equal(manualResult.resultPath, 'src/beta.js');
+  assert.match(manualResult.resultMeta, /строки 10-18/);
+  assert.match(manualResult.resultMeta, /оценка 9\.00/);
+  assert.match(manualResult.resultSnippet, /beta project source text/);
+
   const switchResult = await page.evaluate(`(async () => {
     const app = window.LocalChatAI.app;
     const first = await app.createChat({ switchTo: true });
