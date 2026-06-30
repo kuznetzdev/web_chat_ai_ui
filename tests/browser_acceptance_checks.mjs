@@ -1801,9 +1801,14 @@ export async function assertProjectApiUnavailableMessage(page) {
       pathInput.value = 'C:/mock/project';
       pathInput.dispatchEvent(new Event('input', { bubbles: true }));
       await app.indexProjectFiles();
+      const fileProtocolMessage = new Function(
+        'location',
+        'return (' + projectApiUnavailableMessage.toString() + ')',
+      )({ protocol: 'file:', origin: 'file://local-chat-ui' })('/api/project-index', 'file mode check');
       return {
         status: chat.projectIndex?.status || '',
         message: chat.projectIndex?.message || '',
+        fileProtocolMessage,
       };
     } finally {
       window.fetch = realFetch;
@@ -1815,6 +1820,9 @@ export async function assertProjectApiUnavailableMessage(page) {
   assert.match(result.message, /WEB_CHAT_PROJECT_ROOTS/);
   assert.match(result.message, /npm\.cmd run serve/);
   assert.match(result.message, /Web Chat|Failed to fetch/);
+  assert.match(result.fileProtocolMessage, /file:\/\//);
+  assert.match(result.fileProtocolMessage, /кодовая папка недоступна/);
+  assert.match(result.fileProtocolMessage, /file mode check/);
 }
 
 export async function assertProjectRootSelectAndAutoSearch(page) {
