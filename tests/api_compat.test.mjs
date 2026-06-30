@@ -767,6 +767,49 @@ assert.equal(ordinaryAttachmentPayloadText.includes('ordinary-notes.md'), true, 
 assert.equal(ordinaryAttachmentPayloadText.includes('ORDINARY_ATTACHMENT_FULL_TEXT_SHOULD_NOT_BE_SENT'), false, 'ordinary attachment payload must not inject full attachment text');
 assert.equal(ordinaryAttachmentPayloadText.includes('Attached file search sources'), false, 'ordinary attachment payload must not add search chunks without a targeted match');
 
+const formattedAttachmentSources = appContext.formatAttachmentsForModel([
+  {
+    sourceId: 'F7',
+    name: 'short-note.md',
+    type: 'text/markdown',
+    size: 42,
+    text: 'abcdefghi',
+    extractor: 'text',
+    warning: 'first warning',
+  },
+  {
+    sourceId: 'F8',
+    name: 'metadata-only.bin',
+    type: 'application/octet-stream',
+    size: 4,
+    text: '',
+    extractor: 'metadata',
+    warning: 'Text not extracted: metadata only.',
+  },
+  {
+    sourceId: 'F9',
+    name: 'budget-tail.txt',
+    type: 'text/plain',
+    size: 20,
+    text: 'uvwxyz',
+    extractor: 'text',
+  },
+], { itemChars: 5, totalChars: 8 });
+assert.equal(formattedAttachmentSources.includes('[Attached file sources. Use source ids like [F1] when citing.]'), true);
+assert.equal(formattedAttachmentSources.includes('--- SOURCE [F7]: short-note.md ---'), true);
+assert.equal(formattedAttachmentSources.includes('type: text/markdown; size: 42 bytes; extractor: text; truncated: true'), true);
+assert.equal(formattedAttachmentSources.includes('note: first warning'), true);
+assert.equal(formattedAttachmentSources.includes('content:\nabcde'), true);
+assert.equal(formattedAttachmentSources.includes('fghi'), false, 'item budget must trim per-file text');
+assert.equal(formattedAttachmentSources.includes('--- SOURCE [F8]: metadata-only.bin ---'), true);
+assert.equal(formattedAttachmentSources.includes('extractor: metadata'), true);
+assert.equal(formattedAttachmentSources.includes('content: [text not extracted in browser]'), true);
+assert.equal(formattedAttachmentSources.includes('--- SOURCE [F9]: budget-tail.txt ---'), true);
+assert.equal(formattedAttachmentSources.includes('content:\nuvw'), true);
+assert.equal(formattedAttachmentSources.includes('xyz'), false, 'total budget must trim later attachments');
+assert.equal(formattedAttachmentSources.includes('full attachment text was truncated to 3 chars'), true);
+assert.equal(formattedAttachmentSources.endsWith('[End file sources]'), true);
+
 {
   const originals = {
     fetch: appContext.fetch,
