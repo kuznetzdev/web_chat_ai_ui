@@ -720,6 +720,14 @@ try {
   assert.equal(entryLimitPayload.meta.entryLimitReached, true);
   assert.equal(entryLimitPayload.meta.filesIndexed, 0);
 
+  const emptySearchQueryResponse = await fetch(`${projectOrigin}/api/project-search`, {
+    method: 'POST',
+    headers: projectPostHeaders(projectOrigin, projectToken),
+    body: JSON.stringify({ rootId: envRoot.id, query: '   ' }),
+  });
+  assert.equal(emptySearchQueryResponse.status, 400);
+  assert.equal((await emptySearchQueryResponse.json()).error.code, 'bad_query');
+
   const searchResponse = await fetch(`${projectOrigin}/api/project-search`, {
     method: 'POST',
     headers: projectPostHeaders(projectOrigin, projectToken),
@@ -868,6 +876,7 @@ console.log(JSON.stringify({
     'project index metadata and deduplicated files',
     'project index scoped path and public file shape',
     'project index modern code file extensions',
+    'project search rejects empty query',
     'project search scores and file ranges',
     'project search rewards multi-term coverage',
     'project read-on-demand read-only file contract',
