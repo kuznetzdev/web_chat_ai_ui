@@ -7,6 +7,7 @@ import {
   assertAgentFolderReadModeUsesProjectRead,
   assertProjectRootSelectCancelledAndAutoSearchGuards,
   assertProjectApiUnavailableMessage,
+  assertFileAttachmentStoryLoop,
   assertFileRegistryFlow,
   assertFilesLibraryLabelsAndEmptyStates,
   assertFileSearchFindsChatSnapshotsAndRegistry,
@@ -26,6 +27,7 @@ export async function runSuite() {
     await assertProjectRootSelectCancelledAndAutoSearchGuards(page);
     await assertProjectApiUnavailableMessage(page);
     await assertFileRegistryFlow(page);
+    await assertFileAttachmentStoryLoop(page, origin);
     await assertFilesLibraryLabelsAndEmptyStates(page);
     await assertFileSearchFindsChatSnapshotsAndRegistry(page);
     await assertFileRegistryNoMatchState(page);
@@ -42,6 +44,7 @@ export async function runSuite() {
       'assertProjectRootSelectCancelledAndAutoSearchGuards',
       'assertProjectApiUnavailableMessage',
       'assertFileRegistryFlow',
+      'assertFileAttachmentStoryLoop',
       'assertFilesLibraryLabelsAndEmptyStates',
       'assertFileSearchFindsChatSnapshotsAndRegistry',
       'assertFileRegistryNoMatchState',

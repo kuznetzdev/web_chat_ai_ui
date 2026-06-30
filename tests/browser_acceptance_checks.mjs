@@ -3273,6 +3273,138 @@ export async function uploadTextFixtures(page) {
   assert.equal(codeFileState.makefileExtractor, 'text');
 }
 
+export async function assertFileAttachmentStoryLoop(page, origin) {
+  await closeTransientUi(page);
+  await configureMockConnection(page, origin);
+  await page.evaluate(`(async () => {
+    const app = window.LocalChatAI.app;
+    const chat = await app.createChat({ switchTo: true });
+    chat.title = 'UI-017 attachment story-loop';
+    chat.projectId = 'inbox';
+    chat.messages = [];
+    chat.compact = { summary: '', throughMessageId: null, updatedAt: null, sourceCount: 0 };
+    app.state.pendingFiles = [];
+    app.renderAll();
+    const input = document.querySelector('#fileInput');
+    if (!input) throw new Error('Missing #fileInput');
+    input.__ui017OriginalClick = input.click.bind(input);
+    input.click = () => { window.__ui017AttachClicks = (window.__ui017AttachClicks || 0) + 1; };
+  })()`);
+
+  await page.click('#attachBtn');
+  const attachClicked = await page.evaluate(`window.__ui017AttachClicks || 0`);
+  assert.equal(attachClicked, 1);
+
+  await page.evaluate(`(() => {
+    const input = document.querySelector('#fileInput');
+    const transfer = new DataTransfer();
+    transfer.items.add(new File(['UI017_BUTTON_TEXT_KEEP'], 'ui017-button.txt', { type: 'text/plain' }));
+    transfer.items.add(new File([JSON.stringify({ marker: 'UI017_JSON_KEEP', ok: true })], 'ui017-data.json', { type: 'application/json' }));
+    Object.defineProperty(input, 'files', { value: transfer.files, configurable: true });
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  await page.waitFor('document.querySelectorAll("#pendingFiles .pending-chip").length === 2', 5_000);
+
+  const dropCount = await page.evaluate(`(() => {
+    const composer = document.querySelector('#composer');
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([new Uint8Array([0, 1, 2, 3])], 'ui017-binary.bin', { type: 'application/octet-stream' }));
+    transfer.items.add(new File(['UI017_BIG_TEXT_KEEP ' + 'x'.repeat(170000)], 'ui017-big.txt', { type: 'text/plain' }));
+    for (let index = 0; index < 16; index += 1) {
+      transfer.items.add(new File(['UI017_LIMIT_' + index], 'ui017-limit-' + index + '.txt', { type: 'text/plain' }));
+    }
+    composer.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }));
+    return transfer.files.length;
+  })()`);
+  assert.equal(dropCount, 18);
+  await page.waitFor('document.querySelectorAll("#pendingFiles .pending-chip").length === 15', 5_000);
+
+  const pendingState = await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    const pending = app.state.pendingFiles;
+    const registry = app.state.fileRegistry.filter((file) => !file.deletedAt && String(file.name || '').startsWith('ui017-'));
+    const byName = (name) => pending.find((file) => file.name === name) || {};
+    const chipText = document.querySelector('#pendingFiles')?.textContent || '';
+    const removeLabels = Array.from(document.querySelectorAll('#pendingFiles [data-remove-file]')).map((button) => button.getAttribute('aria-label') || '');
+    return {
+      pendingCount: pending.length,
+      registryCount: registry.length,
+      names: pending.map((file) => file.name),
+      chipText,
+      removeLabels,
+      buttonText: byName('ui017-button.txt').text || '',
+      jsonText: byName('ui017-data.json').text || '',
+      big: {
+        textLength: String(byName('ui017-big.txt').text || '').length,
+        truncated: Boolean(byName('ui017-big.txt').truncated),
+        warning: byName('ui017-big.txt').warning || '',
+      },
+      binary: {
+        textLength: String(byName('ui017-binary.bin').text || '').length,
+        extractor: byName('ui017-binary.bin').extractor || '',
+        warning: byName('ui017-binary.bin').warning || '',
+      },
+      skippedExtra: !pending.some((file) => file.name === 'ui017-limit-13.txt' || file.name === 'ui017-limit-15.txt'),
+      sendDisabled: document.querySelector('#sendBtn')?.disabled === true,
+    };
+  })()`);
+
+  assert.equal(pendingState.pendingCount, 15);
+  assert.equal(pendingState.registryCount, 15);
+  assert.match(pendingState.chipText, /ui017-button\.txt/);
+  assert.equal(pendingState.removeLabels.some((label) => label.includes('ui017-big.txt')), true);
+  assert.match(pendingState.buttonText, /UI017_BUTTON_TEXT_KEEP/);
+  assert.match(pendingState.jsonText, /UI017_JSON_KEEP/);
+  assert.equal(pendingState.big.truncated, true);
+  assert.equal(pendingState.big.textLength, 160000);
+  assert.match(pendingState.big.warning, /truncated/i);
+  assert.equal(pendingState.binary.textLength, 0);
+  assert.equal(pendingState.binary.extractor, 'metadata');
+  assert.match(pendingState.binary.warning, /not extracted|metadata/i);
+  assert.equal(pendingState.skippedExtra, true);
+  assert.equal(pendingState.sendDisabled, false);
+
+  const beforeSend = await page.evaluate('window.__browserAcceptance.requests.length');
+  await page.fill('#messageInput', 'Analyze all attached files for UI017 send attached files');
+  await page.click('#sendBtn');
+  await page.waitFor(`window.__browserAcceptance.requests.slice(${beforeSend}).some((request) => request.path === "/chat/completions" && request.body?.messages?.some((message) => String(message.content || '').includes('UI017 send attached files')))`, 8_000);
+  await page.waitFor('document.querySelectorAll("#pendingFiles .pending-chip").length === 0', 8_000);
+
+  const sentState = await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    const chat = app.state.chats.find((item) => item.id === app.state.currentChatId);
+    const user = [...(chat?.messages || [])].reverse().find((message) => message.role === 'user');
+    const request = window.__browserAcceptance.requests.slice(${beforeSend}).find((item) => (
+      item.path === '/chat/completions' &&
+      item.body?.messages?.some((message) => String(message.content || '').includes('UI017 send attached files'))
+    ));
+    const body = JSON.stringify(request?.body || {});
+    return {
+      userContent: user?.content || '',
+      attachmentCount: user?.attachments?.length || 0,
+      sourceIds: (user?.attachments || []).map((file) => file.sourceId),
+      pendingCount: app.state.pendingFiles.length,
+      payloadHasButtonText: body.includes('UI017_BUTTON_TEXT_KEEP'),
+      payloadHasJsonText: body.includes('UI017_JSON_KEEP'),
+      payloadHasBigText: body.includes('UI017_BIG_TEXT_KEEP'),
+      payloadHasBinaryMetadata: body.includes('ui017-binary.bin') && body.includes('[text not extracted in browser]'),
+      payloadHasSkippedExtra: body.includes('UI017_LIMIT_15') || body.includes('ui017-limit-15.txt'),
+      registryCount: app.state.fileRegistry.filter((file) => !file.deletedAt && String(file.name || '').startsWith('ui017-')).length,
+    };
+  })()`);
+
+  assert.equal(sentState.userContent, 'Analyze all attached files for UI017 send attached files');
+  assert.equal(sentState.attachmentCount, 15);
+  assert.deepEqual(sentState.sourceIds.slice(0, 4), ['F1', 'F2', 'F3', 'F4']);
+  assert.equal(sentState.pendingCount, 0);
+  assert.equal(sentState.payloadHasButtonText, true);
+  assert.equal(sentState.payloadHasJsonText, true);
+  assert.equal(sentState.payloadHasBigText, true);
+  assert.equal(sentState.payloadHasBinaryMetadata, true);
+  assert.equal(sentState.payloadHasSkippedExtra, false);
+  assert.equal(sentState.registryCount, 15);
+}
+
 export async function assertFileRegistryFlow(page) {
   const uploaded = await page.evaluate(`(() => {
     const composer = document.querySelector('#composer');
