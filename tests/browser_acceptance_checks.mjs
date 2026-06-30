@@ -3431,6 +3431,37 @@ export async function assertFileRegistryFlow(page) {
   await page.click('#fileRegistryBtn');
   await page.waitFor('document.querySelector("#fileRegistryBackdrop")?.classList.contains("visible")');
   await page.waitFor('document.querySelector("#fileRegistryList")?.textContent.includes("registry-flow.txt")');
+  const registrySearch = await page.evaluate(`(() => {
+    const input = document.querySelector('#fileRegistrySearchInput');
+    const search = (query) => {
+      input.value = query;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      const listText = document.querySelector('#fileRegistryList')?.textContent || '';
+      const emptyText = document.querySelector('#fileRegistryEmpty')?.textContent || '';
+      return {
+        visible: listText.includes('registry-flow.txt'),
+        emptyVisible: !document.querySelector('#fileRegistryEmpty')?.classList.contains('hidden'),
+        emptyText,
+      };
+    };
+    return {
+      byName: search('registry-flow'),
+      byType: search('text/plain'),
+      byText: search('soft delete search'),
+      noMatch: search('registry-flow-no-match'),
+      afterClear: search(''),
+    };
+  })()`);
+  assert.equal(registrySearch.byName.visible, true);
+  assert.equal(registrySearch.byName.emptyVisible, false);
+  assert.equal(registrySearch.byType.visible, true);
+  assert.equal(registrySearch.byType.emptyVisible, false);
+  assert.equal(registrySearch.byText.visible, true);
+  assert.equal(registrySearch.byText.emptyVisible, false);
+  assert.equal(registrySearch.noMatch.visible, false);
+  assert.equal(registrySearch.noMatch.emptyVisible, true);
+  assert.match(registrySearch.noMatch.emptyText, /Ничего не найдено/);
+  assert.equal(registrySearch.afterClear.visible, true);
   await page.click('#pendingFiles [data-remove-file]');
   await page.waitFor('document.querySelectorAll("#pendingFiles .pending-chip").length === 0');
   const stillInRegistry = await page.evaluate(`(() => ({
