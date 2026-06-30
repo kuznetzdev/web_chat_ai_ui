@@ -3711,6 +3711,29 @@ export async function assertFileSearchFindsChatSnapshotsAndRegistry(page) {
   assert.equal(quoted.sendEnabled, true);
 
   await page.click('#fileSearchCurrentChatOnly');
+  await page.evaluate(`(() => {
+    const filter = document.querySelector('#fileSearchProjectFilter');
+    filter.value = 'archive';
+    filter.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  await page.fill('#fileSearchInput', 'needle');
+  await page.waitFor('document.querySelectorAll("#fileSearchResults .file-result").length === 2');
+  const archiveProjectFilter = await page.evaluate(`(() => {
+    const text = document.querySelector('#fileSearchResults')?.textContent || '';
+    return {
+      hasRegistry: text.includes('registry-active.txt'),
+      hasOther: text.includes('other-note.txt'),
+      hasCurrent: text.includes('current-note.txt'),
+      hasSnapshot: text.includes('snapshot-deleted.txt'),
+    };
+  })()`);
+  assert.deepEqual(archiveProjectFilter, {
+    hasRegistry: true,
+    hasOther: true,
+    hasCurrent: false,
+    hasSnapshot: false,
+  });
+
   await page.fill('#fileSearchInput', 'registry');
   await page.waitFor('document.querySelectorAll("#fileSearchResults .file-result").length === 1');
   await page.click('#fileSearchResults [data-file-add]');
