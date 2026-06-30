@@ -514,6 +514,17 @@ try {
     assert.equal(folderDialogCalls, 1);
   });
 
+  const getRootResponse = await fetch(`http://127.0.0.1:${port}/`);
+  const getRootBody = await getRootResponse.text();
+  assert.equal(getRootResponse.status, 200);
+  assert.equal(getRootResponse.headers.get('content-type'), 'text/html; charset=utf-8');
+  assert.equal(getRootResponse.headers.get('cache-control'), 'no-store, no-cache, must-revalidate, max-age=0, proxy-revalidate');
+  assert.equal(getRootResponse.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(getRootResponse.headers.get('x-web-chat-server'), 'web-chat-ai-ui');
+  assert.equal(getRootBody.includes('<!DOCTYPE html>') || getRootBody.includes('<!doctype html>'), true);
+  assert.equal(getRootBody.includes('<title>Local Chat AI UI</title>'), true);
+  assert.equal(getRootBody.includes('id="app"'), true);
+
   const headResponse = await fetch(`http://127.0.0.1:${port}/`, { method: 'HEAD' });
   assert.equal(headResponse.status, 200);
   assert.equal(headResponse.headers.get('cache-control'), 'no-store, no-cache, must-revalidate, max-age=0, proxy-revalidate');
@@ -765,6 +776,7 @@ console.log(JSON.stringify({
     'encoded traversal',
     'encoded traversal through child process and fetch',
     'MIME',
+    'GET root html',
     'HEAD without body',
     '405 through child process and fetch',
     'static secret file block',
