@@ -211,6 +211,7 @@ assert.equal(xlsxParsed.warning, '');
 assert.equal(xlsxParsed.extractor, 'xlsx-ooxml');
 assert.match(xlsxParsed.text, /Workbook: budget\.xlsx/);
 assert.match(xlsxParsed.text, /Sheet: Summary/);
+assert.match(xlsxParsed.text, /\| Item \| Amount \|/);
 assert.match(xlsxParsed.text, /Alpha service/);
 assert.match(xlsxParsed.text, /42/);
 assert.match(xlsxParsed.text, /Sheet: Details/);
@@ -264,6 +265,7 @@ const emptyXlsxWithSheetJs = await fileParsers.parseFileToText(makeStoredZipFile
   ['xl/worksheets/sheet1.xml', '<worksheet><sheetData><row r="1"></row></sheetData></worksheet>'],
 ], 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'));
 assert.equal(emptyXlsxWithSheetJs.extractor, 'sheetjs');
+assert.match(emptyXlsxWithSheetJs.text, /\| Fallback \| Value \|/);
 assert.match(emptyXlsxWithSheetJs.text, /SheetJS path/);
 
 const xlsWithSheetJs = await fileParsers.parseFileToText(makeBinaryFile('legacy-with-sheetjs.xls', new TextEncoder().encode('BIFF'), 'application/vnd.ms-excel'));
