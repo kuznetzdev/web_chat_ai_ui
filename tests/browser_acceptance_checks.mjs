@@ -10480,6 +10480,205 @@ export async function assertBrowserExportDoesNotLeakSavedApiKey(page, origin) {
   assert.equal(result.markdownDirectText.includes('browser-mock'), true);
 }
 
+export async function assertWorkspaceBackupBrowserRuntimeContract(page, origin) {
+  await page.setViewport({ width: 1366, height: 900, mobile: false });
+  await page.navigate(`${origin}/`);
+  await waitForAppReady(page);
+
+  const result = await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    const db = window.LocalChatAI.db;
+    if (!db?.buildBackupPayload || !db?.normalizeImportPayload || !db?.normalizeWorkspaceBackup) {
+      throw new Error('Workspace backup db API is not available in browser runtime');
+    }
+    const enteredKey = 'sk-proj-' + 'W'.repeat(48);
+    const vectorNeedle = 'local vector cache must stay local';
+    const snapshot = {
+      chats: JSON.parse(JSON.stringify(app.state.chats)),
+      currentChatId: app.state.currentChatId,
+      projects: JSON.parse(JSON.stringify(app.state.projects)),
+      profiles: JSON.parse(JSON.stringify(app.state.profiles)),
+      promptProfiles: JSON.parse(JSON.stringify(app.state.promptProfiles || [])),
+      agents: JSON.parse(JSON.stringify(app.state.agents || [])),
+      personas: JSON.parse(JSON.stringify(app.state.personas || [])),
+      fileRegistry: JSON.parse(JSON.stringify(app.state.fileRegistry || [])),
+      projectMemories: JSON.parse(JSON.stringify(app.state.projectMemories || {})),
+      compactionSettings: JSON.parse(JSON.stringify(app.state.compactionSettings || {})),
+      globalSystemPrompt: app.state.globalSystemPrompt,
+      globalSystemPromptEnabled: app.state.globalSystemPromptEnabled,
+      activePersonaId: app.state.activePersonaId,
+      modelCatalog: JSON.parse(JSON.stringify(app.state.modelCatalog || null)),
+      modelCheckCache: JSON.parse(JSON.stringify(app.state.modelCheckCache || {})),
+      semanticSearchStatus: JSON.parse(JSON.stringify(app.state.semanticSearchStatus || {})),
+    };
+    try {
+      app.state.projects = [{ id: 'inbox', name: 'Inbox' }, { id: 'workspace-sec-project', name: 'Workspace Secure Project ' + enteredKey }];
+      app.state.chats = [{
+        id: 'workspace-sec-chat',
+        title: 'Workspace backup security',
+        projectId: 'workspace-sec-project',
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        settings: { baseUrl: location.origin, modelId: 'browser-mock', apiKey: enteredKey, apiKeyConfigured: true },
+        draft: { text: 'draft ' + enteredKey, settings: { apiKey: enteredKey, apiKeyConfigured: true } },
+        compact: { summary: 'compact ' + enteredKey, throughMessageId: 'workspace-sec-msg', sourceCount: 1 },
+        messages: [{
+          id: 'workspace-sec-msg',
+          role: 'user',
+          content: 'message ' + enteredKey,
+          attachments: [{ id: 'workspace-sec-file', name: 'secret.txt', text: 'attachment ' + enteredKey, apiKey: enteredKey }],
+          createdAt: new Date().toISOString(),
+          status: 'complete',
+        }],
+        semanticChunks: [{ id: 'local-vector-upper', text: vectorNeedle, embedding: [0.1, 0.2] }],
+        semanticchunks: [{ id: 'local-vector-lower', text: 'lowercase ' + vectorNeedle, embedding: [0.3, 0.4] }],
+      }];
+      app.state.currentChatId = 'workspace-sec-chat';
+      app.state.profiles = [{ id: 'workspace-sec-profile', name: 'Profile', baseUrl: location.origin, modelId: 'browser-mock', saveKey: true, apiKey: enteredKey }];
+      app.state.promptProfiles = [{ id: 'workspace-sec-prompt', name: 'Prompt', text: 'prompt ' + enteredKey }];
+      app.state.agents = [{ id: 'workspace-sec-agent', name: 'Agent', systemPrompt: 'agent ' + enteredKey, apiKey: enteredKey }];
+      app.state.personas = [{ id: 'workspace-sec-persona', name: 'Persona', systemPrompt: 'persona ' + enteredKey }];
+      app.state.fileRegistry = [{ id: 'workspace-sec-registry-file', name: 'registry.txt', text: 'registry ' + enteredKey }];
+      app.state.projectMemories = { 'workspace-sec-project': 'project memory ' + enteredKey, [enteredKey]: 'project memory keyed by secret' };
+      app.state.compactionSettings = { maxSummaryChars: 1200, retryAttempts: 1 };
+      app.state.globalSystemPrompt = 'global prompt ' + enteredKey;
+      app.state.globalSystemPromptEnabled = true;
+      app.state.activePersonaId = 'workspace-sec-persona';
+      app.state.modelCatalog = { providerKey: enteredKey, models: ['browser-mock'], detailsById: { 'browser-mock': { owned_by: enteredKey } } };
+      app.state.modelCheckCache = { [enteredKey + '|browser-mock|chat']: { status: 'ok', note: enteredKey } };
+
+      const backup = db.buildBackupPayload({}, { baseUrl: location.origin, modelId: 'browser-mock', apiKey: enteredKey });
+      const backupText = JSON.stringify(backup);
+      const normalizedImport = db.normalizeImportPayload({
+        settings: { apiKey: enteredKey, apiKeyConfigured: true },
+        profiles: [{ id: 'import-profile', name: 'Import profile', saveKey: true, apiKey: enteredKey }],
+        agents: [{ id: 'import-agent', name: 'Import agent', systemPrompt: 'agent ' + enteredKey, apiKey: enteredKey }],
+        personas: [{ id: 'import-persona', name: 'Import persona', systemPrompt: 'persona ' + enteredKey }],
+        files: [{ id: 'import-file', name: 'import.txt', text: 'file ' + enteredKey }],
+        projectMemories: { [enteredKey]: 'import memory keyed by secret' },
+        chats: [{
+          title: 'Imported workspace',
+          messages: [{ role: 'user', content: 'body ' + enteredKey, attachments: [{ name: 'import.txt', text: 'attachment ' + enteredKey }] }],
+        }],
+        semanticChunks: [{ id: 'import-vector-upper', text: vectorNeedle }],
+        semanticchunks: [{ id: 'import-vector-lower', text: vectorNeedle }],
+      });
+      const normalizedText = JSON.stringify(normalizedImport);
+      const singleChatBackup = db.normalizeWorkspaceBackup({
+        payload: {
+          chat: { title: 'Single legacy', messages: [{ role: 'assistant', content: 'ok ' + enteredKey }] },
+          settings: { apiKey: enteredKey, apiKeyConfigured: true },
+        },
+      });
+      const singleChatText = JSON.stringify(singleChatBackup);
+      const roundTrip = db.normalizeWorkspaceBackup({ payload: backup });
+      const catalog = typeof sanitizeModelCatalogForStorage === 'function'
+        ? sanitizeModelCatalogForStorage({
+            providerKey: enteredKey,
+            fetchedAt: new Date().toISOString(),
+            expiresAt: new Date(Date.now() + 60000).toISOString(),
+            models: ['browser-mock'],
+            detailsById: { 'browser-mock': { owned_by: enteredKey } },
+          })
+        : null;
+      const checkCache = typeof sanitizeModelCheckCacheForStorage === 'function'
+        ? sanitizeModelCheckCacheForStorage({
+            [location.origin + '|workspace-sec|' + enteredKey + '|chat']: { status: 'ok', note: enteredKey },
+            [location.origin + '|workspace-sec|safe|chat']: { status: 'ok', note: enteredKey },
+          })
+        : null;
+
+      return {
+        backupSchemaVersion: backup.schemaVersion,
+        backupDbSchemaVersion: backup.dbSchemaVersion,
+        runtimeSchemaVersion: db.WORKSPACE_SCHEMA_VERSION,
+        runtimeDbSchemaVersion: db.DB_SCHEMA_VERSION,
+        backupApiKeyExported: backup.apiKey?.exported,
+        backupApiKeyConfigured: backup.apiKey?.configured,
+        backupSettingsApiKeyConfigured: backup.settings?.apiKeyConfigured,
+        backupProfileSaveKey: backup.profiles?.[0]?.saveKey,
+        backupProfileApiKey: backup.profiles?.[0]?.apiKey,
+        backupSemanticVectorCache: backup.semanticVectorCache || null,
+        backupHasRawKey: backupText.includes(enteredKey),
+        backupHasVectorNeedle: backupText.includes(vectorNeedle),
+        backupHasSemanticChunksKey: Object.prototype.hasOwnProperty.call(backup, 'semanticChunks') || Object.prototype.hasOwnProperty.call(backup, 'semanticchunks'),
+        normalizedSchemaVersion: normalizedImport.schemaVersion,
+        normalizedSettingsApiKeyConfigured: normalizedImport.settings?.apiKeyConfigured,
+        normalizedProfileSaveKey: normalizedImport.profiles?.[0]?.saveKey,
+        normalizedProfileApiKey: normalizedImport.profiles?.[0]?.apiKey,
+        normalizedHasRawKey: normalizedText.includes(enteredKey),
+        normalizedHasVectorNeedle: normalizedText.includes(vectorNeedle),
+        normalizedHasSemanticChunksKey: Object.prototype.hasOwnProperty.call(normalizedImport, 'semanticChunks') || Object.prototype.hasOwnProperty.call(normalizedImport, 'semanticchunks'),
+        singleChatCount: singleChatBackup.chats?.length || 0,
+        singleChatTitle: singleChatBackup.chats?.[0]?.title || '',
+        singleChatHasRawKey: singleChatText.includes(enteredKey),
+        roundTripPersonaCount: roundTrip.personas?.length || 0,
+        roundTripActivePersonaId: roundTrip.activePersonaId || '',
+        roundTripHasRawKey: JSON.stringify(roundTrip).includes(enteredKey),
+        catalogAvailable: Boolean(catalog),
+        catalogHasRawKey: catalog ? JSON.stringify(catalog).includes(enteredKey) : false,
+        checkCacheAvailable: Boolean(checkCache),
+        checkCacheHasRawKey: checkCache ? JSON.stringify(checkCache).includes(enteredKey) : false,
+        checkCacheKeysHaveRawKey: checkCache ? Object.keys(checkCache).some((key) => key.includes(enteredKey)) : false,
+      };
+    } finally {
+      app.state.chats = snapshot.chats;
+      app.state.currentChatId = snapshot.currentChatId;
+      app.state.projects = snapshot.projects;
+      app.state.profiles = snapshot.profiles;
+      app.state.promptProfiles = snapshot.promptProfiles;
+      app.state.agents = snapshot.agents;
+      app.state.personas = snapshot.personas;
+      app.state.fileRegistry = snapshot.fileRegistry;
+      app.state.projectMemories = snapshot.projectMemories;
+      app.state.compactionSettings = snapshot.compactionSettings;
+      app.state.globalSystemPrompt = snapshot.globalSystemPrompt;
+      app.state.globalSystemPromptEnabled = snapshot.globalSystemPromptEnabled;
+      app.state.activePersonaId = snapshot.activePersonaId;
+      app.state.modelCatalog = snapshot.modelCatalog;
+      app.state.modelCheckCache = snapshot.modelCheckCache;
+      app.state.semanticSearchStatus = snapshot.semanticSearchStatus;
+      if (app.state.saveTimer) {
+        clearTimeout(app.state.saveTimer);
+        app.state.saveTimer = null;
+      }
+      if (app.state.storage?.dirtyChatIds instanceof Set) app.state.storage.dirtyChatIds.clear();
+      app.renderAll();
+    }
+  })()`);
+
+  assert.equal(result.backupSchemaVersion, result.runtimeSchemaVersion);
+  assert.equal(result.backupDbSchemaVersion, result.runtimeDbSchemaVersion);
+  assert.equal(result.backupApiKeyExported, false);
+  assert.equal(result.backupApiKeyConfigured, true);
+  assert.equal(result.backupSettingsApiKeyConfigured, true);
+  assert.equal(result.backupProfileSaveKey, false);
+  assert.equal(result.backupProfileApiKey, '');
+  assert.equal(result.backupSemanticVectorCache.exported, false);
+  assert.equal(result.backupSemanticVectorCache.reason, 'local-only-regenerable-index');
+  assert.equal(result.backupHasRawKey, false);
+  assert.equal(result.backupHasVectorNeedle, false);
+  assert.equal(result.backupHasSemanticChunksKey, false);
+  assert.equal(result.normalizedSchemaVersion, result.runtimeSchemaVersion);
+  assert.equal(result.normalizedSettingsApiKeyConfigured, false);
+  assert.equal(result.normalizedProfileSaveKey, false);
+  assert.equal(result.normalizedProfileApiKey, '');
+  assert.equal(result.normalizedHasRawKey, false);
+  assert.equal(result.normalizedHasVectorNeedle, false);
+  assert.equal(result.normalizedHasSemanticChunksKey, false);
+  assert.equal(result.singleChatCount, 1);
+  assert.equal(result.singleChatTitle, 'Single legacy');
+  assert.equal(result.singleChatHasRawKey, false);
+  assert.equal(result.roundTripPersonaCount, 1);
+  assert.equal(result.roundTripActivePersonaId, 'workspace-sec-persona');
+  assert.equal(result.roundTripHasRawKey, false);
+  assert.equal(result.catalogAvailable, true);
+  assert.equal(result.catalogHasRawKey, false);
+  assert.equal(result.checkCacheAvailable, true);
+  assert.equal(result.checkCacheHasRawKey, false);
+  assert.equal(result.checkCacheKeysHaveRawKey, false);
+}
+
 export async function assertBrowserImportJsonCreatesSanitizedChat(page, origin) {
   await page.setViewport({ width: 1366, height: 900, mobile: false });
   await page.navigate(`${origin}/`);

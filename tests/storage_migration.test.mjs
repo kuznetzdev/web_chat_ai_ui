@@ -98,15 +98,22 @@ assert.equal(db.storageHealth().dbSchemaVersion, 4);
   ]);
 }
 
+const secretObjectKey = `sk-proj-${'K'.repeat(48)}`;
 const backup = db.buildBackupPayload(
   {
-    chats: [{ title: 'chat', messages: [{ role: 'user', content: 'hello', token: 'chat-token' }] }],
+    chats: [{
+      title: 'chat',
+      messages: [{ role: 'user', content: 'hello', token: 'chat-token' }],
+      semanticChunks: [{ id: 'nested_sem_1', text: 'nested local vector cache must stay local' }],
+      semanticchunks: [{ id: 'nested_sem_2', text: 'nested lowercase vector cache must stay local' }],
+    }],
     projects: [{ id: 'p1', name: 'Project', secret: 'project-secret' }],
     promptProfiles: [{ id: 'pp1', token: 'prompt-token' }],
     agents: [{ id: 'a1', name: 'Agent', apiKey: 'agent-key' }],
     files: [{ id: 'file_1', name: 'legacy.txt', text: 'kept text', deletedAt: null }],
     semanticChunks: [{ id: 'sem_1', vector: [0.1, 0.2], text: 'local vector cache must stay local' }],
     semanticchunks: [{ id: 'sem_2', vector: [0.3, 0.4], text: 'lowercase vector cache must stay local' }],
+    projectMemories: { [secretObjectKey]: 'safe memory value' },
     profiles: [{ id: 'pr1', name: 'Profile', baseUrl: 'https://api.openai.com/v1', modelId: 'gpt-4o-mini', saveKey: true, apiKey: 'profile-key' }],
   },
   { baseUrl: 'https://api.openai.com/v1', modelId: 'gpt-4o-mini', apiKey: 'settings-key' },
@@ -125,9 +132,12 @@ assert.equal(backup.semanticVectorCache.exported, false);
 assert.equal(backup.semanticVectorCache.reason, 'local-only-regenerable-index');
 assert.equal(JSON.stringify(backup).includes('local vector cache must stay local'), false, 'workspace backup must not export semantic vector cache records');
 assert.equal(JSON.stringify(backup).includes('lowercase vector cache must stay local'), false, 'workspace backup must not export semanticchunks store records');
+assert.equal(JSON.stringify(backup).includes('nested local vector cache must stay local'), false, 'workspace backup must not export nested semantic vector cache records');
+assert.equal(JSON.stringify(backup).includes('nested lowercase vector cache must stay local'), false, 'workspace backup must not export nested semanticchunks records');
 assert.equal(JSON.stringify(backup).includes('"semanticChunks"'), false, 'workspace backup must not export raw semantic chunk store');
 assert.equal(JSON.stringify(backup).includes('"semanticchunks"'), false, 'workspace backup must not export raw lowercase semantic chunk store');
 assert.doesNotMatch(JSON.stringify(backup), /settings-key|profile-key|agent-key|chat-token|project-secret|prompt-token/);
+assert.equal(JSON.stringify(backup).includes(secretObjectKey), false, 'workspace backup must redact secret-like object keys');
 
 {
   const writes = [];
@@ -325,6 +335,7 @@ assert.doesNotMatch(JSON.stringify(singleChatBackup), /single-key/);
     agents: [{ id: 'agent-secret', systemPrompt: `agent ${enteredKey}`, apiKey: enteredKey }],
     files: [{ id: 'file-secret', name: 'note.txt', text: `file ${enteredKey}` }],
     profiles: [{ id: 'profile-secret', name: 'Secret profile', saveKey: true, apiKey: enteredKey }],
+    projectMemories: { [enteredKey]: 'memory keyed by secret' },
     modelCatalog: { providerKey: enteredKey, detailsById: { model: { owned_by: enteredKey } } },
     modelCheckCache: { [`${enteredKey}|model|chat`]: { status: 'ok', note: enteredKey } },
   };
@@ -345,6 +356,7 @@ assert.doesNotMatch(JSON.stringify(singleChatBackup), /single-key/);
     profiles: [{ id: 'import-profile', saveKey: true, apiKey: enteredKey }],
     modelCatalog: { providerKey: enteredKey },
     modelCheckCache: { [`cache-${enteredKey}`]: { status: 'ok', note: enteredKey } },
+    projectMemories: { [enteredKey]: 'import memory keyed by secret' },
     chats: [{ title: 'Imported', messages: [{ role: 'user', content: `body ${enteredKey}` }] }],
   });
   assert.equal(normalizedImport.settings.apiKeyConfigured, false);
