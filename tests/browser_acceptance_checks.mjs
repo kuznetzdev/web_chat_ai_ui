@@ -3611,6 +3611,101 @@ export async function assertImageAttachmentRecognitionStoryLoop(page, origin) {
   assert.deepEqual(payloadState, { hasExtractor: true, hasFileName: true, hasSource: true });
 }
 
+export async function assertAdditionalDocumentRecognitionStoryLoop(page, origin) {
+  await closeTransientUi(page);
+  await configureMockConnection(page, origin);
+
+  await page.evaluate(`(async () => {
+    const app = window.LocalChatAI.app;
+    const chat = await app.createChat({ switchTo: true });
+    chat.title = 'RECOG-002 document recognition story-loop';
+    chat.projectId = 'inbox';
+    chat.messages = [];
+    app.state.pendingFiles = [];
+    app.renderAll();
+  })()`);
+
+  await page.evaluate(`(() => {
+    const makeStoredZipBytes = (entries) => {
+      const encoder = new TextEncoder();
+      const chunks = [];
+      for (const [entryName, content] of entries) {
+        const nameBytes = encoder.encode(entryName);
+        const body = typeof content === 'string' ? encoder.encode(content) : new Uint8Array(content);
+        const header = new Uint8Array(30 + nameBytes.byteLength);
+        const view = new DataView(header.buffer);
+        view.setUint32(0, 0x04034b50, true);
+        view.setUint16(4, 20, true);
+        view.setUint16(6, 0x0800, true);
+        view.setUint16(8, 0, true);
+        view.setUint32(18, body.byteLength, true);
+        view.setUint32(22, body.byteLength, true);
+        view.setUint16(26, nameBytes.byteLength, true);
+        header.set(nameBytes, 30);
+        chunks.push(header, body);
+      }
+      const total = chunks.reduce((sum, chunk) => sum + chunk.byteLength, 0);
+      const zip = new Uint8Array(total);
+      let offset = 0;
+      for (const chunk of chunks) {
+        zip.set(chunk, offset);
+        offset += chunk.byteLength;
+      }
+      return zip;
+    };
+    const input = document.querySelector('#fileInput');
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([makeStoredZipBytes([
+      ['ppt/slides/slide1.xml', '<p:sld xmlns:a="a" xmlns:p="p"><a:t>RECOG002 deck roadmap</a:t><a:t>Presentation action item</a:t></p:sld>'],
+      ['ppt/notesSlides/notesSlide1.xml', '<p:notes xmlns:a="a" xmlns:p="p"><a:t>RECOG002 speaker note</a:t></p:notes>'],
+    ])], 'recog002-deck.pptx', { type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' }));
+    transfer.items.add(new File([makeStoredZipBytes([
+      ['content.xml', '<office:document-content xmlns:office="office" xmlns:text="text"><text:p>RECOG002 odt paragraph</text:p></office:document-content>'],
+    ])], 'recog002-notes.odt', { type: 'application/vnd.oasis.opendocument.text' }));
+    transfer.items.add(new File([String.raw\`{\\rtf1\\ansi RECOG002 rtf text\\par Second line}\`], 'recog002-brief.rtf', { type: 'application/rtf' }));
+    Object.defineProperty(input, 'files', { value: transfer.files, configurable: true });
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  await page.waitFor('document.querySelectorAll("#pendingFiles .pending-chip").length === 3', 5_000);
+
+  const parsedState = await page.evaluate(`(() => {
+    const pending = window.LocalChatAI.app.state.pendingFiles;
+    const byName = (name) => pending.find((file) => file.name === name) || {};
+    return {
+      pptx: { text: byName('recog002-deck.pptx').text || '', extractor: byName('recog002-deck.pptx').extractor || '' },
+      odt: { text: byName('recog002-notes.odt').text || '', extractor: byName('recog002-notes.odt').extractor || '' },
+      rtf: { text: byName('recog002-brief.rtf').text || '', extractor: byName('recog002-brief.rtf').extractor || '' },
+    };
+  })()`);
+  assert.equal(parsedState.pptx.extractor, 'pptx-ooxml');
+  assert.match(parsedState.pptx.text, /RECOG002 deck roadmap/);
+  assert.match(parsedState.pptx.text, /RECOG002 speaker note/);
+  assert.equal(parsedState.odt.extractor, 'odt-zip');
+  assert.match(parsedState.odt.text, /RECOG002 odt paragraph/);
+  assert.equal(parsedState.rtf.extractor, 'rtf-best-effort');
+  assert.match(parsedState.rtf.text, /RECOG002 rtf text/);
+
+  const beforeSend = await page.evaluate('window.__browserAcceptance.requests.length');
+  await page.fill('#messageInput', 'Read all attached files for RECOG002 payload');
+  await page.click('#sendBtn');
+  await page.waitFor(`window.__browserAcceptance.requests.slice(${beforeSend}).some((request) => request.path === "/chat/completions" && JSON.stringify(request.body || {}).includes("RECOG002 deck roadmap") && JSON.stringify(request.body || {}).includes("RECOG002 odt paragraph") && JSON.stringify(request.body || {}).includes("RECOG002 rtf text"))`, 8_000);
+
+  const payloadState = await page.evaluate(`(() => {
+    const request = window.__browserAcceptance.requests.slice(${beforeSend}).find((item) => (
+      item.path === '/chat/completions' &&
+      JSON.stringify(item.body || {}).includes('RECOG002 deck roadmap')
+    ));
+    const body = JSON.stringify(request?.body || {});
+    return {
+      hasPptx: body.includes('extractor: pptx-ooxml'),
+      hasOdt: body.includes('extractor: odt-zip'),
+      hasRtf: body.includes('extractor: rtf-best-effort'),
+      hasSources: body.includes('SOURCE [F1]') && body.includes('SOURCE [F2]') && body.includes('SOURCE [F3]'),
+    };
+  })()`);
+  assert.deepEqual(payloadState, { hasPptx: true, hasOdt: true, hasRtf: true, hasSources: true });
+}
+
 export async function assertWebSearchSourcesStoryLoop(page, origin) {
   await page.navigate(`${origin}/`);
   await waitForAppReady(page);

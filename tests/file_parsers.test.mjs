@@ -99,6 +99,9 @@ assert.equal(fileParsers.isSupportedFileName('scan.png'), true);
 assert.equal(fileParsers.isSupportedFileName('photo.jpeg'), true);
 assert.equal(fileParsers.isSupportedFileName('screenshot.webp'), true);
 assert.equal(fileParsers.isSupportedFileName('camera-upload'), false);
+assert.equal(fileParsers.isSupportedFileName('slides.pptx'), true);
+assert.equal(fileParsers.isSupportedFileName('notes.odt'), true);
+assert.equal(fileParsers.isSupportedFileName('brief.rtf'), true);
 assert.equal(fileParsers.isTextLikeFileName('CMakeLists.txt'), true);
 for (const codeFileName of [
   'agent.py',
@@ -278,6 +281,50 @@ assert.equal(xlsWithSheetJs.extractor, 'sheetjs');
 assert.match(xlsWithSheetJs.text, /SheetJS path/);
 
 delete context.XLSX;
+
+const pptxParsed = await fileParsers.parseFileToText(makeStoredZipFile('deck.pptx', [
+  ['ppt/slides/slide1.xml', '<p:sld xmlns:a="a" xmlns:p="p"><p:cSld><p:spTree><a:t>Roadmap Q3</a:t><a:t>Ship recognition layer</a:t></p:spTree></p:cSld></p:sld>'],
+  ['ppt/slides/slide2.xml', '<p:sld xmlns:a="a" xmlns:p="p"><p:cSld><p:spTree><a:t>Risk controls</a:t></p:spTree></p:cSld></p:sld>'],
+  ['ppt/slides/slide10.xml', '<p:sld xmlns:a="a" xmlns:p="p"><p:cSld><p:spTree><a:t>Appendix slide</a:t></p:spTree></p:cSld></p:sld>'],
+  ['ppt/notesSlides/notesSlide1.xml', '<p:notes xmlns:a="a" xmlns:p="p"><a:t>Speaker note for audit</a:t></p:notes>'],
+], 'application/vnd.openxmlformats-officedocument.presentationml.presentation'));
+assert.equal(pptxParsed.extractor, 'pptx-ooxml');
+assert.equal(pptxParsed.warning, '');
+assert.match(pptxParsed.text, /Presentation: deck\.pptx/);
+assert.match(pptxParsed.text, /Slide: slide1/);
+assert.match(pptxParsed.text, /Roadmap Q3/);
+assert.match(pptxParsed.text, /Ship recognition layer/);
+assert.match(pptxParsed.text, /Speaker note for audit/);
+assert.equal(pptxParsed.text.indexOf('Slide: slide2') < pptxParsed.text.indexOf('Slide: slide10'), true);
+
+const odtParsed = await fileParsers.parseFileToText(makeStoredZipFile('notes.odt', [
+  ['content.xml', '<office:document-content xmlns:office="office" xmlns:text="text"><office:body><office:text><text:p>ODT contract paragraph</text:p><text:p>Second ODT line</text:p></office:text></office:body></office:document-content>'],
+  ['meta.xml', '<office:document-meta xmlns:office="office" xmlns:dc="dc"><dc:title>ODT title</dc:title></office:document-meta>'],
+], 'application/vnd.oasis.opendocument.text'));
+assert.equal(odtParsed.extractor, 'odt-zip');
+assert.equal(odtParsed.warning, '');
+assert.match(odtParsed.text, /OpenDocument: notes\.odt/);
+assert.match(odtParsed.text, /ODT contract paragraph/);
+assert.match(odtParsed.text, /Second ODT line/);
+assert.match(odtParsed.text, /ODT title/);
+
+const rtfParsed = await fileParsers.parseFileToText(makeTextFile(
+  'brief.rtf',
+  String.raw`{\rtf1\ansi This is \b bold\b0 text\par Deadline \u1040?}`,
+  'application/rtf',
+));
+assert.equal(rtfParsed.extractor, 'rtf-best-effort');
+assert.match(rtfParsed.text, /This is bold text/);
+assert.match(rtfParsed.text, /Deadline А/);
+
+const rtfCyrillicParsed = await fileParsers.parseFileToText(makeTextFile(
+  'cyrillic.rtf',
+  String.raw`{\rtf1\ansi\ansicpg1251\uc1 \'cf\'f0\'e8\'e2\'e5\'f2\par \u1040A text}`,
+  'application/rtf',
+));
+assert.match(rtfCyrillicParsed.text, /Привет/);
+assert.match(rtfCyrillicParsed.text, /А text/);
+assert.equal(rtfCyrillicParsed.text.includes('АA text'), false);
 
 let pdfParserSawFile = false;
 const pdfParsed = await fileParsers.parseFileToText(

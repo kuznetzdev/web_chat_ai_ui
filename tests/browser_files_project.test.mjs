@@ -9,6 +9,7 @@ import {
   assertProjectApiUnavailableMessage,
   assertFileAttachmentStoryLoop,
   assertImageAttachmentRecognitionStoryLoop,
+  assertAdditionalDocumentRecognitionStoryLoop,
   assertFileRegistryFlow,
   assertFilesLibraryLabelsAndEmptyStates,
   assertFileSearchFindsChatSnapshotsAndRegistry,
@@ -31,6 +32,7 @@ export async function runSuite() {
     await assertFileRegistryFlow(page);
     await assertFileAttachmentStoryLoop(page, origin);
     await assertImageAttachmentRecognitionStoryLoop(page, origin);
+    await assertAdditionalDocumentRecognitionStoryLoop(page, origin);
     await assertFilesLibraryLabelsAndEmptyStates(page);
     await assertFileSearchFindsChatSnapshotsAndRegistry(page);
     await assertFileRegistryNoMatchState(page);
@@ -50,6 +52,7 @@ export async function runSuite() {
       'assertFileRegistryFlow',
       'assertFileAttachmentStoryLoop',
       'assertImageAttachmentRecognitionStoryLoop',
+      'assertAdditionalDocumentRecognitionStoryLoop',
       'assertFilesLibraryLabelsAndEmptyStates',
       'assertFileSearchFindsChatSnapshotsAndRegistry',
       'assertFileRegistryNoMatchState',

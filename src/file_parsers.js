@@ -405,6 +405,104 @@
     };
   }
 
+  async function parsePptxOoxml(file) {
+    const { entries, warnings } = await readZipEntries(await file.arrayBuffer());
+    const sortByTrailingNumber = (a, b) => {
+      const read = (value) => Number.parseInt(String(value || '').match(/(\d+)\.xml$/)?.[1] || '0', 10);
+      return read(a) - read(b) || String(a).localeCompare(String(b));
+    };
+    const names = [
+      ...Array.from(entries.keys()).filter((name) => /^ppt\/slides\/slide\d+\.xml$/.test(name)).sort(sortByTrailingNumber),
+      ...Array.from(entries.keys()).filter((name) => /^ppt\/notesslides\/notesslide\d+\.xml$/.test(name)).sort(sortByTrailingNumber),
+      ...Array.from(entries.keys()).filter((name) => /^ppt\/comments\/comment\d+\.xml$/.test(name)).sort(sortByTrailingNumber),
+    ];
+    const parts = [];
+    for (const name of names) {
+      const text = xmlTextNodes(decodeBytes(entries.get(name)));
+      if (text) {
+        const label = name.replace(/^ppt\/(?:slides|notesslides|comments)\//, '').replace(/\.xml$/, '');
+        parts.push(`## Slide: ${label}\n${text}`);
+      }
+    }
+    return {
+      text: parts.length ? [`Presentation: ${file.name}`, ...parts].join('\n\n') : '',
+      extractor: 'pptx-ooxml',
+      warning: warnings.join(' ')
+    };
+  }
+
+  async function parseOdtZip(file) {
+    const { entries, warnings } = await readZipEntries(await file.arrayBuffer());
+    const names = ['content.xml', 'meta.xml', 'styles.xml'].filter((name) => entries.has(name));
+    const parts = [];
+    for (const name of names) {
+      const text = xmlPlainText(decodeBytes(entries.get(name)));
+      if (text) parts.push(`## ${name}\n${text}`);
+    }
+    return {
+      text: parts.length ? [`OpenDocument: ${file.name}`, ...parts].join('\n\n') : '',
+      extractor: 'odt-zip',
+      warning: warnings.join(' ')
+    };
+  }
+
+  function cp1251ByteToChar(byte) {
+    if (byte >= 0xc0) return String.fromCharCode(0x0410 + byte - 0xc0);
+    if (byte >= 0xa8 && byte <= 0xb8) return byte === 0xa8 ? '\u0401' : byte === 0xb8 ? '\u0451' : String.fromCharCode(byte);
+    return String.fromCharCode(byte);
+  }
+
+  function rtfToText(raw) {
+    const source = String(raw || '');
+    const cyrillicCodePage = /\\ansicpg1251\b/i.test(source);
+    const fallbackSkip = Math.max(0, Number.parseInt(source.match(/\\uc(\d+)/i)?.[1] || '1', 10) || 1);
+    let decoded = '';
+    for (let index = 0; index < source.length; index += 1) {
+      if (source[index] === '\\' && source[index + 1] === "'") {
+        const hex = source.slice(index + 2, index + 4);
+        if (/^[0-9a-f]{2}$/i.test(hex)) {
+          const byte = Number.parseInt(hex, 16);
+          decoded += cyrillicCodePage ? cp1251ByteToChar(byte) : String.fromCharCode(byte);
+          index += 3;
+          continue;
+        }
+      }
+      if (source[index] === '\\' && source[index + 1] === 'u') {
+        const match = source.slice(index).match(/^\\u(-?\d+)(?:\s)?/);
+        if (match) {
+          const code = Number.parseInt(match[1], 10);
+          const normalized = code < 0 ? code + 65536 : code;
+          decoded += Number.isFinite(normalized) ? String.fromCodePoint(normalized) : '';
+          index += match[0].length - 1 + fallbackSkip;
+          continue;
+        }
+      }
+      decoded += source[index];
+    }
+    decoded = decoded
+      .replace(/\\u(-?\d+)\??/g, (match, value) => {
+        const code = Number.parseInt(value, 10);
+        if (!Number.isFinite(code)) return '';
+        const normalized = code < 0 ? code + 65536 : code;
+        return String.fromCodePoint(normalized);
+      })
+      .replace(/\\par[d]?/gi, '\n')
+      .replace(/\\tab/gi, '\t')
+      .replace(/\\line/gi, '\n')
+      .replace(/\\[a-z]+-?\d* ?/gi, ' ')
+      .replace(/\\[^a-z0-9]/gi, ' ')
+      .replace(/[{}]/g, ' ');
+    return normalizeExtractedText(decoded);
+  }
+
+  async function parseRtfBestEffort(file) {
+    return {
+      text: rtfToText(await file.text()),
+      extractor: 'rtf-best-effort',
+      warning: 'RTF parsed with best-effort text extraction. Formatting may be incomplete.'
+    };
+  }
+
   function rowsToMarkdown(rows) {
     const cleanRows = rows
       .map((row) => row.map((cell) => String(cell ?? '').trim()))
@@ -532,6 +630,15 @@
     if (['.xlsb', '.ods'].includes(ext)) {
       return parseWorkbook(file);
     }
+    if (ext === '.pptx') {
+      return parsePptxOoxml(file);
+    }
+    if (ext === '.odt') {
+      return parseOdtZip(file);
+    }
+    if (ext === '.rtf') {
+      return parseRtfBestEffort(file);
+    }
     if (ext === '.csv') return parseTextLike(file);
     if (ext === '.doc') {
       return binaryDocBestEffort(await file.arrayBuffer(), 'DOC');
@@ -557,6 +664,7 @@
     binaryDocBestEffort,
     rowsToMarkdown,
     workbookToText,
+    rtfToText,
     parseImageLike,
     parseFileToText
   });
