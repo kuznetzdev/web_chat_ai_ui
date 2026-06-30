@@ -8,6 +8,7 @@ import {
   assertParallelChatRuntime,
   assertModelPickerSearchAndCompareSelection,
   assertSmartAutoTitleWithoutRealLlm,
+  assertSmartTitlePayloadStoryLoop,
   assertTitleSanitizationAndPrompt,
   uploadTextFixtures,
   sendChatMessage,
@@ -38,6 +39,7 @@ export async function runSuite() {
     await assertModelPickerSearchAndCompareSelection(page);
     await assertSmartAutoTitleWithoutRealLlm(page);
     await assertTitleSanitizationAndPrompt(page);
+    await assertSmartTitlePayloadStoryLoop(page);
     await uploadTextFixtures(page);
     await sendChatMessage(page);
     await assertOperationRouting(page);
@@ -57,6 +59,7 @@ export async function runSuite() {
       'assertModelPickerSearchAndCompareSelection',
       'assertSmartAutoTitleWithoutRealLlm',
       'assertTitleSanitizationAndPrompt',
+      'assertSmartTitlePayloadStoryLoop',
       'uploadTextFixtures',
       'sendChatMessage',
       'assertOperationRouting',
