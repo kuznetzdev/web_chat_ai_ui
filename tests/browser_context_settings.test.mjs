@@ -29,6 +29,7 @@ import {
   assertLocalPersistenceAfterReload,
   assertSemanticSettingsPersistAndRenderStatus,
   assertSemanticDiagnosticsContextInspectorStoryLoop,
+  assertSemanticAttachmentAndAgentPayloadStoryLoop,
   assertSemanticProjectIndexControlsStoryLoop,
   assertWorkspaceBackupBrowserRuntimeContract,
   sendChatMessage,
@@ -64,6 +65,7 @@ export async function runSuite() {
     await assertSemanticSettingsPersistAndRenderStatus(page, origin);
     await assertSemanticProjectIndexControlsStoryLoop(page, origin);
     await assertSemanticDiagnosticsContextInspectorStoryLoop(page, origin);
+    await assertSemanticAttachmentAndAgentPayloadStoryLoop(page, origin);
     await assertBrowserExportDoesNotLeakSavedApiKey(page, origin);
     await assertWorkspaceBackupBrowserRuntimeContract(page, origin);
     await assertBrowserImportJsonCreatesSanitizedChat(page, origin);
@@ -97,6 +99,7 @@ export async function runSuite() {
       'assertSemanticSettingsPersistAndRenderStatus',
       'assertSemanticProjectIndexControlsStoryLoop',
       'assertSemanticDiagnosticsContextInspectorStoryLoop',
+      'assertSemanticAttachmentAndAgentPayloadStoryLoop',
       'assertBrowserExportDoesNotLeakSavedApiKey',
       'assertWorkspaceBackupBrowserRuntimeContract',
       'assertBrowserImportJsonCreatesSanitizedChat',

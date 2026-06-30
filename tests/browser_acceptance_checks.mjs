@@ -10165,6 +10165,242 @@ export async function assertSemanticDiagnosticsContextInspectorStoryLoop(page, o
   assert.equal(result.rawIncludesSelectionReason, true);
 }
 
+export async function assertSemanticAttachmentAndAgentPayloadStoryLoop(page, origin) {
+  await page.setViewport({ width: 1366, height: 900, mobile: false });
+  await page.navigate(`${origin}/`);
+  await waitForAppReady(page);
+
+  const result = await page.evaluate(`(async () => {
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const waitUntil = async (fn, timeout = 8000) => {
+      const deadline = Date.now() + timeout;
+      while (Date.now() < deadline) {
+        const value = fn();
+        if (value) return value;
+        await sleep(25);
+      }
+      throw new Error('Timed out waiting for semantic attachment and agent payload');
+    };
+    const app = window.LocalChatAI.app;
+    const model = 'text-embedding-browser-sem003-sem004';
+    const attachmentPhrase = 'Basket checkout retention is seven minutes before release.';
+    const agentPhrase = 'Agent cache ttl after checkout is five minutes for basket retention.';
+    const attachmentTail = 'BROWSER_SEM_ATTACHMENT_WHOLE_TAIL_SHOULD_NOT_BE_SENT';
+    const agentTail = 'BROWSER_SEM_AGENT_WHOLE_TAIL_SHOULD_NOT_BE_SENT';
+    const agentUnrelated = 'BROWSER_SEM_AGENT_UNRELATED_SHOULD_NOT_BE_SENT';
+    const snapshot = {
+      chats: JSON.parse(JSON.stringify(app.state.chats)),
+      currentChatId: app.state.currentChatId,
+      agents: JSON.parse(JSON.stringify(app.state.agents || [])),
+      activeAgentId: app.state.activeAgentId || '',
+      activePersonaId: app.state.activePersonaId || null,
+      semanticSearchStatus: JSON.parse(JSON.stringify(app.state.semanticSearchStatus || {})),
+      storageEnabled: Boolean(app.state.storage?.enabled),
+    };
+    const originals = {
+      fetch: window.fetch,
+      idbAllSemanticChunks: window.idbAllSemanticChunks,
+      idbPutSemanticChunk: window.idbPutSemanticChunk,
+      idbDeleteSemanticChunk: window.idbDeleteSemanticChunk,
+    };
+    try {
+      if (app.state.storage) app.state.storage.enabled = false;
+      const chat = {
+        ...app.createEmptyChat('SEM-003 SEM-004 semantic payload'),
+        id: 'sem003-sem004-browser-chat',
+        projectId: 'inbox',
+        messages: [{
+          id: 'sem003-sem004-user',
+          role: 'user',
+          content: 'How long should basket checkout live and what agent cache ttl applies after checkout?',
+          status: 'complete',
+          createdAt: new Date().toISOString(),
+          attachments: [{
+            id: 'sem003-sem004-attachment',
+            fileId: 'browser-sem-attachment-policy',
+            sourceId: 'F1',
+            name: 'basket-checkout-policy.md',
+            type: 'text/markdown',
+            size: 8000,
+            text: [
+              attachmentPhrase,
+              'attachment semantic filler '.repeat(55),
+              attachmentTail,
+            ].join('\\n'),
+            extractor: 'text',
+            fingerprint: 'browser-sem-attachment-fingerprint',
+          }],
+        }],
+        compact: { summary: '', throughMessageId: null, updatedAt: null, sourceCount: 0 },
+      };
+      app.state.chats = [chat];
+      app.state.currentChatId = chat.id;
+      app.state.agents = [{
+        id: 'browser-semantic-agent',
+        name: 'Browser Semantic Agent',
+        systemPrompt: '',
+        retrieval: { enabled: true, topK: 3, chunkSize: 180, chunkOverlap: 0, threshold: 0 },
+        files: [
+          {
+            id: 'browser-sem-agent-policy',
+            sourceId: 'AF1',
+            name: 'agent-cache-policy.md',
+            type: 'text/markdown',
+            text: [
+              agentPhrase,
+              'agent semantic filler '.repeat(55),
+              agentTail,
+            ].join('\\n'),
+            fingerprint: 'browser-sem-agent-fingerprint',
+          },
+          {
+            id: 'browser-sem-agent-unrelated',
+            sourceId: 'AF2',
+            name: 'agent-ledger.md',
+            type: 'text/markdown',
+            text: [agentUnrelated, 'Ledger export notes for monthly finance reports.'].join('\\n'),
+            fingerprint: 'browser-sem-agent-unrelated-fingerprint',
+          },
+        ],
+      }];
+      app.state.activeAgentId = 'browser-semantic-agent';
+      app.state.activePersonaId = null;
+      app.renderAll();
+
+      const requests = [];
+      let semanticStore = [];
+      window.idbAllSemanticChunks = async () => semanticStore;
+      window.idbPutSemanticChunk = async (record) => {
+        semanticStore = semanticStore.filter((item) => item.id !== record.id);
+        semanticStore.push(record);
+      };
+      window.idbDeleteSemanticChunk = async (id) => {
+        semanticStore = semanticStore.filter((item) => item.id !== id);
+      };
+      window.fetch = async (url, init = {}) => {
+        const parsed = new URL(url, location.origin);
+        const body = init.body ? JSON.parse(init.body) : {};
+        requests.push({ path: parsed.pathname, body });
+        if (parsed.pathname.endsWith('/embeddings')) {
+          const inputs = Array.isArray(body.input) ? body.input.map((item) => String(item || '')) : [String(body.input || '')];
+          const data = inputs.map((inputText) => ({
+            embedding: inputText.includes(attachmentPhrase) || inputText.includes(agentPhrase) || inputText.includes('basket checkout live') ? [1, 0] : [0, 1],
+          }));
+          return { ok: true, async text() { return JSON.stringify({ data, model: body.model }); } };
+        }
+        if (parsed.pathname.endsWith('/chat/completions')) {
+          return { ok: true, async text() { return JSON.stringify({ choices: [{ message: { content: 'semantic combined ok' } }] }); } };
+        }
+        return originals.fetch(url, init);
+      };
+      const settings = {
+        baseUrl: location.origin,
+        apiKey: 'semantic-combined-key',
+        modelId: 'browser-mock',
+        stream: false,
+        compareMode: false,
+        filesOnly: true,
+        citeFiles: true,
+        autoCompact: false,
+        semanticEmbeddingModelId: model,
+        semanticChunkSize: 180,
+        semanticChunkOverlap: 0,
+        semanticTopK: 2,
+        semanticThreshold: 0,
+        semanticContextExpansionChunks: 0,
+        semanticMaxIndexBatch: 32,
+        systemPromptEnabled: false,
+        systemPrompt: '',
+      };
+      await app.startAssistantRequest(chat.id, settings);
+      await waitUntil(() => app.state.semanticSearchStatus?.status === 'ready');
+      const chatRequest = requests.filter((request) => request.path.endsWith('/chat/completions')).at(-1) || {};
+      const chatPayloadText = JSON.stringify(chatRequest.body?.messages || []);
+      const semanticContent = (chatRequest.body?.messages || [])
+        .map((message) => String(message.content || ''))
+        .find((content) => content.includes('Semantic file search sources')) || '';
+      document.querySelector('#contextInspectorBtn')?.click();
+      const inspectorRaw = document.querySelector('#dialogExtra textarea')?.value || '{}';
+      const inspectorView = JSON.parse(inspectorRaw);
+      document.querySelector('#dialogOk')?.click();
+      const semanticStatus = JSON.parse(JSON.stringify(app.state.semanticSearchStatus || {}));
+      const inspectorSemanticStatus = inspectorView.semanticSearch || {};
+      const selectedKinds = (semanticStatus.selectedSources || []).map((source) => source.sourceKind).sort();
+      return {
+        embeddingRequestCount: requests.filter((request) => request.path.endsWith('/embeddings')).length,
+        queryEmbeddingRequestCount: requests.filter((request) => (
+          request.path.endsWith('/embeddings') && !Array.isArray(request.body?.input)
+        )).length,
+        queryEmbeddingHasTail: requests.some((request) => (
+          request.path.endsWith('/embeddings')
+          && !Array.isArray(request.body?.input)
+          && JSON.stringify(request.body || {}).includes('SHOULD_NOT_BE_SENT')
+        )),
+        chatRequestCount: requests.filter((request) => request.path.endsWith('/chat/completions')).length,
+        semanticStoreKinds: Array.from(new Set(semanticStore.map((record) => record.sourceKind))).sort(),
+        semanticSearch: semanticStatus,
+        inspectorSelectedKinds: (inspectorSemanticStatus.selectedSources || []).map((source) => source.sourceKind).sort(),
+        inspectorHasSelectionReason: inspectorRaw.includes('selectionReason'),
+        inspectorHasSemanticRecordId: inspectorRaw.includes('semanticRecordId'),
+        selectedKinds,
+        selectedFileIds: (semanticStatus.selectedSources || []).map((source) => source.fileId).sort(),
+        semanticSourceBlockCount: (semanticContent.match(/--- SEMANTIC SOURCE \\[/g) || []).length,
+        payloadHasSemanticBlock: chatPayloadText.includes('Semantic file search sources'),
+        payloadHasAttachmentPhrase: chatPayloadText.includes(attachmentPhrase),
+        payloadHasAgentPhrase: chatPayloadText.includes(agentPhrase),
+        payloadHasAttachmentTail: chatPayloadText.includes(attachmentTail),
+        payloadHasAgentTail: chatPayloadText.includes(agentTail),
+        payloadHasAgentUnrelated: chatPayloadText.includes(agentUnrelated),
+        payloadHasLegacyAttachedSearch: chatPayloadText.includes('Attached file search sources'),
+        payloadHasLegacyAgentSearch: chatPayloadText.includes('Agent retrieval sources'),
+      };
+    } finally {
+      window.fetch = originals.fetch;
+      window.idbAllSemanticChunks = originals.idbAllSemanticChunks;
+      window.idbPutSemanticChunk = originals.idbPutSemanticChunk;
+      window.idbDeleteSemanticChunk = originals.idbDeleteSemanticChunk;
+      document.querySelector('#dialogOk')?.click();
+      app.state.chats = snapshot.chats;
+      app.state.currentChatId = snapshot.currentChatId;
+      app.state.agents = snapshot.agents;
+      app.state.activeAgentId = snapshot.activeAgentId;
+      app.state.activePersonaId = snapshot.activePersonaId;
+      app.state.semanticSearchStatus = snapshot.semanticSearchStatus;
+      if (app.state.storage) app.state.storage.enabled = snapshot.storageEnabled;
+      if (app.state.saveTimer) {
+        clearTimeout(app.state.saveTimer);
+        app.state.saveTimer = null;
+      }
+      if (app.state.storage?.dirtyChatIds instanceof Set) app.state.storage.dirtyChatIds.clear();
+      app.renderAll();
+    }
+  })()`);
+
+  assert.equal(result.chatRequestCount, 1);
+  assert.equal(result.embeddingRequestCount >= 3, true);
+  assert.equal(result.queryEmbeddingRequestCount, 1);
+  assert.equal(result.queryEmbeddingHasTail, false);
+  assert.deepEqual(result.semanticStoreKinds, ['agent_file', 'attachment']);
+  assert.equal(result.semanticSearch.status, 'ready');
+  assert.equal(result.semanticSearch.model, 'text-embedding-browser-sem003-sem004');
+  assert.equal(result.semanticSearch.selectedCount, 2);
+  assert.equal(result.semanticSearch.indexedCount > 0, true);
+  assert.deepEqual(result.selectedKinds, ['agent_file', 'attachment']);
+  assert.deepEqual(result.inspectorSelectedKinds, ['agent_file', 'attachment']);
+  assert.equal(result.inspectorHasSelectionReason, true);
+  assert.equal(result.inspectorHasSemanticRecordId, true);
+  assert.deepEqual(result.selectedFileIds, ['browser-sem-agent-policy', 'browser-sem-attachment-policy']);
+  assert.equal(result.semanticSourceBlockCount, 2);
+  assert.equal(result.payloadHasSemanticBlock, true);
+  assert.equal(result.payloadHasAttachmentPhrase, true);
+  assert.equal(result.payloadHasAgentPhrase, true);
+  assert.equal(result.payloadHasAttachmentTail, false);
+  assert.equal(result.payloadHasAgentTail, false);
+  assert.equal(result.payloadHasAgentUnrelated, false);
+  assert.equal(result.payloadHasLegacyAttachedSearch, false);
+  assert.equal(result.payloadHasLegacyAgentSearch, false);
+}
+
 export async function assertSemanticProjectIndexControlsStoryLoop(page, origin) {
   await page.setViewport({ width: 1366, height: 900, mobile: false });
   await page.navigate(`${origin}/`);
