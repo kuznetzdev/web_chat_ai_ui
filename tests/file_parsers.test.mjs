@@ -154,9 +154,14 @@ const jsonParsed = await fileParsers.parseFileToText(makeTextFile('payload.json'
 assert.equal(jsonParsed.warning, '');
 assert.match(jsonParsed.text, /"z": 1/);
 
-const htmlParsed = await fileParsers.parseFileToText(makeTextFile('page.html', '<h1>Title</h1><script>bad()</script>', 'text/html'));
+const invalidJsonParsed = await fileParsers.parseFileToText(makeTextFile('broken.json', '{bad json', 'application/json'));
+assert.match(invalidJsonParsed.warning, /JSON/);
+assert.equal(invalidJsonParsed.text, '{bad json');
+
+const htmlParsed = await fileParsers.parseFileToText(makeTextFile('page.htm', '<style>.x{color:red}</style><h1>Title</h1><script>bad()</script>', 'text/html'));
 assert.match(htmlParsed.text, /Title/);
 assert.doesNotMatch(htmlParsed.text, /bad\(\)/);
+assert.doesNotMatch(htmlParsed.text, /color:red/);
 assert.match(htmlParsed.warning, /HTML/);
 
 const mjsParsed = await fileParsers.parseFileToText(makeTextFile('server.mjs', 'export const answer = 42;'));
