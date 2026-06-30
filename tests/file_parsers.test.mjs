@@ -95,6 +95,10 @@ assert.equal(fileParsers.isSupportedFileName('Dockerfile'), true);
 assert.equal(fileParsers.isSupportedFileName('Dockerfile.dev'), true);
 assert.equal(fileParsers.isSupportedFileName('Makefile'), true);
 assert.equal(fileParsers.isSupportedFileName('CMakeLists.txt'), true);
+assert.equal(fileParsers.isSupportedFileName('scan.png'), true);
+assert.equal(fileParsers.isSupportedFileName('photo.jpeg'), true);
+assert.equal(fileParsers.isSupportedFileName('screenshot.webp'), true);
+assert.equal(fileParsers.isSupportedFileName('camera-upload'), false);
 assert.equal(fileParsers.isTextLikeFileName('CMakeLists.txt'), true);
 for (const codeFileName of [
   'agent.py',
@@ -296,6 +300,48 @@ assert.equal(pdfParsed.extractor, 'pdf-test');
 assert.match(pdfParsed.text, /PDF extracted text/);
 assert.match(pdfParsed.warning, /PDF parsed/);
 
+let imageParserSawFile = false;
+const imageParsed = await fileParsers.parseFileToText(
+  makeBinaryFile('receipt.png', new Uint8Array([137, 80, 78, 71, 13, 10]), 'image/png'),
+  {
+    async imageParser(file) {
+      imageParserSawFile = file.name === 'receipt.png' && file.type === 'image/png';
+      return {
+        text: 'Image file: receipt.png\nRecognized text:\nTotal due 123.45',
+        extractor: 'image-test-ocr',
+        warning: '',
+      };
+    },
+  },
+);
+assert.equal(imageParserSawFile, true);
+assert.equal(imageParsed.extractor, 'image-test-ocr');
+assert.match(imageParsed.text, /Total due 123\.45/);
+assert.equal(imageParsed.warning, '');
+
+const imageFallback = await fileParsers.parseFileToText(
+  makeBinaryFile('whiteboard.jpg', new Uint8Array([255, 216, 255, 224]), 'image/jpeg'),
+);
+assert.equal(imageFallback.extractor, 'image-metadata');
+assert.match(imageFallback.text, /Image file: whiteboard\.jpg/);
+assert.match(imageFallback.warning, /OCR|metadata/i);
+
+const mimeOnlyImage = await fileParsers.parseFileToText(
+  makeBinaryFile('camera-upload', new Uint8Array([137, 80, 78, 71]), 'image/png'),
+  {
+    async imageParser(file) {
+      assert.equal(file.name, 'camera-upload');
+      return {
+        text: 'MIME-only image OCR text',
+        extractor: 'image-test-ocr',
+        warning: '',
+      };
+    },
+  },
+);
+assert.equal(mimeOnlyImage.extractor, 'image-test-ocr');
+assert.match(mimeOnlyImage.text, /MIME-only image OCR text/);
+
 const unsupported = await fileParsers.parseFileToText(makeTextFile('archive.bin', 'binary', 'application/octet-stream'));
 assert.equal(unsupported.text, '');
 assert.equal(unsupported.extractor, 'metadata');
@@ -311,6 +357,6 @@ console.log(JSON.stringify({
     'safe HTML extraction',
     'per-file and total trimming',
     'table rendering',
-    'text/html/doc/pdf/unsupported parsing without external APIs',
+    'text/html/doc/pdf/image/unsupported parsing without external APIs',
   ],
 }, null, 2));

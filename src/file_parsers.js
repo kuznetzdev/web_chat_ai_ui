@@ -8,6 +8,7 @@
   const CODE_FILENAMES = new Set(constants.SUPPORTED_CODE_FILENAMES || []);
   const OFFICE_EXTENSIONS = new Set(constants.SUPPORTED_OFFICE_EXTENSIONS || []);
   const BINARY_EXTENSIONS = new Set(constants.SUPPORTED_BINARY_DOC_EXTENSIONS || []);
+  const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.bmp', '.gif', '.tif', '.tiff', '.heic', '.heif']);
   const MAX_FILE_CHARS = constants.MAX_FILE_CHARS || 160000;
   const MAX_TOTAL_FILE_CHARS = constants.MAX_TOTAL_FILE_CHARS || 520000;
 
@@ -31,12 +32,21 @@
 
   function isSupportedFileName(name) {
     const ext = extensionOf(name);
-    return isTextLikeFileName(name) || OFFICE_EXTENSIONS.has(ext) || BINARY_EXTENSIONS.has(ext);
+    return isTextLikeFileName(name) || OFFICE_EXTENSIONS.has(ext) || BINARY_EXTENSIONS.has(ext) || IMAGE_EXTENSIONS.has(ext);
   }
 
   function isTextLikeFileName(name) {
     const ext = extensionOf(name);
     return TEXT_EXTENSIONS.has(ext) || isCodeFileName(name);
+  }
+
+  function isImageLikeFileName(name) {
+    return IMAGE_EXTENSIONS.has(extensionOf(name));
+  }
+
+  function isImageLikeFile(file) {
+    const type = String(file?.type || '').toLowerCase();
+    return type.startsWith('image/') || isImageLikeFileName(file?.name);
   }
 
   function trimTextByLimits(text, currentTotalChars, maxFileChars = MAX_FILE_CHARS, maxTotalChars = MAX_TOTAL_FILE_CHARS) {
@@ -450,8 +460,54 @@
     return { text: raw, extractor: 'text', warning: '' };
   }
 
+  function imageMetadataText(file, details = {}) {
+    const lines = [
+      `Image file: ${file?.name || 'image'}`,
+      `type: ${file?.type || 'unknown'}`,
+      `size: ${Number(file?.size) || 0} bytes`,
+    ];
+    if (details.width && details.height) lines.push(`dimensions: ${details.width}x${details.height}`);
+    return lines.join('\n');
+  }
+
+  function normalizeImageParserResult(file, result) {
+    if (typeof result === 'string') {
+      return { text: result, extractor: 'image-ocr', warning: '' };
+    }
+    const parsed = result && typeof result === 'object' ? result : {};
+    const text = String(parsed.text || '').trim();
+    const metadata = imageMetadataText(file, parsed);
+    return {
+      text: text || metadata,
+      extractor: String(parsed.extractor || (text ? 'image-ocr' : 'image-metadata')),
+      warning: String(parsed.warning || ''),
+    };
+  }
+
+  async function parseImageLike(file, options = {}) {
+    if (typeof options.imageParser === 'function') {
+      try {
+        return normalizeImageParserResult(file, await options.imageParser(file));
+      } catch (error) {
+        return {
+          text: imageMetadataText(file),
+          extractor: 'image-metadata',
+          warning: `Image OCR failed: ${error?.message || error}. Metadata was included.`,
+        };
+      }
+    }
+    return {
+      text: imageMetadataText(file),
+      extractor: 'image-metadata',
+      warning: 'Image OCR is not available in this browser session. Metadata was included.',
+    };
+  }
+
   async function parseFileToText(file, options = {}) {
     const ext = extensionOf(file.name);
+    if (isImageLikeFile(file)) {
+      return parseImageLike(file, options);
+    }
     if (isTextLikeFileName(file.name)) {
       return parseTextLike(file);
     }
@@ -493,6 +549,7 @@
   ns.fileParsers = Object.freeze({
     extensionOf,
     isSupportedFileName,
+    isImageLikeFileName,
     isTextLikeFileName,
     trimTextByLimits,
     prettyJson,
@@ -500,6 +557,7 @@
     binaryDocBestEffort,
     rowsToMarkdown,
     workbookToText,
+    parseImageLike,
     parseFileToText
   });
 })(typeof window !== 'undefined' ? window : globalThis);

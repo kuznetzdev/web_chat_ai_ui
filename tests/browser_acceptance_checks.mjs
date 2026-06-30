@@ -3523,6 +3523,94 @@ export async function assertFileAttachmentStoryLoop(page, origin) {
   assert.equal(sentState.registryCount, 15);
 }
 
+export async function assertImageAttachmentRecognitionStoryLoop(page, origin) {
+  await closeTransientUi(page);
+  await configureMockConnection(page, origin);
+
+  await page.evaluate(`(async () => {
+    const app = window.LocalChatAI.app;
+    const chat = await app.createChat({ switchTo: true });
+    chat.title = 'RECOG-001 image attachment story-loop';
+    chat.projectId = 'inbox';
+    chat.messages = [];
+    app.state.pendingFiles = [];
+    app.renderAll();
+    window.__recog001ImageBitmapCalls = 0;
+    window.__recog001Detections = 0;
+    window.createImageBitmap = async () => {
+      window.__recog001ImageBitmapCalls += 1;
+      return { width: 320, height: 180, close() { window.__recog001BitmapClosed = true; } };
+    };
+    window.TextDetector = class {
+      async detect(bitmap) {
+        window.__recog001Detections += 1;
+        return [
+          { rawValue: 'RECOG001 invoice total 777' },
+          { rawValue: 'RECOG001 approved stamp' },
+        ];
+      }
+    };
+  })()`);
+
+  await page.evaluate(`(() => {
+    const input = document.querySelector('#fileInput');
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], 'recog001-scan.png', { type: 'image/png' }));
+    transfer.items.add(new File([new Uint8Array([137, 80, 78, 71])], 'recog001-camera-upload', { type: 'image/png' }));
+    Object.defineProperty(input, 'files', { value: transfer.files, configurable: true });
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  await page.waitFor('document.querySelectorAll("#pendingFiles .pending-chip").length === 2', 5_000);
+
+  const parsedState = await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    const file = app.state.pendingFiles.find((item) => item.name === 'recog001-scan.png') || {};
+    const mimeOnly = app.state.pendingFiles.find((item) => item.name === 'recog001-camera-upload') || {};
+    const record = app.state.fileRegistry.find((item) => item.name === 'recog001-scan.png' && !item.deletedAt) || {};
+    return {
+      text: file.text || '',
+      extractor: file.extractor || '',
+      warning: file.warning || '',
+      mimeOnlyText: mimeOnly.text || '',
+      mimeOnlyExtractor: mimeOnly.extractor || '',
+      registryText: record.text || '',
+      bitmapCalls: window.__recog001ImageBitmapCalls || 0,
+      detectionCalls: window.__recog001Detections || 0,
+      bitmapClosed: Boolean(window.__recog001BitmapClosed),
+    };
+  })()`);
+
+  assert.equal(parsedState.extractor, 'image-textdetector');
+  assert.equal(parsedState.mimeOnlyExtractor, 'image-textdetector');
+  assert.match(parsedState.text, /RECOG001 invoice total 777/);
+  assert.match(parsedState.mimeOnlyText, /RECOG001 approved stamp/);
+  assert.match(parsedState.text, /320x180/);
+  assert.equal(parsedState.registryText.includes('RECOG001 approved stamp'), true);
+  assert.equal(parsedState.bitmapCalls, 2);
+  assert.equal(parsedState.detectionCalls, 2);
+  assert.equal(parsedState.bitmapClosed, true);
+  assert.equal(parsedState.warning, '');
+
+  const beforeSend = await page.evaluate('window.__browserAcceptance.requests.length');
+  await page.fill('#messageInput', 'Read the entire attached image file for RECOG001 payload');
+  await page.click('#sendBtn');
+  await page.waitFor(`window.__browserAcceptance.requests.slice(${beforeSend}).some((request) => request.path === "/chat/completions" && JSON.stringify(request.body || {}).includes("RECOG001 invoice total 777"))`, 8_000);
+
+  const payloadState = await page.evaluate(`(() => {
+    const request = window.__browserAcceptance.requests.slice(${beforeSend}).find((item) => (
+      item.path === '/chat/completions' &&
+      JSON.stringify(item.body || {}).includes('RECOG001 invoice total 777')
+    ));
+    const body = JSON.stringify(request?.body || {});
+    return {
+      hasExtractor: body.includes('extractor: image-textdetector'),
+      hasFileName: body.includes('recog001-scan.png'),
+      hasSource: body.includes('SOURCE [F1]'),
+    };
+  })()`);
+  assert.deepEqual(payloadState, { hasExtractor: true, hasFileName: true, hasSource: true });
+}
+
 export async function assertWebSearchSourcesStoryLoop(page, origin) {
   await page.navigate(`${origin}/`);
   await waitForAppReady(page);
