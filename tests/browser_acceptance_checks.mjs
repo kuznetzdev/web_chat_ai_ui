@@ -6491,13 +6491,40 @@ export async function assertChatListSearchAndFilters(page) {
       const betaButton = document.querySelector('#chatList [data-chat-switch="ui002-beta"]');
       if (!betaButton) throw new Error('Missing beta result after favorite filter');
       betaButton.click();
+      const initialFavoriteCountText = document.querySelector('#favoriteCount')?.textContent.trim() || '';
+      const initialFavoritePressed = document.querySelector('#favoriteFilterBtn')?.getAttribute('aria-pressed') || '';
+      const initialCurrentChatId = app.state.currentChatId;
+      const initialTagButtons = Array.from(document.querySelectorAll('#chatTagFilterBar [data-tag-filter]')).map((node) => node.dataset.tagFilter);
+      resetFilters();
+      const alpha = app.state.chats.find((chat) => chat.id === 'ui002-alpha');
+      if (!alpha) throw new Error('Missing alpha chat for cache mutation checks');
+      const staleSearchText = alpha.searchText;
+      alpha.title = 'Search Cache Renamed';
+      alpha.messages[0].content = 'fresh message cache needle';
+      alpha.messages[0].attachments[0].name = 'fresh-cache-attachment.txt';
+      alpha.messages[0].attachments[0].text = 'fresh attachment cache needle';
+      app.setChatTags(alpha.id, ['fresh-cache-tag']);
+      app.markChatSearchDirty(alpha);
+      app.renderAll();
+      const mutationOldTitle = applySearch('Roadmap');
+      const mutationNewTitle = applySearch('Search Cache Renamed');
+      const mutationMessage = applySearch('fresh message cache needle');
+      const mutationAttachmentName = applySearch('fresh-cache-attachment.txt');
+      const mutationAttachmentText = applySearch('fresh attachment cache needle');
+      const mutationTag = applySearch('fresh-cache-tag');
+      app.state.currentChatId = 'ui002-alpha';
+      app.renderAll();
+      document.querySelector('[data-message-id="msg-ui002-alpha"] [data-favorite-message]')?.click();
+      const favoriteAfterToggle = alpha.favoriteCount;
+      const favoriteCacheDirtyAfterRender = alpha.searchTextDirty === true;
+      const favoriteFilterAfterMutation = clickFavorites();
 
       return {
         initialIds,
         initialTitles,
-        favoriteCount: document.querySelector('#favoriteCount')?.textContent.trim() || '',
-        favoritePressed: document.querySelector('#favoriteFilterBtn')?.getAttribute('aria-pressed') || '',
-        currentChatId: app.state.currentChatId,
+        favoriteCount: initialFavoriteCountText,
+        favoritePressed: initialFavoritePressed,
+        currentChatId: initialCurrentChatId,
         searchByTitle,
         searchByProjectName,
         searchByTag,
@@ -6508,7 +6535,19 @@ export async function assertChatListSearchAndFilters(page) {
         projectFilter,
         tagFilter,
         favoriteFilter,
-        tagButtons: Array.from(document.querySelectorAll('#chatTagFilterBar [data-tag-filter]')).map((node) => node.dataset.tagFilter),
+        cacheMutation: {
+          staleSearchTextWasCached: typeof staleSearchText === 'string' && staleSearchText.includes('roadmap'),
+          oldTitle: mutationOldTitle,
+          newTitle: mutationNewTitle,
+          message: mutationMessage,
+          attachmentName: mutationAttachmentName,
+          attachmentText: mutationAttachmentText,
+          tag: mutationTag,
+          favoriteAfterToggle,
+          favoriteCacheDirtyAfterRender,
+          favoriteFilterAfterMutation,
+        },
+        tagButtons: initialTagButtons,
       };
     } finally {
       app.state.projects = snapshot.projects;
@@ -6539,6 +6578,16 @@ export async function assertChatListSearchAndFilters(page) {
   assert.equal(state.favoriteCount, '1');
   assert.equal(state.favoritePressed, 'true');
   assert.equal(state.currentChatId, 'ui002-beta');
+  assert.equal(state.cacheMutation.staleSearchTextWasCached, true);
+  assert.deepEqual(state.cacheMutation.oldTitle, []);
+  assert.deepEqual(state.cacheMutation.newTitle, ['ui002-alpha']);
+  assert.deepEqual(state.cacheMutation.message, ['ui002-alpha']);
+  assert.deepEqual(state.cacheMutation.attachmentName, ['ui002-alpha']);
+  assert.deepEqual(state.cacheMutation.attachmentText, ['ui002-alpha']);
+  assert.deepEqual(state.cacheMutation.tag, ['ui002-alpha']);
+  assert.equal(state.cacheMutation.favoriteAfterToggle, 1);
+  assert.equal(state.cacheMutation.favoriteCacheDirtyAfterRender, false);
+  assert.deepEqual(state.cacheMutation.favoriteFilterAfterMutation, ['ui002-alpha']);
   assert.deepEqual(state.tagButtons, ['', 'archive', 'support', 'urgent']);
 }
 
