@@ -6394,6 +6394,156 @@ export async function assertChatStatisticsCommand(page) {
   await page.waitFor('!document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
 }
 
+export async function assertCommandMenuStoryLoop(page) {
+  await closeTransientUi(page);
+  await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    app.state.favoriteOnly = false;
+    app.renderAll();
+    window.__ui033ImportInputClicks = 0;
+    const input = document.querySelector('#importJsonInput');
+    if (!input) throw new Error('Missing import input');
+    input.click = () => {
+      window.__ui033ImportInputClicks += 1;
+    };
+    document.dispatchEvent(new KeyboardEvent('keydown', {
+      key: 'K',
+      code: 'KeyK',
+      ctrlKey: true,
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    }));
+  })()`);
+  await page.waitFor('document.querySelector("#commandBackdrop")?.classList.contains("visible")');
+  const opened = await page.evaluate(`(() => ({
+    open: window.LocalChatAI.app.state.command.open,
+    expanded: document.querySelector('#commandMenuBtn')?.getAttribute('aria-expanded'),
+    focused: document.activeElement?.id,
+    role: document.querySelector('#commandList')?.getAttribute('role'),
+    activeId: document.querySelector('#commandSearch')?.getAttribute('aria-activedescendant') || '',
+    categoryCount: document.querySelectorAll('#commandList .command-category').length,
+    commandIds: Array.from(document.querySelectorAll('#commandList [data-command-id]')).map((node) => node.getAttribute('data-command-id')),
+  }))()`);
+  assert.equal(opened.open, true);
+  assert.equal(opened.expanded, 'true');
+  assert.equal(opened.focused, 'commandSearch');
+  assert.equal(opened.role, 'listbox');
+  assert.equal(Boolean(opened.activeId), true);
+  assert.equal(opened.categoryCount >= 4, true);
+  for (const id of ['new-chat', 'search-files', 'open-settings', 'context', 'export-json', 'import-json', 'theme']) {
+    assert.equal(opened.commandIds.includes(id), true, `command ${id} must be present`);
+  }
+  await page.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }))`);
+  const afterArrowDown = await page.evaluate(`(() => ({
+    index: window.LocalChatAI.app.state.command.index,
+    activeId: document.querySelector('#commandSearch')?.getAttribute('aria-activedescendant') || '',
+  }))()`);
+  assert.equal(afterArrowDown.index, 1);
+  assert.notEqual(afterArrowDown.activeId, opened.activeId);
+
+  await page.fill('#commandSearch', 'zzzz-no-command');
+  const empty = await page.evaluate(`(() => ({
+    emptyVisible: Boolean(document.querySelector('#commandList .command-empty')),
+    activeList: document.querySelector('#commandList')?.getAttribute('aria-activedescendant') || '',
+    activeInput: document.querySelector('#commandSearch')?.getAttribute('aria-activedescendant') || '',
+    items: document.querySelectorAll('#commandList [data-command-id]').length,
+  }))()`);
+  assert.deepEqual(empty, { emptyVisible: true, activeList: '', activeInput: '', items: 0 });
+
+  await page.fill('#commandSearch', 'API');
+  await page.waitFor('document.querySelector("[data-command-id=\\"open-settings\\"]")');
+  await page.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`);
+  await page.waitFor('document.querySelector("#settingsPanel")?.classList.contains("open")');
+  const settingsCommand = await page.evaluate(`(() => ({
+    commandClosed: !document.querySelector('#commandBackdrop')?.classList.contains('visible'),
+    expanded: document.querySelector('#commandMenuBtn')?.getAttribute('aria-expanded'),
+    settingsOpen: document.querySelector('#settingsPanel')?.classList.contains('open'),
+    settingsInert: document.querySelector('#settingsPanel')?.inert === true,
+  }))()`);
+  assert.deepEqual(settingsCommand, { commandClosed: true, expanded: 'false', settingsOpen: true, settingsInert: false });
+  await page.click('#closeSettingsBtn');
+  await page.waitFor('document.querySelector("#settingsPanel")?.inert === true');
+
+  await page.click('#commandMenuBtn');
+  await page.waitFor('document.querySelector("[data-command-id=\\"context\\"]")');
+  await page.click('[data-command-id="context"]');
+  await page.waitFor('document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
+  const contextCommand = await page.evaluate(`(() => {
+    const text = document.querySelector('#dialogExtra textarea')?.value || '';
+    let parsed = null;
+    try { parsed = JSON.parse(text); } catch {}
+    return {
+      commandClosed: !document.querySelector('#commandBackdrop')?.classList.contains('visible'),
+      payloadPresent: Boolean(parsed?.payload?.messages),
+    };
+  })()`);
+  assert.deepEqual(contextCommand, { commandClosed: true, payloadPresent: true });
+  await page.click('#dialogOk');
+  await page.waitFor('!document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
+
+  await page.click('#commandMenuBtn');
+  await page.waitFor('document.querySelector("[data-command-id=\\"search-files\\"]")');
+  await page.click('[data-command-id="search-files"]');
+  await page.waitFor('document.querySelector("#fileSearchBackdrop")?.classList.contains("visible")');
+  const filesCommand = await page.evaluate(`(() => ({
+    commandClosed: !document.querySelector('#commandBackdrop')?.classList.contains('visible'),
+    fileSearchOpen: document.querySelector('#fileSearchBackdrop')?.classList.contains('visible') || false,
+    focused: document.activeElement?.id,
+  }))()`);
+  assert.deepEqual(filesCommand, { commandClosed: true, fileSearchOpen: true, focused: 'fileSearchInput' });
+  await page.click('#fileSearchCloseBtn');
+  await page.waitFor('!document.querySelector("#fileSearchBackdrop")?.classList.contains("visible")');
+
+  await page.click('#commandMenuBtn');
+  await page.fill('#commandSearch', 'JSON');
+  await page.waitFor('document.querySelector("[data-command-id=\\"import-json\\"]")');
+  await page.click('[data-command-id="import-json"]');
+  await page.waitFor('window.__ui033ImportInputClicks === 1');
+  const importCommand = await page.evaluate(`(() => ({
+    commandClosed: !document.querySelector('#commandBackdrop')?.classList.contains('visible'),
+    expanded: document.querySelector('#commandMenuBtn')?.getAttribute('aria-expanded'),
+    clicks: window.__ui033ImportInputClicks || 0,
+  }))()`);
+  assert.deepEqual(importCommand, { commandClosed: true, expanded: 'false', clicks: 1 });
+
+  const beforeTheme = await page.evaluate('window.LocalChatAI.app.state.theme');
+  await page.click('#commandMenuBtn');
+  await page.waitFor('document.querySelector("[data-command-id=\\"theme\\"]")');
+  await page.click('[data-command-id="theme"]');
+  await page.waitFor(`window.LocalChatAI.app.state.theme !== ${JSON.stringify(beforeTheme)}`);
+  const themeCommand = await page.evaluate(`(() => ({
+    theme: window.LocalChatAI.app.state.theme,
+    htmlTheme: document.documentElement.getAttribute('data-theme'),
+    commandClosed: !document.querySelector('#commandBackdrop')?.classList.contains('visible'),
+  }))()`);
+  assert.notEqual(themeCommand.theme, beforeTheme);
+  assert.equal(themeCommand.htmlTheme, themeCommand.theme);
+  assert.equal(themeCommand.commandClosed, true);
+
+  await page.click('#commandMenuBtn');
+  await page.waitFor('document.querySelector("[data-command-id=\\"toggle-favorites\\"]")');
+  await page.click('[data-command-id="toggle-favorites"]');
+  await page.waitFor('window.LocalChatAI.app.state.favoriteOnly === true');
+  const favoriteCommand = await page.evaluate(`(() => ({
+    favoriteOnly: window.LocalChatAI.app.state.favoriteOnly,
+    commandClosed: !document.querySelector('#commandBackdrop')?.classList.contains('visible'),
+    expanded: document.querySelector('#commandMenuBtn')?.getAttribute('aria-expanded'),
+  }))()`);
+  assert.deepEqual(favoriteCommand, { favoriteOnly: true, commandClosed: true, expanded: 'false' });
+  await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    app.state.favoriteOnly = false;
+    app.renderAll();
+  })()`);
+  if (themeCommand.theme !== beforeTheme) {
+    await page.click('#commandMenuBtn');
+    await page.waitFor('document.querySelector("[data-command-id=\\"theme\\"]")');
+    await page.click('[data-command-id="theme"]');
+    await page.waitFor(`window.LocalChatAI.app.state.theme === ${JSON.stringify(beforeTheme)}`);
+  }
+}
+
 export async function assertEscapeClosesOnlyTopLayer(page) {
   await closeTransientUi(page);
 
@@ -9501,14 +9651,16 @@ export async function assertBrowserImportJsonCreatesSanitizedChat(page, origin) 
   await page.navigate(`${origin}/`);
   await page.waitFor('window.LocalChatAI?.app && document.querySelector("#messageInput")', 10_000);
   await page.waitFor('Boolean(window.LocalChatAI.app.state.currentChatId)', 10_000);
+  await closeTransientUi(page);
   await page.evaluate(`(() => {
     const input = document.querySelector('#importJsonInput');
     if (!input) throw new Error('Missing import input');
     window.__ui032ImportInputClicks = 0;
-    input.addEventListener('click', () => {
+    input.click = () => {
       window.__ui032ImportInputClicks += 1;
-    }, { once: true });
+    };
   })()`);
+  await page.waitFor('document.querySelector("#importJsonBtn")?.getClientRects().length > 0', 5_000);
   await page.click('#importJsonBtn');
   await page.waitFor('window.__ui032ImportInputClicks === 1', 5_000);
 

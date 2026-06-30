@@ -14,6 +14,7 @@ import {
   assertSettingsFocusTrap,
   assertReleaseAuditAccessibility,
   assertChatStatisticsCommand,
+  assertCommandMenuStoryLoop,
   assertEscapeClosesOnlyTopLayer,
   assertChatMenuAndProjectActionDialog,
   assertChatListCollapseControls,
@@ -38,6 +39,7 @@ export async function runSuite() {
     await assertSettingsFocusTrap(page);
     await assertReleaseAuditAccessibility(page);
     await assertChatStatisticsCommand(page);
+    await assertCommandMenuStoryLoop(page);
     await assertEscapeClosesOnlyTopLayer(page);
     await assertChatMenuAndProjectActionDialog(page);
     await assertChatListCollapseControls(page);
@@ -64,6 +66,7 @@ export async function runSuite() {
       'assertSettingsFocusTrap',
       'assertReleaseAuditAccessibility',
       'assertChatStatisticsCommand',
+      'assertCommandMenuStoryLoop',
       'assertEscapeClosesOnlyTopLayer',
       'assertChatMenuAndProjectActionDialog',
       'assertChatListCollapseControls',
