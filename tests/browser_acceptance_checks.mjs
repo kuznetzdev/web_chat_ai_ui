@@ -9286,13 +9286,25 @@ export async function assertLocalPersistenceAfterReload(page, origin) {
     return {
       storageEnabled: app.state.storage.enabled,
       storageReason: app.state.storage.failedReason || '',
+      currentChatId: chat.id,
+      currentChatTitle: chat.title || '',
+      currentChatProjectId: chat.projectId || '',
       baseUrl: document.querySelector('#baseUrl')?.value,
       apiKey: document.querySelector('#apiKey')?.value,
       modelId: document.querySelector('#modelInput')?.value,
+      currentProfileId: app.state.currentProfileId || '',
+      profiles: app.state.profiles.map((profile) => ({
+        name: profile.name,
+        saveKey: Boolean(profile.saveKey),
+        hasApiKey: Boolean(profile.apiKey),
+      })),
       mode: app.getOperationMode(),
       projectContext: document.querySelector('#chatUseProjectMemoryToggle')?.checked,
       chats: app.state.chats.length,
       messages: app.state.chats.reduce((sum, chat) => sum + (chat.messages || []).length, 0),
+      messageRoles: (chat.messages || []).map((message) => message.role),
+      messageContent: (chat.messages || []).map((message) => message.content || ''),
+      attachmentNames: (chat.messages || []).flatMap((message) => (message.attachments || []).map((file) => file.name)),
       files: app.state.fileRegistry.filter((file) => !file.deletedAt).map((file) => file.name),
       compareMode: document.querySelector('#compareToggle')?.checked,
       compareModels: document.querySelector('#compareModels')?.value,
@@ -9306,10 +9318,16 @@ export async function assertLocalPersistenceAfterReload(page, origin) {
   assert.equal(before.storageEnabled, true);
   assert.equal(before.storageReason, '');
   assert.equal(before.apiKey, 'persist-key');
+  assert.equal(before.currentProfileId.length > 0, true);
+  assert.equal(before.profiles.some((profile) => profile.name === 'Persist profile' && profile.saveKey), true, JSON.stringify(before.profiles));
   assert.equal(before.mode, 'image');
   assert.equal(before.projectContext, true);
   assert.equal(before.files.includes('persist-registry.txt'), true);
   assert.equal(before.messages >= 2, true);
+  assert.equal(before.messageRoles.includes('user'), true);
+  assert.equal(before.messageRoles.includes('assistant'), true);
+  assert.equal(before.messageContent.some((content) => content.includes('persist chat message')), true);
+  assert.equal(before.attachmentNames.includes('persist-registry.txt'), true);
 
   await page.navigate(`${origin}/`);
   await page.waitFor('window.LocalChatAI?.app && document.querySelector("#messageInput")', 10_000);
@@ -9317,21 +9335,34 @@ export async function assertLocalPersistenceAfterReload(page, origin) {
 
   const after = await page.evaluate(`(() => {
     const app = window.LocalChatAI.app;
+    const chat = app.state.chats.find((item) => item.id === app.state.currentChatId);
     return {
       storageEnabled: app.state.storage.enabled,
       storageReason: app.state.storage.failedReason || '',
+      currentChatId: chat?.id || '',
+      currentChatTitle: chat?.title || '',
+      currentChatProjectId: chat?.projectId || '',
       baseUrl: document.querySelector('#baseUrl')?.value,
       apiKey: document.querySelector('#apiKey')?.value,
       modelId: document.querySelector('#modelInput')?.value,
+      currentProfileId: app.state.currentProfileId || '',
+      profiles: app.state.profiles.map((profile) => ({
+        name: profile.name,
+        saveKey: Boolean(profile.saveKey),
+        hasApiKey: Boolean(profile.apiKey),
+      })),
       mode: app.getOperationMode(),
       projectContext: document.querySelector('#chatUseProjectMemoryToggle')?.checked,
       chats: app.state.chats.length,
       messages: app.state.chats.reduce((sum, chat) => sum + (chat.messages || []).length, 0),
+      messageRoles: (chat?.messages || []).map((message) => message.role),
+      messageContent: (chat?.messages || []).map((message) => message.content || ''),
+      attachmentNames: (chat?.messages || []).flatMap((message) => (message.attachments || []).map((file) => file.name)),
       files: app.state.fileRegistry.filter((file) => !file.deletedAt).map((file) => file.name),
       compareMode: document.querySelector('#compareToggle')?.checked,
       compareModels: document.querySelector('#compareModels')?.value,
-      compact: app.state.chats.find((chat) => chat.id === app.state.currentChatId)?.compact?.summary || '',
-      draft: app.state.chats.find((chat) => chat.id === app.state.currentChatId)?.draft?.text || '',
+      compact: chat?.compact?.summary || '',
+      draft: chat?.draft?.text || '',
       inputDraft: document.querySelector('#messageInput')?.value || '',
       activeAgentId: app.state.activeAgentId,
       agents: app.state.agents.map((item) => ({ id: item.id, files: (item.files || []).map((file) => file.name) })),
@@ -9340,13 +9371,21 @@ export async function assertLocalPersistenceAfterReload(page, origin) {
 
   assert.equal(after.storageEnabled, true);
   assert.equal(after.storageReason, '');
+  assert.equal(after.currentChatId, before.currentChatId);
+  assert.equal(after.currentChatTitle, before.currentChatTitle);
+  assert.equal(after.currentChatProjectId, before.currentChatProjectId);
   assert.equal(after.baseUrl, before.baseUrl);
   assert.equal(after.apiKey, before.apiKey);
   assert.equal(after.modelId, before.modelId);
+  assert.equal(after.currentProfileId, before.currentProfileId);
+  assert.deepEqual(after.profiles, before.profiles);
   assert.equal(after.mode, before.mode);
   assert.equal(after.projectContext, before.projectContext);
   assert.equal(after.chats, before.chats);
   assert.equal(after.messages, before.messages);
+  assert.deepEqual(after.messageRoles, before.messageRoles);
+  assert.deepEqual(after.messageContent, before.messageContent);
+  assert.deepEqual(after.attachmentNames, before.attachmentNames);
   assert.deepEqual(after.files, before.files);
   assert.equal(after.compareMode, true);
   assert.equal(after.compareModels, before.compareModels);
