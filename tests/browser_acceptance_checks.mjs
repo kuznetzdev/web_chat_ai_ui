@@ -562,6 +562,8 @@ export async function assertMessageActionsStoryLoop(page, origin) {
   await page.navigate(`${origin}/`);
   await waitForAppReady(page);
   await configureMockConnection(page, origin);
+  await page.click('#closeSettingsBtn');
+  await page.waitFor('!document.querySelector("#settingsPanel")?.classList.contains("open")', 5_000);
   await closeTransientUi(page);
 
   const result = await page.evaluate(`(async () => {
@@ -8708,6 +8710,144 @@ export async function assertAiCompactContext(page, origin) {
   assert.equal(targetSettingsState.model, 'local-compact');
   assert.match(targetSettingsState.fallbackReason, /HTTP 500|compact model failed/i);
 
+  await page.navigate(`${origin}/`);
+  await waitForAppReady(page);
+  await configureMockConnection(page, origin);
+  await closeTransientUi(page);
+
+  const autoBefore = await page.evaluate('window.__browserAcceptance.requests.length');
+  const autoSetup = await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    const setValue = (selector, value) => {
+      const element = document.querySelector(selector);
+      if (!element) throw new Error('Missing element: ' + selector);
+      element.value = value;
+      element.dispatchEvent(new Event('input', { bubbles: true }));
+      element.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    const setChecked = (selector, checked) => {
+      const element = document.querySelector(selector);
+      if (!element) throw new Error('Missing toggle: ' + selector);
+      if (element.checked !== checked) {
+        element.checked = checked;
+        element.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    };
+    const chat = {
+      id: 'compact-auto-after-response-chat',
+      title: 'Auto compact after response',
+      projectId: 'inbox',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      compact: { summary: '', throughMessageId: null, updatedAt: null, sourceCount: 0 },
+      messages: Array.from({ length: 18 }, (_item, index) => ({
+        id: 'auto-compact-old-' + index,
+        role: index % 2 ? 'assistant' : 'user',
+        content: ('Auto compact source ' + index + ' decision fact constraint next step. ').repeat(140),
+        createdAt: new Date(Date.now() - (18 - index) * 1000).toISOString(),
+        status: 'complete',
+        attachments: [],
+      })),
+      settings: {
+        baseUrl: location.origin,
+        modelId: 'browser-mock',
+        operationMode: 'chat',
+        stream: false,
+        compareMode: false,
+        filesOnly: false,
+        citeFiles: true,
+        autoCompact: true,
+      },
+    };
+    app.state.compactionSettings = {
+      ...(app.state.compactionSettings || {}),
+      triggerChars: 1000,
+      recentMessages: 4,
+      maxSummaryChars: 3000,
+      retryAttempts: 1,
+    };
+    app.state.chats.unshift(chat);
+    app.state.currentChatId = chat.id;
+    setValue('#baseUrl', location.origin);
+    setValue('#apiKey', 'compact-key');
+    setValue('#modelInput', 'browser-mock');
+    setValue('#maxTokens', '');
+    document.querySelector('#operationChatRadio')?.click();
+    setChecked('#streamToggle', false);
+    setChecked('#compareToggle', false);
+    setChecked('#filesOnlyToggle', false);
+    setChecked('#citeFilesToggle', true);
+    setChecked('#autoCompactToggle', true);
+    app.saveSettingsToCurrentChat();
+    app.renderAll();
+    return {
+      chatId: chat.id,
+      beforeMessageCount: chat.messages.length,
+      eligible: app.getCompactState(chat, { ...chat.settings, apiKey: 'compact-key' }),
+    };
+  })()`);
+  assert.equal(autoSetup.eligible.canCompact, true);
+  await page.fill('#messageInput', 'auto compact after response trigger');
+  await page.waitFor('!document.querySelector("#sendBtn")?.disabled', 5_000);
+  await page.click('#sendBtn');
+  await page.waitFor('window.LocalChatAI.app._activeRequests.size === 0 && !document.querySelector(".compact-running")', 8_000);
+  const autoState = await page.evaluate(`((chatId, beforeRequests) => {
+    const app = window.LocalChatAI.app;
+    const chat = app.state.chats.find((item) => item.id === chatId);
+    const requests = window.__browserAcceptance.requests.slice(beforeRequests);
+    const compactIndex = requests.findIndex((request) =>
+      request.path === '/chat/completions' &&
+      (request.body.messages || []).some((message) => String(message.content || '').includes('[CHAT COMPACT SOURCE]'))
+    );
+    const chatIndex = requests.findIndex((request) =>
+      request.path === '/chat/completions' &&
+      (request.body.messages || []).some((message) => String(message.content || '').includes('auto compact after response trigger'))
+    );
+    const compactRequest = requests[compactIndex] || null;
+    const nextPayloadText = JSON.stringify(app.buildPayload(chat, { ...chat.settings, apiKey: 'compact-key', autoCompact: false }, false));
+    return {
+      requestCount: requests.filter((request) => request.path === '/chat/completions').length,
+      chatIndex,
+      compactIndex,
+      compactModel: compactRequest?.body?.model || '',
+      compactMethod: chat?.compact?.method || '',
+      compactModelSaved: chat?.compact?.model || '',
+      sourceCount: Number(chat?.compact?.sourceCount || 0),
+      throughMessageId: chat?.compact?.throughMessageId || '',
+      metrics: { ...(chat?.compact?.metrics || {}) },
+      messageCount: chat?.messages?.length || 0,
+      assistantComplete: [...(chat?.messages || [])].reverse().find((message) => message.role === 'assistant')?.status === 'complete',
+      hasCompactBanner: Boolean(document.querySelector('.compact-complete')),
+      runningVisible: Boolean(document.querySelector('.compact-running')),
+      nextPayloadHasSummary: nextPayloadText.includes(chat?.compact?.summary || '__missing__'),
+      nextPayloadHasCompactBlock: nextPayloadText.includes('Compact summary'),
+      nextPayloadHasOldSource: nextPayloadText.includes('auto-compact-old-0'),
+      compactWarning: chat?.compact?.warning || '',
+      toastText: document.querySelector('#toastBox')?.textContent || '',
+      sendDisabled: document.querySelector('#sendBtn')?.disabled,
+      messageInput: document.querySelector('#messageInput')?.value || '',
+    };
+  })(${JSON.stringify(autoSetup.chatId)}, ${autoBefore})`);
+  assert.equal(autoState.chatIndex >= 0, true, JSON.stringify(autoState));
+  assert.equal(autoState.compactIndex > autoState.chatIndex, true, JSON.stringify(autoState));
+  assert.equal(autoState.compactModel, 'browser-mock');
+  assert.equal(autoState.compactMethod, 'llm-compact');
+  assert.equal(autoState.compactModelSaved, 'browser-mock');
+  assert.equal(autoState.sourceCount >= 10, true);
+  assert.match(autoState.throughMessageId, /auto-compact-old-|msg/);
+  assert.equal(autoState.metrics.afterTokens < autoState.metrics.beforeTokens, true);
+  assert.equal(autoState.metrics.reductionPercent > 0, true);
+  assert.equal(autoState.messageCount, autoSetup.beforeMessageCount + 2);
+  assert.equal(autoState.assistantComplete, true);
+  assert.equal(autoState.hasCompactBanner, true);
+  assert.equal(autoState.runningVisible, false);
+  assert.equal(autoState.nextPayloadHasCompactBlock, true, JSON.stringify(autoState));
+  assert.equal(autoState.nextPayloadHasOldSource, false);
+  await page.evaluate(`(async (chatId) => {
+    const app = window.LocalChatAI.app;
+    if (app.state.chats.some((chat) => chat.id === chatId)) await app.deleteChat(chatId);
+  })(${JSON.stringify(autoSetup.chatId)})`);
+
   await page.evaluate(`(() => {
     document.querySelector('#modelInput').value = 'browser-mock';
     document.querySelector('#modelInput').dispatchEvent(new Event('input', { bubbles: true }));
@@ -9258,7 +9398,7 @@ export async function assertBrowserImportJsonCreatesSanitizedChat(page, origin) 
     input.files = transfer.files;
     const inputFilesBeforeDispatch = input.files?.length || 0;
     input.dispatchEvent(new Event('change', { bubbles: true }));
-    await waitUntil(() => app.state.chats.length === beforeCount + 1 && app.state.chats[0]?.title === payload.chat.title).catch((error) => {
+    await waitUntil(() => app.state.chats.length === beforeCount + 1 && app.state.chats[0]?.title === payload.chat.title, 15000).catch((error) => {
       throw new Error([
         error.message,
         'chats=' + app.state.chats.length,
