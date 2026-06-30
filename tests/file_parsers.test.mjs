@@ -196,6 +196,7 @@ assert.equal(docxParsed.warning, '');
 assert.equal(docxParsed.extractor, 'docx-ooxml');
 assert.match(docxParsed.text, /Main contract text/);
 assert.match(docxParsed.text, /Header clause/);
+assert.match(docxParsed.text, /Footer note/);
 assert.match(docxParsed.text, /Footnote detail/);
 assert.match(docxParsed.text, /Endnote detail/);
 assert.match(docxParsed.text, /Reviewer comment/);
