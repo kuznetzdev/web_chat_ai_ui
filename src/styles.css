@@ -2792,6 +2792,20 @@ body{
   }
 }
 
+.source-manifest{margin-top:.65rem;border:1px solid color-mix(in srgb,var(--border) 78%,transparent);border-radius:var(--r-sm);background:color-mix(in srgb,var(--surface3) 72%,transparent);padding:.5rem .58rem;line-height:1.35}
+.source-manifest summary{cursor:pointer;font-size:.74rem;font-weight:900;color:var(--text);list-style:none}
+.source-manifest summary::-webkit-details-marker{display:none}
+.source-manifest summary:after{content:'+';float:right;color:var(--muted);font-weight:900}
+.source-manifest[open] summary:after{content:'-'}
+.source-manifest-list{display:grid;gap:.42rem;margin:.52rem 0 0;padding:0;list-style:none}
+.source-manifest-row{display:grid;grid-template-columns:auto auto minmax(0,1fr);gap:.42rem;align-items:flex-start;min-width:0}
+.source-manifest-kind{font-size:.68rem;font-weight:900;color:var(--muted);text-transform:uppercase;letter-spacing:.02em;padding-top:.1rem;white-space:nowrap}
+.source-manifest-main{display:grid;gap:.08rem;min-width:0}
+.source-manifest-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.76rem;font-weight:850;color:var(--text);text-decoration:none}
+.source-manifest-title:hover{text-decoration:underline}
+.source-manifest-meta,.source-manifest-snippet{font-size:.69rem;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.source-manifest-snippet{color:var(--faint)}
+
 /* 2026-06-11 red aligned workspace follow-up */
 :root,[data-theme="light"]{
   --primary:#e30613;

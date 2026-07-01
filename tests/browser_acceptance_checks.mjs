@@ -4013,6 +4013,11 @@ export async function assertWebSearchSourcesStoryLoop(page, origin) {
     const chatRequest = requests.find((request) => request.path === '/chat/completions');
     const payloadText = JSON.stringify(chatRequest?.body?.messages || []);
     const storedChat = app.state.chats.find((item) => item.id === chat.id);
+    const assistant = storedChat?.messages?.find((message) => message.role === 'assistant');
+    const sourceManifest = Array.isArray(assistant?.sourceManifest) ? assistant.sourceManifest : [];
+    const sourcePanel = assistant?.id
+      ? document.querySelector('[data-message-id="' + CSS.escape(assistant.id) + '"] .source-manifest')
+      : null;
     const inspector = app.webSearchStatusSnapshot();
     return {
       webQuery: webRequest?.body?.query || '',
@@ -4024,6 +4029,11 @@ export async function assertWebSearchSourcesStoryLoop(page, origin) {
       payloadHasAttached: payloadText.includes('Attached note remains available as file context.') && payloadText.includes('[F1]'),
       payloadHasWebCitationInstruction: payloadText.includes('web sources as [W1], [W2]'),
       storedHasWebSnippet: JSON.stringify(storedChat?.messages || []).includes('Fresh web snippet for WEB-001 task.'),
+      manifestIds: sourceManifest.map((source) => source.sourceId),
+      manifestKinds: sourceManifest.map((source) => source.kind),
+      manifestIncluded: sourceManifest.every((source) => source.includedInPayload === true),
+      sourcePanelVisible: Boolean(sourcePanel),
+      sourcePanelText: sourcePanel?.textContent || '',
       webStatus: inspector.status,
       webStatusCount: inspector.resultCount,
     };
@@ -4038,6 +4048,14 @@ export async function assertWebSearchSourcesStoryLoop(page, origin) {
   assert.equal(result.payloadHasAttached, true);
   assert.equal(result.payloadHasWebCitationInstruction, true);
   assert.equal(result.storedHasWebSnippet, false);
+  assert.deepEqual(result.manifestIds, ['F1', 'S1', 'W1', 'W2']);
+  assert.deepEqual(result.manifestKinds, ['attached_file', 'semantic', 'web', 'web']);
+  assert.equal(result.manifestIncluded, true);
+  assert.equal(result.sourcePanelVisible, true);
+  assert.match(result.sourcePanelText, /Источники/);
+  assert.match(result.sourcePanelText, /\[F1\]/);
+  assert.match(result.sourcePanelText, /\[S1\]/);
+  assert.match(result.sourcePanelText, /\[W1\]/);
   assert.equal(result.webStatus, 'ready');
   assert.equal(result.webStatusCount, 2);
 }
