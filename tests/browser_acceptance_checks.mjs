@@ -8013,7 +8013,7 @@ export async function runAiBuilder(page) {
   assert.equal(prefill.builderApplyUserVisible, false);
   assert.deepEqual(prefill.sections.sort(), ['base', 'files', 'generation', 'persona', 'retrieval'].sort());
   assert.match(prefill.summary, /0\.20/);
-  assert.match(prefill.summary, /retrieval/i);
+  assert.match(prefill.summary, /поиск/i);
   assert.match(prefill.summary, /markdown/);
   assert.equal(Boolean(prefill.toastText), true);
   const changedSummary = await page.evaluate(`(() => {
@@ -8026,7 +8026,7 @@ export async function runAiBuilder(page) {
     return document.querySelector('#agentDialogSummary')?.textContent || '';
   })()`);
   assert.match(changedSummary, /0\.65/);
-  assert.match(changedSummary, /advanced/);
+  assert.match(changedSummary, /расширенный режим/);
   assert.match(changedSummary, /plain/);
   await page.click('#agentDialogSave');
   await page.waitFor('!document.querySelector("#agentDialogBackdrop")?.classList.contains("visible")');
@@ -8070,6 +8070,7 @@ export async function runAiBuilder(page) {
         hasMeta: Boolean(row?.querySelector('.agent-meta')),
         tags: Array.from(row?.querySelectorAll('.agent-tags .agent-tag') || []).map((tag) => tag.textContent?.trim() || ''),
         editLabel: row?.querySelector('[data-agent-edit]')?.getAttribute('aria-label') || '',
+        editTitle: row?.querySelector('[data-agent-edit]')?.getAttribute('title') || '',
         markerText: row?.querySelector('.agent-active-marker')?.textContent.trim() || '',
         markerLabel: row?.querySelector('.agent-active-marker')?.getAttribute('aria-label') || '',
         visibleCopies: Array.from(row?.querySelectorAll('.agent-meta, .agent-tags') || [])
@@ -8101,14 +8102,13 @@ export async function runAiBuilder(page) {
     timeoutMs: 45000,
   });
   assert.equal(saved.row.title, 'Browser Agent');
-  assert.equal(saved.row.hasMeta, true);
+  assert.equal(saved.row.hasMeta, false);
   assert.deepEqual(saved.row.tags, []);
-  assert.match(saved.row.meta, /persona: без личности/);
-  assert.match(saved.row.meta, /t° 0\.65°/);
-  assert.match(saved.row.meta, /retrieval 4/);
-  assert.match(saved.row.meta, /plain \/ concise/);
-  assert.equal(saved.row.visibleCopies, 1);
+  assert.equal(saved.row.meta, '');
+  assert.equal(saved.row.visibleCopies, 0);
   assert.match(saved.row.editLabel, /Browser Agent/);
+  assert.match(saved.row.editLabel + saved.row.editTitle, /Настроить агента Browser Agent/);
+  assert.doesNotMatch(saved.row.editLabel + saved.row.editTitle, /личность|persona|t°|поиск|retrieval|plain|concise|format/i);
   assert.equal(saved.row.activeClass, false);
   assert.equal(saved.row.markerText, '');
   assert.equal(saved.row.markerLabel, '');
@@ -8888,7 +8888,7 @@ export async function assertAgentListActiveMarkerStoryLoop(page) {
       app.state.agents = [
         {
           id: 'ui024-retrieval-agent',
-          name: 'UI024 Retrieval Agent',
+          name: 'UI024 Primary Agent',
           personaId: 'ui024-persona',
           systemPrompt: 'UI024 retrieval agent prompt',
           generationParams: { temperature: 0.37 },
@@ -8898,7 +8898,7 @@ export async function assertAgentListActiveMarkerStoryLoop(page) {
         },
         {
           id: 'ui024-file-agent',
-          name: 'UI024 File Agent',
+          name: 'UI024 Archive Agent',
           systemPrompt: 'UI024 file agent prompt',
           generationParams: { temperature: 0.2 },
           retrieval: { enabled: false },
@@ -8914,7 +8914,9 @@ export async function assertAgentListActiveMarkerStoryLoop(page) {
         markerLabel: row.querySelector('.agent-active-marker')?.getAttribute('aria-label') || '',
         tags: Array.from(row.querySelectorAll('.agent-tags .agent-tag')).map((tag) => tag.textContent?.trim() || ''),
         meta: row.querySelector('.agent-meta')?.textContent || '',
+        hasMeta: Boolean(row.querySelector('.agent-meta')),
         editLabel: row.querySelector('[data-agent-edit]')?.getAttribute('aria-label') || '',
+        editTitle: row.querySelector('[data-agent-edit]')?.getAttribute('title') || '',
       }));
       const badge = document.querySelector('#activeAgentBadge');
       return {
@@ -8929,16 +8931,16 @@ export async function assertAgentListActiveMarkerStoryLoop(page) {
     assert.equal(initial.badgeRole, '');
     assert.equal(initial.rows.length, 2);
     assert.deepEqual(initial.rows[0].tags, []);
-    assert.match(initial.rows[0].meta, /persona: UI024 Persona/);
-    assert.match(initial.rows[0].meta, /t° 0\.37°/);
-    assert.match(initial.rows[0].meta, /retrieval 7/);
-    assert.match(initial.rows[0].meta, /json \/ brief/);
-    assert.match(initial.rows[0].editLabel, /UI024 Retrieval Agent/);
+    assert.equal(initial.rows[0].meta, '');
+    assert.equal(initial.rows[0].hasMeta, false);
+    assert.match(initial.rows[0].editLabel + initial.rows[0].editTitle, /Настроить агента UI024 Primary Agent/);
+    assert.doesNotMatch(initial.rows[0].editLabel + initial.rows[0].editTitle, /личность|persona|t°|поиск|retrieval|json|brief|format/i);
+    assert.match(initial.rows[0].editLabel, /UI024 Primary Agent/);
     assert.deepEqual(initial.rows[1].tags, []);
-    assert.match(initial.rows[1].meta, /persona: без личности/);
-    assert.match(initial.rows[1].meta, /t° 0\.20°/);
-    assert.match(initial.rows[1].meta, /файлы 1/);
-    assert.match(initial.rows[1].meta, /markdown \/ normal/);
+    assert.equal(initial.rows[1].meta, '');
+    assert.equal(initial.rows[1].hasMeta, false);
+    assert.match(initial.rows[1].editLabel + initial.rows[1].editTitle, /Настроить агента UI024 Archive Agent/);
+    assert.doesNotMatch(initial.rows[1].editLabel + initial.rows[1].editTitle, /личность|persona|t°|поиск|retrieval|файлы|markdown|normal|format/i);
     assert.equal(initial.rows.every((row) => row.active === false && row.markerText === ''), true);
 
     await page.click('[data-agent-select="ui024-retrieval-agent"]');
@@ -8962,13 +8964,13 @@ export async function assertAgentListActiveMarkerStoryLoop(page) {
     assert.equal(active.activeAgentId, 'ui024-retrieval-agent');
     assert.equal(active.rowActive, true);
     assert.equal(active.rowMarkerText, '');
-    assert.match(active.rowMarkerLabel, /UI024 Retrieval Agent/);
+    assert.match(active.rowMarkerLabel, /UI024 Primary Agent/);
     assert.equal(active.badgeHidden, false);
     assert.equal(active.badgeText, '•');
     assert.equal(/^\d+$/.test(active.badgeText), false);
     assert.equal(active.badgeRole, 'status');
-    assert.match(active.badgeTitle, /UI024 Retrieval Agent/);
-    assert.match(active.badgeAriaLabel, /UI024 Retrieval Agent/);
+    assert.match(active.badgeTitle, /UI024 Primary Agent/);
+    assert.match(active.badgeAriaLabel, /UI024 Primary Agent/);
     assert.equal(active.badgeVisible, true);
 
     const overflowState = [];
@@ -9046,7 +9048,7 @@ export async function assertAgentListActiveMarkerStoryLoop(page) {
       assert.equal(item.titleNoOverflow, true, `agent title ellipsis missing at ${item.width}`);
       assert.equal(item.markerText, '', `agent marker text visible at ${item.width}`);
       assert.match(item.markerLabel, /UI024 очень длинное имя агента/, `agent marker label missing at ${item.width}`);
-      assert.equal(item.visibleMetaCopies, 1, `agent metadata duplicated at ${item.width}`);
+      assert.equal(item.visibleMetaCopies, 0, `agent metadata visible at ${item.width}`);
     }
     await page.evaluate(`(() => {
       const app = window.LocalChatAI.app;
@@ -9061,7 +9063,7 @@ export async function assertAgentListActiveMarkerStoryLoop(page) {
       app.state.agents = [
         {
           id: 'ui024-retrieval-agent',
-          name: 'UI024 Retrieval Agent',
+          name: 'UI024 Primary Agent',
           personaId: 'ui024-persona',
           systemPrompt: 'UI024 retrieval agent prompt',
           generationParams: { temperature: 0.37 },
@@ -9071,7 +9073,7 @@ export async function assertAgentListActiveMarkerStoryLoop(page) {
         },
         {
           id: 'ui024-file-agent',
-          name: 'UI024 File Agent',
+          name: 'UI024 Archive Agent',
           systemPrompt: 'UI024 file agent prompt',
           generationParams: { temperature: 0.2 },
           retrieval: { enabled: false },
@@ -13318,6 +13320,207 @@ export async function assertPayloadIndicatorResponsiveCompactStatus(page, origin
       assert.equal(state.statusNoOverflow, true, `status pill overflow at ${label}`);
       assert.equal(state.composerToolbarNoOverflow, true, `composer toolbar overflow at ${label}`);
       assert.equal(state.composerToolbarInside, true, `composer toolbar leaves composer at ${label}`);
+    }
+  }
+}
+
+export async function assertAgentDialogResponsiveSections(page, origin) {
+  for (const viewport of RESPONSIVE_STRESS_VIEWPORTS) {
+    for (const zoom of RESPONSIVE_STRESS_ZOOMS) {
+      await page.setViewport(viewport);
+      await page.navigate(`${origin}/`);
+      await waitForAppReady(page);
+      await setTextZoom(page, zoom);
+
+      const state = await page.evaluate(`(async () => {
+        const app = window.LocalChatAI.app;
+        const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+        const snapshot = {
+          agents: JSON.parse(JSON.stringify(app.state.agents || [])),
+          personas: JSON.parse(JSON.stringify(app.state.personas || [])),
+          activeAgentId: app.state.activeAgentId || '',
+        };
+        app.state.personas = [{
+          id: 'responsive-agent-dialog-persona',
+          name: 'Очень длинная личность агента для проверки русских подписей',
+          emoji: 'Л',
+          systemPrompt: 'Личность отвечает спокойно и подробно.',
+          temperature: 0.41,
+          memoryNotes: '',
+        }];
+        app.state.agents = [{
+          id: 'responsive-agent-dialog-agent',
+          name: 'Очень длинное имя агента для проверки компактной строки до открытия настроек',
+          personaId: 'responsive-agent-dialog-persona',
+          systemPrompt: 'Длинная инструкция агента '.repeat(80),
+          generationParams: { temperature: 0.41, topP: 0.82, maxTokens: 2048, presencePenalty: 0.4, frequencyPenalty: -0.2 },
+          advancedMode: true,
+          retrieval: { enabled: true, topK: 12, chunkSize: 900, chunkOverlap: 180, threshold: 0.42 },
+          outputStyle: { format: 'json', verbosity: 'detailed', language: 'ru' },
+          files: Array.from({ length: 12 }, (_item, index) => ({
+            id: 'responsive-agent-dialog-file-' + index,
+            name: 'very-long-agent-file-name-with-policy-notes-' + index + '.md',
+            text: 'agent file ' + index,
+            size: 128 + index,
+          })),
+        }];
+        app.state.activeAgentId = 'responsive-agent-dialog-agent';
+        app.renderAll();
+        document.querySelector('[data-agent-edit="responsive-agent-dialog-agent"]')?.click();
+        const deadline = Date.now() + 3000;
+        while (Date.now() < deadline && !document.querySelector('#agentDialogBackdrop')?.classList.contains('visible')) {
+          await sleep(25);
+        }
+        const setValue = (selector, value) => {
+          const node = document.querySelector(selector);
+          if (!node) throw new Error('missing ' + selector);
+          node.value = value;
+          node.dispatchEvent(new Event('input', { bubbles: true }));
+          node.dispatchEvent(new Event('change', { bubbles: true }));
+        };
+        setValue('#agentNameInput', 'Очень длинное имя агента '.repeat(8));
+        setValue('#agentSystemPrompt', 'Очень длинное поле системного запроса агента. '.repeat(80));
+        document.querySelector('#agentAdvancedToggle').checked = true;
+        document.querySelector('#agentAdvancedToggle').dispatchEvent(new Event('change', { bubbles: true }));
+        document.querySelector('#agentRetrievalToggle').checked = true;
+        document.querySelector('#agentRetrievalToggle').dispatchEvent(new Event('change', { bubbles: true }));
+        setValue('#agentTopP', '0.82');
+        setValue('#agentMaxOutputTokens', '4096');
+        setValue('#agentPresencePenalty', '0.4');
+        setValue('#agentFrequencyPenalty', '-0.2');
+        setValue('#agentTimeoutMs', '90000');
+        setValue('#agentOutputLang', 'русский, краткие технические ответы без лишнего текста');
+        setValue('#agentOutputFormat', 'json');
+        setValue('#agentVerbosity', 'detailed');
+        setValue('#agentTopK', '12');
+        setValue('#agentChunkSize', '900');
+        setValue('#agentChunkOverlap', '180');
+        setValue('#agentRetrievalThreshold', '0.42');
+        await sleep(60);
+
+        const rect = (nodeOrSelector) => {
+          const node = typeof nodeOrSelector === 'string' ? document.querySelector(nodeOrSelector) : nodeOrSelector;
+          const box = node?.getBoundingClientRect();
+          return box ? { left: box.left, right: box.right, top: box.top, bottom: box.bottom, width: box.width, height: box.height } : null;
+        };
+        const visible = (nodeOrSelector) => {
+          const node = typeof nodeOrSelector === 'string' ? document.querySelector(nodeOrSelector) : nodeOrSelector;
+          const box = rect(node);
+          const style = node ? getComputedStyle(node) : null;
+          return Boolean(node && box && style && box.width > 0 && box.height > 0 && style.display !== 'none' && style.visibility !== 'hidden');
+        };
+        const intersects = (a, b) => Boolean(a && b && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom);
+        const noOverflow = (selector) => {
+          const nodes = Array.from(document.querySelectorAll(selector)).filter(visible);
+          return nodes.length > 0 && nodes.every((node) => node.scrollWidth <= node.clientWidth + 1);
+        };
+        const dialog = document.querySelector('#agentDialogBox');
+        const fields = document.querySelector('#agentDialogBox > .fields');
+        const header = document.querySelector('#agentDialogBox > div:first-child');
+        const actions = document.querySelector('#agentDialogBox > .dialog-actions');
+        const sections = Array.from(document.querySelectorAll('#agentDialogBox .agent-editor-section')).filter(visible);
+        const sectionPairsClear = sections.slice(1).every((section, index) => !intersects(rect(sections[index]), rect(section)));
+        const generation = document.querySelector('[data-section="generation"]');
+        const retrieval = document.querySelector('[data-section="retrieval"]');
+        const advanced = document.querySelector('#agentAdvancedBlock');
+        const retrievalParams = document.querySelector('#agentRetrievalParams');
+        const advancedInsideGeneration = Boolean(generation && advanced && generation.contains(advanced));
+        const retrievalInsideRetrieval = Boolean(retrieval && retrievalParams && retrieval.contains(retrievalParams));
+        const advancedClearOfRetrieval = !intersects(rect(advanced), rect(retrieval));
+        const dialogBox = rect(dialog);
+        const fieldsBox = rect(fields);
+        const headerBox = rect(header);
+        const actionsBox = rect(actions);
+        const style = fields ? getComputedStyle(fields) : null;
+        const scrollerOwnsScroll = Boolean(fields && style && ['auto', 'scroll'].includes(style.overflowY) && style.overflowX !== 'visible');
+        const headerActionsInViewport = Boolean(
+          headerBox && actionsBox &&
+          headerBox.top >= -1 && headerBox.bottom <= window.innerHeight + 1 &&
+          actionsBox.top >= -1 && actionsBox.bottom <= window.innerHeight + 1
+        );
+        const fieldsBetweenSticky = Boolean(
+          fieldsBox && headerBox && actionsBox &&
+          fieldsBox.top >= headerBox.bottom - 2 &&
+          fieldsBox.bottom <= actionsBox.top + 2
+        );
+        const focusables = Array.from(fields?.querySelectorAll('input, textarea, select, button') || []).filter(visible);
+        const stickyFooterClear = focusables.every((node) => {
+          node.scrollIntoView({ block: 'center', inline: 'nearest' });
+          const box = rect(node);
+          const footer = rect(actions);
+          return Boolean(box && footer && box.bottom <= footer.top - 1 && box.top >= headerBox.bottom - 1);
+        });
+        fields.scrollTop = 0;
+        const topScroll = fields.scrollTop;
+        fields.scrollTop = fields.scrollHeight;
+        const bottomScroll = fields.scrollTop;
+        const hasOwnScrollRange = bottomScroll > topScroll;
+        const summaryText = document.querySelector('#agentDialogSummary')?.textContent || '';
+        const listRows = Array.from(document.querySelectorAll('#agentList .agent-row')).map((row) => ({
+          text: row.textContent || '',
+          metaVisible: Array.from(row.querySelectorAll('.agent-meta')).some(visible),
+          metaCount: row.querySelectorAll('.agent-meta').length,
+          settingsLabel: row.querySelector('[data-agent-edit]')?.getAttribute('aria-label') || '',
+          settingsTitle: row.querySelector('[data-agent-edit]')?.getAttribute('title') || '',
+          markerText: row.querySelector('.agent-active-marker')?.textContent?.trim() || '',
+        }));
+        const visibleListText = listRows.map((row) => row.text).join(' ');
+        const result = {
+          dialogVisible: document.querySelector('#agentDialogBackdrop')?.classList.contains('visible') || false,
+          dialogFitsViewport: Boolean(dialogBox && dialogBox.left >= -1 && dialogBox.right <= window.innerWidth + 1 && dialogBox.top >= -1 && dialogBox.bottom <= window.innerHeight + 1),
+          sectionCount: sections.length,
+          sectionPairsClear,
+          advancedVisible: visible('#agentAdvancedBlock'),
+          retrievalVisible: visible('#agentRetrievalParams'),
+          advancedInsideGeneration,
+          retrievalInsideRetrieval,
+          advancedClearOfRetrieval,
+          scrollerOwnsScroll,
+          hasOwnScrollRange,
+          headerActionsInViewport,
+          fieldsBetweenSticky,
+          stickyFooterClear,
+          noHorizontalOverflow: noOverflow('#agentDialogBox, #agentDialogBox > .fields, #agentDialogBox .agent-editor-section, #agentAdvancedBlock, #agentRetrievalParams, #agentDialogBox .dialog-actions'),
+          summaryText,
+          visibleListText,
+          listRows,
+          chunkOverlapValue: document.querySelector('#agentChunkOverlap')?.value || '',
+          thresholdValue: document.querySelector('#agentRetrievalThreshold')?.value || '',
+        };
+        document.querySelector('#agentDialogCancel')?.click();
+        await sleep(30);
+        app.state.agents = snapshot.agents;
+        app.state.personas = snapshot.personas;
+        app.state.activeAgentId = snapshot.activeAgentId;
+        document.documentElement.style.fontSize = '';
+        app.renderAll();
+        return result;
+      })()`);
+
+      const label = `${viewport.width}x${viewport.height} zoom ${zoom}`;
+      assert.equal(state.dialogVisible, true, `agent dialog hidden at ${label}`);
+      assert.equal(state.dialogFitsViewport, true, `agent dialog leaves viewport at ${label}`);
+      assert.equal(state.sectionCount >= 5, true, `agent sections missing at ${label}`);
+      assert.equal(state.sectionPairsClear, true, `agent sections overlap at ${label}`);
+      assert.equal(state.advancedVisible, true, `advanced block hidden at ${label}`);
+      assert.equal(state.retrievalVisible, true, `retrieval params hidden at ${label}`);
+      assert.equal(state.advancedInsideGeneration, true, `advanced block not in generation section at ${label}`);
+      assert.equal(state.retrievalInsideRetrieval, true, `retrieval params not in retrieval section at ${label}`);
+      assert.equal(state.advancedClearOfRetrieval, true, `advanced overlaps retrieval at ${label}`);
+      assert.equal(state.scrollerOwnsScroll, true, `agent dialog body is not own scroller at ${label}`);
+      assert.equal(state.hasOwnScrollRange, true, `agent dialog body has no scroll range at ${label}`);
+      assert.equal(state.headerActionsInViewport, true, `agent header/actions leave viewport at ${label}`);
+      assert.equal(state.fieldsBetweenSticky, true, `agent body overlaps sticky header/actions at ${label}`);
+      assert.equal(state.stickyFooterClear, true, `agent sticky footer covers focusable fields at ${label}`);
+      assert.equal(state.noHorizontalOverflow, true, `agent dialog horizontal overflow at ${label}`);
+      assert.doesNotMatch(state.summaryText, /persona/i, `summary leaks persona at ${label}`);
+      assert.match(state.summaryText, /личность/i, `summary misses russian personality label at ${label}`);
+      assert.doesNotMatch(state.visibleListText, /persona|retrieval|format|t°|личность/i, `agent list leaks service text at ${label}`);
+      assert.equal(state.listRows.every((row) => row.metaCount === 0 && !row.metaVisible), true, `visible agent meta exists at ${label}`);
+      assert.equal(state.listRows.every((row) => row.markerText === ''), true, `agent active marker has visible text at ${label}`);
+      assert.doesNotMatch(state.listRows.map((row) => row.settingsLabel + row.settingsTitle).join(' '), /личность|persona|t°|поиск|retrieval|json|detailed|format/i, `settings button leaks details at ${label}`);
+      assert.equal(state.chunkOverlapValue, '180', `chunk overlap field missing at ${label}`);
+      assert.equal(state.thresholdValue, '0.42', `retrieval threshold field missing at ${label}`);
     }
   }
 }

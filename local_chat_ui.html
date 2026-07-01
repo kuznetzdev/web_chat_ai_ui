@@ -324,30 +324,34 @@
           <button class="btn btn-secondary btn-sm" id="agentPersonaDeleteBtn" type="button">Удалить</button>
         </div>
       </div>
-      <div class="toggle-row"><div class="toggle-copy"><span class="toggle-title">Advanced режим</span></div><label class="toggle"><input id="agentAdvancedToggle" type="checkbox"><span></span></label></div>
+      <div class="toggle-row"><div class="toggle-copy"><span class="toggle-title">Расширенный режим</span></div><label class="toggle"><input id="agentAdvancedToggle" type="checkbox"><span></span></label></div>
       <div id="agentAdvancedBlock" class="hidden">
         <div class="grid-2">
           <div class="field"><label for="agentTopP">top_p</label><input class="input" id="agentTopP" type="number" min="0" max="1" step="0.01" placeholder="auto"></div>
-          <div class="field"><label for="agentMaxOutputTokens">Max output tokens</label><input class="input" id="agentMaxOutputTokens" type="number" min="1" step="128" placeholder="auto"></div>
+          <div class="field"><label for="agentMaxOutputTokens">Лимит ответа</label><input class="input" id="agentMaxOutputTokens" type="number" min="1" step="128" placeholder="auto"></div>
         </div>
         <div class="grid-2">
-          <div class="field"><label for="agentPresencePenalty">presence penalty</label><input class="input" id="agentPresencePenalty" type="number" min="-2" max="2" step="0.1" placeholder="auto"></div>
-          <div class="field"><label for="agentFrequencyPenalty">frequency penalty</label><input class="input" id="agentFrequencyPenalty" type="number" min="-2" max="2" step="0.1" placeholder="auto"></div>
+          <div class="field"><label for="agentPresencePenalty">Штраф за новые темы</label><input class="input" id="agentPresencePenalty" type="number" min="-2" max="2" step="0.1" placeholder="auto"></div>
+          <div class="field"><label for="agentFrequencyPenalty">Штраф за повторы</label><input class="input" id="agentFrequencyPenalty" type="number" min="-2" max="2" step="0.1" placeholder="auto"></div>
         </div>
         <div class="grid-2">
-          <div class="field"><label for="agentTimeoutMs">Timeout ms</label><input class="input" id="agentTimeoutMs" type="number" min="1000" step="500" value="120000"></div>
+          <div class="field"><label for="agentTimeoutMs">Таймаут, мс</label><input class="input" id="agentTimeoutMs" type="number" min="1000" step="500" value="120000"></div>
           <div class="field"><label for="agentOutputLang">Язык ответа</label><input class="input" id="agentOutputLang" placeholder="ru / en / auto" value="auto"></div>
         </div>
         <div class="grid-2">
-          <div class="field"><label for="agentVerbosity">Краткость</label><select class="select" id="agentVerbosity"><option value="brief">brief</option><option value="normal" selected>normal</option><option value="detailed">detailed</option><option value="concise">concise</option></select></div>
-          <div class="field"><label for="agentOutputFormat">Формат</label><select class="select" id="agentOutputFormat"><option value="markdown" selected>markdown</option><option value="plain">plain</option><option value="json">json</option></select></div>
+          <div class="field"><label for="agentVerbosity">Подробность</label><select class="select" id="agentVerbosity"><option value="brief">Кратко</option><option value="normal" selected>Обычно</option><option value="detailed">Подробно</option><option value="concise">Сжато</option></select></div>
+          <div class="field"><label for="agentOutputFormat">Формат</label><select class="select" id="agentOutputFormat"><option value="markdown" selected>Markdown</option><option value="plain">Текст</option><option value="json">JSON</option></select></div>
         </div>
       </div>
-      <div class="toggle-row"><div class="toggle-copy"><span class="toggle-title">Retrieval по файлам</span><span class="toggle-desc">Искать релевантные чанки в файлах агента перед ответом.</span></div><label class="toggle"><input id="agentRetrievalToggle" type="checkbox"><span></span></label></div>
+      <div class="toggle-row"><div class="toggle-copy"><span class="toggle-title">Поиск по файлам</span><span class="toggle-desc">Искать релевантные фрагменты в файлах агента перед ответом.</span></div><label class="toggle"><input id="agentRetrievalToggle" type="checkbox"><span></span></label></div>
       <div class="field" id="agentRetrievalParams" style="display:none">
         <div class="grid-2">
-          <div class="field"><label>Top K чанков</label><input class="input" id="agentTopK" type="number" min="1" max="20" value="5"></div>
-          <div class="field"><label>Размер чанка</label><input class="input" id="agentChunkSize" type="number" min="100" max="2000" value="500"></div>
+          <div class="field"><label for="agentTopK">Фрагментов в ответ</label><input class="input" id="agentTopK" type="number" min="1" max="20" value="5"></div>
+          <div class="field"><label for="agentChunkSize">Размер фрагмента</label><input class="input" id="agentChunkSize" type="number" min="100" max="2000" value="500"></div>
+        </div>
+        <div class="grid-2">
+          <div class="field"><label for="agentChunkOverlap">Перекрытие фрагментов</label><input class="input" id="agentChunkOverlap" type="number" min="0" max="1000" value="50"></div>
+          <div class="field"><label for="agentRetrievalThreshold">Порог релевантности</label><input class="input" id="agentRetrievalThreshold" type="number" min="0" max="1" step="0.01" value="0.35"></div>
         </div>
       </div>
       <div class="field"><label>Файлы агента</label><button class="btn btn-secondary btn-sm" id="agentAddFileBtn" type="button">+ Добавить файл</button><input class="hidden" id="agentFileInput" type="file" multiple><div id="agentFileList" style="margin-top:.4rem;display:grid;gap:.3rem"></div></div>

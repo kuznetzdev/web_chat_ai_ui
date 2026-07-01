@@ -202,12 +202,23 @@ body{background:var(--bg);color:var(--text)}
 .dialog>h2,.dialog-headline,.project-action-head,.file-registry-head,.compare-dialog-head,#agentDialogBox>div:first-child{position:sticky;top:0;z-index:3;background:var(--surface2);border-bottom:1px solid var(--divider);margin:0;padding:.85rem 1rem}
 .dialog>.fields{padding-top:1rem;padding-bottom:.2rem}
 .dialog-actions{position:sticky;bottom:0;z-index:3;margin:0;padding:.75rem 1rem;border-top:1px solid var(--divider);background:var(--surface2)}
-#agentDialogBox{display:grid;grid-template-rows:auto minmax(0,1fr) auto;padding:0}
-#agentDialogBox>.fields{display:grid;gap:.68rem;overflow:visible;min-height:auto;padding:1rem;margin:0}
-#agentAdvancedBlock{display:grid;gap:.65rem;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);padding:.72rem}
+#agentDialogBox{display:grid;grid-template-rows:auto minmax(0,1fr) auto;padding:0;width:min(760px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:hidden!important}
+#agentDialogBox>.fields{display:grid;grid-auto-rows:max-content;gap:.72rem;align-content:start;align-items:start;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;min-height:0;padding:1rem;margin:0;scrollbar-width:thin}
+.agent-editor-section{display:grid;gap:.62rem;min-width:0;max-width:100%;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface2);padding:.72rem;overflow-x:hidden}
+.agent-editor-section-title{font-size:.78rem;font-weight:900;color:var(--text);letter-spacing:0}
+#agentAdvancedBlock{display:grid;gap:.65rem;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);padding:.72rem;min-width:0;overflow-x:hidden}
+#agentAdvancedBlock .grid-2,#agentRetrievalParams .grid-2{grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));min-width:0}
+#agentRetrievalParams{display:grid;gap:.65rem;min-width:0;overflow-x:hidden;min-height:max-content}
+#agentFileList{min-width:0;max-width:100%;overflow-x:hidden}
+#agentFileList .pending-chip{width:100%;max-width:100%;min-width:0}
+#agentFileList .pending-title{min-width:0;max-width:none}
 #agentAdvancedBlock.hidden{display:none!important}
 .agent-persona-card{background:var(--surface);padding:.72rem}
+.agent-persona-card,.agent-persona-head,.agent-persona-controls{min-width:0;max-width:100%;overflow-x:hidden}
+.agent-persona-head{flex-wrap:wrap}
+.agent-persona-head>div{min-width:0}
 .agent-persona-controls{gap:.42rem}
+.agent-persona-controls .select{min-width:0;max-width:100%}
 
 .builder-dialog{grid-template-rows:auto minmax(0,1fr) auto auto;max-height:min(86dvh,760px)}
 .builder-dialog-head{background:var(--surface2);border-bottom-color:var(--divider)}
