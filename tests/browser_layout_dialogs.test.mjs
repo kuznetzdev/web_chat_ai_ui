@@ -50,6 +50,7 @@ export async function runSuite() {
     await assertResponsiveInteractiveLayout(page, origin);
     await assertInteractivePanelsResponsivePolish(page, origin);
     await runViewportSmoke(page, origin, { width: 360, height: 740, mobile: true, deviceScaleFactor: 2 });
+    await runViewportSmoke(page, origin, { width: 390, height: 844, mobile: true, deviceScaleFactor: 2 });
     await runViewportSmoke(page, origin, { width: 768, height: 1024, mobile: true, deviceScaleFactor: 2 });
     await runViewportSmoke(page, origin, { width: 1366, height: 768, mobile: false });
     await runViewportSmoke(page, origin, { width: 1920, height: 1080, mobile: false });
@@ -77,6 +78,7 @@ export async function runSuite() {
       'assertDialogsReturnFocusToOpeners',
       'assertResponsiveInteractiveLayout',
       'assertInteractivePanelsResponsivePolish',
+      'runViewportSmoke',
       'runViewportSmoke',
       'runViewportSmoke',
       'runViewportSmoke',

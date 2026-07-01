@@ -6699,12 +6699,24 @@ export async function assertChatMenuAndProjectActionDialog(page) {
     app.renderAll();
   })()`);
   await page.waitFor('document.querySelectorAll("#chatList [data-chat-menu]").length === 3');
+  const moveInitialSelectionMode = await page.evaluate(`(() => ({
+    selectionMode: document.querySelector('#chatList')?.classList.contains('selection-mode') || false,
+    wraps: document.querySelectorAll('#chatList .chat-select-wrap').length,
+    inputs: document.querySelectorAll('#chatList [data-chat-select]').length,
+  }))()`);
+  assert.deepEqual(moveInitialSelectionMode, { selectionMode: false, wraps: 0, inputs: 0 });
   await page.click('[data-chat-menu="menu-move-1"]');
   await page.waitFor('!document.querySelector("#chatMenuDropdown")?.classList.contains("hidden")');
   const selectActionVisible = await page.evaluate('Boolean(document.querySelector("[data-chat-menu-action=\\"select\\"]"))');
   assert.equal(selectActionVisible, true);
   await page.click('[data-chat-menu-action="select"]');
   await page.waitFor('document.querySelector("[data-chat-selected-count]")?.textContent.includes("1")');
+  const moveSelectionMode = await page.evaluate(`(() => ({
+    selectionMode: document.querySelector('#chatList')?.classList.contains('selection-mode') || false,
+    wraps: document.querySelectorAll('#chatList .chat-select-wrap').length,
+    inputs: document.querySelectorAll('#chatList [data-chat-select]').length,
+  }))()`);
+  assert.deepEqual(moveSelectionMode, { selectionMode: true, wraps: 3, inputs: 3 });
   await page.click('[data-chat-menu="menu-move-2"]');
   await page.waitFor('!document.querySelector("#chatMenuDropdown")?.classList.contains("hidden")');
   await page.click('[data-chat-menu-action="select"]');
@@ -6741,6 +6753,8 @@ export async function assertChatMenuAndProjectActionDialog(page) {
       kept: app.state.chats.find((chat) => chat.id === 'menu-move-keep')?.projectId || '',
       selectionVisible: Boolean(document.querySelector('[data-chat-selected-count]')),
       checked: document.querySelectorAll('#chatList [data-chat-select]:checked').length,
+      selectionMode: document.querySelector('#chatList')?.classList.contains('selection-mode') || false,
+      wraps: document.querySelectorAll('#chatList .chat-select-wrap').length,
     };
   })()`);
   assert.deepEqual(afterSelectedMove, {
@@ -6749,6 +6763,8 @@ export async function assertChatMenuAndProjectActionDialog(page) {
     kept: 'move-keep',
     selectionVisible: false,
     checked: 0,
+    selectionMode: false,
+    wraps: 0,
   });
 
   await page.evaluate(`(() => {
@@ -6788,8 +6804,16 @@ export async function assertChatMenuAndProjectActionDialog(page) {
     });
     app.renderAll();
   })()`);
+  await page.waitFor('document.querySelectorAll("#chatList [data-chat-menu]").length === 3');
+  const deleteInitialSelectionMode = await page.evaluate(`(() => ({
+    selectionMode: document.querySelector('#chatList')?.classList.contains('selection-mode') || false,
+    wraps: document.querySelectorAll('#chatList .chat-select-wrap').length,
+  }))()`);
+  assert.deepEqual(deleteInitialSelectionMode, { selectionMode: false, wraps: 0 });
+  await page.click('[data-chat-menu="select-delete-1"]');
+  await page.waitFor('!document.querySelector("#chatMenuDropdown")?.classList.contains("hidden")');
+  await page.click('[data-chat-menu-action="select"]');
   await page.waitFor('document.querySelectorAll("#chatList [data-chat-select]").length === 3');
-  await page.click('[data-chat-select="select-delete-1"]');
   await page.evaluate(`(() => {
     const search = document.querySelector('#chatSearch');
     search.value = 'Select delete two';
@@ -6798,15 +6822,20 @@ export async function assertChatMenuAndProjectActionDialog(page) {
   const afterSearchReset = await page.evaluate(`(() => ({
     countVisible: Boolean(document.querySelector('[data-chat-selected-count]')),
     checkedCount: document.querySelectorAll('#chatList [data-chat-select]:checked').length,
+    selectionMode: document.querySelector('#chatList')?.classList.contains('selection-mode') || false,
+    wraps: document.querySelectorAll('#chatList .chat-select-wrap').length,
   }))()`);
-  assert.deepEqual(afterSearchReset, { countVisible: false, checkedCount: 0 });
+  assert.deepEqual(afterSearchReset, { countVisible: false, checkedCount: 0, selectionMode: false, wraps: 0 });
   await page.evaluate(`(() => {
     const search = document.querySelector('#chatSearch');
     search.value = '';
     search.dispatchEvent(new Event('input', { bubbles: true }));
   })()`);
+  await page.waitFor('document.querySelectorAll("#chatList [data-chat-menu]").length === 3');
+  await page.click('[data-chat-menu="select-delete-1"]');
+  await page.waitFor('!document.querySelector("#chatMenuDropdown")?.classList.contains("hidden")');
+  await page.click('[data-chat-menu-action="select"]');
   await page.waitFor('document.querySelectorAll("#chatList [data-chat-select]").length === 3');
-  await page.click('[data-chat-select="select-delete-1"]');
   await page.click('[data-chat-select="select-delete-3"]');
   const selectedBeforeDelete = await page.evaluate(`(() => ({
     countText: document.querySelector('[data-chat-selected-count]')?.textContent || '',
@@ -6840,16 +6869,23 @@ export async function assertChatMenuAndProjectActionDialog(page) {
   const afterClearSelection = await page.evaluate(`(() => ({
     countVisible: Boolean(document.querySelector('[data-chat-selected-count]')),
     checkedCount: document.querySelectorAll('#chatList [data-chat-select]:checked').length,
+    selectionMode: document.querySelector('#chatList')?.classList.contains('selection-mode') || false,
+    wraps: document.querySelectorAll('#chatList .chat-select-wrap').length,
     selectedStillPresent: window.LocalChatAI.app.state.chats.some((chat) => chat.id === 'select-delete-1') && window.LocalChatAI.app.state.chats.some((chat) => chat.id === 'select-delete-3'),
     selectedRequestStillActive: window.LocalChatAI.app._activeRequests.has('select-delete-1') && !window.__selectDeleteAbort.selected.signal.aborted,
   }))()`);
   assert.deepEqual(afterClearSelection, {
     countVisible: false,
     checkedCount: 0,
+    selectionMode: false,
+    wraps: 0,
     selectedStillPresent: true,
     selectedRequestStillActive: true,
   });
-  await page.click('[data-chat-select="select-delete-1"]');
+  await page.click('[data-chat-menu="select-delete-1"]');
+  await page.waitFor('!document.querySelector("#chatMenuDropdown")?.classList.contains("hidden")');
+  await page.click('[data-chat-menu-action="select"]');
+  await page.waitFor('document.querySelectorAll("#chatList [data-chat-select]").length === 3');
   await page.click('[data-chat-select="select-delete-3"]');
   await page.click('[data-chat-delete-selected]');
   await page.waitFor('document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
@@ -6862,6 +6898,8 @@ export async function assertChatMenuAndProjectActionDialog(page) {
       kept: app.state.chats.some((chat) => chat.id === 'select-delete-2'),
       currentValid: app.state.chats.some((chat) => chat.id === app.state.currentChatId),
       selectionCleared: !document.querySelector('[data-chat-selected-count]') && document.querySelectorAll('#chatList [data-chat-select]:checked').length === 0,
+      selectionMode: document.querySelector('#chatList')?.classList.contains('selection-mode') || false,
+      wraps: document.querySelectorAll('#chatList .chat-select-wrap').length,
       selectedRequestAborted: window.__selectDeleteAbort.selected.signal.aborted,
       keptRequestAborted: window.__selectDeleteAbort.kept.signal.aborted,
     };
@@ -6871,6 +6909,8 @@ export async function assertChatMenuAndProjectActionDialog(page) {
     kept: true,
     currentValid: true,
     selectionCleared: true,
+    selectionMode: false,
+    wraps: 0,
     selectedRequestAborted: true,
     keptRequestAborted: false,
   });
@@ -8012,6 +8052,9 @@ export async function runAiBuilder(page) {
         tags: Array.from(row?.querySelectorAll('.agent-tags .agent-tag') || []).map((tag) => tag.textContent?.trim() || ''),
         editLabel: row?.querySelector('[data-agent-edit]')?.getAttribute('aria-label') || '',
         markerText: row?.querySelector('.agent-active-marker')?.textContent.trim() || '',
+        markerLabel: row?.querySelector('.agent-active-marker')?.getAttribute('aria-label') || '',
+        visibleCopies: Array.from(row?.querySelectorAll('.agent-meta, .agent-tags') || [])
+          .filter((node) => node.getBoundingClientRect().width > 0 && node.getBoundingClientRect().height > 0).length,
         activeClass: row?.classList.contains('active-agent') || false,
       };
     })(),
@@ -8040,14 +8083,16 @@ export async function runAiBuilder(page) {
   });
   assert.equal(saved.row.title, 'Browser Agent');
   assert.equal(saved.row.hasMeta, true);
-  assert.deepEqual(saved.row.tags, ['persona: без личности', 't° 0.65°', 'retrieval 4', 'plain / concise']);
+  assert.deepEqual(saved.row.tags, []);
   assert.match(saved.row.meta, /persona: без личности/);
   assert.match(saved.row.meta, /t° 0\.65°/);
   assert.match(saved.row.meta, /retrieval 4/);
   assert.match(saved.row.meta, /plain \/ concise/);
+  assert.equal(saved.row.visibleCopies, 1);
   assert.match(saved.row.editLabel, /Browser Agent/);
   assert.equal(saved.row.activeClass, false);
   assert.equal(saved.row.markerText, '');
+  assert.equal(saved.row.markerLabel, '');
   assert.doesNotMatch(saved.row.markerText, /^\d+$/);
   await page.evaluate(`(() => {
     const button = Array.from(document.querySelectorAll('[data-agent-select]'))
@@ -8081,8 +8126,8 @@ export async function runAiBuilder(page) {
   assert.match(activeMarker.ariaLabel, /Browser Agent/);
   assert.equal(activeMarker.role, 'status');
   assert.equal(activeMarker.rowActive, true);
-  assert.equal(activeMarker.rowMarkerText, 'активен');
-  assert.equal(activeMarker.rowMarkerLabel, 'Активный агент');
+  assert.equal(activeMarker.rowMarkerText, '');
+  assert.match(activeMarker.rowMarkerLabel, /Browser Agent/);
   assert.equal(
     activeMarker.visible && (
       activeMarker.text.length > 0 ||
@@ -8854,22 +8899,27 @@ export async function assertAgentListActiveMarkerStoryLoop(page) {
       }));
       const badge = document.querySelector('#activeAgentBadge');
       return {
-        rows,
-        badgeHidden: badge?.hidden === true,
-        badgeText: badge?.textContent?.trim() || '',
-        badgeRole: badge?.getAttribute('role') || '',
+      rows,
+      badgeHidden: badge?.hidden === true,
+      badgeText: badge?.textContent?.trim() || '',
+      badgeRole: badge?.getAttribute('role') || '',
       };
     })()`);
     assert.equal(initial.badgeHidden, true);
     assert.equal(initial.badgeText, '');
     assert.equal(initial.badgeRole, '');
     assert.equal(initial.rows.length, 2);
-    assert.deepEqual(initial.rows[0].tags, ['persona: UI024 Persona', 't° 0.37°', 'retrieval 7', 'json / brief']);
+    assert.deepEqual(initial.rows[0].tags, []);
     assert.match(initial.rows[0].meta, /persona: UI024 Persona/);
+    assert.match(initial.rows[0].meta, /t° 0\.37°/);
     assert.match(initial.rows[0].meta, /retrieval 7/);
+    assert.match(initial.rows[0].meta, /json \/ brief/);
     assert.match(initial.rows[0].editLabel, /UI024 Retrieval Agent/);
-    assert.deepEqual(initial.rows[1].tags, ['persona: без личности', 't° 0.20°', 'файлы 1', 'markdown / normal']);
+    assert.deepEqual(initial.rows[1].tags, []);
+    assert.match(initial.rows[1].meta, /persona: без личности/);
+    assert.match(initial.rows[1].meta, /t° 0\.20°/);
     assert.match(initial.rows[1].meta, /файлы 1/);
+    assert.match(initial.rows[1].meta, /markdown \/ normal/);
     assert.equal(initial.rows.every((row) => row.active === false && row.markerText === ''), true);
 
     await page.click('[data-agent-select="ui024-retrieval-agent"]');
@@ -8892,8 +8942,8 @@ export async function assertAgentListActiveMarkerStoryLoop(page) {
     })()`);
     assert.equal(active.activeAgentId, 'ui024-retrieval-agent');
     assert.equal(active.rowActive, true);
-    assert.equal(active.rowMarkerText, 'активен');
-    assert.equal(active.rowMarkerLabel, 'Активный агент');
+    assert.equal(active.rowMarkerText, '');
+    assert.match(active.rowMarkerLabel, /UI024 Retrieval Agent/);
     assert.equal(active.badgeHidden, false);
     assert.equal(active.badgeText, '•');
     assert.equal(/^\d+$/.test(active.badgeText), false);
@@ -8901,6 +8951,118 @@ export async function assertAgentListActiveMarkerStoryLoop(page) {
     assert.match(active.badgeTitle, /UI024 Retrieval Agent/);
     assert.match(active.badgeAriaLabel, /UI024 Retrieval Agent/);
     assert.equal(active.badgeVisible, true);
+
+    const overflowState = [];
+    for (const viewport of [
+      { width: 360, height: 740, mobile: true, deviceScaleFactor: 2 },
+      { width: 390, height: 844, mobile: true, deviceScaleFactor: 2 },
+      { width: 768, height: 1024, mobile: true, deviceScaleFactor: 2 },
+      { width: 1366, height: 768, mobile: false },
+      { width: 1920, height: 1080, mobile: false },
+    ]) {
+      await page.setViewport(viewport);
+      const item = await page.evaluate(`(async () => {
+        const app = window.LocalChatAI.app;
+        const longName = 'UI024 очень длинное имя агента для проверки переполнения левого сайдбара и эллипсиса';
+        const longPersona = 'UI024 очень длинная персона с описанием роли и контекста';
+        app.state.personas = [{
+          id: 'ui024-long-persona',
+          name: longPersona,
+          emoji: 'U',
+          systemPrompt: 'long persona prompt',
+          temperature: 0.51,
+          memoryNotes: 'long memory',
+        }];
+        app.state.agents = [{
+          id: 'ui024-long-agent',
+          name: longName,
+          personaId: 'ui024-long-persona',
+          systemPrompt: 'long agent prompt',
+          generationParams: { temperature: 0.51 },
+          retrieval: { enabled: true, topK: 9, chunkSize: 500 },
+          outputStyle: { format: 'markdown', verbosity: 'normal', language: 'ru' },
+          files: [],
+        }];
+        app.state.activeAgentId = 'ui024-long-agent';
+        app.renderAll();
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        if (window.innerWidth <= 860) {
+          document.querySelector('#openSidebarBtn')?.click();
+          await new Promise((resolve) => setTimeout(resolve, 260));
+        }
+        const sidebar = document.querySelector('#sidebar');
+        const scroll = document.querySelector('.sidebar-scroll');
+        const row = document.querySelector('#agentList .agent-row');
+        const title = row?.querySelector('.agent-title');
+        const metaNodes = Array.from(row?.querySelectorAll('.agent-meta, .agent-tags') || []);
+        const visibleMetaCopies = metaNodes.filter((node) => {
+          const rect = node.getBoundingClientRect();
+          const style = getComputedStyle(node);
+          return rect.width > 0 && rect.height > 0 && style.display !== 'none' && style.visibility !== 'hidden';
+        }).length;
+        const result = {
+          width: window.innerWidth,
+          sidebarNoOverflow: sidebar ? sidebar.scrollWidth <= sidebar.clientWidth + 1 : false,
+          scrollNoOverflow: scroll ? scroll.scrollWidth <= scroll.clientWidth + 1 : false,
+          rowNoOverflow: row ? row.scrollWidth <= row.clientWidth + 1 : false,
+          titleNoOverflow: title ? title.scrollWidth > title.clientWidth && getComputedStyle(title).textOverflow === 'ellipsis' : false,
+          markerText: row?.querySelector('.agent-active-marker')?.textContent?.trim() || '',
+          markerLabel: row?.querySelector('.agent-active-marker')?.getAttribute('aria-label') || '',
+          visibleMetaCopies,
+        };
+        if (window.innerWidth <= 860) {
+          document.querySelector('#closeSidebarBtn')?.click();
+          await new Promise((resolve) => setTimeout(resolve, 260));
+        }
+        return result;
+      })()`);
+      overflowState.push(item);
+    }
+    await page.setViewport({ width: 1366, height: 900, mobile: false });
+    assert.equal(overflowState.length, 5);
+    for (const item of overflowState) {
+      assert.equal(item.sidebarNoOverflow, true, `sidebar overflow at ${item.width}`);
+      assert.equal(item.scrollNoOverflow, true, `sidebar scroll overflow at ${item.width}`);
+      assert.equal(item.rowNoOverflow, true, `agent row overflow at ${item.width}`);
+      assert.equal(item.titleNoOverflow, true, `agent title ellipsis missing at ${item.width}`);
+      assert.equal(item.markerText, '', `agent marker text visible at ${item.width}`);
+      assert.match(item.markerLabel, /UI024 очень длинное имя агента/, `agent marker label missing at ${item.width}`);
+      assert.equal(item.visibleMetaCopies, 1, `agent metadata duplicated at ${item.width}`);
+    }
+    await page.evaluate(`(() => {
+      const app = window.LocalChatAI.app;
+      app.state.personas = [{
+        id: 'ui024-persona',
+        name: 'UI024 Persona',
+        emoji: 'U',
+        systemPrompt: 'UI024 persona prompt',
+        temperature: 0.42,
+        memoryNotes: 'UI024 memory',
+      }];
+      app.state.agents = [
+        {
+          id: 'ui024-retrieval-agent',
+          name: 'UI024 Retrieval Agent',
+          personaId: 'ui024-persona',
+          systemPrompt: 'UI024 retrieval agent prompt',
+          generationParams: { temperature: 0.37 },
+          retrieval: { enabled: true, topK: 7, chunkSize: 500 },
+          outputStyle: { format: 'json', verbosity: 'brief', language: 'ru' },
+          files: [],
+        },
+        {
+          id: 'ui024-file-agent',
+          name: 'UI024 File Agent',
+          systemPrompt: 'UI024 file agent prompt',
+          generationParams: { temperature: 0.2 },
+          retrieval: { enabled: false },
+          outputStyle: { format: 'markdown', verbosity: 'normal', language: 'auto' },
+          files: [{ id: 'ui024-file', name: 'agent-note.txt', text: 'agent note', size: 10 }],
+        },
+      ];
+      app.state.activeAgentId = 'ui024-retrieval-agent';
+      app.renderAll();
+    })()`);
 
     await page.click('[data-agent-select="ui024-retrieval-agent"]');
     const inactive = await page.evaluate(`(() => {
@@ -8932,7 +9094,7 @@ export async function assertAgentListActiveMarkerStoryLoop(page) {
       const app = window.LocalChatAI?.app;
       if (!app) return;
       app.state.agents = (app.state.agents || []).filter((agent) => !String(agent.id || '').startsWith('ui024-'));
-      app.state.personas = (app.state.personas || []).filter((persona) => persona.id !== 'ui024-persona');
+      app.state.personas = (app.state.personas || []).filter((persona) => !String(persona.id || '').startsWith('ui024-'));
       if (String(app.state.activeAgentId || '').startsWith('ui024-')) app.state.activeAgentId = '';
       app.renderAll();
     })()`);
@@ -10405,9 +10567,10 @@ export async function assertLocalUserEntryStoryLoop(page, origin) {
 
   const firstRun = await page.evaluate(`(async () => {
     const app = window.LocalChatAI.app;
+    const fullName = 'Повторный вход Сверхдлинный Локальный Пользователь';
     app.state.localUser = {
       id: 'local-entry-browser',
-      name: 'Повторный вход',
+      name: fullName,
       createdAt: new Date().toISOString(),
       lastSeenAt: new Date().toISOString(),
       visitCount: 1,
@@ -10429,6 +10592,10 @@ export async function assertLocalUserEntryStoryLoop(page, origin) {
       buttonReady,
       afterHidden: banner instanceof HTMLElement && banner.classList.contains('hidden'),
       topText: entryBtn?.textContent || '',
+      title: entryBtn?.getAttribute('title') || '',
+      ariaLabel: entryBtn?.getAttribute('aria-label') || '',
+      fullName,
+      topActionsNoOverflow: document.querySelector('.top-actions')?.scrollWidth <= document.querySelector('.top-actions')?.clientWidth + 1,
       localUser: stored,
     };
   })()`);
@@ -10436,7 +10603,10 @@ export async function assertLocalUserEntryStoryLoop(page, origin) {
   assert.equal(firstRun.beforeVisible, true);
   assert.equal(firstRun.buttonReady, true);
   assert.equal(firstRun.afterHidden, true);
-  assert.equal(firstRun.topText.includes('Повторный вход'), true);
+  assert.equal(firstRun.topText, 'Повторный');
+  assert.equal(firstRun.title.includes(firstRun.fullName), true);
+  assert.equal(firstRun.ariaLabel.includes(firstRun.fullName), true);
+  assert.equal(firstRun.topActionsNoOverflow, true);
   assert.equal(firstRun.localUser.id, 'local-entry-browser');
   assert.equal(firstRun.localUser.onboarded, true);
   assert.equal(firstRun.localUser.visitCount >= 1, true);
@@ -10452,12 +10622,18 @@ export async function assertLocalUserEntryStoryLoop(page, origin) {
     return {
       bannerHidden: banner instanceof HTMLElement && banner.classList.contains('hidden'),
       topText: entryBtn?.textContent || '',
+      title: entryBtn?.getAttribute('title') || '',
+      ariaLabel: entryBtn?.getAttribute('aria-label') || '',
+      topActionsNoOverflow: document.querySelector('.top-actions')?.scrollWidth <= document.querySelector('.top-actions')?.clientWidth + 1,
       localUser: stored,
     };
   })()`);
 
   assert.equal(repeatRun.bannerHidden, true);
-  assert.equal(repeatRun.topText.includes('Повторный вход'), true);
+  assert.equal(repeatRun.topText, 'Повторный');
+  assert.equal(repeatRun.title.includes('Повторный вход Сверхдлинный Локальный Пользователь'), true);
+  assert.equal(repeatRun.ariaLabel.includes('Повторный вход Сверхдлинный Локальный Пользователь'), true);
+  assert.equal(repeatRun.topActionsNoOverflow, true);
   assert.equal(repeatRun.localUser.id, 'local-entry-browser');
   assert.equal(repeatRun.localUser.onboarded, true);
   assert.equal(repeatRun.localUser.visitCount >= firstRun.localUser.visitCount + 1, true);
@@ -12208,6 +12384,7 @@ export async function runViewportSmoke(page, origin, viewport) {
 export async function assertResponsiveInteractiveLayout(page, origin) {
   const viewports = [
     { width: 360, height: 740, mobile: true, deviceScaleFactor: 2 },
+    { width: 390, height: 844, mobile: true, deviceScaleFactor: 2 },
     { width: 768, height: 1024, mobile: true, deviceScaleFactor: 2 },
     { width: 1366, height: 768, mobile: false },
     { width: 1920, height: 1080, mobile: false },
@@ -12229,16 +12406,47 @@ export async function assertResponsiveInteractiveLayout(page, origin) {
         favoriteOnly: app.state.favoriteOnly,
         activeTagFilter: app.state.activeTagFilter,
         chatListExpanded: app.state.chatListExpanded,
+        localUser: JSON.parse(JSON.stringify(app.state.localUser || null)),
+        personas: JSON.parse(JSON.stringify(app.state.personas || [])),
+        agents: JSON.parse(JSON.stringify(app.state.agents || [])),
+        activeAgentId: app.state.activeAgentId || '',
         models: JSON.parse(JSON.stringify(app.state.models || [])),
         compareUi: JSON.parse(JSON.stringify(app.state.compareUi || {})),
         searchValue: document.querySelector('#chatSearch')?.value || '',
       };
       app.state.models = ${JSON.stringify(MOCK_MODELS)};
       const ts = new Date().toISOString();
-      const responsiveChat = { ...app.createEmptyChat('Responsive layout chat'), id: 'responsive-layout-chat', title: 'Responsive layout chat', projectId: 'inbox', createdAt: ts, updatedAt: ts };
+      const responsiveChat = { ...app.createEmptyChat('Responsive layout chat'), id: 'responsive-layout-chat', title: 'Responsive layout chat with a very long sidebar title that must stay clipped', projectId: 'inbox', createdAt: ts, updatedAt: ts };
       responsiveChat.messages = [{ id: 'responsive-layout-msg', role: 'user', content: 'Responsive menu fixture', createdAt: ts }];
       app.state.projects = [{ id: 'inbox', name: 'Inbox' }];
       app.state.chats = [responsiveChat];
+      app.state.localUser = {
+        id: 'responsive-local-user',
+        name: 'Responsive Long Local User Name For Sidebar',
+        createdAt: ts,
+        lastSeenAt: ts,
+        visitCount: 1,
+        onboarded: true,
+      };
+      app.state.personas = [{
+        id: 'responsive-long-persona',
+        name: 'Responsive Long Persona Name That Must Not Overflow',
+        emoji: 'R',
+        systemPrompt: 'responsive persona',
+        temperature: 0.33,
+        memoryNotes: '',
+      }];
+      app.state.agents = [{
+        id: 'responsive-long-agent',
+        name: 'Responsive Long Agent Name That Must Stay Inside The Sidebar',
+        personaId: 'responsive-long-persona',
+        systemPrompt: 'responsive agent',
+        generationParams: { temperature: 0.33 },
+        retrieval: { enabled: true, topK: 5, chunkSize: 500 },
+        outputStyle: { format: 'markdown', verbosity: 'normal', language: 'auto' },
+        files: [],
+      }];
+      app.state.activeAgentId = 'responsive-long-agent';
       app.state.currentChatId = responsiveChat.id;
       app.state.projectFilterId = 'all';
       app.state.favoriteOnly = false;
@@ -12330,6 +12538,21 @@ export async function assertResponsiveInteractiveLayout(page, origin) {
         openSidebar.click();
         await sleep(50);
       }
+      const sidebar = document.querySelector('#sidebar');
+      const sidebarScroll = document.querySelector('.sidebar-scroll');
+      const sidebarNoInternalOverflow = Boolean(
+        sidebar &&
+        sidebarScroll &&
+        sidebar.scrollWidth <= sidebar.clientWidth + 1 &&
+        sidebarScroll.scrollWidth <= sidebarScroll.clientWidth + 1 &&
+        Array.from(sidebar.querySelectorAll('.chat-row, .agent-row, .local-user-pill, .sidebar-actions, .sidebar-foot'))
+          .every((node) => node.scrollWidth <= node.clientWidth + 2)
+      );
+      const ordinaryChatList = {
+        selectionMode: document.querySelector('#chatList')?.classList.contains('selection-mode') || false,
+        selectWraps: document.querySelectorAll('#chatList .chat-select-wrap').length,
+        selectInputs: document.querySelectorAll('#chatList [data-chat-select]').length,
+      };
       const chatMenuButton = Array.from(document.querySelectorAll('[data-chat-menu]')).find((node) => visible('[data-chat-menu="' + node.dataset.chatMenu + '"]')) || document.querySelector('[data-chat-menu]');
       chatMenuButton?.click();
       await sleep(50);
@@ -12381,6 +12604,8 @@ export async function assertResponsiveInteractiveLayout(page, origin) {
         mainControlsClickable: ['#openSettingsBtn', '#commandMenuBtn', '#messageInput', '#sendBtn', '#projectFilesToggleBtn', '#fileSearchBtn', '#fileRegistryBtn']
           .every(receivesPointer),
         mobileSidebarClickable: window.innerWidth > 860 ? true : receivesPointer('#openSidebarBtn'),
+        sidebarNoInternalOverflow,
+        ordinaryChatList,
         chatMenuVisible,
         chatMenuFits: fits(chatMenu),
         registryVisible,
@@ -12395,6 +12620,10 @@ export async function assertResponsiveInteractiveLayout(page, origin) {
       app.state.favoriteOnly = snapshot.favoriteOnly;
       app.state.activeTagFilter = snapshot.activeTagFilter;
       app.state.chatListExpanded = snapshot.chatListExpanded;
+      app.state.localUser = snapshot.localUser;
+      app.state.personas = snapshot.personas;
+      app.state.agents = snapshot.agents;
+      app.state.activeAgentId = snapshot.activeAgentId;
       app.state.models = snapshot.models;
       app.state.compareUi = snapshot.compareUi;
       const restoredSearch = document.querySelector('#chatSearch');
@@ -12413,6 +12642,8 @@ export async function assertResponsiveInteractiveLayout(page, origin) {
     assert.equal(layout.modeChoicesSized, true, `operation modes size at ${viewport.width}x${viewport.height}`);
     assert.equal(layout.mainControlsClickable, true, `main controls blocked at ${viewport.width}x${viewport.height}`);
     assert.equal(layout.mobileSidebarClickable, true, `sidebar button blocked at ${viewport.width}x${viewport.height}`);
+    assert.equal(layout.sidebarNoInternalOverflow, true, `sidebar internal overflow at ${viewport.width}x${viewport.height}`);
+    assert.deepEqual(layout.ordinaryChatList, { selectionMode: false, selectWraps: 0, selectInputs: 0 }, `ordinary chat list shows selection UI at ${viewport.width}x${viewport.height}`);
     assert.equal(layout.chatMenuVisible, true, `chat menu hidden at ${viewport.width}x${viewport.height}`);
     assert.equal(layout.chatMenuFits, true, `chat menu overflow at ${viewport.width}x${viewport.height}`);
     assert.equal(layout.registryVisible, true, `file registry hidden at ${viewport.width}x${viewport.height}`);
