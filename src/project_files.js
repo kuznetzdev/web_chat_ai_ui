@@ -273,6 +273,7 @@ export async function readProjectFileOnDemand(roots, request = {}) {
   if (containsSecret(text)) {
     throw new ProjectFileError(415, 'binary_or_secret', 'project file is not readable by this endpoint');
   }
+  const ranged = sliceTextByLineRange(text, request);
 
   const scan = await getProjectScan(selection.root, selection.targetRealPath, { forceRefresh: isManualRefresh(request) });
   const indexedFile = scan.files.find((file) => realPathKey(file.realPath) === realPathKey(selection.targetRealPath));
@@ -283,14 +284,21 @@ export async function readProjectFileOnDemand(roots, request = {}) {
     root: publicRoot(selection.root),
     file: {
       path: projectPath,
-      text,
+      text: ranged.text,
       size: fileStat.size,
+      startLine: ranged.startLine,
+      endLine: ranged.endLine,
+      lineCount: ranged.lineCount,
     },
     meta: {
-      bytesRead: buffer.length,
+      bytesRead: Buffer.byteLength(ranged.text, 'utf8'),
       maxBytes,
       depth,
       maxDepth,
+      ranged: ranged.ranged,
+      requestedStartLine: ranged.requestedStartLine,
+      requestedEndLine: ranged.requestedEndLine,
+      contextLines: ranged.contextLines,
       indexed: Boolean(indexedFile),
       scanFingerprint: scan.fingerprint,
       scanCacheHit: scan.cacheHit,
@@ -883,6 +891,44 @@ function normalizeReadDepth(value) {
     return DEFAULT_READ_MAX_DEPTH;
   }
   return Math.min(depth, MAX_READ_MAX_DEPTH);
+}
+
+function normalizeReadLine(value, fallback = 0) {
+  const line = Number(value);
+  if (!Number.isInteger(line) || line < 1) {
+    return fallback;
+  }
+  return Math.min(line, 1_000_000);
+}
+
+function normalizeReadContextLines(value) {
+  if (value === undefined || value === null) {
+    return 0;
+  }
+
+  const lines = Number(value);
+  if (!Number.isInteger(lines) || lines < 0) {
+    return 0;
+  }
+  return Math.min(lines, 20);
+}
+
+function sliceTextByLineRange(text, request = {}) {
+  const requestedStartLine = normalizeReadLine(request.startLine ?? request.lineStart, 0);
+  const requestedEndLine = normalizeReadLine(request.endLine ?? request.lineEnd, requestedStartLine);
+  const lineCount = countLines(text);
+  if (!requestedStartLine && !requestedEndLine) {
+    return { text, ranged: false, startLine: 1, endLine: lineCount, lineCount, requestedStartLine: null, requestedEndLine: null, contextLines: 0 };
+  }
+
+  const normalized = String(text || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  const lines = normalized ? normalized.split('\n') : [];
+  const contextLines = normalizeReadContextLines(request.contextLines);
+  const from = Math.max(1, requestedStartLine || requestedEndLine || 1);
+  const to = Math.max(from, requestedEndLine || from);
+  const startLine = Math.max(1, from - contextLines);
+  const endLine = Math.min(Math.max(1, lineCount), to + contextLines);
+  return { text: lines.slice(startLine - 1, endLine).join('\n'), ranged: true, startLine, endLine, lineCount, requestedStartLine: from, requestedEndLine: to, contextLines };
 }
 
 function isManualRefresh(request) {

@@ -475,6 +475,7 @@ if(dom.projectDisconnectBtn)dom.projectDisconnectBtn.addEventListener('click',di
 if(dom.projectSelectRootBtn)dom.projectSelectRootBtn.addEventListener('click',selectProjectRoot);
 if(dom.projectIndexBtn)dom.projectIndexBtn.addEventListener('click',()=>indexProjectFiles());
 if(dom.projectSearchBtn)dom.projectSearchBtn.addEventListener('click',searchProjectFiles);
+if(dom.projectSourcesList)dom.projectSourcesList.addEventListener('click',e=>{const read=e.target.closest('[data-project-source-read]');if(read)readProjectSourceFromPanel(read.dataset.projectSourceRead)});
 if(dom.projectSearchInput)dom.projectSearchInput.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();searchProjectFiles()}});
 if(dom.projectPathInput)dom.projectPathInput.addEventListener('input',()=>{const c=getCurrentChat();if(!c)return;const idx=getChatProjectIndex(c);const target=projectRootPayload(dom.projectPathInput.value);const reset=projectRootChanged(idx,target)?clearProjectSourcesPatch():{message:idx.message};setProjectIndexPatch(c,{...target,rootId:target.rootId||'',rootPath:target.rootPath||'',rootLabel:target.rootLabel||'',...reset})});
 if(dom.fileSearchBtn)dom.fileSearchBtn.addEventListener('click',openFileSearch);

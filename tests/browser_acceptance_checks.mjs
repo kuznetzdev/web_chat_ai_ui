@@ -1961,8 +1961,15 @@ export async function assertProjectRootSelectAndAutoSearch(page) {
     while (Date.now() < deadline && chat.projectIndex?.status !== 'ready') {
       await new Promise((resolve) => setTimeout(resolve, 25));
     }
+    document.querySelector('#projectSourcesList [data-project-source-read]')?.click();
+    while (Date.now() < deadline && !window.__browserAcceptance.requests.slice(before).some((request) => (
+      request.path === '/api/project-read' && request.body?.path === 'src/beta.js'
+    ))) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
     const requests = window.__browserAcceptance.requests.slice(before);
     const searchRequest = requests.find((request) => request.path === '/api/project-search');
+    const readRequest = requests.find((request) => request.path === '/api/project-read');
     const resultNode = document.querySelector('#projectSourcesList .project-source-result');
     return {
       panelOpen: document.querySelector('#projectFilesPanel')?.hidden === false,
@@ -1970,12 +1977,20 @@ export async function assertProjectRootSelectAndAutoSearch(page) {
       requestLimit: searchRequest?.body?.limit || 0,
       requestRootId: searchRequest?.body?.rootId || '',
       requestToken: searchRequest?.token || '',
+      readPath: readRequest?.body?.path || '',
+      readStartLine: readRequest?.body?.startLine || 0,
+      readEndLine: readRequest?.body?.endLine || 0,
+      readContextLines: readRequest?.body?.contextLines ?? null,
+      readMaxBytes: readRequest?.body?.maxBytes || 0,
+      readToken: readRequest?.token || '',
       status: document.querySelector('#projectFilesStatus')?.textContent || '',
       stateStatus: chat.projectIndex?.status || '',
       resultCount: document.querySelectorAll('#projectSourcesList .project-source-result').length,
       resultPath: resultNode?.querySelector('.project-source-name')?.textContent || '',
       resultMeta: resultNode?.querySelector('.project-source-meta')?.textContent || '',
       resultSnippet: resultNode?.querySelector('.project-source-snippet')?.textContent || '',
+      readPreview: resultNode?.querySelector('.project-source-read-preview')?.textContent || '',
+      readPreviewVisible: Boolean(resultNode?.querySelector('.project-source-read-preview')),
     };
   })()`);
 
@@ -1984,6 +1999,12 @@ export async function assertProjectRootSelectAndAutoSearch(page) {
   assert.equal(manualResult.requestLimit, 12);
   assert.equal(manualResult.requestRootId, 'R1');
   assert.equal(manualResult.requestToken, 'mock-root-token');
+  assert.equal(manualResult.readPath, 'src/beta.js');
+  assert.equal(manualResult.readStartLine, 10);
+  assert.equal(manualResult.readEndLine, 18);
+  assert.equal(manualResult.readContextLines, 2);
+  assert.equal(manualResult.readMaxBytes, 65536);
+  assert.equal(manualResult.readToken, 'mock-root-token');
   assert.match(manualResult.status, /нашла: 1 файлов/);
   assert.equal(manualResult.stateStatus, 'ready');
   assert.equal(manualResult.resultCount, 1);
@@ -1991,6 +2012,8 @@ export async function assertProjectRootSelectAndAutoSearch(page) {
   assert.match(manualResult.resultMeta, /строки 10-18/);
   assert.match(manualResult.resultMeta, /оценка 9\.00/);
   assert.match(manualResult.resultSnippet, /beta project source text/);
+  assert.equal(manualResult.readPreviewVisible, true);
+  assert.match(manualResult.readPreview, /full beta project read content from \/api\/project-read/);
 
   const switchResult = await page.evaluate(`(async () => {
     const app = window.LocalChatAI.app;

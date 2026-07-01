@@ -1001,6 +1001,21 @@ try {
   assert.equal(readPayload.readOnly, true);
   assert.ok(readPayload.meta && Number.isFinite(readPayload.meta.bytesRead));
 
+  const rangedReadResponse = await postProjectRead({ rootId: envRoot.id, path: 'docs/readme.md', startLine: 2, endLine: 2, contextLines: 1, maxBytes: 4096 });
+  assert.equal(rangedReadResponse.status, 200);
+  const rangedReadPayload = await rangedReadResponse.json();
+  assert.equal(rangedReadPayload.ok, true);
+  assert.equal(rangedReadPayload.file.path, 'docs/readme.md');
+  assert.equal(rangedReadPayload.file.startLine, 1);
+  assert.equal(rangedReadPayload.file.endLine, 3);
+  assert.equal(rangedReadPayload.file.lineCount >= rangedReadPayload.file.endLine, true);
+  assert.match(rangedReadPayload.file.text, /Alpha needle/);
+  assert.equal(rangedReadPayload.file.text.split(/\r?\n/).length, 3);
+  assert.equal(rangedReadPayload.meta.ranged, true);
+  assert.equal(rangedReadPayload.meta.requestedStartLine, 2);
+  assert.equal(rangedReadPayload.meta.requestedEndLine, 2);
+  assert.equal(rangedReadPayload.meta.contextLines, 1);
+
   const rootPathReadResponse = await postProjectRead({ rootPath: projectRoot, path: 'docs/readme.md', maxBytes: 4096 });
   assert.equal(rootPathReadResponse.status, 200);
   assert.equal((await rootPathReadResponse.json()).root.id, envRoot.id);
