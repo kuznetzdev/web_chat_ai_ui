@@ -16,6 +16,7 @@ import {
   assertFileSearchFindsChatSnapshotsAndRegistry,
   assertFileRegistryNoMatchState,
   assertWebSearchSourcesStoryLoop,
+  assertFilesOnlySourceBoundaryStoryLoop,
   assertGeneratedImagePreviewsAndLightbox,
   assertMarkdownImagePreviewSafety,
   assertDropOverlayRecovery,
@@ -39,6 +40,7 @@ export async function runSuite() {
     await assertFileSearchFindsChatSnapshotsAndRegistry(page);
     await assertFileRegistryNoMatchState(page);
     await assertWebSearchSourcesStoryLoop(page, origin);
+    await assertFilesOnlySourceBoundaryStoryLoop(page, origin);
     await assertGeneratedImagePreviewsAndLightbox(page);
     await assertMarkdownImagePreviewSafety(page);
     await assertDropOverlayRecovery(page);
@@ -60,6 +62,7 @@ export async function runSuite() {
       'assertFileSearchFindsChatSnapshotsAndRegistry',
       'assertFileRegistryNoMatchState',
       'assertWebSearchSourcesStoryLoop',
+      'assertFilesOnlySourceBoundaryStoryLoop',
       'assertGeneratedImagePreviewsAndLightbox',
       'assertMarkdownImagePreviewSafety',
       'assertDropOverlayRecovery',

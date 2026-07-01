@@ -3939,6 +3939,259 @@ export async function assertWebSearchSourcesStoryLoop(page, origin) {
   assert.equal(result.webStatusCount, 2);
 }
 
+export async function assertFilesOnlySourceBoundaryStoryLoop(page, origin) {
+  await page.navigate(`${origin}/`);
+  await waitForAppReady(page);
+
+  const result = await page.evaluate(`(async () => {
+    const app = window.LocalChatAI.app;
+    const snapshot = {
+      chats: JSON.parse(JSON.stringify(app.state.chats)),
+      currentChatId: app.state.currentChatId,
+      agents: JSON.parse(JSON.stringify(app.state.agents || [])),
+      activeAgentId: app.state.activeAgentId || '',
+      projectMemories: JSON.parse(JSON.stringify(app.state.projectMemories || {})),
+      storageEnabled: Boolean(app.state.storage?.enabled),
+      webSearchStatus: JSON.parse(JSON.stringify(app.state.webSearchStatus || {})),
+    };
+    const originalFetch = window.fetch;
+    const requests = [];
+    try {
+      if (app.state.storage) app.state.storage.enabled = false;
+      window.fetch = async (input, init = {}) => {
+        const rawUrl = typeof input === 'string' ? input : input?.url;
+        const url = new URL(rawUrl, location.href);
+        const body = init.body ? JSON.parse(init.body) : {};
+        requests.push({ path: url.pathname, method: init.method || 'GET', body });
+        if (url.pathname === '/api/web-search') {
+          return new Response(JSON.stringify({
+            ok: true,
+            engine: 'files-only-web-fixture',
+            results: [{
+              title: 'WEB SHOULD NOT ENTER FILES ONLY',
+              url: 'https://example.com/files-only-web',
+              snippet: 'RETR005_WEB_SNIPPET_SHOULD_NOT_BE_SENT',
+            }],
+          }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+        if (url.pathname === '/chat/completions') {
+          return new Response(JSON.stringify({ choices: [{ message: { content: 'files-only boundary ok' } }] }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return originalFetch(input, init);
+      };
+
+      const query = 'RETR005 tell me the checkout owner, project flag, and agent escalation rule from files only';
+      const attachedRelevant = [
+        'RETR005 attached checkout owner is Dana.',
+        'Use attached policy evidence for checkout owner claims.',
+      ].join(' ');
+      const attachedTail = 'attached filler '.repeat(120) + 'RETR005_ATTACHED_TAIL_SHOULD_NOT_BE_SENT';
+      const agentRelevant = [
+        'RETR005 agent escalation rule is manual review.',
+        'Use agent evidence for escalation claims.',
+      ].join(' ');
+      const agentTail = 'agent filler '.repeat(120) + 'RETR005_AGENT_TAIL_SHOULD_NOT_BE_SENT';
+      const chat = {
+        ...app.createEmptyChat('RETR-005 files only boundary'),
+        id: 'retr005-files-only-boundary',
+        projectId: 'retr005-project',
+        useProjectMemory: true,
+        settings: {},
+        messages: [{
+          id: 'retr005-user',
+          role: 'user',
+          content: query,
+          status: 'complete',
+          createdAt: new Date().toISOString(),
+          attachments: [{
+            id: 'retr005-attached-file',
+            sourceId: 'F1',
+            name: 'retr005-attached-policy.md',
+            type: 'text/markdown',
+            size: attachedRelevant.length + attachedTail.length,
+            text: attachedRelevant + '\\n\\n' + attachedTail,
+            extractor: 'text',
+          }],
+        }],
+        compact: {
+          summary: 'RETR005_COMPACT_SUMMARY_SHOULD_NOT_BE_SENT',
+          throughMessageId: 'retr005-user',
+          updatedAt: new Date().toISOString(),
+          sourceCount: 1,
+        },
+        projectIndex: {
+          enabled: true,
+          status: 'ready',
+          rootId: '',
+          rootPath: '',
+          rootLabel: '',
+          files: [],
+          fileResults: [{
+            sourceId: 'P1',
+            path: 'src/retr005-project.md',
+            text: 'RETR005 project flag is repository scoped.',
+            score: 0.91,
+            startLine: 3,
+            endLine: 6,
+          }],
+          lastSearchResults: [],
+          chunks: [],
+          results: [],
+          selectedSourceIds: [],
+        },
+      };
+      const agent = {
+        id: 'retr005-agent',
+        name: 'RETR005 Agent',
+        systemPrompt: '',
+        providerOverride: {},
+        generationParams: { temperature: 0.2, maxTokens: 256 },
+        modes: { stream: false, filesOnly: true, citeFiles: true, autoCompact: false },
+        retrieval: { enabled: true, topK: 2, chunkSize: 260, chunkOverlap: 20, threshold: 0.2 },
+        files: [{
+          id: 'retr005-agent-file',
+          name: 'retr005-agent-rule.md',
+          type: 'text/markdown',
+          size: agentRelevant.length + agentTail.length,
+          text: agentRelevant + '\\n\\n' + agentTail,
+        }],
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+      app.state.projectMemories = {
+        ...(app.state.projectMemories || {}),
+        'retr005-project': {
+          enabled: true,
+          raw: 'RETR005_PROJECT_MEMORY_SHOULD_NOT_BE_SENT',
+          sourceCount: 1,
+          updatedAt: new Date().toISOString(),
+        },
+      };
+      app.state.chats = [chat];
+      app.state.currentChatId = chat.id;
+      app.state.agents = [agent];
+      app.state.activeAgentId = agent.id;
+      app.renderAll();
+
+      const settings = {
+        baseUrl: location.origin,
+        apiKey: 'retr005-key',
+        modelId: 'browser-mock',
+        operationMode: 'chat',
+        stream: false,
+        compareMode: false,
+        filesOnly: true,
+        citeFiles: true,
+        webSearch: true,
+        webSearchResultCount: 1,
+        autoCompact: false,
+        thinkingMode: false,
+        systemPromptEnabled: false,
+        systemPrompt: '',
+        temperature: 0.2,
+        maxTokens: 900,
+      };
+
+      await app.startAssistantRequest(chat.id, settings);
+      const chatRequest = requests.find((request) => request.path === '/chat/completions') || {};
+      const payloadText = JSON.stringify(chatRequest.body?.messages || []);
+      const systemText = (chatRequest.body?.messages || [])
+        .filter((message) => message.role === 'system')
+        .map((message) => String(message.content || ''))
+        .join('\\n');
+      return {
+        chatRequestCount: requests.filter((request) => request.path === '/chat/completions').length,
+        webRequestCount: requests.filter((request) => request.path === '/api/web-search').length,
+        payloadHasFilesOnlyRule: payloadText.includes('FILES-ONLY MODE'),
+        payloadHasFilesOnlyCitations: /attached files as \\[F1\\].*repository files as \\[P1\\].*agent sources as \\[A1\\]/s.test(systemText),
+        payloadHasF1: payloadText.includes('[F1]') && payloadText.includes('RETR005 attached checkout owner is Dana'),
+        payloadHasP1: payloadText.includes('[P1]') && payloadText.includes('RETR005 project flag is repository scoped'),
+        payloadHasA1: payloadText.includes('[A1]') && payloadText.includes('RETR005 agent escalation rule is manual review'),
+        payloadHasWeb: payloadText.includes('Web search sources') || payloadText.includes('RETR005_WEB_SNIPPET_SHOULD_NOT_BE_SENT'),
+        payloadHasProjectMemory: payloadText.includes('RETR005_PROJECT_MEMORY_SHOULD_NOT_BE_SENT'),
+        payloadHasCompact: payloadText.includes('RETR005_COMPACT_SUMMARY_SHOULD_NOT_BE_SENT'),
+        payloadHasAttachedTail: payloadText.includes('RETR005_ATTACHED_TAIL_SHOULD_NOT_BE_SENT'),
+        payloadHasAgentTail: payloadText.includes('RETR005_AGENT_TAIL_SHOULD_NOT_BE_SENT'),
+        payloadHasOriginalQuestion: payloadText.includes(query),
+      };
+    } finally {
+      window.fetch = originalFetch;
+      app.state.chats = snapshot.chats;
+      app.state.currentChatId = snapshot.currentChatId;
+      app.state.agents = snapshot.agents;
+      app.state.activeAgentId = snapshot.activeAgentId;
+      app.state.projectMemories = snapshot.projectMemories;
+      app.state.webSearchStatus = snapshot.webSearchStatus;
+      const neutralChat = {
+        ...app.createEmptyChat('RETR-005 cleanup'),
+        id: 'retr005-cleanup-empty-chat',
+        projectId: 'inbox',
+        messages: [],
+        compact: { summary: '', throughMessageId: null, updatedAt: null, sourceCount: 0 },
+      };
+      app.state.chats = [neutralChat, ...app.state.chats.filter((item) => item.id !== neutralChat.id)];
+      app.state.currentChatId = neutralChat.id;
+      const setValue = (selector, value) => {
+        const element = document.querySelector(selector);
+        if (!element) return;
+        element.value = value;
+        element.dispatchEvent(new Event('input', { bubbles: true }));
+        element.dispatchEvent(new Event('change', { bubbles: true }));
+      };
+      const setChecked = (selector, checked) => {
+        const element = document.querySelector(selector);
+        if (!element) return;
+        element.checked = Boolean(checked);
+        element.dispatchEvent(new Event('change', { bubbles: true }));
+      };
+      setValue('#baseUrl', location.origin);
+      setValue('#modelInput', 'browser-mock');
+      document.querySelector('input[name="operationMode"][value="chat"]')?.click();
+      app.applySettings({
+        ...(neutralChat.settings || {}),
+        baseUrl: location.origin,
+        apiKey: 'test-key',
+        modelId: 'browser-mock',
+        operationMode: 'chat',
+        stream: false,
+        compareMode: false,
+        filesOnly: false,
+        citeFiles: true,
+        webSearch: false,
+        autoCompact: false,
+        thinkingMode: false,
+      }, { keepApiKey: true });
+      setValue('#apiKey', 'test-key');
+      setChecked('#filesOnlyToggle', false);
+      setChecked('#webSearchToggle', false);
+      if (app.state.storage) app.state.storage.enabled = snapshot.storageEnabled;
+      if (app.state.saveTimer) {
+        clearTimeout(app.state.saveTimer);
+        app.state.saveTimer = null;
+      }
+      if (app.state.storage?.dirtyChatIds instanceof Set) app.state.storage.dirtyChatIds.clear();
+      app.renderAll();
+    }
+  })()`);
+
+  assert.equal(result.chatRequestCount, 1);
+  assert.equal(result.webRequestCount, 0);
+  assert.equal(result.payloadHasFilesOnlyRule, true);
+  assert.equal(result.payloadHasFilesOnlyCitations, true);
+  assert.equal(result.payloadHasF1, true);
+  assert.equal(result.payloadHasP1, true);
+  assert.equal(result.payloadHasA1, true);
+  assert.equal(result.payloadHasOriginalQuestion, true);
+  assert.equal(result.payloadHasWeb, false);
+  assert.equal(result.payloadHasProjectMemory, false);
+  assert.equal(result.payloadHasCompact, false);
+  assert.equal(result.payloadHasAttachedTail, false);
+  assert.equal(result.payloadHasAgentTail, false);
+}
+
 export async function assertFileRegistryFlow(page) {
   const uploaded = await page.evaluate(`(() => {
     const composer = document.querySelector('#composer');
