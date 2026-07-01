@@ -745,6 +745,75 @@ function configuredWebSearchEngine(env = process.env) {
     || DEFAULT_WEB_SEARCH_ENGINE;
 }
 
+function normalizeWebSearchDomainFilterEntry(value) {
+  const raw = String(value || '').trim().toLowerCase();
+  if (!raw) {
+    return '';
+  }
+  const withoutProtocol = raw.replace(/^https?:\/\//, '');
+  const host = withoutProtocol
+    .split('/')[0]
+    .split(':')[0]
+    .trim()
+    .replace(/^\.+/, '');
+  if (!host || host === '*' || !/^[a-z0-9*.-]+$/.test(host)) {
+    return '';
+  }
+  return host;
+}
+
+function webSearchDomainFilterList(env = process.env) {
+  const raw = readFirstEnv(env, ['WEB_CHAT_WEB_SEARCH_DOMAIN_FILTER_LIST', 'WEB_SEARCH_DOMAIN_FILTER_LIST']);
+  if (!raw) {
+    return [];
+  }
+  let entries = [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      entries = parsed;
+    }
+  } catch {
+    entries = [];
+  }
+  if (!entries.length) {
+    entries = raw.split(/[,\n;]/);
+  }
+  const seen = new Set();
+  const normalized = [];
+  for (const entry of entries) {
+    const value = normalizeWebSearchDomainFilterEntry(entry);
+    if (!value || seen.has(value)) {
+      continue;
+    }
+    seen.add(value);
+    normalized.push(value);
+    if (normalized.length >= 32) {
+      break;
+    }
+  }
+  return normalized;
+}
+
+function webSearchResultMatchesDomainFilter(item, domainFilter) {
+  if (!domainFilter.length) {
+    return true;
+  }
+  const rawUrl = String(item?.url || item?.href || item?.link || '').trim();
+  try {
+    const host = new URL(rawUrl).hostname.toLowerCase().replace(/^\.+/, '');
+    return domainFilter.some((filter) => {
+      if (filter.startsWith('*.')) {
+        const base = filter.slice(2);
+        return host.endsWith(`.${base}`);
+      }
+      return host === filter || host.endsWith(`.${filter}`);
+    });
+  } catch {
+    return false;
+  }
+}
+
 function parseSearxngJsonResults(payload, limit = WEB_SEARCH_MAX_RESULTS) {
   const results = [];
   const rawItems = Array.isArray(payload?.results) ? payload.results : [];
@@ -865,15 +934,20 @@ async function handleWebSearchApi(req, res, webSearchProvider = defaultWebSearch
     }
 
     const limit = Math.max(1, Math.min(WEB_SEARCH_MAX_RESULTS, Math.floor(Number(body.limit) || 5)));
+    const env = providerOptions.env ?? process.env;
+    const domainFilter = webSearchDomainFilterList(env);
     const providerResult = await webSearchProvider({
       query,
-      limit,
+      limit: domainFilter.length ? WEB_SEARCH_MAX_RESULTS : limit,
       fetchImpl: providerOptions.fetchImpl ?? fetch,
-      env: providerOptions.env ?? process.env,
+      env,
     });
     const rawResults = Array.isArray(providerResult) ? providerResult : providerResult?.results;
     const results = [];
     for (const item of Array.isArray(rawResults) ? rawResults : []) {
+      if (!webSearchResultMatchesDomainFilter(item, domainFilter)) {
+        continue;
+      }
       const normalized = normalizeWebSearchItem(item, results.length);
       if (normalized) {
         results.push(normalized);
@@ -883,7 +957,13 @@ async function handleWebSearchApi(req, res, webSearchProvider = defaultWebSearch
       }
     }
 
-    sendJson(res, 200, { ok: true, engine: String(providerResult?.engine || 'web'), query, results }, req.method);
+    sendJson(res, 200, {
+      ok: true,
+      engine: String(providerResult?.engine || 'web'),
+      query,
+      ...(domainFilter.length ? { domainFilter } : {}),
+      results,
+    }, req.method);
   } catch (error) {
     if (error instanceof ProjectFileError) {
       sendJson(res, error.status, { ok: false, error: { code: error.code, message: error.message } }, req.method);

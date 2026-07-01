@@ -381,6 +381,37 @@ try {
 
   await withListeningServer(createStaticServer(tempRoot, {
     env: {
+      WEB_CHAT_WEB_SEARCH_DOMAIN_FILTER_LIST: 'docs.example.com,*.trusted.test',
+    },
+    webSearchProvider: async ({ limit }) => ({
+      engine: 'filtered-search',
+      results: [
+        { title: 'Drop outside', url: 'https://example.com/outside', snippet: 'outside domain' },
+        { title: 'Docs hit', url: 'https://docs.example.com/page', snippet: 'docs domain' },
+        { title: 'Trusted hit', url: 'https://api.trusted.test/guide', snippet: `trusted domain limit=${limit}` },
+      ],
+    }),
+  }), async (filteredWebPort) => {
+    const origin = `http://127.0.0.1:${filteredWebPort}`;
+    const filteredResponse = await fetch(`${origin}/api/web-search`, {
+      method: 'POST',
+      headers: localJsonHeaders(origin),
+      body: JSON.stringify({ query: 'domain filtered search', limit: 3 }),
+    });
+    assert.equal(filteredResponse.status, 200);
+    const filteredPayload = await filteredResponse.json();
+    assert.equal(filteredPayload.ok, true);
+    assert.deepEqual(filteredPayload.domainFilter, ['docs.example.com', '*.trusted.test']);
+    assert.deepEqual(filteredPayload.results.map((item) => item.sourceId), ['W1', 'W2']);
+    assert.deepEqual(filteredPayload.results.map((item) => item.url), [
+      'https://docs.example.com/page',
+      'https://api.trusted.test/guide',
+    ]);
+    assert.equal(filteredPayload.results.some((item) => item.url.includes('example.com/outside')), false);
+  });
+
+  await withListeningServer(createStaticServer(tempRoot, {
+    env: {
       WEB_CHAT_WEB_SEARCH_ENGINE: 'searxng',
       WEB_CHAT_SEARXNG_QUERY_URL: `http://127.0.0.1:${tempStaticPort}/searx/search`,
       WEB_CHAT_SEARXNG_LANGUAGE: 'ru',
@@ -1095,6 +1126,7 @@ console.log(JSON.stringify({
     'project roots select cancel returns existing roots',
     'project roots select route markers',
     'web search SearXNG provider contract',
+    'web search domain filter allowlist',
     'web search provider missing config error',
   ],
 }, null, 2));
