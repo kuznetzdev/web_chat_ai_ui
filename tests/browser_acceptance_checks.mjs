@@ -4882,6 +4882,7 @@ export async function assertContextInspectorPayloadContract(page) {
     setChecked('#filesOnlyToggle', false);
     setChecked('#citeFilesToggle', true);
     setChecked('#autoCompactToggle', true);
+    setChecked('#webSearchToggle', true);
     setChecked('#compareToggle', false);
     document.querySelector('input[name="operationMode"][value="chat"]')?.click();
     document.querySelector('#messageInput').value = '';
@@ -4914,6 +4915,7 @@ export async function assertContextInspectorPayloadContract(page) {
       indicatorTitle: ${JSON.stringify(indicator.title)},
       meterText: ${JSON.stringify(indicator.meterText)},
       semanticSearchType: typeof view.semanticSearch,
+      sourceStrategy: view.sourceStrategy,
       mode: view.mode,
       systemPrompt: view.systemPrompt,
       projectContext: view.projectContext,
@@ -4953,6 +4955,15 @@ export async function assertContextInspectorPayloadContract(page) {
   assert.equal(result.compactVisible, true);
   assert.equal(result.compactVisibleInPill, true);
   assert.equal(result.semanticSearchType, 'object');
+  assert.equal(result.sourceStrategy?.mode, 'focused_retrieval');
+  assert.equal(Number.isFinite(result.sourceStrategy?.budgets?.total) && result.sourceStrategy.budgets.total > 0, true);
+  assert.equal(result.sourceStrategy?.attached?.mode, 'focused_retrieval');
+  assert.equal(result.sourceStrategy?.attached?.sourceCount >= 1, true);
+  assert.equal(result.sourceStrategy?.attached?.wholeFileAllowed, false);
+  assert.equal(result.sourceStrategy?.agent?.enabled, true);
+  assert.equal(result.sourceStrategy?.agent?.sourceCount >= 1, true);
+  assert.equal(result.sourceStrategy?.web?.enabled, true);
+  assert.equal(result.sourceStrategy?.web?.mode, 'transient_search');
   assert.deepEqual(result.mode, { filesOnly: false, citeFiles: true, autoCompact: true });
   assert.equal(result.systemPrompt?.includedInPayload, true);
   assert.equal(result.payloadHasSystemPrompt, true);
