@@ -9399,7 +9399,7 @@ export async function assertAgentFileRetrievalPayloadUsesChunks(page) {
       providerOverride: { modelId: 'agent-file-retrieval-model' },
       generationParams: { temperature: 0.2, maxTokens: 256 },
       modes: { stream: false, filesOnly: false, citeFiles: true, autoCompact: false },
-      retrieval: { enabled: true, topK: 3, chunkSize: 260, chunkOverlap: 20, threshold: 0.25 },
+      retrieval: { enabled: true, topK: 1, chunkSize: 260, chunkOverlap: 20, threshold: 0.25 },
       files: [
         {
           id: 'agent-relevant-file',
@@ -9455,6 +9455,9 @@ export async function assertAgentFileRetrievalPayloadUsesChunks(page) {
       hasAgentRetrievalSources: payloadText.includes('[Agent retrieval sources'),
       hasRelevantLead: payloadText.includes('ALPHA_CART_LIFETIME_POLICY') && payloadText.includes('checkout owner Dana'),
       hasA1: payloadText.includes('[A1]') || payloadText.includes('SOURCE [A1]'),
+      hasSourceA2: /--- SOURCE \[A2\]:/.test(payloadText),
+      agentSourceBlockCount: (payloadText.match(/--- SOURCE \\[A\\d+\\]:/g) || []).length,
+      hasScoreMetadata: /score: 0\\.\\d{3}|score: 1\\.000/.test(payloadText),
       hasFullTail: payloadText.includes('UNIQUE_AGENT_FULL_FILE_TAIL_SHOULD_NOT_BE_SENT'),
       hasUnrelatedSecondFile: payloadText.includes('UNRELATED_SECOND_AGENT_FILE_SHOULD_NOT_BE_SENT'),
       citeInstruction: systemText,
@@ -9468,6 +9471,9 @@ export async function assertAgentFileRetrievalPayloadUsesChunks(page) {
   assert.equal(result.hasAgentRetrievalSources, true);
   assert.equal(result.hasRelevantLead, true);
   assert.equal(result.hasA1, true);
+  assert.equal(result.hasSourceA2, false);
+  assert.equal(result.agentSourceBlockCount, 1);
+  assert.equal(result.hasScoreMetadata, true);
   assert.equal(result.hasFullTail, false);
   assert.equal(result.hasUnrelatedSecondFile, false);
   assert.match(result.citeInstruction, /agent sources as \[A1\]/);
