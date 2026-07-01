@@ -67,6 +67,9 @@ for (const [lineIndex, line] of lines.slice(1).entries()) {
   assert.equal(row.evidence_files.trim().length > 0, true, `${row.feature_id} must have evidence_files`);
   assert.equal(row.current_test_coverage.trim().length > 0, true, `${row.feature_id} must have current_test_coverage`);
   assert.equal(row.last_test_command.trim().length > 0, true, `${row.feature_id} must have last_test_command`);
+  if (row.error_id.trim()) {
+    assert.match(row.error_id, /^ERR-\d{4}-\d{2}-\d{2}_[a-z0-9-]+$/, `${row.feature_id} error_id must be an ERR-YYYY-MM-DD_slug identifier`);
+  }
   assert.equal(row.retest_status.trim().length > 0, true, `${row.feature_id} must have retest_status`);
   assert.equal(row.notes.trim().length > 0, true, `${row.feature_id} must have notes`);
   ids.add(row.feature_id);
@@ -83,6 +86,7 @@ console.log(JSON.stringify({
     'unique feature_id',
     'covered status',
     'current test status',
+    'structured error_id format',
     'non-empty user stories',
     'non-empty evidence and retest notes',
   ],
