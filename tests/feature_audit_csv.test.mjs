@@ -64,6 +64,11 @@ for (const [lineIndex, line] of lines.slice(1).entries()) {
   assert.match(row.test_status, /^(?:passed_current_turn|behavior_retested_current_turn)$/, `${row.feature_id} must have current test_status`);
   assert.equal(row.user_story.trim().length > 0, true, `${row.feature_id} must have user_story`);
   assert.equal(row.expected_behavior.trim().length > 0, true, `${row.feature_id} must have expected_behavior`);
+  assert.equal(row.evidence_files.trim().length > 0, true, `${row.feature_id} must have evidence_files`);
+  assert.equal(row.current_test_coverage.trim().length > 0, true, `${row.feature_id} must have current_test_coverage`);
+  assert.equal(row.last_test_command.trim().length > 0, true, `${row.feature_id} must have last_test_command`);
+  assert.equal(row.retest_status.trim().length > 0, true, `${row.feature_id} must have retest_status`);
+  assert.equal(row.notes.trim().length > 0, true, `${row.feature_id} must have notes`);
   ids.add(row.feature_id);
 }
 
@@ -79,5 +84,6 @@ console.log(JSON.stringify({
     'covered status',
     'current test status',
     'non-empty user stories',
+    'non-empty evidence and retest notes',
   ],
 }, null, 2));
