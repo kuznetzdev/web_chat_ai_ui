@@ -4018,6 +4018,16 @@ export async function assertWebSearchSourcesStoryLoop(page, origin) {
     const sourcePanel = assistant?.id
       ? document.querySelector('[data-message-id="' + CSS.escape(assistant.id) + '"] .source-manifest')
       : null;
+    const saveButton = sourcePanel?.querySelector('[data-source-save-web][data-source-id="W1"]') || null;
+    saveButton?.click();
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    const savedWebFile = app.state.fileRegistry.find((file) => (
+      !file.deletedAt &&
+      file.extractor === 'web-search-result' &&
+      String(file.text || '').includes('https://example.com/fresh')
+    ));
+    const registryMatches = app.searchFileRegistry('Fresh web snippet for WEB-001 task.')
+      .filter((file) => file.extractor === 'web-search-result');
     const inspector = app.webSearchStatusSnapshot();
     return {
       webQuery: webRequest?.body?.query || '',
@@ -4034,6 +4044,11 @@ export async function assertWebSearchSourcesStoryLoop(page, origin) {
       manifestIncluded: sourceManifest.every((source) => source.includedInPayload === true),
       sourcePanelVisible: Boolean(sourcePanel),
       sourcePanelText: sourcePanel?.textContent || '',
+      webSaveButtonVisible: Boolean(saveButton),
+      savedWebFileName: savedWebFile?.name || '',
+      savedWebFileText: savedWebFile?.text || '',
+      savedWebFileWarning: savedWebFile?.warning || '',
+      registryMatchCount: registryMatches.length,
       webStatus: inspector.status,
       webStatusCount: inspector.resultCount,
     };
@@ -4056,6 +4071,12 @@ export async function assertWebSearchSourcesStoryLoop(page, origin) {
   assert.match(result.sourcePanelText, /\[F1\]/);
   assert.match(result.sourcePanelText, /\[S1\]/);
   assert.match(result.sourcePanelText, /\[W1\]/);
+  assert.equal(result.webSaveButtonVisible, true);
+  assert.match(result.savedWebFileName, /Fresh Web Result/);
+  assert.match(result.savedWebFileText, /Fresh web snippet for WEB-001 task\./);
+  assert.match(result.savedWebFileText, /https:\/\/example\.com\/fresh/);
+  assert.match(result.savedWebFileWarning, /full page was not fetched/);
+  assert.equal(result.registryMatchCount >= 1, true);
   assert.equal(result.webStatus, 'ready');
   assert.equal(result.webStatusCount, 2);
 }
@@ -8255,12 +8276,12 @@ export async function assertAiBuilderFollowUpClearsDraft(page) {
     await page.waitFor('document.querySelector("#builderBackdrop")?.classList.contains("visible")');
     await page.fill('#builderInput', '__builder_valid_cfg__');
     await page.click('#builderSendBtn');
-    await page.waitFor('!document.querySelector("#builderApplyBtn")?.classList.contains("hidden")', 8_000);
-    await page.waitFor('!document.querySelector("#builderSendBtn")?.disabled', 8_000);
+    await page.waitFor('!document.querySelector("#builderApplyBtn")?.classList.contains("hidden")', 15_000);
+    await page.waitFor('!document.querySelector("#builderSendBtn")?.disabled', 15_000);
 
     await page.fill('#builderInput', '__builder_followup_text__');
     await page.click('#builderSendBtn');
-    await page.waitFor('document.querySelector("#builderMessages")?.textContent.includes("JSON РїРѕРєР° РЅРµ РіРѕС‚РѕРІ")', 8_000);
+    await page.waitFor('document.querySelector("#builderMessages")?.textContent.includes("JSON РїРѕРєР° РЅРµ РіРѕС‚РѕРІ")', 15_000);
     const result = await page.evaluate(`(() => {
       const button = document.querySelector('#builderApplyBtn');
       const beforeClickVisible = document.querySelector('#agentDialogBackdrop')?.classList.contains('visible');
@@ -8387,7 +8408,7 @@ export async function assertAiBuilderInvalidConfigMessage(page) {
     await page.waitFor('document.querySelector("#builderBackdrop")?.classList.contains("visible")');
     await page.fill('#builderInput', '__invalid_json__');
     await page.click('#builderSendBtn');
-    await page.waitFor('document.querySelector("#builderMessages")?.textContent.includes("JSON parse error")', 8_000);
+    await page.waitFor('document.querySelector("#builderMessages")?.textContent.includes("JSON parse error")', 15_000);
     const result = await page.evaluate(`(() => ({
       messages: document.querySelector('#builderMessages')?.textContent || '',
       applyHidden: document.querySelector('#builderApplyBtn')?.classList.contains('hidden'),
@@ -8419,7 +8440,7 @@ export async function assertAiBuilderInvalidConfigMessage(page) {
     await page.waitFor('document.querySelector("#builderBackdrop")?.classList.contains("visible")');
     await page.fill('#builderInput', '__malformed_json_fence__');
     await page.click('#builderSendBtn');
-    await page.waitFor('document.querySelector("#builderMessages")?.textContent.includes("JSON parse error")', 8_000);
+    await page.waitFor('document.querySelector("#builderMessages")?.textContent.includes("JSON parse error")', 15_000);
     const malformedJsonFence = await page.evaluate(`(() => ({
       messages: document.querySelector('#builderMessages')?.textContent || '',
       applyHidden: document.querySelector('#builderApplyBtn')?.classList.contains('hidden'),

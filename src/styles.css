@@ -2805,6 +2805,8 @@ body{
 .source-manifest-title:hover{text-decoration:underline}
 .source-manifest-meta,.source-manifest-snippet{font-size:.69rem;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .source-manifest-snippet{color:var(--faint)}
+.source-manifest-actions{display:flex;gap:.35rem;margin-top:.25rem}
+.source-manifest-save{width:max-content;min-height:26px;padding:.18rem .5rem;font-size:.68rem}
 
 .local-user-pill{min-height:34px;max-width:170px;padding:.38rem .62rem;border:1px solid color-mix(in srgb,var(--border) 82%,var(--primary) 18%);border-radius:var(--r-sm);display:inline-flex;align-items:center;justify-content:center;background:var(--surface2);color:var(--text);font-size:.78rem;font-weight:850;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:0 1 auto}
 .local-user-pill:hover,.local-user-pill:focus-visible{background:var(--primary-soft2);border-color:color-mix(in srgb,var(--primary) 40%,var(--border))}
