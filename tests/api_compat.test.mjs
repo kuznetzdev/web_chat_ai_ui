@@ -903,6 +903,69 @@ assert.equal(targetedAttachmentPayloadText.includes('expire carts quickly after 
 assert.equal(targetedAttachmentPayloadText.includes('SECRET_UNRELATED_TAIL_SHOULD_NOT_BE_SENT'), false, 'targeted attachment retrieval must not inject the whole matched file');
 assert.equal(targetedAttachmentPayloadText.includes('UNRELATED_LIBRARY_APPENDIX_SHOULD_NOT_BE_SENT'), false, 'targeted attachment retrieval must not inject unrelated files');
 
+const controlledSourceModeChat = {
+  id: 'controlled_source_mode',
+  projectId: 'inbox',
+  messages: [
+    {
+      id: 'csm1',
+      role: 'user',
+      content: 'Find the Redis ttl policy.',
+      status: 'complete',
+      attachments: [{
+        id: 'controlled_source_mode_file',
+        sourceId: 'F1',
+        name: 'source-mode.md',
+        type: 'text/markdown',
+        size: 500,
+        text: [
+          'Redis ttl policy: refresh on write.',
+          'source mode filler '.repeat(140),
+          'FULL_MODE_TAIL_SHOULD_BE_SENT_ONLY_IN_FULL_MODE.',
+        ].join('\n'),
+        extractor: 'text',
+      }],
+    },
+  ],
+  compact: { summary: '', throughMessageId: null },
+};
+const fullModePayload = appContext.buildPayload(controlledSourceModeChat, {
+  baseUrl: 'https://api.openai.com/v1',
+  modelId: 'gpt-4o-mini',
+  temperature: 0.2,
+  systemPromptEnabled: false,
+  systemPrompt: '',
+  stream: false,
+  filesOnly: false,
+  citeFiles: true,
+  sourceContextMode: 'full',
+}, false);
+const fullModePayloadText = JSON.stringify(fullModePayload.messages);
+assert.equal(fullModePayloadText.includes('Attached file sources. Files were read as budgeted whole-file context'), true, 'full source mode must force budgeted whole-file context');
+assert.equal(fullModePayloadText.includes('FULL_MODE_TAIL_SHOULD_BE_SENT_ONLY_IN_FULL_MODE'), true, 'full source mode must include short whole-file tail');
+
+const focusedModePayload = appContext.buildPayload({
+  ...controlledSourceModeChat,
+  messages: [{
+    ...controlledSourceModeChat.messages[0],
+    content: 'Read the entire attached file and find the Redis ttl policy.',
+  }],
+}, {
+  baseUrl: 'https://api.openai.com/v1',
+  modelId: 'gpt-4o-mini',
+  temperature: 0.2,
+  systemPromptEnabled: false,
+  systemPrompt: '',
+  stream: false,
+  filesOnly: false,
+  citeFiles: true,
+  sourceContextMode: 'focused',
+}, false);
+const focusedModePayloadText = JSON.stringify(focusedModePayload.messages);
+assert.equal(focusedModePayloadText.includes('Attached file search sources'), true, 'focused source mode must force retrieval chunks');
+assert.equal(focusedModePayloadText.includes('Attached file sources. Files were read as budgeted whole-file context'), false, 'focused source mode must not use whole-file context');
+assert.equal(focusedModePayloadText.includes('FULL_MODE_TAIL_SHOULD_BE_SENT_ONLY_IN_FULL_MODE'), false, 'focused source mode must keep whole-file tail out');
+
 const semanticAttachmentChat = {
   id: 'semantic_attachment_retrieval',
   projectId: 'inbox',

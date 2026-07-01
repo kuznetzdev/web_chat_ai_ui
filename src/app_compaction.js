@@ -64,6 +64,7 @@ function formatAgentSourcesForModel(chunks){return window.LocalChatAI?.retrieval
 const ATTACHED_FILE_RETRIEVAL=Object.freeze({topK:6,chunkSize:900,chunkOverlap:120,threshold:0.35,perFileLimit:2,wholeFileChars:12000,totalChars:32000});
 function payloadQuery(chat,settings){const lastUser=[...(chat?.messages||[])].reverse().find(m=>m.role==='user');return[lastUser?.content||'',settings?.systemPrompt||''].join(' ').trim()}
 function shouldReadAttachedFilesWhole(query,filesOnly){const q=String(query||'').toLowerCase();if(!q.trim())return Boolean(filesOnly);if(/\b(summary|field|property|key|value)\b.{0,36}\b(say|contain|mean|about|value)\b|\b(say|contain|mean|about|value)\b.{0,36}\b(summary|field|property|key|value)\b/i.test(q))return false;return/(entire|whole|full|all\s+(attached\s+)?files?|summari[sz]e\s+(the\s+)?(attached\s+)?files?|summary\s+of\s+(the\s+)?(attached\s+)?files?|review|analy[sz]e|audit|read\s+(the\s+)?file|what\s+is\s+(this|inside)|прочитай|целик|полност|весь|всю|все\s+файл|суммир|резюм|кратк|проанализ|проверь|проверить|разбер[ие]|что\s+в\s+файл)/i.test(q)}
+function sourceContextMode(settings){return typeof normalizeSourceContextMode==='function'?normalizeSourceContextMode(settings?.sourceContextMode):'auto'}
 function normalizeAttachedRetrievalFiles(chat){return collectFileSources(chat).map((raw,index)=>{const f=resolveAttachmentSnapshot(raw);const text=String(f.text||'');return{...f,id:String(f.fileId||f.id||f.sourceId||`attached-${index+1}`),sourceId:String(f.sourceId||`F${index+1}`),name:String(f.name||`attached-${index+1}`),type:String(f.type||'text/plain'),size:Number(f.size)||text.length,text}})}
 function boundedAttachedFileSources(files,{whole=false,maxTokens=SOURCE_CONTEXT_BUDGET.wholeFileTokens}={}){let totalChars=0,totalTokens=0;const out=[];for(const f of Array.isArray(files)?files:[]){const remainingTokens=Math.max(0,Math.floor(maxTokens-totalTokens));if(remainingTokens<=0)break;const limit=Math.max(0,Math.min(ATTACHED_FILE_RETRIEVAL.wholeFileChars,ATTACHED_FILE_RETRIEVAL.totalChars-totalChars));const original=String(f.text||'').slice(0,limit);if(!original.trim()){const tokenEstimate=Math.max(1,sourceTokenEstimate([f.name,f.type,f.warning].filter(Boolean).join(' ')));totalTokens+=Math.min(tokenEstimate,remainingTokens);out.push({...f,text:'',tokenEstimate,truncated:false,mode:whole?'whole':'fallback'});continue}const trimmed=trimTextToTokenBudget(original,remainingTokens);if(!trimmed.text.trim())continue;const tokenEstimate=sourceTokenEstimate(trimmed.text);totalTokens+=tokenEstimate;totalChars+=trimmed.text.length;out.push({...f,text:trimmed.text,tokenEstimate,truncated:Boolean(f.truncated||trimmed.truncated||trimmed.text.length<String(f.text||'').length),mode:whole?'whole':'fallback'})}return out}
 function selectAttachedFileSources(chat,settings,{filesOnly=false}={}){
@@ -71,20 +72,23 @@ function selectAttachedFileSources(chat,settings,{filesOnly=false}={}){
   if(!files.length)return{mode:'none',sources:[]};
   const query=payloadQuery(chat,settings);
   const budget=splitSourceTokenBudget(settings,{filesOnly}).attached;
-  if(shouldReadAttachedFilesWhole(query,filesOnly))return{mode:'whole',sources:boundedAttachedFileSources(files,{whole:true,maxTokens:budget})};
+  const mode=sourceContextMode(settings);
+  if(mode==='full')return{mode:'whole',modeOverride:mode,sources:boundedAttachedFileSources(files,{whole:true,maxTokens:budget})};
+  if(mode==='auto'&&shouldReadAttachedFilesWhole(query,filesOnly))return{mode:'whole',modeOverride:mode,sources:boundedAttachedFileSources(files,{whole:true,maxTokens:budget})};
   const retrieval=window.LocalChatAI?.retrieval;
-  if(!retrieval?.chunkAgentFiles||!retrieval?.selectAgentChunks)return{mode:'fallback',sources:boundedAttachedFileSources(files,{maxTokens:budget}).slice(0,ATTACHED_FILE_RETRIEVAL.topK)};
+  if(!retrieval?.chunkAgentFiles||!retrieval?.selectAgentChunks)return mode==='focused'?{mode:'none',modeOverride:mode,sources:[]}:{mode:'fallback',modeOverride:mode,sources:boundedAttachedFileSources(files,{maxTokens:budget}).slice(0,ATTACHED_FILE_RETRIEVAL.topK)};
   const byId=new Map(files.map(f=>[f.id,f]));
   const chunks=chunkRetrievalFilesCached(files,ATTACHED_FILE_RETRIEVAL,`attached:${chat?.id||''}`);
   let selected=retrieval.selectAgentChunks(query,chunks,retrievalOptionsWithBudget(ATTACHED_FILE_RETRIEVAL,budget,{perFileLimit:ATTACHED_FILE_RETRIEVAL.perFileLimit,minCoverage:0}));
   if(!selected.length&&filesOnly){let used=0;selected=[];for(const chunk of chunks){const tokenEstimate=sourceTokenEstimate(chunk.text||'');if(selected.length&&used+tokenEstimate>budget)continue;selected.push({...chunk,score:0,tokenEstimate,originalSourceId:chunk.sourceId,sourceId:`A${selected.length+1}`});used+=tokenEstimate;if(selected.length>=ATTACHED_FILE_RETRIEVAL.topK)break}}
-  return{mode:selected.length?'search':'none',sources:selected.map((chunk)=>{const file=byId.get(String(chunk.fileId))||{};return{...chunk,sourceId:file.sourceId||chunk.sourceId,fileSourceId:file.sourceId||'',fileName:file.name||chunk.fileName,type:file.type||chunk.type,size:file.size||chunk.size}})};
+  return{mode:selected.length?'search':'none',modeOverride:mode,sources:selected.map((chunk)=>{const file=byId.get(String(chunk.fileId))||{};return{...chunk,sourceId:file.sourceId||chunk.sourceId,fileSourceId:file.sourceId||'',fileName:file.name||chunk.fileName,type:file.type||chunk.type,size:file.size||chunk.size}})};
 }
 function sourceSelectionMode(mode){if(mode==='whole'||mode==='fallback')return'full_context_budgeted';if(mode==='search')return'focused_retrieval';return'none'}
 function buildSourceStrategyDiagnostics(chat,settings,{projectSources=null,agentSources=null,webStatus=null}={}){
   const filesOnly=Boolean(settings?.filesOnly);
   const budgets=splitSourceTokenBudget(settings,{filesOnly});
   const query=payloadQuery(chat,settings);
+  const modeControl=sourceContextMode(settings);
   const attachedSelection=selectAttachedFileSources(chat,settings,{filesOnly});
   const resolvedProjectSources=Array.isArray(projectSources)?projectSources:selectedProjectSources(chat,settings);
   const resolvedAgentSources=Array.isArray(agentSources)?agentSources:selectAgentRetrievalSources(chat,settings);
@@ -97,9 +101,10 @@ function buildSourceStrategyDiagnostics(chat,settings,{projectSources=null,agent
   const activeAgent=getActiveAgent();
   return{
     mode:filesOnly?'files_only':hasFull?'full_context_budgeted':hasFocused?'focused_retrieval':'conversation_only',
+    sourceContextMode:modeControl,
     queryChars:String(query||'').length,
     budgets,
-    attached:{mode:sourceSelectionMode(attachedSelection.mode),rawMode:attachedSelection.mode,sourceCount:attachedSelection.sources.length,budgetTokens:budgets.attached,wholeFileAllowed:shouldReadAttachedFilesWhole(query,filesOnly)},
+    attached:{mode:sourceSelectionMode(attachedSelection.mode),rawMode:attachedSelection.mode,sourceContextMode:modeControl,sourceCount:attachedSelection.sources.length,budgetTokens:budgets.attached,wholeFileAllowed:modeControl==='full'||(modeControl==='auto'&&shouldReadAttachedFilesWhole(query,filesOnly))},
     project:{mode:resolvedProjectSources.length?'focused_retrieval':'none',sourceCount:resolvedProjectSources.length,budgetTokens:budgets.project,indexReady:projectIndexReadyForAgentRagQuery(chat,settings)},
     projectRead:{mode:projectReadSources.length?'full_context_budgeted':'none',sourceCount:projectReadSources.length,budgetTokens:budgets.projectRead},
     agent:{enabled:Boolean(activeAgent?.retrieval?.enabled),mode:resolvedAgentSources.length?'focused_retrieval':'none',sourceCount:resolvedAgentSources.length,budgetTokens:budgets.agent},

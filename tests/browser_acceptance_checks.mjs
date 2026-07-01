@@ -5423,6 +5423,7 @@ export async function assertContextInspectorPayloadContract(page) {
     setChecked('#streamToggle', false);
     setChecked('#filesOnlyToggle', false);
     setChecked('#citeFilesToggle', true);
+    setValue('#sourceContextModeSelect', 'focused');
     setChecked('#autoCompactToggle', true);
     setChecked('#webSearchToggle', true);
     setChecked('#compareToggle', false);
@@ -5458,6 +5459,7 @@ export async function assertContextInspectorPayloadContract(page) {
       meterText: ${JSON.stringify(indicator.meterText)},
       semanticSearchType: typeof view.semanticSearch,
       sourceStrategy: view.sourceStrategy,
+      sourceContextModeControl: document.querySelector('#sourceContextModeSelect')?.value || '',
       mode: view.mode,
       systemPrompt: view.systemPrompt,
       projectContext: view.projectContext,
@@ -5498,8 +5500,11 @@ export async function assertContextInspectorPayloadContract(page) {
   assert.equal(result.compactVisibleInPill, true);
   assert.equal(result.semanticSearchType, 'object');
   assert.equal(result.sourceStrategy?.mode, 'focused_retrieval');
+  assert.equal(result.sourceContextModeControl, 'focused');
+  assert.equal(result.sourceStrategy?.sourceContextMode, 'focused');
   assert.equal(Number.isFinite(result.sourceStrategy?.budgets?.total) && result.sourceStrategy.budgets.total > 0, true);
   assert.equal(result.sourceStrategy?.attached?.mode, 'focused_retrieval');
+  assert.equal(result.sourceStrategy?.attached?.sourceContextMode, 'focused');
   assert.equal(result.sourceStrategy?.attached?.sourceCount >= 1, true);
   assert.equal(result.sourceStrategy?.attached?.wholeFileAllowed, false);
   assert.equal(result.sourceStrategy?.agent?.enabled, true);
@@ -5626,10 +5631,13 @@ export async function assertPromptAndProjectContextToggles(page) {
     setValue('#baseUrl', location.origin);
     setValue('#apiKey', 'ui014-key');
     setValue('#modelInput', 'browser-mock');
+    setValue('#sourceContextModeSelect', 'auto');
     document.querySelector('#streamToggle').checked = false;
     document.querySelector('#streamToggle').dispatchEvent(new Event('change', { bubbles: true }));
     document.querySelector('#autoCompactToggle').checked = false;
     document.querySelector('#autoCompactToggle').dispatchEvent(new Event('change', { bubbles: true }));
+    document.querySelector('#webSearchToggle').checked = false;
+    document.querySelector('#webSearchToggle').dispatchEvent(new Event('change', { bubbles: true }));
     app.saveSettingsToCurrentChat();
     document.querySelector('#closeSettingsBtn')?.click();
   })()`);
