@@ -5,6 +5,7 @@ import {
   assertProjectFilesPanelToggleUx,
   assertProjectRootSelectAndAutoSearch,
   assertAgentFolderReadModeUsesProjectRead,
+  assertAgentFolderRagUsesReadyProjectIndex,
   assertProjectRootSelectCancelledAndAutoSearchGuards,
   assertProjectApiUnavailableMessage,
   assertFileAttachmentStoryLoop,
@@ -27,6 +28,7 @@ export async function runSuite() {
     await assertProjectFilesPanelToggleUx(page);
     await assertProjectRootSelectAndAutoSearch(page);
     await assertAgentFolderReadModeUsesProjectRead(page);
+    await assertAgentFolderRagUsesReadyProjectIndex(page);
     await assertProjectRootSelectCancelledAndAutoSearchGuards(page);
     await assertProjectApiUnavailableMessage(page);
     await assertFileRegistryFlow(page);
@@ -47,6 +49,7 @@ export async function runSuite() {
       'assertProjectFilesPanelToggleUx',
       'assertProjectRootSelectAndAutoSearch',
       'assertAgentFolderReadModeUsesProjectRead',
+      'assertAgentFolderRagUsesReadyProjectIndex',
       'assertProjectRootSelectCancelledAndAutoSearchGuards',
       'assertProjectApiUnavailableMessage',
       'assertFileRegistryFlow',

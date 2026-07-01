@@ -2180,6 +2180,130 @@ export async function assertAgentFolderReadModeUsesProjectRead(page) {
   assert.deepEqual(result.selected, ['src/beta.js', 'secrets/.env', 'src/gamma.js']);
 }
 
+export async function assertAgentFolderRagUsesReadyProjectIndex(page) {
+  const result = await page.evaluate(`(async () => {
+    const app = window.LocalChatAI.app;
+    const chat = await app.createChat({ switchTo: true });
+    chat.title = 'Agent Folder RAG ready index';
+    chat.messages = [{
+      id: 'folder-rag-user',
+      role: 'user',
+      content: 'Which checkout policy expires carts quickly?',
+      attachments: [],
+      createdAt: new Date().toISOString(),
+      status: 'complete',
+    }];
+    chat.projectIndex = {
+      projectId: chat.projectId,
+      enabled: true,
+      rootId: 'R1',
+      rootPath: 'C:/mock/project',
+      rootLabel: 'Mock Project',
+      status: 'ready',
+      message: 'ready',
+      files: [
+        {
+          fileId: 'PF-cart-policy',
+          path: 'src/cart-policy.md',
+          realPathKey: 'rk-cart-policy',
+          hash: 'h-cart-policy',
+          size: 240,
+          lineCount: 12,
+          language: 'markdown',
+          textPreview: 'Redis ttl checkout policy expires carts quickly after checkout and owner rollback guidance.',
+        },
+        {
+          fileId: 'PF-invoice',
+          path: 'docs/invoice.md',
+          realPathKey: 'rk-invoice',
+          hash: 'h-invoice',
+          size: 200,
+          lineCount: 10,
+          language: 'markdown',
+          textPreview: 'Invoice reconciliation notes unrelated to cart expiration.',
+        },
+      ],
+      fileResults: [{
+        sourceId: 'P9',
+        fileId: 'PF-server-fallback',
+        path: 'src/server-search-fallback.md',
+        text: 'SERVER_SEARCH_FALLBACK_SHOULD_NOT_BE_SENT',
+        score: 99,
+        startLine: 1,
+        endLine: 1,
+      }],
+      lastSearchResults: [],
+      results: [],
+      chunks: [],
+      selectedSourceIds: [],
+      query: '',
+      panelOpen: false,
+      indexFingerprint: 'ready-index-fingerprint',
+      indexedAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    const agent = {
+      id: 'folder-rag-agent',
+      name: 'Folder RAG Agent',
+      systemPrompt: 'Prefer connected project index snippets before server search.',
+      temperature: 0.2,
+      modes: { filesOnly: false, citeFiles: true, autoCompact: false, stream: false },
+      retrieval: {
+        enabled: true,
+        topK: 4,
+        chunkSize: 260,
+        chunkOverlap: 20,
+        threshold: 0,
+        folderRead: { enabled: true, maxResults: 1, maxFileBytes: 1500, maxDepth: 4 },
+      },
+      files: [],
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    app.state.agents = [agent];
+    app.state.activeAgentId = agent.id;
+    const settings = {
+      ...(chat.settings || {}),
+      baseUrl: location.origin,
+      apiKey: 'x',
+      modelId: 'browser-mock',
+      operationMode: 'chat',
+      stream: false,
+      compareMode: false,
+      filesOnly: false,
+      citeFiles: true,
+      systemPromptEnabled: true,
+      systemPrompt: 'folder rag system prompt',
+      autoCompact: false,
+    };
+    chat.settings = settings;
+    const before = window.__browserAcceptance.requests.length;
+    await app.startAssistantRequest(chat.id, settings);
+    const requests = window.__browserAcceptance.requests.slice(before);
+    const chatRequests = requests.filter((request) => request.path === '/chat/completions');
+    const payloadText = (chatRequests.at(-1)?.body?.messages || []).map((message) => String(message.content || '')).join('\\n');
+    return {
+      chatRequestCount: chatRequests.length,
+      projectSearchCount: requests.filter((request) => request.path === '/api/project-search').length,
+      projectReadCount: requests.filter((request) => request.path === '/api/project-read').length,
+      payloadHasIndexPreview: payloadText.includes('Redis ttl checkout policy expires carts quickly after checkout'),
+      payloadHasFallback: payloadText.includes('SERVER_SEARCH_FALLBACK_SHOULD_NOT_BE_SENT'),
+      payloadHasUnrelatedInvoice: payloadText.includes('Invoice reconciliation notes unrelated'),
+      selectedPaths: app.selectedProjectSources(chat, settings).map((item) => item.path),
+      assistantCompleteCount: chat.messages.filter((message) => message.role === 'assistant' && message.status === 'complete').length,
+    };
+  })()`);
+
+  assert.equal(result.chatRequestCount, 1);
+  assert.equal(result.projectSearchCount, 0);
+  assert.equal(result.projectReadCount, 1);
+  assert.equal(result.payloadHasIndexPreview, true);
+  assert.equal(result.payloadHasFallback, false);
+  assert.equal(result.payloadHasUnrelatedInvoice, false);
+  assert.deepEqual(result.selectedPaths, ['src/cart-policy.md']);
+  assert.equal(result.assistantCompleteCount, 1);
+}
+
 export async function assertProjectRootSelectCancelledAndAutoSearchGuards(page) {
   const cancelResult = await page.evaluate(`(async () => {
     const app = window.LocalChatAI.app;
