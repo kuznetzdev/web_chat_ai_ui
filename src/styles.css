@@ -2881,20 +2881,23 @@ body{
 }
 
 .chat-selection-toolbar{
-  display:flex;
-  align-items:center;
-  justify-content:space-between;
-  flex-wrap:wrap;
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  align-items:stretch;
   gap:.55rem;
   min-height:42px;
   padding:.42rem .5rem;
   border:1px solid var(--ux-line-soft,var(--border));
   border-radius:10px;
   background:var(--ux-panel,var(--surface2));
+  min-width:0;
+  max-width:100%;
+  overflow:hidden;
 }
 
 .chat-selection-count{
   min-width:0;
+  max-width:100%;
   color:var(--text);
   font-size:.78rem;
   font-weight:850;
@@ -2904,12 +2907,23 @@ body{
 }
 
 .chat-selection-actions{
-  display:flex;
-  align-items:center;
-  flex-wrap:wrap;
-  justify-content:flex-end;
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  align-items:stretch;
+  justify-content:stretch;
   gap:.35rem;
-  flex:0 0 auto;
+  min-width:0;
+  max-width:100%;
+}
+
+.chat-selection-actions .btn{
+  min-width:0;
+  min-height:44px;
+  width:100%;
+  padding:.42rem .36rem;
+  white-space:normal;
+  line-height:1.12;
+  overflow-wrap:anywhere;
 }
 
 .chat-list.selection-mode .chat-row{
@@ -3436,5 +3450,176 @@ body{
     max-width:100%!important;
     white-space:normal!important;
     overflow-wrap:anywhere!important;
+  }
+}
+
+/* Final responsive guard for selection mode, top status and composer stress tests. */
+.sidebar,
+.sidebar-scroll,
+.sidebar-head,
+.sidebar-actions,
+.sidebar-foot,
+.chat-list,
+.chat-selection-toolbar,
+.chat-selection-actions,
+.topbar,
+.top-main,
+.top-actions,
+.composer,
+.composer-inner,
+.composer-toolbar,
+.composer-toolbar-left,
+.composer-toolbar-right,
+.composer-file-actions{
+  min-width:0;
+  max-width:100%;
+}
+
+.sidebar-scroll,
+.chat-selection-toolbar,
+.composer-toolbar{
+  overflow-x:hidden;
+}
+
+.sidebar-head,
+.sidebar-actions,
+.sidebar-scroll,
+.sidebar-foot{
+  box-sizing:border-box;
+  width:100%;
+  min-width:0;
+  max-width:100%;
+}
+
+.sidebar:has(.chat-list.selection-mode) .sidebar-actions{
+  display:none;
+}
+
+.topbar{
+  align-items:flex-start;
+  flex-wrap:wrap;
+}
+
+.top-actions{
+  flex-wrap:wrap;
+  overflow:visible;
+}
+
+.payload-pill{
+  width:auto;
+  min-width:0;
+  max-width:min(100%,15rem);
+  min-height:34px;
+  padding:.22rem .56rem;
+  line-height:1.18;
+  text-align:center;
+  white-space:normal;
+  overflow-wrap:anywhere;
+}
+
+.payload-pill::before{
+  content:none;
+}
+
+.top-actions .status-pill{
+  max-width:min(100%,9.5rem);
+}
+
+.composer-toolbar,
+.composer-toolbar-right,
+.composer-file-actions{
+  flex-wrap:wrap;
+}
+
+@media(max-width:860px){
+  .sidebar{
+    width:min(88vw,330px);
+    max-width:calc(100vw - 16px);
+  }
+}
+
+@media(max-width:620px){
+  .sidebar{
+    width:min(92vw,320px);
+  }
+
+  .sidebar-head{
+    gap:.42rem;
+    padding:.58rem .62rem;
+    min-height:54px;
+  }
+
+  .sidebar-actions{
+    gap:.42rem;
+    padding:.54rem;
+  }
+
+  .sidebar-scroll{
+    padding:.54rem;
+  }
+
+  .sidebar-foot{
+    gap:.32rem;
+    padding:.54rem;
+  }
+
+  .sidebar-actions .grid-3{
+    grid-template-columns:minmax(0,1fr) 34px 34px;
+    gap:.32rem;
+  }
+
+  .sidebar-actions .btn,
+  .sidebar-actions .icon-btn{
+    min-height:34px;
+    padding:.38rem .46rem;
+  }
+
+  .topbar{
+    min-height:0;
+    padding:.32rem .46rem;
+  }
+
+  .top-actions{
+    display:grid;
+    grid-template-columns:repeat(7,32px);
+    justify-content:start;
+    align-items:center;
+    gap:.18rem;
+    width:100%;
+  }
+
+  .top-actions .settings-open-btn,
+  .top-actions .icon-btn,
+  .top-actions .local-user-pill{
+    width:32px;
+    height:32px;
+    min-height:32px;
+    padding:.34rem;
+  }
+
+  .top-actions .settings-open-btn span,
+  .top-actions .status-pill{
+    display:none;
+  }
+
+  .top-actions .local-user-pill{
+    font-size:0;
+    overflow:hidden;
+  }
+
+  .top-actions .local-user-pill::before{
+    content:'П';
+    font-size:.72rem;
+    font-weight:900;
+  }
+
+  .payload-pill{
+    display:inline-flex;
+    grid-column:1/-1;
+    grid-row:2;
+    width:100%;
+    max-width:100%;
+    min-height:32px;
+    font-size:.68rem;
   }
 }

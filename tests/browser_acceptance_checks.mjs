@@ -32,6 +32,23 @@ async function dispatchEscape(page) {
   })()`);
 }
 
+const RESPONSIVE_STRESS_VIEWPORTS = [
+  { width: 360, height: 740, mobile: true, deviceScaleFactor: 2 },
+  { width: 390, height: 844, mobile: true, deviceScaleFactor: 2 },
+  { width: 768, height: 1024, mobile: true, deviceScaleFactor: 2 },
+  { width: 1024, height: 768, mobile: false },
+  { width: 1366, height: 768, mobile: false },
+  { width: 1920, height: 1080, mobile: false },
+];
+const RESPONSIVE_STRESS_ZOOMS = [1, 1.25, 1.5];
+
+async function setTextZoom(page, zoom) {
+  await page.evaluate(`((zoom) => {
+    document.documentElement.style.fontSize = (16 * zoom) + 'px';
+    return true;
+  })(${JSON.stringify(zoom)})`);
+}
+
 export async function assertParallelChatRuntime(page, origin) {
   await page.navigate(`${origin}/`);
   await waitForAppReady(page);
@@ -2702,21 +2719,23 @@ export async function assertMobileTopbarCompact(page) {
     const rect = topbar?.getBoundingClientRect();
     return {
       noPageOverflow: document.documentElement.scrollWidth <= window.innerWidth + 1,
-      heightOk: Boolean(rect && rect.height <= 118),
+      heightOk: Boolean(rect && rect.height <= 154),
       modelVisible: Boolean(modelPicker && modelPicker.getBoundingClientRect().height <= 30 && getComputedStyle(modelPicker).display !== 'none'),
       sublineHidden: Boolean(subline && getComputedStyle(subline).display === 'none'),
-      actionsSingleRow: Boolean(actions && actions.getBoundingClientRect().height <= 38),
-      payloadGlyph: getComputedStyle(document.querySelector('#payloadIndicator'), '::before').content,
-      payloadGlyphClean: ![String.fromCodePoint(0x0432,0x2030,0x20ac), String.fromCodePoint(0x0420,0x0406)].some((fragment) => getComputedStyle(document.querySelector('#payloadIndicator'), '::before').content.includes(fragment)),
+      actionsNoOverflow: Boolean(actions && actions.scrollWidth <= actions.clientWidth + 1),
+      payloadVisible: Boolean(document.querySelector('#payloadIndicator')?.getBoundingClientRect().height > 0),
+      payloadText: document.querySelector('#payloadIndicator')?.textContent || '',
+      payloadLabel: document.querySelector('#payloadIndicator')?.getAttribute('aria-label') || '',
     };
   })()`);
   assert.equal(state.noPageOverflow, true);
   assert.equal(state.heightOk, true);
   assert.equal(state.modelVisible, true);
   assert.equal(state.sublineHidden, true);
-  assert.equal(state.actionsSingleRow, true);
-  assert.equal(Boolean(state.payloadGlyph), true);
-  assert.equal(state.payloadGlyphClean, true);
+  assert.equal(state.actionsNoOverflow, true);
+  assert.equal(state.payloadVisible, true);
+  assert.match(state.payloadText, /[0-9]/);
+  assert.match(state.payloadLabel, /ток|KB|КБ|bytes|B/i);
   await page.setViewport({ width: 1366, height: 900, mobile: false });
 }
 
@@ -13056,6 +13075,250 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
     assert.equal(panelState.composerSplit, true, `composer toolbar/input split broken at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.composerModeTabsVisible, true, `composer mode tabs missing at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.composerNoHorizontalScroll, true, `composer horizontal overflow at ${viewport.width}x${viewport.height}`);
+  }
+}
+
+export async function assertChatSelectionToolbarResponsive(page, origin) {
+  for (const viewport of RESPONSIVE_STRESS_VIEWPORTS) {
+    for (const zoom of RESPONSIVE_STRESS_ZOOMS) {
+      await page.setViewport(viewport);
+      await page.navigate(`${origin}/`);
+      await waitForAppReady(page);
+      await setTextZoom(page, zoom);
+
+      const state = await page.evaluate(`(async () => {
+        const app = window.LocalChatAI.app;
+        const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+        const snapshot = {
+          chats: app.state.chats.slice(),
+          currentChatId: app.state.currentChatId,
+          projectFilterId: app.state.projectFilterId,
+          favoriteOnly: app.state.favoriteOnly,
+          activeTagFilter: app.state.activeTagFilter,
+          chatListExpanded: app.state.chatListExpanded,
+          selectedChatIds: app.state.selectedChatIds instanceof Set ? new Set(app.state.selectedChatIds) : new Set(),
+          chatSelectionMode: Boolean(app.state.chatSelectionMode),
+        };
+        const now = new Date().toISOString();
+        app.state.chats = [
+          { id: 'responsive-select-1', title: 'Responsive selection first long chat title', projectId: 'inbox', messages: [], tags: [], createdAt: now, updatedAt: now },
+          { id: 'responsive-select-2', title: 'Responsive selection second long chat title', projectId: 'inbox', messages: [], tags: [], createdAt: now, updatedAt: now },
+          { id: 'responsive-select-3', title: 'Responsive selection third long chat title', projectId: 'inbox', messages: [], tags: [], createdAt: now, updatedAt: now },
+        ];
+        app.state.currentChatId = 'responsive-select-1';
+        app.state.projectFilterId = 'all';
+        app.state.favoriteOnly = false;
+        app.state.activeTagFilter = '';
+        app.state.chatListExpanded = true;
+        app.state.chatSelectionMode = false;
+        if (!(app.state.selectedChatIds instanceof Set)) app.state.selectedChatIds = new Set();
+        app.state.selectedChatIds.clear();
+        app.renderAll();
+        if (window.innerWidth <= 860) {
+          document.querySelector('#openSidebarBtn')?.click();
+          await sleep(80);
+        }
+        document.querySelector('[data-chat-menu="responsive-select-1"]')?.click();
+        await sleep(50);
+        document.querySelector('[data-chat-menu-action="select"]')?.click();
+        await sleep(80);
+        document.querySelector('[data-chat-menu="responsive-select-2"]')?.click();
+        await sleep(50);
+        document.querySelector('[data-chat-menu-action="select"]')?.click();
+        await sleep(80);
+
+        const rect = (selector) => {
+          const node = document.querySelector(selector);
+          const box = node?.getBoundingClientRect();
+          return box ? { left: box.left, right: box.right, top: box.top, bottom: box.bottom, width: box.width, height: box.height } : null;
+        };
+        const fitsInside = (inner, outer, pad = 1) => Boolean(inner && outer && inner.left >= outer.left - pad && inner.right <= outer.right + pad);
+        const inViewport = (box, pad = 1) => Boolean(box && box.left >= -pad && box.right <= window.innerWidth + pad && box.top >= -pad && box.bottom <= window.innerHeight + pad);
+        const noOverflow = (selector) => {
+          const node = document.querySelector(selector);
+          return Boolean(node && node.scrollWidth <= node.clientWidth + 1);
+        };
+        const sidebar = rect('#sidebar');
+        const toolbar = rect('.chat-selection-toolbar');
+        const actions = rect('.chat-selection-actions');
+        const clear = rect('[data-chat-clear-selection]');
+        const buttons = Array.from(document.querySelectorAll('.chat-selection-actions .btn')).map((node) => {
+          const box = node.getBoundingClientRect();
+          return {
+            text: node.textContent.trim(),
+            title: node.getAttribute('title') || '',
+            ariaLabel: node.getAttribute('aria-label') || '',
+            left: box.left,
+            right: box.right,
+            top: box.top,
+            bottom: box.bottom,
+            width: box.width,
+            height: box.height,
+            scrollOk: node.scrollWidth <= node.clientWidth + 1,
+          };
+        });
+        const result = {
+          selectedCount: document.querySelector('[data-chat-selected-count]')?.textContent || '',
+          sidebarNoOverflow: noOverflow('#sidebar'),
+          sidebarScrollNoOverflow: noOverflow('.sidebar-scroll'),
+          toolbarNoOverflow: noOverflow('.chat-selection-toolbar'),
+          actionsNoOverflow: noOverflow('.chat-selection-actions'),
+          toolbarInsideSidebar: fitsInside(toolbar, sidebar),
+          actionsInsideSidebar: fitsInside(actions, sidebar),
+          clearInsideSidebar: fitsInside(clear, sidebar),
+          clearInViewport: inViewport(clear),
+          buttonsInsideSidebar: buttons.every((button) => fitsInside(button, sidebar) && inViewport(button)),
+          touchTargets: buttons.every((button) => button.width >= 44 && button.height >= 44),
+          buttonScrollOk: buttons.every((button) => button.scrollOk),
+          clearLabelOk: buttons.some((button) => /Снять/.test(button.text) && /Снять выбор/.test(button.title + button.ariaLabel + button.text)),
+          buttons,
+        };
+        app.state.chats = snapshot.chats;
+        app.state.currentChatId = snapshot.currentChatId;
+        app.state.projectFilterId = snapshot.projectFilterId;
+        app.state.favoriteOnly = snapshot.favoriteOnly;
+        app.state.activeTagFilter = snapshot.activeTagFilter;
+        app.state.chatListExpanded = snapshot.chatListExpanded;
+        app.state.chatSelectionMode = snapshot.chatSelectionMode;
+        app.state.selectedChatIds = snapshot.selectedChatIds;
+        document.documentElement.style.fontSize = '';
+        app.renderAll();
+        return result;
+      })()`);
+
+      const label = `${viewport.width}x${viewport.height} zoom ${zoom}`;
+      assert.match(state.selectedCount, /2/, `selection count at ${label}`);
+      assert.equal(state.sidebarNoOverflow, true, `sidebar overflow at ${label}`);
+      assert.equal(state.sidebarScrollNoOverflow, true, `sidebar scroll overflow at ${label}`);
+      assert.equal(state.toolbarNoOverflow, true, `selection toolbar overflow at ${label}: ${JSON.stringify(state.buttons)}`);
+      assert.equal(state.actionsNoOverflow, true, `selection actions overflow at ${label}: ${JSON.stringify(state.buttons)}`);
+      assert.equal(state.toolbarInsideSidebar, true, `selection toolbar leaves sidebar at ${label}`);
+      assert.equal(state.actionsInsideSidebar, true, `selection actions leave sidebar at ${label}`);
+      assert.equal(state.clearInsideSidebar, true, `clear selection leaves sidebar at ${label}`);
+      assert.equal(state.clearInViewport, true, `clear selection leaves viewport at ${label}`);
+      assert.equal(state.buttonsInsideSidebar, true, `selection buttons leave sidebar/viewport at ${label}`);
+      assert.equal(state.touchTargets, true, `selection buttons below touch target at ${label}: ${JSON.stringify(state.buttons)}`);
+      assert.equal(state.buttonScrollOk, true, `selection button internal overflow at ${label}: ${JSON.stringify(state.buttons)}`);
+      assert.equal(state.clearLabelOk, true, `clear selection label/a11y missing at ${label}`);
+    }
+  }
+}
+
+export async function assertPayloadIndicatorResponsiveCompactStatus(page, origin) {
+  for (const viewport of RESPONSIVE_STRESS_VIEWPORTS) {
+    for (const zoom of RESPONSIVE_STRESS_ZOOMS) {
+      await page.setViewport(viewport);
+      await page.navigate(`${origin}/`);
+      await waitForAppReady(page);
+      await setTextZoom(page, zoom);
+
+      const state = await page.evaluate(`(async () => {
+        const app = window.LocalChatAI.app;
+        const now = new Date().toISOString();
+        const snapshot = {
+          chats: app.state.chats.slice(),
+          currentChatId: app.state.currentChatId,
+          compactionSettings: { ...(app.state.compactionSettings || {}) },
+        };
+        const chat = {
+          id: 'responsive-payload-status',
+          title: 'Responsive payload status',
+          projectId: 'inbox',
+          compact: { summary: '', throughMessageId: null, updatedAt: null, sourceCount: 0 },
+          settings: {
+            ...(snapshot.chats[0]?.settings || {}),
+            baseUrl: location.origin,
+            apiKey: 'responsive-key',
+            modelId: 'browser-mock',
+            operationMode: 'chat',
+            stream: false,
+            compareMode: false,
+            filesOnly: false,
+            citeFiles: false,
+            autoCompact: true,
+            systemPromptEnabled: false,
+            systemPrompt: '',
+            maxTokens: 512,
+          },
+          messages: Array.from({ length: 14 }, (_item, index) => ({
+            id: 'payload-responsive-' + index,
+            role: index % 2 ? 'assistant' : 'user',
+            content: ('Responsive payload compact status message ' + index + ' can compact marker. ').repeat(90),
+            createdAt: now,
+            status: 'complete',
+          })),
+          createdAt: now,
+          updatedAt: now,
+        };
+        app.state.chats = [chat];
+        app.state.currentChatId = chat.id;
+        app.state.compactionSettings = { ...(app.state.compactionSettings || {}), triggerChars: 3500, recentMessages: 2, maxSummaryChars: 1500, retryAttempts: 1 };
+        document.querySelector('#apiKey').value = 'responsive-key';
+        document.querySelector('#modelInput').value = 'browser-mock';
+        document.querySelector('#maxTokens').value = '512';
+        document.querySelector('#autoCompactToggle').checked = true;
+        document.querySelector('#compareToggle').checked = false;
+        document.querySelector('input[name="operationMode"][value="chat"]')?.click();
+        app.renderAll();
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+
+        const rect = (selector) => {
+          const node = document.querySelector(selector);
+          const box = node?.getBoundingClientRect();
+          return box ? { left: box.left, right: box.right, top: box.top, bottom: box.bottom, width: box.width, height: box.height } : null;
+        };
+        const visible = (selector) => {
+          const node = document.querySelector(selector);
+          const box = rect(selector);
+          const style = node ? getComputedStyle(node) : null;
+          return Boolean(node && box && style && box.width > 0 && box.height > 0 && style.display !== 'none' && style.visibility !== 'hidden');
+        };
+        const noOverflow = (selector) => {
+          const node = document.querySelector(selector);
+          return Boolean(node && node.scrollWidth <= node.clientWidth + 1);
+        };
+        const inParent = (selector, parentSelector) => {
+          const box = rect(selector);
+          const parent = rect(parentSelector);
+          return Boolean(box && parent && box.left >= parent.left - 1 && box.right <= parent.right + 1);
+        };
+        const payload = document.querySelector('#payloadIndicator');
+        const compactState = app.getCompactState(chat, chat.settings);
+        const result = {
+          compactStatus: compactState.status,
+          payloadText: payload?.textContent || '',
+          payloadTitle: payload?.getAttribute('title') || '',
+          payloadAria: payload?.getAttribute('aria-label') || '',
+          payloadVisible: visible('#payloadIndicator'),
+          payloadNoOverflow: noOverflow('#payloadIndicator'),
+          payloadInsideActions: inParent('#payloadIndicator', '.top-actions'),
+          topActionsNoOverflow: noOverflow('.top-actions'),
+          statusNoOverflow: noOverflow('.top-actions .status-pill'),
+          composerToolbarNoOverflow: noOverflow('.composer-toolbar'),
+          composerToolbarInside: inParent('.composer-toolbar', '#composer'),
+        };
+        app.state.chats = snapshot.chats;
+        app.state.currentChatId = snapshot.currentChatId;
+        app.state.compactionSettings = snapshot.compactionSettings;
+        document.documentElement.style.fontSize = '';
+        app.renderAll();
+        return result;
+      })()`);
+
+      const label = `${viewport.width}x${viewport.height} zoom ${zoom}`;
+      const statusSurface = `${state.payloadText} ${state.payloadTitle} ${state.payloadAria}`;
+      assert.match(['can-compact', 'recommended'].join(' '), new RegExp(state.compactStatus), `compact state at ${label}`);
+      assert.equal(state.payloadVisible, true, `payload indicator hidden at ${label}`);
+      assert.match(state.payloadText, /[0-9]/, `payload token count hidden at ${label}: ${state.payloadText}`);
+      assert.match(statusSurface, /можно сжать|сжать|compact/i, `compact status hidden at ${label}: ${statusSurface}`);
+      assert.match(state.payloadTitle + state.payloadAria, /[0-9].*(ток|KB|КБ|bytes|B)/i, `payload full title/aria missing at ${label}`);
+      assert.equal(state.payloadNoOverflow, true, `payload internal overflow at ${label}: ${state.payloadText}`);
+      assert.equal(state.payloadInsideActions, true, `payload leaves top actions at ${label}`);
+      assert.equal(state.topActionsNoOverflow, true, `top actions overflow at ${label}`);
+      assert.equal(state.statusNoOverflow, true, `status pill overflow at ${label}`);
+      assert.equal(state.composerToolbarNoOverflow, true, `composer toolbar overflow at ${label}`);
+      assert.equal(state.composerToolbarInside, true, `composer toolbar leaves composer at ${label}`);
+    }
   }
 }
 
