@@ -2806,6 +2806,15 @@ body{
 .source-manifest-meta,.source-manifest-snippet{font-size:.69rem;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .source-manifest-snippet{color:var(--faint)}
 
+.local-user-pill{min-height:34px;max-width:170px;padding:.38rem .62rem;border:1px solid color-mix(in srgb,var(--border) 82%,var(--primary) 18%);border-radius:var(--r-sm);display:inline-flex;align-items:center;justify-content:center;background:var(--surface2);color:var(--text);font-size:.78rem;font-weight:850;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:0 1 auto}
+.local-user-pill:hover,.local-user-pill:focus-visible{background:var(--primary-soft2);border-color:color-mix(in srgb,var(--primary) 40%,var(--border))}
+.local-user-pill.pending{color:var(--primary);border-color:color-mix(in srgb,var(--primary) 42%,var(--border));background:var(--primary-soft)}
+.local-login-banner{display:flex;align-items:center;justify-content:space-between;gap:.75rem;border:1px solid color-mix(in srgb,var(--primary) 28%,var(--border));border-radius:var(--r-sm);background:var(--surface2);padding:.72rem .8rem;box-shadow:var(--shadow-sm);min-width:0}
+.local-login-copy{display:grid;gap:.08rem;min-width:0}
+.local-login-copy strong{font-size:.86rem;font-weight:900;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.local-login-copy span{font-size:.75rem;color:var(--muted);line-height:1.35;overflow-wrap:anywhere}
+@media(max-width:620px){.local-user-pill{max-width:112px}.local-login-banner{align-items:stretch;display:grid}.local-login-banner .btn{width:100%}}
+
 /* 2026-06-11 red aligned workspace follow-up */
 :root,[data-theme="light"]{
   --primary:#e30613;

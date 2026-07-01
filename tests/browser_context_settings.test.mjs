@@ -27,6 +27,7 @@ import {
   assertResponseParametersPayloadStoryLoop,
   assertAiCompactContext,
   assertLocalPersistenceAfterReload,
+  assertLocalUserEntryStoryLoop,
   assertSemanticSettingsPersistAndRenderStatus,
   assertSemanticDiagnosticsContextInspectorStoryLoop,
   assertSemanticAttachmentAndAgentPayloadStoryLoop,
@@ -63,6 +64,7 @@ export async function runSuite() {
     await assertDesktopAndPayload(page);
     await assertAiCompactContext(page, origin);
     await assertLocalPersistenceAfterReload(page, origin);
+    await assertLocalUserEntryStoryLoop(page, origin);
     await assertSemanticSettingsPersistAndRenderStatus(page, origin);
     await assertSemanticProjectIndexControlsStoryLoop(page, origin);
     await assertSemanticDiagnosticsContextInspectorStoryLoop(page, origin);
@@ -98,6 +100,7 @@ export async function runSuite() {
       'assertDesktopAndPayload',
       'assertAiCompactContext',
       'assertLocalPersistenceAfterReload',
+      'assertLocalUserEntryStoryLoop',
       'assertSemanticSettingsPersistAndRenderStatus',
       'assertSemanticProjectIndexControlsStoryLoop',
       'assertSemanticDiagnosticsContextInspectorStoryLoop',

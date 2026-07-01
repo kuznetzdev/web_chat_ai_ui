@@ -10346,6 +10346,71 @@ export async function assertLocalPersistenceAfterReload(page, origin) {
   assert.deepEqual(after.agents, before.agents);
 }
 
+export async function assertLocalUserEntryStoryLoop(page, origin) {
+  await page.setViewport({ width: 1366, height: 900, mobile: false });
+  await page.navigate(`${origin}/`);
+  await waitForAppReady(page);
+
+  const firstRun = await page.evaluate(`(async () => {
+    const app = window.LocalChatAI.app;
+    app.state.localUser = {
+      id: 'local-entry-browser',
+      name: 'Повторный вход',
+      createdAt: new Date().toISOString(),
+      lastSeenAt: new Date().toISOString(),
+      visitCount: 1,
+      onboarded: false,
+    };
+    app.renderAll();
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const banner = document.querySelector('#localLoginBanner');
+    const continueBtn = document.querySelector('#localLoginContinueBtn');
+    const entryBtn = document.querySelector('#localUserEntryBtn');
+    const beforeVisible = banner instanceof HTMLElement && !banner.classList.contains('hidden');
+    const buttonReady = continueBtn instanceof HTMLButtonElement && continueBtn.disabled === false;
+    continueBtn?.click();
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    await persistMeta();
+    const stored = (await idbGet(META_STORE, 'app'))?.localUser || null;
+    return {
+      beforeVisible,
+      buttonReady,
+      afterHidden: banner instanceof HTMLElement && banner.classList.contains('hidden'),
+      topText: entryBtn?.textContent || '',
+      localUser: stored,
+    };
+  })()`);
+
+  assert.equal(firstRun.beforeVisible, true);
+  assert.equal(firstRun.buttonReady, true);
+  assert.equal(firstRun.afterHidden, true);
+  assert.equal(firstRun.topText.includes('Повторный вход'), true);
+  assert.equal(firstRun.localUser.id, 'local-entry-browser');
+  assert.equal(firstRun.localUser.onboarded, true);
+  assert.equal(firstRun.localUser.visitCount >= 1, true);
+
+  await page.navigate(`${origin}/`);
+  await waitForAppReady(page);
+  const repeatRun = await page.evaluate(`(async () => {
+    const app = window.LocalChatAI.app;
+    const banner = document.querySelector('#localLoginBanner');
+    const entryBtn = document.querySelector('#localUserEntryBtn');
+    await persistMeta();
+    const stored = (await idbGet(META_STORE, 'app'))?.localUser || null;
+    return {
+      bannerHidden: banner instanceof HTMLElement && banner.classList.contains('hidden'),
+      topText: entryBtn?.textContent || '',
+      localUser: stored,
+    };
+  })()`);
+
+  assert.equal(repeatRun.bannerHidden, true);
+  assert.equal(repeatRun.topText.includes('Повторный вход'), true);
+  assert.equal(repeatRun.localUser.id, 'local-entry-browser');
+  assert.equal(repeatRun.localUser.onboarded, true);
+  assert.equal(repeatRun.localUser.visitCount >= firstRun.localUser.visitCount + 1, true);
+}
+
 export async function assertSemanticSettingsPersistAndRenderStatus(page, origin) {
   await page.setViewport({ width: 1366, height: 900, mobile: false });
   await page.navigate(`${origin}/`);
