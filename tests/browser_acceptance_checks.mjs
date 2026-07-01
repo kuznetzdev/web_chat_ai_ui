@@ -3647,6 +3647,110 @@ export async function assertFileAttachmentStoryLoop(page, origin) {
   assert.equal(sentState.registryCount, 15);
 }
 
+export async function assertSemanticLiteAttachmentRetrievalStoryLoop(page, origin) {
+  await closeTransientUi(page);
+
+  const result = await page.evaluate(`(async () => {
+    const app = window.LocalChatAI.app;
+    const chat = await app.createChat({ switchTo: true });
+    chat.title = 'SEM-001 semantic-lite attachment retrieval';
+    chat.projectId = 'inbox';
+    chat.useProjectMemory = false;
+    chat.projectIndex = null;
+    chat.compact = { summary: '', throughMessageId: null, updatedAt: null, sourceCount: 0 };
+    app.state.activeAgentId = '';
+    app.state.pendingFiles = [];
+    const relevantChunk = [
+      'Redis ttl policy for cart records.',
+      'Expire carts quickly after checkout and keep abandoned cart cleanup cheap.',
+      'Use this source when asked about basket lifetime after purchase.',
+    ].join(' ');
+    const unrelatedTail = 'semantic-lite filler '.repeat(140) + 'SEM001_FULL_FILE_TAIL_SHOULD_NOT_BE_SENT';
+    const unrelatedFile = 'SEM001_UNRELATED_FILE_SHOULD_NOT_BE_SENT ' + 'worker uptime dashboard '.repeat(80);
+    chat.messages = [{
+      id: 'sem001-user',
+      role: 'user',
+      content: 'How long should baskets stay alive after purchase?',
+      status: 'complete',
+      createdAt: new Date().toISOString(),
+      attachments: [
+        {
+          id: 'sem001-cart-policy',
+          sourceId: 'F1',
+          name: 'cart-policy.md',
+          type: 'text/markdown',
+          size: relevantChunk.length + unrelatedTail.length,
+          text: relevantChunk + '\\n\\n' + unrelatedTail,
+          extractor: 'text',
+        },
+        {
+          id: 'sem001-ops-dashboard',
+          sourceId: 'F2',
+          name: 'ops-dashboard.md',
+          type: 'text/markdown',
+          size: unrelatedFile.length,
+          text: unrelatedFile,
+          extractor: 'text',
+        },
+      ],
+    }];
+    app.renderAll();
+
+    const settings = {
+      baseUrl: location.origin,
+      apiKey: 'sem001-key',
+      modelId: 'browser-mock',
+      operationMode: 'chat',
+      stream: false,
+      compareMode: false,
+      filesOnly: false,
+      citeFiles: true,
+      webSearch: false,
+      autoCompact: false,
+      thinkingMode: false,
+      semanticEmbeddingModelId: '',
+      systemPromptEnabled: false,
+      systemPrompt: '',
+      temperature: 0.2,
+      maxTokens: 900,
+    };
+
+    const before = window.__browserAcceptance.requests.length;
+    await app.startAssistantRequest(chat.id, settings);
+    const request = window.__browserAcceptance.requests
+      .slice(before)
+      .find((item) => item.path === '/chat/completions');
+    const messages = request?.body?.messages || [];
+    const payloadText = messages.map((message) => String(message.content || '')).join('\\n');
+    const contextBlocks = messages
+      .filter((message) => message.role === 'user' && String(message.content || '').includes('Attached file'))
+      .map((message) => String(message.content || ''));
+    return {
+      requestCount: window.__browserAcceptance.requests.slice(before).filter((item) => item.path === '/chat/completions').length,
+      embeddingRequestCount: window.__browserAcceptance.requests.slice(before).filter((item) => item.path === '/embeddings').length,
+      payloadHasSearchSources: payloadText.includes('Attached file search sources'),
+      payloadHasRelevantChunk: payloadText.includes('Expire carts quickly after checkout'),
+      payloadHasF1: payloadText.includes('[F1]') || payloadText.includes('SOURCE [F1]'),
+      payloadHasWholeFileBlock: payloadText.includes('Attached file sources. Files were read as budgeted whole-file context'),
+      payloadHasTail: payloadText.includes('SEM001_FULL_FILE_TAIL_SHOULD_NOT_BE_SENT'),
+      payloadHasUnrelatedFile: payloadText.includes('SEM001_UNRELATED_FILE_SHOULD_NOT_BE_SENT'),
+      payloadHasQuestion: payloadText.includes('How long should baskets stay alive after purchase?'),
+      sourceBlockCount: contextBlocks.length,
+    };
+  })()`);
+
+  assert.equal(result.requestCount, 1);
+  assert.equal(result.embeddingRequestCount, 0);
+  assert.equal(result.payloadHasSearchSources, true);
+  assert.equal(result.payloadHasRelevantChunk, true);
+  assert.equal(result.payloadHasF1, true);
+  assert.equal(result.payloadHasWholeFileBlock, false);
+  assert.equal(result.payloadHasTail, false);
+  assert.equal(result.payloadHasUnrelatedFile, false);
+  assert.equal(result.payloadHasQuestion, true);
+  assert.equal(result.sourceBlockCount >= 1, true);
+}
+
 export async function assertImageAttachmentRecognitionStoryLoop(page, origin) {
   await closeTransientUi(page);
   await configureMockConnection(page, origin);
@@ -3833,7 +3937,6 @@ export async function assertAdditionalDocumentRecognitionStoryLoop(page, origin)
 export async function assertWebSearchSourcesStoryLoop(page, origin) {
   await page.navigate(`${origin}/`);
   await waitForAppReady(page);
-  await configureMockConnection(page, origin);
 
   const result = await page.evaluate(`(async () => {
     const app = window.LocalChatAI.app;
