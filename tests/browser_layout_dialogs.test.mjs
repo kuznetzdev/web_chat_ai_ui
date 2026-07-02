@@ -10,6 +10,7 @@ import {
   assertComposerIsCleanByDefault,
   assertComposerToolbarLayout,
   assertSidebarCloseButtonResponsive,
+  assertMobileSidebarAriaState,
   assertSettingsPanelLayout,
   assertSettingsFocusTrap,
   assertReleaseAuditAccessibility,
@@ -39,6 +40,7 @@ export async function runSuite() {
     await assertComposerIsCleanByDefault(page);
     await assertComposerToolbarLayout(page);
     await assertSidebarCloseButtonResponsive(page);
+    await assertMobileSidebarAriaState(page);
     await assertSettingsPanelLayout(page);
     await assertSettingsFocusTrap(page);
     await assertReleaseAuditAccessibility(page);
@@ -71,6 +73,7 @@ export async function runSuite() {
       'assertComposerIsCleanByDefault',
       'assertComposerToolbarLayout',
       'assertSidebarCloseButtonResponsive',
+      'assertMobileSidebarAriaState',
       'assertSettingsPanelLayout',
       'assertSettingsFocusTrap',
       'assertReleaseAuditAccessibility',

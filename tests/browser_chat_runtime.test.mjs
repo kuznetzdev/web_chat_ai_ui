@@ -22,7 +22,8 @@ import {
   assertStreamingResponseStoryLoop,
   assertChatDraftSwitchingViaUiControls,
   assertStopChatButtonStopsStreamingRequest,
-  assertAbRegenerationCreatesTwoVariants
+  assertAbRegenerationCreatesTwoVariants,
+  assertPartialStreamFailureKeepsSourceManifest
 } from './browser_acceptance_checks.mjs';
 
 export async function runSuite() {
@@ -46,6 +47,7 @@ export async function runSuite() {
     await assertNonChatRetryAndEditSafety(page);
     await assertComposerKeyboardShortcuts(page);
     await assertComposerHeightResetsAfterProgrammaticClear(page);
+    await assertPartialStreamFailureKeepsSourceManifest(page, origin);
 
     return [
       'assertParallelChatRuntime',
@@ -66,6 +68,7 @@ export async function runSuite() {
       'assertNonChatRetryAndEditSafety',
       'assertComposerKeyboardShortcuts',
       'assertComposerHeightResetsAfterProgrammaticClear',
+      'assertPartialStreamFailureKeepsSourceManifest',
     ];
   });
 }

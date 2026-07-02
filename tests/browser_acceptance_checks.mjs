@@ -1390,7 +1390,15 @@ export async function assertAbRegenerationCreatesTwoVariants(page, origin) {
         id: 'ab-user',
         role: 'user',
         content: 'ab-regression prompt',
-        attachments: [],
+        attachments: [{
+          id: 'ab-manifest-file',
+          sourceId: 'F1',
+          name: 'ab-source.txt',
+          type: 'text/plain',
+          size: 48,
+          text: 'AB manifest attached body must stay out of sourceManifest.',
+          extractor: 'text',
+        }],
         createdAt: new Date().toISOString(),
         status: 'complete',
       },
@@ -1429,9 +1437,11 @@ export async function assertAbRegenerationCreatesTwoVariants(page, origin) {
     const assistants = (chat?.messages || [])
       .filter((message) => message.role === 'assistant' && message.variant)
       .map((message) => ({
+        id: message.id,
         variant: message.variant,
         status: message.status,
         content: message.content,
+        sourceManifest: message.sourceManifest || [],
       }));
     return {
       requestCount: newRequests.length,
@@ -1443,6 +1453,13 @@ export async function assertAbRegenerationCreatesTwoVariants(page, origin) {
       }))),
       assistantCount: assistants.length,
       assistants,
+      sourceManifestIds: assistants.map((message) => (message.sourceManifest || []).map((source) => source.sourceId)),
+      sourceManifestKinds: assistants.map((message) => (message.sourceManifest || []).map((source) => source.kind)),
+      sourceManifestJson: JSON.stringify(assistants.map((message) => message.sourceManifest || [])),
+      sourcePanelCount: assistants.filter((message) => (
+        message.id &&
+        document.querySelector('[data-message-id="' + CSS.escape(message.id) + '"] .source-manifest')
+      )).length,
       buttonEnabledAfter: document.querySelector('#abBtn')?.disabled === false,
       toastText: document.querySelector('#toastBox')?.textContent || '',
     };
@@ -1462,10 +1479,138 @@ export async function assertAbRegenerationCreatesTwoVariants(page, origin) {
   assert.deepEqual(result.assistants.map((message) => message.variant), ['A', 'B']);
   assert.deepEqual(result.assistants.map((message) => message.status), ['complete', 'complete']);
   assert.equal(result.assistants.every((message) => String(message.content || '').includes('mock API')), true);
+  assert.deepEqual(result.sourceManifestIds, [['F1'], ['F1']]);
+  assert.deepEqual(result.sourceManifestKinds, [['attached_file'], ['attached_file']]);
+  assert.equal(result.sourceManifestJson.includes('AB manifest attached body'), false);
+  assert.equal(result.sourcePanelCount, 2);
   assert.equal(result.buttonEnabledAfter, true);
   assert.equal(result.toastText.length > 0, true);
 
   await configureMockConnection(page, origin);
+}
+
+export async function assertPartialStreamFailureKeepsSourceManifest(page, origin) {
+  await page.navigate(`${origin}/`);
+  await page.setViewport({ width: 1366, height: 900, mobile: false });
+  await waitForAppReady(page);
+
+  const result = await page.evaluate(`(async () => {
+    const app = window.LocalChatAI.app;
+    const originalFetch = window.fetch;
+    const encoder = new TextEncoder();
+    const runScenario = async ({ prompt, mode }) => {
+      window.fetch = async (input, init = {}) => {
+        const rawUrl = typeof input === 'string' ? input : input?.url;
+        const url = new URL(rawUrl, location.origin);
+        const body = init?.body ? JSON.parse(String(init.body)) : {};
+        const lastUser = [...(body.messages || [])].reverse().find((message) => message.role === 'user');
+        if (
+          url.pathname === '/chat/completions' &&
+          body.stream === true &&
+          String(lastUser?.content || '').includes(prompt)
+        ) {
+          window.__browserAcceptance.requests.push({ path: url.pathname, method: init.method || 'POST', body });
+          return new Response(new ReadableStream({
+            start(controller) {
+              controller.enqueue(encoder.encode('data: ' + JSON.stringify({ choices: [{ delta: { content: 'Partial answer with [F1]' } }] }) + '\\n\\n'));
+              if (mode === 'error') {
+                setTimeout(() => controller.error(new Error('stream dropped after partial chunk')), 20);
+              }
+            },
+          }), {
+            status: 200,
+            headers: { 'Content-Type': 'text/event-stream; charset=utf-8' },
+          });
+        }
+        return originalFetch(input, init);
+      };
+      const settings = {
+        ...(app.state.chats[0]?.settings || {}),
+        baseUrl: location.origin,
+        apiKey: 'partial-manifest-key',
+        modelId: 'browser-mock',
+        operationMode: 'chat',
+        stream: true,
+        compareMode: false,
+        filesOnly: false,
+        citeFiles: true,
+        thinkingMode: false,
+        autoCompact: false,
+        systemPromptEnabled: false,
+        systemPrompt: '',
+        temperature: 0.2,
+        maxTokens: 0,
+      };
+      const chat = await app.createChat({ switchTo: true });
+      chat.title = 'Partial stream source manifest ' + mode;
+      chat.projectId = 'inbox';
+      chat.settings = settings;
+      chat.compact = { summary: '', throughMessageId: null, updatedAt: null, sourceCount: 0 };
+      chat.messages = [{
+        id: 'partial-manifest-user-' + mode,
+        role: 'user',
+        content: prompt,
+        attachments: [{
+          id: 'partial-manifest-file-' + mode,
+          sourceId: 'F1',
+          name: 'partial-source.txt',
+          type: 'text/plain',
+          size: 64,
+          text: 'Partial stream source body must not be persisted in manifest.',
+          extractor: 'text',
+        }],
+        createdAt: new Date().toISOString(),
+        status: 'complete',
+      }];
+      app.applySettings(settings, { keepApiKey: true });
+      app.renderAll();
+      await app.startAssistantRequest(chat.id, settings);
+      const assistant = [...(chat.messages || [])].reverse().find((message) => message.role === 'assistant');
+      const panel = assistant?.id
+        ? document.querySelector('[data-message-id="' + CSS.escape(assistant.id) + '"] .source-manifest')
+        : null;
+      return {
+        status: assistant?.status || '',
+        content: assistant?.content || '',
+        manifestIds: (assistant?.sourceManifest || []).map((source) => source.sourceId),
+        manifestKinds: (assistant?.sourceManifest || []).map((source) => source.kind),
+        manifestJson: JSON.stringify(assistant?.sourceManifest || []),
+        panelVisible: Boolean(panel),
+        panelText: panel?.textContent || '',
+        errorMessages: (chat.messages || []).filter((message) => message.role === 'error').length,
+      };
+    };
+    try {
+      const dropped = await runScenario({
+        prompt: 'partial-stream-source-manifest',
+        mode: 'error',
+      });
+      const originalSetTimeout = window.setTimeout;
+      window.setTimeout = (handler, timeout, ...args) => originalSetTimeout(handler, Number(timeout) >= 500000 ? 30 : timeout, ...args);
+      try {
+        const timedOut = await runScenario({
+          prompt: 'partial-stream-total-timeout-source-manifest',
+          mode: 'timeout',
+        });
+        return { dropped, timedOut };
+      } finally {
+        window.setTimeout = originalSetTimeout;
+      }
+    } finally {
+      window.fetch = originalFetch;
+    }
+  })()`);
+
+  for (const item of [result.dropped, result.timedOut]) {
+    assert.equal(item.status, 'incomplete');
+    assert.match(item.content, /Partial answer/);
+    assert.equal(item.manifestIds.includes('F1'), true);
+    assert.equal(item.manifestKinds.includes('attached_file'), true);
+    assert.equal(item.manifestJson.includes('Partial stream source body'), false);
+    assert.equal(item.panelVisible, true);
+    assert.match(item.panelText, /\[F1\]/);
+    assert.equal(item.errorMessages, 0);
+  }
 }
 
 export async function assertComposerIsCleanByDefault(page) {
@@ -2580,6 +2725,15 @@ export async function assertProjectRootSelectCancelledAndAutoSearchGuards(page) 
       .filter((request) => JSON.stringify(request.body?.messages || []).includes('compare repo autosource'))
       .filter((request) => !JSON.stringify(request.body?.messages || []).includes('РєРѕСЂРѕС‚РєРѕРµ СЂСѓСЃСЃРєРѕРµ РЅР°Р·РІР°РЅРёРµ С‡Р°С‚Р°'));
     const payloads = compareRequests.map((request) => JSON.stringify(request.body?.messages || []));
+    const compareAssistants = (chat.messages || [])
+      .filter((message) => message.role === 'assistant' && message.compare)
+      .map((message) => ({
+        modelId: message.modelId,
+        sourceIds: (message.sourceManifest || []).map((source) => source.sourceId),
+        sourceKinds: (message.sourceManifest || []).map((source) => source.kind),
+        manifestJson: JSON.stringify(message.sourceManifest || []),
+      }));
+    const comparePanelSourceCount = document.querySelectorAll('#compareColumns .compare-col .source-manifest').length;
     document.querySelector('#compareCloseBtn')?.click();
     return {
       searchRan: Boolean(searchRequest),
@@ -2591,6 +2745,8 @@ export async function assertProjectRootSelectCancelledAndAutoSearchGuards(page) 
         text.includes('[P1]') &&
         text.includes('compare repo system prompt')
       ),
+      compareAssistants,
+      comparePanelSourceCount,
     };
   })()`);
 
@@ -2599,6 +2755,10 @@ export async function assertProjectRootSelectCancelledAndAutoSearchGuards(page) 
   assert.deepEqual(compareResult.resultSources, ['P1']);
   assert.deepEqual(compareResult.payloadModels, ['browser-mock', 'compare-beta']);
   assert.equal(compareResult.payloadHasAutoSource, true);
+  assert.equal(compareResult.compareAssistants.every((item) => item.sourceIds.includes('P1')), true);
+  assert.equal(compareResult.compareAssistants.every((item) => item.sourceKinds.includes('project')), true);
+  assert.equal(compareResult.compareAssistants.every((item) => !item.manifestJson.includes('beta project source text')), true);
+  assert.equal(compareResult.comparePanelSourceCount, 2);
 }
 
 export async function assertNoHorizontalOverflowAtViewports(page) {
@@ -2910,6 +3070,69 @@ export async function assertSidebarCloseButtonResponsive(page) {
   await page.setViewport({ width: 1366, height: 900, mobile: false });
 }
 
+export async function assertMobileSidebarAriaState(page) {
+  await waitForAppReady(page);
+  await page.setViewport({ width: 390, height: 844, mobile: true, deviceScaleFactor: 2 });
+  await closeTransientUi(page);
+
+  const sidebarAriaState = `(() => ({
+    controls: document.querySelector('#openSidebarBtn')?.getAttribute('aria-controls') || '',
+    expanded: document.querySelector('#openSidebarBtn')?.getAttribute('aria-expanded') || '',
+    sidebarOpen: document.querySelector('#sidebar')?.classList.contains('open') || false,
+  }))()`;
+  const assertClosedState = async () => {
+    const state = await page.evaluate(sidebarAriaState);
+    assert.deepEqual(state, {
+      controls: 'sidebar',
+      expanded: 'false',
+      sidebarOpen: false,
+    });
+  };
+  const assertOpenState = async () => {
+    const state = await page.evaluate(sidebarAriaState);
+    assert.deepEqual(state, {
+      controls: 'sidebar',
+      expanded: 'true',
+      sidebarOpen: true,
+    });
+  };
+  const openSidebarForAria = async () => {
+    await page.click('#openSidebarBtn');
+    await page.waitFor('document.querySelector("#sidebar")?.classList.contains("open")', 5_000);
+    await assertOpenState();
+  };
+
+  const before = await page.evaluate(`(() => ({
+    controls: document.querySelector('#openSidebarBtn')?.getAttribute('aria-controls') || '',
+    expanded: document.querySelector('#openSidebarBtn')?.getAttribute('aria-expanded') || '',
+    sidebarOpen: document.querySelector('#sidebar')?.classList.contains('open') || false,
+  }))()`);
+  assert.deepEqual(before, {
+    controls: 'sidebar',
+    expanded: 'false',
+    sidebarOpen: false,
+  });
+
+  await openSidebarForAria();
+  await page.click('#closeSidebarBtn');
+  await page.waitFor('!document.querySelector("#sidebar")?.classList.contains("open")', 5_000);
+  await assertClosedState();
+
+  await openSidebarForAria();
+  await page.evaluate(`(() => {
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  })()`);
+  await page.waitFor('!document.querySelector("#sidebar")?.classList.contains("open")', 5_000);
+  await assertClosedState();
+
+  await openSidebarForAria();
+  await page.click('#overlay');
+  await page.waitFor('!document.querySelector("#sidebar")?.classList.contains("open")', 5_000);
+  await assertClosedState();
+
+  await page.setViewport({ width: 1366, height: 900, mobile: false });
+}
+
 export async function assertModelPickerSearchAndCompareSelection(page) {
   await page.click('#openSettingsBtn');
   await page.waitFor('document.querySelector("#settingsPanel")?.classList.contains("open")');
@@ -3134,6 +3357,22 @@ export async function assertModelPickerSearchAndCompareSelection(page) {
   assert.equal(topFullState.activeExists, true);
   assert.deepEqual(topFullState.results.sort(), [...MOCK_MODELS].sort());
   assert.equal(topFullState.listFitsPicker, true);
+
+  const topInputSearchState = await page.evaluate(`(() => {
+    const topInput = document.querySelector('#topModelSearchInput');
+    const results = document.querySelector('#topModelSearchResults');
+    topInput.value = 'vision';
+    results.hidden = true;
+    topInput.dispatchEvent(new Event('input', { bubbles: true }));
+    return {
+      hidden: results.hidden,
+      expanded: topInput.getAttribute('aria-expanded'),
+      results: Array.from(results.querySelectorAll('[data-model-pick]')).map((button) => button.dataset.modelPick),
+    };
+  })()`);
+  assert.equal(topInputSearchState.hidden, false);
+  assert.equal(topInputSearchState.expanded, 'true');
+  assert.deepEqual(topInputSearchState.results.sort(), ['deepseek-chat', 'vision-small']);
 
   await page.fill('#topModelSearchInput', 'browser');
   await page.waitFor('!document.querySelector("#topModelSearchResults")?.hidden');
