@@ -8077,11 +8077,39 @@ export async function assertAgentBuilderScrollContainment(page) {
     const fields = dialog?.querySelector('.fields');
     if (!dialog || !fields) throw new Error('Missing agent dialog');
     fields.insertAdjacentHTML('beforeend', '<div style="height:1500px">agent dialog scroll fixture</div>');
-    dialog.scrollTop = dialog.scrollHeight;
+    fields.scrollTop = 0;
+    dialog.scrollTop = 0;
     dialog.setAttribute('tabindex', '-1');
     dialog.focus({ preventScroll: true });
   })()`);
-  await assertBackgroundScrollLocked(page, () => dispatchWheelAtCenter(page, '#agentDialogBox'), 'agent dialog wheel');
+  const agentWheel = await page.evaluate(`(() => {
+    const dialog = document.querySelector('#agentDialogBox');
+    const fields = dialog?.querySelector('.fields');
+    if (!dialog || !fields) throw new Error('Missing agent dialog scroller');
+    const before = {
+      fieldsScrollTop: fields.scrollTop,
+      dialogScrollTop: dialog.scrollTop,
+      fieldsScrollHeight: fields.scrollHeight,
+      fieldsClientHeight: fields.clientHeight,
+    };
+    const canceled = !fields.dispatchEvent(new WheelEvent('wheel', {
+      deltaY: 320,
+      deltaX: 0,
+      bubbles: true,
+      cancelable: true,
+    }));
+    return {
+      ...before,
+      canceled,
+      afterFieldsScrollTop: fields.scrollTop,
+      afterDialogScrollTop: dialog.scrollTop,
+    };
+  })()`);
+  assert.equal(agentWheel.fieldsScrollHeight > agentWheel.fieldsClientHeight, true, 'agent dialog fields must have a scroll range');
+  assert.equal(agentWheel.canceled, true, 'agent dialog wheel must be contained');
+  assert.equal(agentWheel.afterFieldsScrollTop > agentWheel.fieldsScrollTop, true, 'agent dialog wheel must scroll #agentDialogBox > .fields');
+  assert.equal(agentWheel.afterDialogScrollTop, agentWheel.dialogScrollTop, 'agent dialog wheel must not scroll overflow-hidden #agentDialogBox');
+  await assertBackgroundScrollLocked(page, () => dispatchWheelAtCenter(page, '#agentDialogBox > .fields'), 'agent dialog fields wheel');
   await assertBackgroundScrollLocked(page, () => dispatchTouchMoveAtCenter(page, '#agentDialogBox'), 'agent dialog touch');
   for (const key of ['PageDown', 'Space', 'ArrowDown']) {
     await page.evaluate(`document.querySelector('#agentDialogBox')?.focus({ preventScroll: true })`);
@@ -8158,7 +8186,36 @@ export async function assertDialogPanelsBackgroundScrollContainment(page) {
 
   await page.click('#openSettingsBtn');
   await page.waitFor('document.querySelector("#settingsPanel")?.classList.contains("open")');
-  await assertBackgroundScrollLocked(page, () => dispatchWheelAtCenter(page, '#settingsPanel'), 'settings panel wheel');
+  const settingsWheelBefore = await page.evaluate(`(() => {
+    const box = document.querySelector('#settingsPanel .settings-box');
+    if (!box) throw new Error('Missing settings scroller');
+    box.scrollTop = 0;
+    return {
+      scrollTop: box.scrollTop,
+      scrollHeight: box.scrollHeight,
+      clientHeight: box.clientHeight,
+    };
+  })()`);
+  assert.equal(settingsWheelBefore.scrollHeight > settingsWheelBefore.clientHeight, true, 'settings-box must have a scroll range');
+  const settingsWheel = await page.evaluate(`(() => {
+    const box = document.querySelector('#settingsPanel .settings-box');
+    const before = box?.scrollTop ?? -1;
+    const canceled = !box.dispatchEvent(new WheelEvent('wheel', {
+      deltaY: 320,
+      deltaX: 0,
+      bubbles: true,
+      cancelable: true,
+    }));
+    return {
+      before,
+      after: box?.scrollTop ?? -1,
+      canceled,
+    };
+  })()`);
+  assert.equal(settingsWheel.canceled, true, 'settings panel wheel must be contained');
+  assert.equal(settingsWheel.after > settingsWheel.before, true, 'settings panel wheel must scroll .settings-box');
+  await page.evaluate(`{ const box = document.querySelector('#settingsPanel .settings-box'); if (box) box.scrollTop = 0; }`);
+  await assertBackgroundScrollLocked(page, () => dispatchWheelAtCenter(page, '#settingsPanel .settings-box'), 'settings panel wheel');
   await assertBackgroundScrollLocked(page, () => dispatchTouchMoveAtCenter(page, '#settingsPanel'), 'settings panel touch');
   await page.click('#closeSettingsBtn');
   await page.waitFor('!document.querySelector("#settingsPanel")?.classList.contains("open")');
@@ -13694,6 +13751,34 @@ export async function assertAgentDialogResponsiveSections(page, origin) {
         fields.scrollTop = fields.scrollHeight;
         const bottomScroll = fields.scrollTop;
         const hasOwnScrollRange = bottomScroll > topScroll;
+        fields.scrollTop = 0;
+        dialog.scrollTop = 0;
+        const fieldsWheelCanceled = !fields.dispatchEvent(new WheelEvent('wheel', {
+          deltaY: 320,
+          deltaX: 0,
+          bubbles: true,
+          cancelable: true,
+        }));
+        const fieldsWheelScrollTop = fields.scrollTop;
+        const dialogWheelScrollTop = dialog.scrollTop;
+        const nestedTextarea = document.createElement('textarea');
+        nestedTextarea.setAttribute('aria-label', 'nested scroll fixture');
+        nestedTextarea.value = Array.from({ length: 80 }, (_item, index) => 'nested scroll line ' + index).join('\\n');
+        nestedTextarea.style.cssText = 'display:block;width:100%;height:72px;max-height:72px;overflow:auto;resize:none;';
+        fields.prepend(nestedTextarea);
+        nestedTextarea.scrollTop = 0;
+        fields.scrollTop = 0;
+        dialog.scrollTop = 0;
+        const nestedWheelCanceled = !nestedTextarea.dispatchEvent(new WheelEvent('wheel', {
+          deltaY: 160,
+          deltaX: 0,
+          bubbles: true,
+          cancelable: true,
+        }));
+        const nestedTextareaScrollTop = nestedTextarea.scrollTop;
+        const nestedFieldsScrollTop = fields.scrollTop;
+        const nestedDialogScrollTop = dialog.scrollTop;
+        nestedTextarea.remove();
         const summaryText = document.querySelector('#agentDialogSummary')?.textContent || '';
         const listRows = Array.from(document.querySelectorAll('#agentList .agent-row')).map((row) => ({
           text: row.textContent || '',
@@ -13716,6 +13801,13 @@ export async function assertAgentDialogResponsiveSections(page, origin) {
           advancedClearOfRetrieval,
           scrollerOwnsScroll,
           hasOwnScrollRange,
+          fieldsWheelCanceled,
+          fieldsWheelScrollTop,
+          dialogWheelScrollTop,
+          nestedWheelCanceled,
+          nestedTextareaScrollTop,
+          nestedFieldsScrollTop,
+          nestedDialogScrollTop,
           headerActionsInViewport,
           fieldsBetweenSticky,
           stickyFooterClear,
@@ -13748,6 +13840,13 @@ export async function assertAgentDialogResponsiveSections(page, origin) {
       assert.equal(state.advancedClearOfRetrieval, true, `advanced overlaps retrieval at ${label}`);
       assert.equal(state.scrollerOwnsScroll, true, `agent dialog body is not own scroller at ${label}`);
       assert.equal(state.hasOwnScrollRange, true, `agent dialog body has no scroll range at ${label}`);
+      assert.equal(state.fieldsWheelCanceled, true, `agent dialog wheel is not contained at ${label}`);
+      assert.equal(state.fieldsWheelScrollTop > 0, true, `agent dialog wheel does not scroll fields at ${label}`);
+      assert.equal(state.dialogWheelScrollTop, 0, `agent dialog wheel scrolls overflow-hidden box at ${label}`);
+      assert.equal(state.nestedWheelCanceled, true, `nested dialog scroller wheel is not contained at ${label}`);
+      assert.equal(state.nestedTextareaScrollTop > 0, true, `nested dialog scroller does not scroll locally at ${label}`);
+      assert.equal(state.nestedFieldsScrollTop, 0, `nested dialog scroller leaks wheel to fields at ${label}`);
+      assert.equal(state.nestedDialogScrollTop, 0, `nested dialog scroller leaks wheel to overflow-hidden box at ${label}`);
       assert.equal(state.headerActionsInViewport, true, `agent header/actions leave viewport at ${label}`);
       assert.equal(state.fieldsBetweenSticky, true, `agent body overlaps sticky header/actions at ${label}`);
       assert.equal(state.stickyFooterClear, true, `agent sticky footer covers focusable fields at ${label}`);
