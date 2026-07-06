@@ -179,6 +179,7 @@
         <span class="payload-pill" id="payloadIndicator">≈0 ток · 0 KB</span>
         <button class="settings-open-btn" id="abBtn" type="button" title="A/B regeneration"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h8M4 17h8M16 5l4 2-4 2M16 15l4 2-4 2"/></svg><span>A/B</span></button>
         <button class="settings-open-btn" id="contextInspectorBtn" type="button"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h16M4 12h16M4 19h10"/></svg><span>Контекст</span></button>
+        <button class="settings-open-btn" id="insightsBtn" type="button" aria-controls="insightsPanel" aria-expanded="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19V5"/><path d="M8 17V9"/><path d="M12 19v-7"/><path d="M16 15V7"/><path d="M20 19V11"/></svg><span>Инсайты</span></button>
         <button class="settings-open-btn" id="commandMenuBtn" type="button" aria-controls="commandBackdrop" aria-expanded="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h10M4 17h7"/></svg><span>Команды</span></button>
         <button class="settings-open-btn" id="openSettingsBtn" type="button" aria-controls="settingsPanel" aria-expanded="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4"/></svg><span>Настройки</span></button>
         <div class="status-pill"><span class="dot" id="appDot"></span><span id="appStatus">Готово</span></div>
@@ -292,6 +293,19 @@
     </footer>
   </main>
 </div>
+
+<aside class="insights-panel" id="insightsPanel" aria-label="Инсайты и рабочий контекст ответа" aria-hidden="true" inert tabindex="-1">
+  <header class="insights-head">
+    <div>
+      <div class="insights-title">Инсайты</div>
+      <div class="insights-subtitle">Рабочий контекст текущего ответа</div>
+    </div>
+    <button class="icon-btn" id="insightsCloseBtn" type="button" aria-label="Закрыть инсайты">×</button>
+  </header>
+  <div class="insights-body" id="insightsBody" tabindex="-1">
+    <div class="insights-empty">Ответ ассистента ещё не выбран.</div>
+  </div>
+</aside>
 
 <div class="drop-overlay hidden" id="dropOverlay" aria-hidden="true">
   <div class="drop-overlay-inner">
@@ -510,6 +524,7 @@
 <script src="src/app_requests.js"></script>
 <script src="src/app_view_markdown_preview.js"></script>
 <script src="src/app_view_dialogs.js"></script>
+<script src="src/app_insights.js"></script>
 <script src="src/app_view_export_import.js"></script>
 <script src="src/app_view_stream_blocks.js"></script>
 <script src="src/app_views.js"></script>

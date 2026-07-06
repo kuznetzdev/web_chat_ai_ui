@@ -325,7 +325,24 @@ assert.doesNotMatch(JSON.stringify(singleChatBackup), /single-key/);
   const workspace = {
     chats: [{
       title: 'Secret guard',
-      messages: [{ role: 'assistant', content: 'ok' }],
+      messages: [{
+        role: 'assistant',
+        content: 'ok ![inline](data:image/png;base64,EXPORTIMAGESECRET)',
+        attachments: [{
+          sourceId: 'F1',
+          name: 'photo.png',
+          type: 'image/png',
+          mediaKind: 'image',
+          image: {
+            dataUrl: 'data:image/png;base64,EXPORTIMAGESECRET',
+            previewUrl: 'data:image/png;base64,EXPORTIMAGESECRET',
+            originalMime: 'image/png',
+            sendMime: 'image/png',
+            originalBytes: 18,
+            sendBytes: 18,
+          },
+        }],
+      }],
       settings: { apiKey: enteredKey, apiKeyConfigured: true },
       draft: { settings: { apiKey: enteredKey, apiKeyConfigured: true } },
       compact: { summary: `summary with ${enteredKey}` },
@@ -333,7 +350,7 @@ assert.doesNotMatch(JSON.stringify(singleChatBackup), /single-key/);
     projects: [{ id: 'p-secret', note: `project ${enteredKey}` }],
     promptProfiles: [{ id: 'prompt-secret', text: `prompt ${enteredKey}` }],
     agents: [{ id: 'agent-secret', systemPrompt: `agent ${enteredKey}`, apiKey: enteredKey }],
-    files: [{ id: 'file-secret', name: 'note.txt', text: `file ${enteredKey}` }],
+    files: [{ id: 'file-secret', name: 'note.txt', text: `file ${enteredKey}`, image: { dataUrl: 'data:image/png;base64,EXPORTIMAGESECRET' } }],
     profiles: [{ id: 'profile-secret', name: 'Secret profile', saveKey: true, apiKey: enteredKey }],
     projectMemories: { [enteredKey]: 'memory keyed by secret' },
     modelCatalog: { providerKey: enteredKey, detailsById: { model: { owned_by: enteredKey } } },
@@ -350,6 +367,8 @@ assert.doesNotMatch(JSON.stringify(singleChatBackup), /single-key/);
   assert.equal(backupWithSecret.profiles[0].saveKey, false);
   assert.equal(backupWithSecret.profiles[0].apiKey, '');
   assert.equal(JSON.stringify(backupWithSecret).includes(enteredKey), false, 'workspace backup must not contain the entered API key');
+  assert.equal(JSON.stringify(backupWithSecret).includes('data:image'), false, 'workspace backup must not export image data URLs');
+  assert.equal(JSON.stringify(backupWithSecret).includes('EXPORTIMAGESECRET'), false, 'workspace backup must redact image base64 payloads');
 
   const normalizedImport = db.normalizeImportPayload({
     settings: { apiKey: enteredKey, apiKeyConfigured: true },
@@ -385,7 +404,24 @@ assert.doesNotMatch(JSON.stringify(singleChatBackup), /single-key/);
     getCurrentChat: () => ({
       id: 'chat-export-secret',
       title: 'Export Secret',
-      messages: [{ role: 'assistant', content: 'ok' }],
+      messages: [{
+        role: 'assistant',
+        content: 'ok ![inline](data:image/png;base64,EXPORTIMAGESECRET)',
+        attachments: [{
+          sourceId: 'F1',
+          name: 'photo.png',
+          type: 'image/png',
+          mediaKind: 'image',
+          image: {
+            dataUrl: 'data:image/png;base64,EXPORTIMAGESECRET',
+            previewUrl: 'data:image/png;base64,EXPORTIMAGESECRET',
+            originalMime: 'image/png',
+            sendMime: 'image/png',
+            originalBytes: 18,
+            sendBytes: 18,
+          },
+        }],
+      }],
       settings: { apiKey: enteredKey, apiKeyConfigured: true },
       draft: { settings: { apiKey: enteredKey, apiKeyConfigured: true } },
       compact: { summary: `compact ${enteredKey}` },
@@ -415,6 +451,8 @@ assert.doesNotMatch(JSON.stringify(singleChatBackup), /single-key/);
   exportController.exportCurrentChat();
   assert.equal(downloads.length, 1);
   assert.equal(downloads[0].includes(enteredKey), false, 'JSON export must not contain the entered API key');
+  assert.equal(downloads[0].includes('data:image'), false, 'JSON export must not contain image data URLs');
+  assert.equal(downloads[0].includes('EXPORTIMAGESECRET'), false, 'JSON export must redact image base64 payloads');
 
   const tracked = execFileSync('git', ['ls-files', '-z'], { cwd: root }).toString('utf8').split('\0').filter(Boolean).map((file) => resolve(root, file));
   assertFilesDoNotContain(enteredKey, tracked, 'git-tracked files');

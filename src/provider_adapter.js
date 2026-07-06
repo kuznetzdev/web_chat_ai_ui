@@ -19,11 +19,57 @@ function isKnownImageOnly(model){return isOpenAiImageModel(model)}
 function isKnownEmbeddingOnly(model){return isEmbeddingModel(model)}
 function isKnownNonImageModel(provider,model){const m=normalizeLower(model);if(provider==='openai')return Boolean(m&&!isKnownImageOnly(m));if(provider==='openrouter')return/^(anthropic|deepseek)\//i.test(m)||/(claude|deepseek)/i.test(m);return false}
 function isKnownNonEmbeddingModel(provider,model){const m=normalizeLower(model);if(provider==='openai')return Boolean(m&&!isKnownEmbeddingOnly(m));return false}
+function boolOrNull(value){return value===true?true:value===false?false:null}
+function modelMetadataText(value){try{return JSON.stringify(value||{}).toLowerCase()}catch{return''}}
+function metadataHasImageInput(modelObject){const text=modelMetadataText(modelObject);if(!text)return null;if(/image[_-]?input|vision|input_image|image_url|multimodal|modalities.+image|image.+modalities/.test(text))return true;if(/text[_-]?only/.test(text))return false;return null}
+function metadataHasImageOutput(modelObject){const text=modelMetadataText(modelObject);if(!text)return null;if(/image[_-]?output|image[_-]?generation|output_image|images\/generations/.test(text))return true;return null}
+function detectModelCapabilities(input={}){
+  const provider=input.providerKind||providerKindFromBaseUrl(input.baseUrl);
+  const model=normalizeText(input.modelId||input.modelObjectFromModels?.id||input.modelObjectFromModels?.name);
+  const lower=normalizeLower(model);
+  const imageOnly=isKnownImageOnly(lower);
+  const embeddings=isKnownEmbeddingOnly(lower);
+  const metadataImageInput=metadataHasImageInput(input.modelObjectFromModels);
+  const metadataImageOutput=metadataHasImageOutput(input.modelObjectFromModels);
+  const heuristicVision=!imageOnly&&!embeddings&&/(^|\/)(gpt-4o|gpt-4\.1|gpt-5|o[134]|o4|chatgpt-|vision|vl|visual|multimodal|llava|qwen-vl|gemini|claude-3)/i.test(lower);
+  const heuristicTextOnly=!imageOnly&&!embeddings&&!heuristicVision&&/(^|\/)(deepseek-chat|text|instruct|llama|mistral|mixtral)\b/i.test(lower);
+  const userOverride=input.userOverride&&typeof input.userOverride==='object'?input.userOverride:{};
+  const apply=(key,value)=>Object.prototype.hasOwnProperty.call(userOverride,key)?boolOrNull(userOverride[key]):value;
+  const imageInput=apply('imageInput',metadataImageInput??(imageOnly?false:(heuristicVision?true:(heuristicTextOnly?false:null))));
+  const imageOutput=apply('imageOutput',metadataImageOutput??(imageOnly?true:false));
+  const textInput=apply('textInput',!imageOnly);
+  const embeddingsCap=apply('embeddings',embeddings?true:null);
+  const chatCompletions=apply('chatCompletions',Boolean(textInput&&!embeddings&&!imageOnly));
+  const structuredOutput=apply('structuredOutput',provider==='openai'&&!embeddings?true:null);
+  const jsonMode=apply('jsonMode',!embeddings?true:null);
+  const hasOverride=Object.keys(userOverride).length>0;
+  const hasMetadata=Boolean(input.modelObjectFromModels&&(metadataImageInput!==null||metadataImageOutput!==null));
+  const reason=hasOverride?'user-override':hasMetadata?'models-metadata':(heuristicVision||heuristicTextOnly||imageOnly||embeddings?'heuristic':'unknown');
+  return Object.freeze({
+    provider,
+    modelId:model,
+    textInput,
+    imageInput,
+    imageOutput,
+    embeddings:embeddingsCap,
+    chatCompletions,
+    structuredOutput,
+    jsonMode,
+    reason,
+    detail:Object.freeze({
+      heuristicVision:Boolean(heuristicVision),
+      heuristicTextOnly:Boolean(heuristicTextOnly),
+      metadataImageInput,
+      metadataImageOutput,
+    }),
+  });
+}
 function inferModelCapabilities(input={}){
   const baseUrl=typeof input==='string'?'':input.baseUrl;
   const modelId=typeof input==='string'?input:input.modelId;
   const provider=providerKindFromBaseUrl(baseUrl);
   const model=normalizeText(modelId);
+  const detected=detectModelCapabilities({baseUrl,modelId:model,providerKind:provider,modelObjectFromModels:input.modelObjectFromModels,userOverride:input.userOverride});
   const image=isKnownImageOnly(model);
   const embeddings=isKnownEmbeddingOnly(model);
   const openAiReasoning=provider==='openai'&&/^(o\d|o-)/i.test(model);
@@ -34,7 +80,14 @@ function inferModelCapabilities(input={}){
     modelId:model,
     chat:Boolean(knownChat&&!image&&!embeddings),
     image:image?true:null,
-    embeddings:embeddings?true:null,
+    imageInput:detected.imageInput,
+    imageOutput:detected.imageOutput,
+    textInput:detected.textInput,
+    embeddings:detected.embeddings,
+    chatCompletions:detected.chatCompletions,
+    structuredOutput:detected.structuredOutput,
+    jsonMode:detected.jsonMode,
+    reason:detected.reason,
     reasoningEffort:Boolean(openAiReasoning),
     reasoning:Boolean(openRouterReasoning),
     confidence:image||embeddings||provider==='openai'||provider==='openrouter'?'high':(model?'medium':'low'),
@@ -51,7 +104,7 @@ function operationSupport(mode,capabilities,unsupported){
   const unsupportedSet=new Set(Array.isArray(unsupported)?unsupported:[]);
   if(unsupportedSet.has(op))return{operation:op,supported:false,confidence:'high',reason:'marked_unsupported'};
   if(op==='image'){if(c.image)return{operation:op,supported:true,confidence:'high',reason:'supported'};if(isKnownNonImageModel(c.provider,c.modelId))return{operation:op,supported:false,confidence:'high',reason:'known_non_image_model'};return{operation:op,supported:true,confidence:'medium',reason:'unknown_endpoint'}}
-  if(op==='embeddings'){if(c.embeddings)return{operation:op,supported:true,confidence:'high',reason:'supported'};if(isKnownNonEmbeddingModel(c.provider,c.modelId))return{operation:op,supported:false,confidence:'high',reason:'known_non_embedding_model'};return{operation:op,supported:true,confidence:'medium',reason:'unknown_endpoint'}}
+  if(op==='embeddings'){if(c.embeddings)return{operation:op,supported:true,confidence:'high',reason:'supported'};if(c.embeddings===false)return{operation:op,supported:false,confidence:'high',reason:'marked_non_embedding_model'};if(isKnownNonEmbeddingModel(c.provider,c.modelId))return{operation:op,supported:false,confidence:'high',reason:'known_non_embedding_model'};return{operation:op,supported:true,confidence:'medium',reason:'unknown_endpoint'}}
   if(c.image)return{operation:op,supported:false,confidence:'high',reason:'image_model_in_chat'};
   if(c.embeddings)return{operation:op,supported:false,confidence:'high',reason:'embedding_model_in_chat'};
   return{operation:op,supported:true,confidence:c.confidence,reason:c.chat?'supported':'assumed_compatible'};
@@ -95,6 +148,8 @@ function describeCapabilities(capabilities){
   const parts=[];
   if(c.chat)parts.push('chat');
   if(c.image)parts.push('images');
+  if(c.imageInput)parts.push('vision');
+  if(c.imageOutput&&!c.image)parts.push('image output');
   if(c.embeddings)parts.push('embeddings');
   if(c.reasoningEffort)parts.push('reasoning_effort');
   if(c.reasoning)parts.push('reasoning');
@@ -105,6 +160,7 @@ function describeCapabilities(capabilities){
   const ns=global.LocalChatAI=global.LocalChatAI||{};
   ns.providerAdapter=Object.freeze({
     OPERATION_MODES,
+    detectModelCapabilities,
     inferModelCapabilities,
     operationSupport,
     buildImagePayload,

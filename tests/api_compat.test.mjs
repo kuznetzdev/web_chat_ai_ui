@@ -767,6 +767,174 @@ assert.equal(ordinaryAttachmentPayloadText.includes('ordinary-notes.md'), true, 
 assert.equal(ordinaryAttachmentPayloadText.includes('ORDINARY_ATTACHMENT_FULL_TEXT_SHOULD_NOT_BE_SENT'), false, 'ordinary attachment payload must not inject full attachment text');
 assert.equal(ordinaryAttachmentPayloadText.includes('Attached file search sources'), false, 'ordinary attachment payload must not add search chunks without a targeted match');
 
+const visionAttachmentChat = {
+  id: 'vision_attachment_payload',
+  projectId: 'inbox',
+  messages: [
+    {
+      id: 'vision_user',
+      role: 'user',
+      content: 'Что на фото?',
+      status: 'complete',
+      attachments: [
+        {
+          id: 'vision_photo',
+          sourceId: 'F2',
+          name: 'photo.jpg',
+          type: 'image/jpeg',
+          size: 2048,
+          mediaKind: 'image',
+          text: '',
+          extractor: 'image-browser',
+          image: {
+            width: 640,
+            height: 480,
+            originalMime: 'image/jpeg',
+            sendMime: 'image/jpeg',
+            originalBytes: 2048,
+            sendBytes: 1024,
+            dataUrl: 'data:image/jpeg;base64,AAAA1111',
+            previewUrl: 'blob:preview-photo',
+            resized: false,
+            strippedMetadata: false,
+            unsupportedReason: '',
+          },
+        },
+      ],
+    },
+  ],
+  compact: { summary: '', throughMessageId: null },
+};
+const visionPayload = appContext.buildPayload(visionAttachmentChat, {
+  baseUrl: 'https://api.openai.com/v1',
+  modelId: 'gpt-4o-mini',
+  temperature: 0.2,
+  systemPromptEnabled: false,
+  systemPrompt: '',
+  stream: false,
+  filesOnly: false,
+  citeFiles: true,
+  modelCapabilitiesOverride: { imageInput: true },
+}, false);
+const visionUserMessage = visionPayload.messages.find((message) => Array.isArray(message.content));
+assert.ok(visionUserMessage, 'image attachment must switch user content to multimodal parts');
+assert.deepEqual(JSON.parse(JSON.stringify(visionUserMessage.content)), [
+  { type: 'text', text: 'Что на фото?\n\nИзображение [F2]: photo.jpg.' },
+  { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,AAAA1111' } },
+]);
+const textOnlyGuardPayload = appContext.buildPayload(visionAttachmentChat, {
+  baseUrl: 'https://api.openai.com/v1',
+  modelId: 'text-only-local-model',
+  temperature: 0.2,
+  systemPromptEnabled: false,
+  systemPrompt: '',
+  stream: false,
+  filesOnly: false,
+  citeFiles: true,
+  modelCapabilitiesOverride: { imageInput: false },
+}, false);
+assert.equal(
+  JSON.stringify(textOnlyGuardPayload.messages).includes('image_url'),
+  false,
+  'buildPayload must not emit image_url when imageInput is explicitly false',
+);
+assert.equal(
+  textOnlyGuardPayload.messages.some((message) => Array.isArray(message.content)),
+  false,
+  'text-only guarded image payload must stay string-only',
+);
+const textOnlyPayload = appContext.buildPayload({
+  ...visionAttachmentChat,
+  messages: [{ ...visionAttachmentChat.messages[0], attachments: [{ ...visionAttachmentChat.messages[0].attachments[0], mediaKind: 'text', image: undefined, text: 'plain text body', extractor: 'text' }] }],
+}, {
+  baseUrl: 'https://api.openai.com/v1',
+  modelId: 'gpt-4o-mini',
+  temperature: 0.2,
+  systemPromptEnabled: false,
+  systemPrompt: '',
+  stream: false,
+  filesOnly: false,
+  citeFiles: true,
+}, false);
+assert.equal(JSON.stringify(textOnlyPayload.messages).includes('image_url'), false, 'text-only payload must not contain image_url');
+
+const filesOnlyVisionPayload = appContext.buildPayload(visionAttachmentChat, {
+  baseUrl: 'https://api.openai.com/v1',
+  modelId: 'gpt-4o-mini',
+  temperature: 0.2,
+  systemPromptEnabled: false,
+  systemPrompt: '',
+  stream: false,
+  filesOnly: true,
+  citeFiles: true,
+  modelCapabilitiesOverride: { imageInput: true },
+}, false);
+assert.equal(
+  JSON.stringify(filesOnlyVisionPayload.messages).includes('Use the attached images as read-only visual sources'),
+  true,
+  'files-only vision payload must add a strict visual-source instruction',
+);
+
+const imageOnlyDefaultPayload = appContext.buildPayload({
+  ...visionAttachmentChat,
+  messages: [{ ...visionAttachmentChat.messages[0], content: '' }],
+}, {
+  baseUrl: 'https://api.openai.com/v1',
+  modelId: 'gpt-4o-mini',
+  temperature: 0.2,
+  systemPromptEnabled: false,
+  systemPrompt: '',
+  stream: false,
+  filesOnly: false,
+  citeFiles: true,
+  modelCapabilitiesOverride: { imageInput: true },
+}, false);
+const imageOnlyUser = imageOnlyDefaultPayload.messages.find((message) => Array.isArray(message.content));
+assert.match(imageOnlyUser.content[0].text, /Опиши изображение и ответь на русском языке\./);
+
+const redactedVisionPayload = appContext.redactPayloadForInspector
+  ? appContext.redactPayloadForInspector(visionPayload)
+  : visionPayload;
+const redactedText = JSON.stringify(redactedVisionPayload);
+assert.equal(redactedText.includes('AAAA1111'), false, 'inspector redaction must hide full image base64');
+assert.match(redactedText, /data:image\/jpeg;base64,<redacted [0-9.]+ (KB|MB)>/);
+
+const compactImageMeta = appContext.compactAttachmentMeta(visionAttachmentChat.messages[0].attachments);
+assert.equal(compactImageMeta.includes('AAAA1111'), false, 'compact/source metadata must strip image data');
+assert.match(compactImageMeta, /mediaKind=image/);
+
+const currentImageModeErrors = appContext.validateForSend({
+  baseUrl: 'https://api.openai.com/v1',
+  apiKey: 'sk-test',
+  modelId: 'gpt-image-1',
+  operationMode: 'image',
+  maxTokensRaw: '',
+}, 'Generate an icon', visionAttachmentChat.messages[0].attachments, { ...visionAttachmentChat, messages: [] });
+assert.match(currentImageModeErrors.join('\n'), /Вложения-изображения нельзя отправить в режим генерации изображений/);
+
+const oldImageModeErrors = appContext.validateForSend({
+  baseUrl: 'https://api.openai.com/v1',
+  apiKey: 'sk-test',
+  modelId: 'gpt-image-1',
+  operationMode: 'image',
+  maxTokensRaw: '',
+}, 'Generate an icon', [], visionAttachmentChat);
+assert.equal(oldImageModeErrors.some((error) => /Вложения-изображения нельзя/.test(error)), false, 'old image history must not block clean image generation prompts');
+
+const unsafeImageChipHtml = appContext.renderAttachments([{
+  id: 'unsafe_img',
+  sourceId: 'F4',
+  name: 'unsafe.png',
+  type: 'image/png<img src=x onerror=alert(1)>',
+  size: 10,
+  mediaKind: 'image',
+  extractor: 'image-browser<script>alert(1)</script>',
+  image: { width: 10, height: 10, originalMime: 'image/png', sendMime: 'image/png', sendBytes: 10, dataUrl: '', previewUrl: '' },
+}]);
+assert.equal(unsafeImageChipHtml.includes('<script>'), false, 'image chip metadata must be escaped');
+assert.equal(unsafeImageChipHtml.includes('<img src=x'), false, 'image chip type metadata must not become HTML');
+assert.match(unsafeImageChipHtml, /&lt;img src=x/);
+
 const formattedAttachmentSources = appContext.formatAttachmentsForModel([
   {
     sourceId: 'F7',
@@ -2698,9 +2866,41 @@ assert.equal(normalizedWithPersonas.globalSystemPrompt, 'Global prompt');
 
 const imageCaps = providerAdapter.inferModelCapabilities({ baseUrl: 'https://api.openai.com/v1', modelId: 'gpt-image-1' });
 assert.equal(imageCaps.image, true);
+assert.equal(imageCaps.imageOutput, true);
+assert.equal(imageCaps.imageInput, false);
 assert.equal(imageCaps.chat, false);
 assert.equal(providerAdapter.operationSupport('image', imageCaps).supported, true);
 assert.equal(providerAdapter.operationSupport('chat', imageCaps).supported, false);
+const detectedVisionCaps = providerAdapter.detectModelCapabilities({
+  providerKind: 'openai',
+  modelId: 'gpt-4o-mini',
+  modelObjectFromModels: { id: 'gpt-4o-mini', modalities: ['text', 'image'] },
+});
+assert.equal(detectedVisionCaps.textInput, true);
+assert.equal(detectedVisionCaps.imageInput, true);
+assert.equal(detectedVisionCaps.imageOutput, false);
+assert.equal(detectedVisionCaps.reason, 'models-metadata');
+const userOverrideCaps = providerAdapter.detectModelCapabilities({
+  providerKind: 'openai',
+  modelId: 'text-embedding-3-small',
+  userOverride: { imageInput: true, embeddings: false },
+});
+assert.equal(userOverrideCaps.imageInput, true);
+assert.equal(userOverrideCaps.embeddings, false);
+assert.equal(userOverrideCaps.reason, 'user-override');
+const inferredOverrideCaps = providerAdapter.inferModelCapabilities({
+  baseUrl: 'https://api.openai.com/v1',
+  modelId: 'text-embedding-3-small',
+  userOverride: { embeddings: false },
+});
+assert.equal(inferredOverrideCaps.embeddings, false);
+assert.equal(providerAdapter.operationSupport('embeddings', inferredOverrideCaps).supported, false);
+const deepseekTextOnlyCaps = providerAdapter.detectModelCapabilities({
+  providerKind: 'compatible',
+  modelId: 'deepseek-chat',
+});
+assert.equal(deepseekTextOnlyCaps.imageInput, false);
+assert.equal(deepseekTextOnlyCaps.reason, 'heuristic');
 const compatibleUnknownImage = providerAdapter.inferModelCapabilities({ baseUrl: 'https://compatible.example/v1', modelId: 'vendor/custom-image' });
 assert.equal(compatibleUnknownImage.image, null);
 assert.equal(providerAdapter.operationSupport('image', compatibleUnknownImage).supported, true);

@@ -83,7 +83,7 @@ runBrowserScript(context, 'src/constants.js');
 runBrowserScript(context, 'src/file_parsers.js');
 
 const { constants, fileParsers } = context.LocalChatAI;
-assert.equal(constants.APP_VERSION, '0.17.8');
+assert.equal(constants.APP_VERSION, '0.17.9');
 assert.equal(typeof fileParsers.parseFileToText, 'function');
 
 assert.equal(fileParsers.extensionOf('Dockerfile'), '.dockerfile');
@@ -372,6 +372,7 @@ const imageFallback = await fileParsers.parseFileToText(
 assert.equal(imageFallback.extractor, 'image-metadata');
 assert.match(imageFallback.text, /Image file: whiteboard\.jpg/);
 assert.match(imageFallback.warning, /OCR|metadata/i);
+assert.doesNotMatch(imageFallback.text, /data:image\/jpeg;base64/i, 'image text fallback must not contain full base64');
 
 const mimeOnlyImage = await fileParsers.parseFileToText(
   makeBinaryFile('camera-upload', new Uint8Array([137, 80, 78, 71]), 'image/png'),

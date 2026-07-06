@@ -4089,35 +4089,50 @@ export async function assertImageAttachmentRecognitionStoryLoop(page, origin) {
     };
   })()`);
 
-  assert.equal(parsedState.extractor, 'image-textdetector');
-  assert.equal(parsedState.mimeOnlyExtractor, 'image-textdetector');
-  assert.match(parsedState.text, /RECOG001 invoice total 777/);
-  assert.match(parsedState.mimeOnlyText, /RECOG001 approved stamp/);
-  assert.match(parsedState.text, /320x180/);
-  assert.equal(parsedState.registryText.includes('RECOG001 approved stamp'), true);
+  assert.equal(parsedState.extractor, 'image-browser');
+  assert.equal(parsedState.mimeOnlyExtractor, 'image-browser');
+  assert.equal(parsedState.text, '');
+  assert.equal(parsedState.mimeOnlyText, '');
+  assert.equal(parsedState.registryText.includes('RECOG001 approved stamp'), false);
   assert.equal(parsedState.bitmapCalls, 2);
-  assert.equal(parsedState.detectionCalls, 2);
+  assert.equal(parsedState.detectionCalls, 0);
   assert.equal(parsedState.bitmapClosed, true);
   assert.equal(parsedState.warning, '');
 
   const beforeSend = await page.evaluate('window.__browserAcceptance.requests.length');
-  await page.fill('#messageInput', 'Read the entire attached image file for RECOG001 payload');
+  await page.fill('#messageInput', 'Опиши прикрепленное изображение RECOG001 vision payload');
   await page.click('#sendBtn');
-  await page.waitFor(`window.__browserAcceptance.requests.slice(${beforeSend}).some((request) => request.path === "/chat/completions" && JSON.stringify(request.body || {}).includes("RECOG001 invoice total 777"))`, 8_000);
+  await page.waitFor(`window.__browserAcceptance.requests.slice(${beforeSend}).some((request) => request.path === "/chat/completions" && JSON.stringify(request.body || {}).includes("image_url"))`, 8_000);
+  await page.waitFor('document.querySelectorAll("#pendingFiles .pending-chip").length === 0', 8_000);
+  await page.waitFor('!window.LocalChatAI.app.state.request.busy', 8_000);
 
   const payloadState = await page.evaluate(`(() => {
     const request = window.__browserAcceptance.requests.slice(${beforeSend}).find((item) => (
       item.path === '/chat/completions' &&
-      JSON.stringify(item.body || {}).includes('RECOG001 invoice total 777')
+      JSON.stringify(item.body || {}).includes('image_url')
     ));
     const body = JSON.stringify(request?.body || {});
+    const messages = request?.body?.messages || [];
+    const user = [...messages].reverse().find((message) => message.role === 'user');
+    const parts = Array.isArray(user?.content) ? user.content : [];
+    const imagePart = parts.find((part) => part?.type === 'image_url');
+    const textPart = parts.find((part) => part?.type === 'text');
+    const chipText = document.querySelector('#messageList .attachment-card')?.textContent || '';
     return {
-      hasExtractor: body.includes('extractor: image-textdetector'),
-      hasFileName: body.includes('recog001-scan.png'),
-      hasSource: body.includes('SOURCE [F1]'),
+      contentIsParts: Array.isArray(user?.content),
+      hasImageUrl: Boolean(imagePart?.image_url?.url?.startsWith('data:image/png;base64,')),
+      hasLabel: Boolean(textPart?.text?.includes('Изображение [F1]: recog001-scan.png')),
+      hasOcrText: body.includes('RECOG001 invoice total 777') || body.includes('RECOG001 approved stamp'),
+      busyReset: !window.LocalChatAI.app.state.request.busy,
+      chipHasImageMeta: /recog001-scan\\.png/.test(chipText) && /320×180|320x180/.test(chipText) && /\\[F1\\]/.test(chipText),
     };
   })()`);
-  assert.deepEqual(payloadState, { hasExtractor: true, hasFileName: true, hasSource: true });
+  assert.equal(payloadState.contentIsParts, true);
+  assert.equal(payloadState.hasImageUrl, true);
+  assert.equal(payloadState.hasLabel, true);
+  assert.equal(payloadState.hasOcrText, false);
+  assert.equal(payloadState.busyReset, true);
+  assert.equal(payloadState.chipHasImageMeta, true);
 }
 
 export async function assertAdditionalDocumentRecognitionStoryLoop(page, origin) {
@@ -13910,6 +13925,281 @@ export async function assertResponsiveCompareDialog(page) {
     await page.waitFor('!document.querySelector("#compareBackdrop")?.classList.contains("visible")');
   }
   await page.setViewport({ width: 1366, height: 900, mobile: false });
+}
+
+export async function assertAssistantInsightsPanelLocalOnly(page, origin) {
+  for (const viewport of [
+    { width: 390, height: 844, mobile: true, deviceScaleFactor: 2 },
+    { width: 1024, height: 768, mobile: false },
+    { width: 1366, height: 768, mobile: false },
+  ]) {
+    await page.setViewport(viewport);
+    await page.navigate(`${origin}/`);
+    await waitForAppReady(page);
+
+    const result = await page.evaluate(`(async () => {
+      const app = window.LocalChatAI.app;
+      const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const ts = new Date().toISOString();
+      const chat = {
+        ...app.createEmptyChat('Insights local fixture'),
+        id: 'insights-local-chat-' + window.innerWidth,
+        title: 'Insights local fixture',
+        projectId: 'inbox',
+        createdAt: ts,
+        updatedAt: ts,
+      };
+      chat.settings = {
+        ...(chat.settings || {}),
+        modelId: 'browser-mock',
+        baseUrl: location.origin,
+        operationMode: 'chat',
+        stream: false,
+        compareMode: false,
+        filesOnly: false,
+        autoCompact: false,
+      };
+      chat.projectIndex = {
+        enabled: true,
+        status: 'ready',
+        rootPath: 'C:/mock/project',
+        rootId: 'mock-root',
+        message: 'Подключено: 2 файлов',
+        files: [
+          { fileId: 'pf-1', path: 'src/app_views.js', language: 'js', size: 1200, lineCount: 80, textPreview: 'render insight fixture' },
+          { fileId: 'pf-2', path: 'README.md', language: 'md', size: 420, lineCount: 24, textPreview: 'readme fixture' },
+        ],
+        fileResults: [
+          { sourceId: 'P1', path: 'src/app_views.js', text: 'included project fragment must not be copied as body', score: 0.93, startLine: 10, endLine: 20 },
+        ],
+        results: [
+          { sourceId: 'P1', path: 'src/app_views.js', text: 'included project fragment must not be copied as body', score: 0.93, startLine: 10, endLine: 20 },
+        ],
+        selectedSourceIds: ['P1'],
+        updatedAt: ts,
+        indexedAt: ts,
+      };
+      chat.messages = [
+        {
+          id: 'insights-user',
+          role: 'user',
+          content: 'Проверь локальные данные и приложение.',
+          createdAt: ts,
+          status: 'complete',
+          attachments: [
+            {
+              id: 'att-1',
+              fileId: 'att-file-1',
+              sourceId: 'F2',
+              name: 'previous-attachment.md',
+              type: 'text/markdown',
+              size: 64,
+              text: 'attachment body must stay outside insights drawer',
+              extractor: 'text',
+            },
+          ],
+        },
+        {
+          id: 'insights-assistant',
+          role: 'assistant',
+          modelId: 'browser-mock',
+          content: [
+            '# Главный вывод',
+            '- Локальный ответ уже содержит готовую основу [F1].',
+            '- **Важный риск**: не делать скрытый запрос.',
+            '## Детали',
+            'Проектный файл связан с проверкой [P1], а fallback-ссылка [S1] должна остаться метаданными.',
+            '## Следующие шаги',
+            '- Проверить браузерный тест.',
+            '- Документировать локальный источник.',
+          ].join('\\n'),
+          createdAt: ts,
+          status: 'complete',
+          sourceManifest: [
+            { kind: 'attached_file', sourceId: 'F1', title: 'answer-notes.md', path: 'answer-notes.md', includedInPayload: true, tokens: 42 },
+            { kind: 'project', sourceId: 'P1', title: 'src/app_views.js', path: 'src/app_views.js', startLine: 10, endLine: 20, score: 0.93, includedInPayload: true },
+            { kind: 'web', sourceId: 'W1', title: 'External note', url: 'https://example.test/local-only', includedInPayload: true },
+          ],
+          compareMeta: { durationMs: 128 },
+          tokenMetrics: { input: 120, output: 80, total: 200 },
+        },
+      ];
+      app.state.chats = [chat];
+      app.state.currentChatId = chat.id;
+      app.state.fileRegistry = [
+        {
+          id: 'registry-1',
+          fileId: 'registry-1',
+          name: 'registry-notes.md',
+          type: 'text/markdown',
+          size: 80,
+          sourceId: 'F3',
+          text: 'registry body must stay outside insights drawer',
+          projectId: 'inbox',
+          createdAt: ts,
+        },
+      ];
+      app.renderAll();
+      await sleep(80);
+
+      const blocked = [];
+      const originalFetch = window.fetch;
+      window.fetch = async (input, init = {}) => {
+        const url = typeof input === 'string' ? input : String(input?.url || input);
+        if (/\\/(api\\/(project-read|project-search|project-index|project-roots|web-search)|chat\\/completions|models|embeddings|images)/.test(url)) {
+          blocked.push({ url, method: init?.method || 'GET' });
+        }
+        return originalFetch(input, init);
+      };
+      const storageWrites = [];
+      const originalLocalSet = Storage.prototype.setItem;
+      const originalLocalRemove = Storage.prototype.removeItem;
+      Storage.prototype.setItem = function(key, value) {
+        storageWrites.push(String(key || ''));
+        return originalLocalSet.call(this, key, value);
+      };
+      Storage.prototype.removeItem = function(key) {
+        storageWrites.push(String(key || ''));
+        return originalLocalRemove.call(this, key);
+      };
+
+      document.querySelector('#insightsBtn')?.click();
+      await sleep(280);
+
+      const panel = document.querySelector('#insightsPanel');
+      const body = document.querySelector('#insightsBody');
+      const panelBox = panel?.getBoundingClientRect();
+      const chatScroll = document.querySelector('#chatScroll');
+      const beforeChatScroll = chatScroll?.scrollTop || 0;
+      if (body) {
+        body.scrollTop = 0;
+        body.scrollTop = Math.min(180, Math.max(0, body.scrollHeight - body.clientHeight));
+        body.dispatchEvent(new WheelEvent('wheel', { deltaY: 320, bubbles: true, cancelable: true }));
+      }
+      await sleep(80);
+      const afterChatScroll = chatScroll?.scrollTop || 0;
+      let boundaryWheelContained = false;
+      if (body) {
+        body.scrollTop = Math.max(0, body.scrollHeight - body.clientHeight);
+        const boundaryWheel = new WheelEvent('wheel', { deltaY: 420, bubbles: true, cancelable: true });
+        boundaryWheelContained = body.dispatchEvent(boundaryWheel) === false || boundaryWheel.defaultPrevented === true;
+      }
+
+      const sectionText = (selector) => String(document.querySelector(selector)?.textContent || '');
+      const button = document.querySelector('#insightsBtn');
+      const close = document.querySelector('#insightsCloseBtn');
+      const openedState = {
+        ariaExpanded: button?.getAttribute('aria-expanded') || '',
+        panelOpen: panel?.classList.contains('open') === true,
+        ariaHidden: panel?.getAttribute('aria-hidden') || '',
+        closeVisible: Boolean(close && close.getBoundingClientRect().width > 0),
+        overlayVisible: window.innerWidth <= 1180 ? document.querySelector('#overlay')?.classList.contains('visible') === true : true,
+      };
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      await sleep(120);
+      const focusReturned = document.activeElement === button;
+
+      window.fetch = originalFetch;
+      Storage.prototype.setItem = originalLocalSet;
+      Storage.prototype.removeItem = originalLocalRemove;
+
+      const text = String(panel?.textContent || '');
+      return {
+        viewportWidth: window.innerWidth,
+        buttonVisible: Boolean(button && button.getBoundingClientRect().width > 0),
+        ariaExpanded: openedState.ariaExpanded,
+        panelOpen: openedState.panelOpen,
+        ariaHidden: openedState.ariaHidden,
+        closeVisible: openedState.closeVisible,
+        panelFits: Boolean(panelBox && panelBox.left >= -1 && panelBox.top >= -1 && panelBox.right <= window.innerWidth + 1 && panelBox.bottom <= window.innerHeight + 1),
+        panelWidthOk: Boolean(panelBox && panelBox.width <= Math.min(430, window.innerWidth * 0.94) + 2),
+        overlayVisible: openedState.overlayVisible,
+        noPageOverflow: document.documentElement.scrollWidth <= window.innerWidth + 1 && document.body.scrollWidth <= window.innerWidth + 1,
+        bodyScrollContainment: Boolean(body && ['auto', 'scroll'].includes(getComputedStyle(body).overflowY) && body.scrollHeight > body.clientHeight && body.scrollTop > 0 && afterChatScroll === beforeChatScroll && boundaryWheelContained),
+        keyThoughts: sectionText('[data-insights-section="key-thoughts"]'),
+        recommendations: sectionText('[data-insights-section="recommendations"]'),
+        relatedFiles: sectionText('[data-insights-section="related-files"]'),
+        projectFolder: sectionText('[data-insights-section="project-folder"]'),
+        metadata: sectionText('[data-insights-section="metadata"]'),
+        allText: text,
+        blocked,
+        storageWrites,
+        focusReturned,
+        closed: panel?.classList.contains('open') === false && panel?.getAttribute('aria-hidden') === 'true',
+      };
+    })()`);
+
+    assert.equal(result.buttonVisible, true, `insights button hidden at ${viewport.width}`);
+    assert.equal(result.ariaExpanded, 'true', `insights button aria-expanded at ${viewport.width}`);
+    assert.equal(result.panelOpen, true, `insights panel closed at ${viewport.width}`);
+    assert.equal(result.ariaHidden, 'false', `insights panel aria-hidden at ${viewport.width}`);
+    assert.equal(result.closeVisible, true, `insights close hidden at ${viewport.width}`);
+    assert.equal(result.panelFits, true, `insights panel leaves viewport at ${viewport.width}`);
+    assert.equal(result.panelWidthOk, true, `insights panel width exceeds drawer contract at ${viewport.width}`);
+    assert.equal(result.overlayVisible, true, `insights overlay missing at ${viewport.width}`);
+    assert.equal(result.noPageOverflow, true, `insights page overflow at ${viewport.width}`);
+    assert.equal(result.bodyScrollContainment, true, `insights scroll containment broken at ${viewport.width}`);
+    assert.match(result.keyThoughts, /Главный вывод/);
+    assert.match(result.keyThoughts, /Важный риск/);
+    assert.doesNotMatch(result.keyThoughts, /Проверить браузерный тест/);
+    assert.match(result.recommendations, /Проверить браузерный тест/);
+    assert.match(result.recommendations, /Документировать локальный источник/);
+    assert.match(result.relatedFiles, /answer-notes\.md/);
+    assert.match(result.relatedFiles, /previous-attachment\.md/);
+    assert.match(result.relatedFiles, /registry-notes\.md/);
+    assert.match(result.relatedFiles, /\[S1\]/);
+    assert.doesNotMatch(result.relatedFiles, /attachment body must stay outside/);
+    assert.doesNotMatch(result.relatedFiles, /registry body must stay outside/);
+    assert.match(result.projectFolder, /можно найти/);
+    assert.match(result.projectFolder, /уже включено/);
+    assert.match(result.projectFolder, /можно прочитать фрагмент/);
+    assert.match(result.metadata, /browser-mock/);
+    assert.match(result.metadata, /complete/);
+    assert.match(result.metadata, /3/);
+    assert.deepEqual(result.blocked, [], `insights opened with hidden fetch at ${viewport.width}: ${JSON.stringify(result.blocked)}`);
+    assert.deepEqual(result.storageWrites, [], `insights wrote web storage at ${viewport.width}: ${JSON.stringify(result.storageWrites)}`);
+    assert.equal(result.closed, true, `insights Esc close failed at ${viewport.width}`);
+    assert.equal(result.focusReturned, true, `insights focus return failed at ${viewport.width}`);
+  }
+
+  await page.setViewport({ width: 1366, height: 768, mobile: false });
+  await page.navigate(`${origin}/`);
+  await waitForAppReady(page);
+  await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    const ts = new Date().toISOString();
+    const chat = {
+      ...app.createEmptyChat('Insights resize fixture'),
+      id: 'insights-resize-fixture',
+      title: 'Insights resize fixture',
+      projectId: 'inbox',
+      createdAt: ts,
+      updatedAt: ts,
+      messages: [
+        { id: 'resize-user', role: 'user', content: 'Проверь resize.', createdAt: ts, status: 'complete', attachments: [] },
+        { id: 'resize-assistant', role: 'assistant', modelId: 'browser-mock', content: '# Resize\\n- Overlay follows viewport.', createdAt: ts, status: 'complete', sourceManifest: [] },
+      ],
+    };
+    app.state.chats = [chat];
+    app.state.currentChatId = chat.id;
+    app.renderAll();
+    document.querySelector('#insightsBtn')?.click();
+  })()`);
+  await page.waitFor('document.querySelector("#insightsPanel")?.classList.contains("open") === true');
+  const desktopOverlay = await page.evaluate('document.querySelector("#overlay")?.classList.contains("visible") === true');
+  await page.setViewport({ width: 1024, height: 768, mobile: false });
+  await page.evaluate('window.dispatchEvent(new Event("resize"))');
+  await page.waitFor('document.querySelector("#overlay")?.classList.contains("visible") === true');
+  const tabletOverlay = await page.evaluate('document.querySelector("#overlay")?.classList.contains("visible") === true');
+  await page.setViewport({ width: 1366, height: 768, mobile: false });
+  await page.evaluate('window.dispatchEvent(new Event("resize"))');
+  await page.waitFor('document.querySelector("#overlay")?.classList.contains("visible") !== true');
+  const desktopOverlayRestored = await page.evaluate('document.querySelector("#overlay")?.classList.contains("visible") === true');
+  assert.deepEqual(
+    { desktopOverlay, tabletOverlay, desktopOverlayRestored },
+    { desktopOverlay: false, tabletOverlay: true, desktopOverlayRestored: false },
+    'insights overlay must follow resize across drawer breakpoint',
+  );
 }
 
 export async function assertIndependentDraftFilesModesAndProjectSources(page) {

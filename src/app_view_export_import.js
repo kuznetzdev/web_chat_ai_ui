@@ -26,11 +26,34 @@ function createExportImportController(deps) {
     bytesToHuman,
   } = deps;
 
+  function portableExportData(value) {
+    if (typeof redactWorkspacePortableData === 'function') return redactWorkspacePortableData(value);
+    if (window.LocalChatAI?.db?.redactWorkspacePortableData) return window.LocalChatAI.db.redactWorkspacePortableData(value);
+    return typeof redactWorkspaceSecrets === 'function' ? redactWorkspaceSecrets(value) : value;
+  }
+
+  function normalizeImportedImage(image) {
+    if (!image || typeof image !== 'object') return undefined;
+    return {
+      width: Number(image.width) || 0,
+      height: Number(image.height) || 0,
+      originalMime: String(image.originalMime || ''),
+      sendMime: String(image.sendMime || ''),
+      originalBytes: Number(image.originalBytes) || 0,
+      sendBytes: Number(image.sendBytes) || 0,
+      dataUrl: String(image.dataUrl || ''),
+      previewUrl: String(image.previewUrl || image.dataUrl || ''),
+      resized: Boolean(image.resized),
+      strippedMetadata: Boolean(image.strippedMetadata),
+      unsupportedReason: String(image.unsupportedReason || ''),
+    };
+  }
+
   function exportCurrentChat() {
     const chat = getCurrentChat();
     if (!chat) return;
     const settings = readSettingsSnapshot();
-    const cleanChat = typeof redactWorkspaceSecrets === 'function' ? redactWorkspaceSecrets(clone(chat)) : clone(chat);
+    const cleanChat = portableExportData(clone(chat));
     downloadText(
       safeFilename(chat.title) + '.json',
       JSON.stringify({
@@ -68,6 +91,8 @@ function createExportImportController(deps) {
         truncated: Boolean(file?.truncated),
         warning: String(file?.warning || ''),
         extractor: String(file?.extractor || 'import'),
+        mediaKind: ['text', 'image', 'binary'].includes(String(file?.mediaKind || file?.snapshot?.mediaKind || '').toLowerCase()) ? String(file?.mediaKind || file?.snapshot?.mediaKind).toLowerCase() : undefined,
+        image: normalizeImportedImage(file?.image || file?.snapshot?.image),
         createdAt: file?.createdAt || nowIso(),
         fingerprint: String(file?.fingerprint || ''),
         snapshot: file?.snapshot && typeof file.snapshot === 'object' ? { ...file.snapshot } : undefined,
@@ -143,7 +168,7 @@ function createExportImportController(deps) {
   }
 
   function chatToMarkdown(chat) {
-    const cleanChat = typeof redactWorkspaceSecrets === 'function' ? redactWorkspaceSecrets(chat) : chat;
+    const cleanChat = portableExportData(chat);
     chat = cleanChat;
     const lines = [
       `# ${chat.title || 'Чат'}`,

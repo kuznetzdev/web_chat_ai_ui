@@ -40,6 +40,7 @@ const appScriptOrder = [
   'src/app_requests.js',
   'src/app_view_markdown_preview.js',
   'src/app_view_dialogs.js',
+  'src/app_insights.js',
   'src/app_view_export_import.js',
   'src/app_view_stream_blocks.js',
   'src/app_views.js',
@@ -224,7 +225,7 @@ for (const fn of appFunctions) {
 }
 
 const moduleMarkers = [
-  "APP_VERSION='0.17.8'",
+  "APP_VERSION='0.17.9'",
   'FILE_STORE',
   'DEFAULT_SETTINGS_STAGE11',
   'AGENT_BUILDER_SYSTEM_PROMPT',

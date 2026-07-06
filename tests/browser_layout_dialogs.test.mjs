@@ -29,6 +29,7 @@ import {
   assertAgentDialogResponsiveSections,
   runViewportSmoke,
   assertResponsiveCompareDialog,
+  assertAssistantInsightsPanelLocalOnly,
 } from './browser_acceptance_checks.mjs';
 
 export async function runSuite() {
@@ -63,6 +64,7 @@ export async function runSuite() {
     await runViewportSmoke(page, origin, { width: 1366, height: 768, mobile: false });
     await runViewportSmoke(page, origin, { width: 1920, height: 1080, mobile: false });
     await assertResponsiveCompareDialog(page);
+    await assertAssistantInsightsPanelLocalOnly(page, origin);
     await assertMessageReadabilityAndPinnedTopbar(page, origin);
 
     return [
@@ -96,6 +98,7 @@ export async function runSuite() {
       'runViewportSmoke',
       'runViewportSmoke',
       'assertResponsiveCompareDialog',
+      'assertAssistantInsightsPanelLocalOnly',
       'assertMessageReadabilityAndPinnedTopbar',
     ];
   });
