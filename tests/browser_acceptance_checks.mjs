@@ -14173,7 +14173,38 @@ export async function assertAssistantInsightsPanelLocalOnly(page, origin) {
       await app.startAssistantRequest(chat.id, { ...chat.settings, stream: false, compareMode: false, autoCompact: false });
       await sleep(180);
       const autoUpdatedText = sectionText('[data-insights-section="key-thoughts"]');
+      const autoUpdatedOverview = sectionText('[data-insights-overview]');
       const autoRequestCount = (window.__browserAcceptance?.requests || []).slice(requestCountBeforeAuto).filter((request) => request.path === '/chat/completions').length;
+
+      chat.messages.push({
+        id: 'insights-next-user-' + window.innerWidth,
+        role: 'user',
+        content: 'Покажи следующий ценный вывод.',
+        createdAt: new Date().toISOString(),
+        status: 'complete',
+        attachments: [],
+      });
+      chat.messages.push({
+        id: 'insights-next-assistant-' + window.innerWidth,
+        role: 'assistant',
+        modelId: 'browser-mock',
+        content: [
+          '# Следующий вывод',
+          '- Важный риск: следующий ответ должен заменить старые инсайты без ручного открытия.',
+          '- Метрика: 12 проверок, 3 источника, обновление панели после ответа [S2].',
+        ].join('\\n'),
+        createdAt: new Date().toISOString(),
+        status: 'complete',
+        sourceManifest: [
+          { kind: 'semantic', sourceId: 'S2', title: 'next-valued-source.md', path: 'next-valued-source.md', includedInPayload: true, tokens: 33 },
+        ],
+        tokenMetrics: { input: 50, output: 30, total: 80 },
+      });
+      app.renderAll();
+      await sleep(120);
+      const nextValuableText = sectionText('[data-insights-section="key-thoughts"]');
+      const nextValuableOverview = sectionText('[data-insights-overview]');
+      const nextRelatedFiles = sectionText('[data-insights-section="related-files"]');
 
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
       await sleep(120);
@@ -14200,6 +14231,10 @@ export async function assertAssistantInsightsPanelLocalOnly(page, origin) {
         relatedFiles: initialRelatedFiles,
         relatedTitles,
         autoUpdatedText,
+        autoUpdatedOverview,
+        nextValuableText,
+        nextValuableOverview,
+        nextRelatedFiles,
         autoRequestCount,
         projectFolder: initialProjectFolder,
         metadata: initialMetadata,
@@ -14236,8 +14271,15 @@ export async function assertAssistantInsightsPanelLocalOnly(page, origin) {
     assert.doesNotMatch(result.keyThoughts, /\| --- \|/);
     assert.doesNotMatch(result.keyThoughts, /Проверить браузерный тест/);
     assert.doesNotMatch(result.autoUpdatedText, /Нестриминговый ответ из mock API/);
-    assert.match(result.autoUpdatedText, /нет достаточно ценных выводов/);
+    assert.match(result.autoUpdatedText, /Главный вывод/);
+    assert.match(result.autoUpdatedText, /Метрика: 9 источников/);
+    assert.match(result.autoUpdatedOverview, /последний ценный ответ/);
     assert.equal(result.autoRequestCount, 1, `insights auto-update should use one explicit chat request at ${viewport.width}`);
+    assert.match(result.nextValuableText, /Следующий вывод/);
+    assert.match(result.nextValuableText, /Метрика: 12 проверок/);
+    assert.doesNotMatch(result.nextValuableText, /Главный вывод/);
+    assert.match(result.nextValuableOverview, /актуальный ответ/);
+    assert.match(result.nextRelatedFiles, /next-valued-source\.md/);
     assert.match(result.recommendations, /Проверить браузерный тест/);
     assert.match(result.recommendations, /Документировать локальный источник/);
     assert.match(result.relatedFiles, /answer-notes\.md/);
