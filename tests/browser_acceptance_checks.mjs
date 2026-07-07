@@ -13997,6 +13997,16 @@ export async function assertAssistantInsightsPanelLocalOnly(page, origin) {
               text: 'attachment body must stay outside insights drawer',
               extractor: 'text',
             },
+            {
+              id: 'att-unrelated',
+              fileId: 'att-file-unrelated',
+              sourceId: 'F8',
+              name: 'unrelated-user-upload.md',
+              type: 'text/markdown',
+              size: 48,
+              text: 'unrelated user upload body must stay outside insights drawer',
+              extractor: 'text',
+            },
           ],
         },
         {
@@ -14007,6 +14017,7 @@ export async function assertAssistantInsightsPanelLocalOnly(page, origin) {
             '# Главный вывод',
             '- Локальный ответ уже содержит готовую основу [F1].',
             '- **Важный риск**: не делать скрытый запрос.',
+            '- Метрика: 9 источников, 200 токенов, один локальный manifest [S1].',
             '## Детали',
             'Проектный файл связан с проверкой [P1], а fallback-ссылка [S1] должна остаться метаданными.',
             '| Поле | Значение |',
@@ -14210,28 +14221,34 @@ export async function assertAssistantInsightsPanelLocalOnly(page, origin) {
     assert.equal(result.overlayVisible, true, `insights overlay missing at ${viewport.width}`);
     assert.equal(result.noPageOverflow, true, `insights page overflow at ${viewport.width}`);
     assert.equal(result.bodyScrollContainment, true, `insights scroll containment broken at ${viewport.width}: ${JSON.stringify(result.scrollMetrics)}`);
-    assert.deepEqual(result.groupTitles, ['Суть ответа', 'Что важно', 'Структуры и таблицы']);
+    assert.deepEqual(result.groupTitles, ['Суть ответа', 'Что важно', 'Ценные данные', 'Структуры и таблицы']);
     assert.match(result.overview, /обновлено/);
     assert.match(result.overview, /источн/);
     assert.match(result.keyThoughts, /Главный вывод/);
     assert.match(result.keyThoughts, /Важный риск/);
+    assert.match(result.keyThoughts, /Метрика: 9 источников/);
     assert.match(result.keyThoughts, /Входные параметры/);
     assert.match(result.keyThoughts, /типы данных/);
+    assert.doesNotMatch(result.keyThoughts, /готовую основу/);
     assert.doesNotMatch(result.keyThoughts, /№ —/);
     assert.doesNotMatch(result.keyThoughts, /Тип —/);
     assert.doesNotMatch(result.keyThoughts, /Обязательность —/);
     assert.doesNotMatch(result.keyThoughts, /\| --- \|/);
     assert.doesNotMatch(result.keyThoughts, /Проверить браузерный тест/);
-    assert.match(result.autoUpdatedText, /Нестриминговый ответ из mock API/);
+    assert.doesNotMatch(result.autoUpdatedText, /Нестриминговый ответ из mock API/);
+    assert.match(result.autoUpdatedText, /нет достаточно ценных выводов/);
     assert.equal(result.autoRequestCount, 1, `insights auto-update should use one explicit chat request at ${viewport.width}`);
     assert.match(result.recommendations, /Проверить браузерный тест/);
     assert.match(result.recommendations, /Документировать локальный источник/);
     assert.match(result.relatedFiles, /answer-notes\.md/);
     assert.match(result.relatedFiles, /previous-attachment\.md/);
+    assert.doesNotMatch(result.relatedFiles, /README\.md/);
+    assert.doesNotMatch(result.relatedFiles, /unrelated-user-upload\.md/);
     assert.doesNotMatch(result.relatedFiles, /unrelated-library\.md/);
     assert.match(result.relatedFiles, /\[S1\]/);
     assert.equal(result.relatedTitles.filter((title) => title === 'previous-attachment.md').length, 1);
     assert.doesNotMatch(result.relatedFiles, /attachment body must stay outside/);
+    assert.doesNotMatch(result.relatedFiles, /unrelated user upload body must stay outside/);
     assert.doesNotMatch(result.relatedFiles, /registry body must stay outside/);
     assert.match(result.projectFolder, /можно найти/);
     assert.match(result.projectFolder, /уже включено/);
