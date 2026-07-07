@@ -14126,9 +14126,17 @@ export async function assertAssistantInsightsPanelLocalOnly(page, origin) {
       }
 
       const sectionText = (selector) => String(document.querySelector(selector)?.textContent || '');
+      const groupTitles = Array
+        .from(document.querySelectorAll('[data-insights-section="key-thoughts"] [data-insights-group-title]'))
+        .map((node) => String(node.textContent || '').trim());
       const relatedTitles = Array
         .from(document.querySelectorAll('[data-insights-section="related-files"] .insights-source-title'))
         .map((node) => String(node.textContent || '').trim());
+      const initialKeyThoughts = sectionText('[data-insights-section="key-thoughts"]');
+      const initialRecommendations = sectionText('[data-insights-section="recommendations"]');
+      const initialRelatedFiles = sectionText('[data-insights-section="related-files"]');
+      const initialProjectFolder = sectionText('[data-insights-section="project-folder"]');
+      const initialMetadata = sectionText('[data-insights-section="metadata"]');
       const button = document.querySelector('#insightsBtn');
       const close = document.querySelector('#insightsCloseBtn');
       const openedState = {
@@ -14138,13 +14146,27 @@ export async function assertAssistantInsightsPanelLocalOnly(page, origin) {
         closeVisible: Boolean(close && close.getBoundingClientRect().width > 0),
         overlayVisible: window.innerWidth <= 1180 ? document.querySelector('#overlay')?.classList.contains('visible') === true : true,
       };
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
-      await sleep(120);
-      const focusReturned = document.activeElement === button;
 
+      const requestCountBeforeAuto = (window.__browserAcceptance?.requests || []).length;
       window.fetch = originalFetch;
       Storage.prototype.setItem = originalLocalSet;
       Storage.prototype.removeItem = originalLocalRemove;
+      chat.messages.push({
+        id: 'insights-auto-user-' + window.innerWidth,
+        role: 'user',
+        content: 'insights-auto-update Проверить автообновление открытой панели.',
+        createdAt: new Date().toISOString(),
+        status: 'complete',
+        attachments: [],
+      });
+      await app.startAssistantRequest(chat.id, { ...chat.settings, stream: false, compareMode: false, autoCompact: false });
+      await sleep(180);
+      const autoUpdatedText = sectionText('[data-insights-section="key-thoughts"]');
+      const autoRequestCount = (window.__browserAcceptance?.requests || []).slice(requestCountBeforeAuto).filter((request) => request.path === '/chat/completions').length;
+
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      await sleep(120);
+      const focusReturned = document.activeElement === button;
 
       const text = String(panel?.textContent || '');
       return {
@@ -14155,17 +14177,21 @@ export async function assertAssistantInsightsPanelLocalOnly(page, origin) {
         ariaHidden: openedState.ariaHidden,
         closeVisible: openedState.closeVisible,
         panelFits: Boolean(panelBox && panelBox.left >= -1 && panelBox.top >= -1 && panelBox.right <= window.innerWidth + 1 && panelBox.bottom <= window.innerHeight + 1),
-        panelWidthOk: Boolean(panelBox && panelBox.width <= Math.min(430, window.innerWidth * 0.94) + 2),
+        panelWidthOk: Boolean(panelBox && panelBox.width <= Math.min(450, window.innerWidth * 0.94) + 2),
         overlayVisible: openedState.overlayVisible,
         noPageOverflow: document.documentElement.scrollWidth <= window.innerWidth + 1 && document.body.scrollWidth <= window.innerWidth + 1,
         bodyScrollContainment: Boolean(body && ['auto', 'scroll'].includes(getComputedStyle(body).overflowY) && body.scrollHeight > body.clientHeight && body.scrollTop > 0 && afterChatScroll === beforeChatScroll && boundaryWheelContained),
         scrollMetrics,
-        keyThoughts: sectionText('[data-insights-section="key-thoughts"]'),
-        recommendations: sectionText('[data-insights-section="recommendations"]'),
-        relatedFiles: sectionText('[data-insights-section="related-files"]'),
+        overview: sectionText('[data-insights-overview]'),
+        groupTitles,
+        keyThoughts: initialKeyThoughts,
+        recommendations: initialRecommendations,
+        relatedFiles: initialRelatedFiles,
         relatedTitles,
-        projectFolder: sectionText('[data-insights-section="project-folder"]'),
-        metadata: sectionText('[data-insights-section="metadata"]'),
+        autoUpdatedText,
+        autoRequestCount,
+        projectFolder: initialProjectFolder,
+        metadata: initialMetadata,
         allText: text,
         blocked,
         storageWrites,
@@ -14184,6 +14210,9 @@ export async function assertAssistantInsightsPanelLocalOnly(page, origin) {
     assert.equal(result.overlayVisible, true, `insights overlay missing at ${viewport.width}`);
     assert.equal(result.noPageOverflow, true, `insights page overflow at ${viewport.width}`);
     assert.equal(result.bodyScrollContainment, true, `insights scroll containment broken at ${viewport.width}: ${JSON.stringify(result.scrollMetrics)}`);
+    assert.deepEqual(result.groupTitles, ['Суть ответа', 'Что важно', 'Структуры и таблицы']);
+    assert.match(result.overview, /обновлено/);
+    assert.match(result.overview, /источн/);
     assert.match(result.keyThoughts, /Главный вывод/);
     assert.match(result.keyThoughts, /Важный риск/);
     assert.match(result.keyThoughts, /Входные параметры/);
@@ -14193,6 +14222,8 @@ export async function assertAssistantInsightsPanelLocalOnly(page, origin) {
     assert.doesNotMatch(result.keyThoughts, /Обязательность —/);
     assert.doesNotMatch(result.keyThoughts, /\| --- \|/);
     assert.doesNotMatch(result.keyThoughts, /Проверить браузерный тест/);
+    assert.match(result.autoUpdatedText, /Нестриминговый ответ из mock API/);
+    assert.equal(result.autoRequestCount, 1, `insights auto-update should use one explicit chat request at ${viewport.width}`);
     assert.match(result.recommendations, /Проверить браузерный тест/);
     assert.match(result.recommendations, /Документировать локальный источник/);
     assert.match(result.relatedFiles, /answer-notes\.md/);
