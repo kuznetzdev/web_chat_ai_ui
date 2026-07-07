@@ -1,4 +1,4 @@
-﻿'use strict';
+'use strict';
 // ─── DB ───────────────────────────────────────────────────────────────────────
 const DB_NAME='web-chat-ai-ui-v4';const DB_VERSION=4;const CHAT_STORE='chats';const META_STORE='meta';const AGENT_STORE='agents';const AGENTFILE_STORE='agentfiles';const AGENTCHUNK_STORE='agentchunks';const SEMANTICCHUNK_STORE='semanticchunks';const FILE_STORE='files';
 
@@ -92,7 +92,7 @@ const DEFAULT_AGENT=Object.freeze({id:'',name:'Новый агент',systemProm
 
 
 // Stage 11/12 public constants for parser, retrieval and tests.
-const APP_VERSION='0.17.9';
+const APP_VERSION='0.17.10';
 const DEFAULT_SETTINGS_STAGE11=DEFAULT_SETTINGS;
 const DEFAULT_AGENT_CONFIG=DEFAULT_AGENT;
 const SUPPORTED_TEXT_EXTENSIONS=Object.freeze(['.txt','.md','.markdown','.mdx','.json','.jsonl','.ipynb','.csv','.tsv','.log','.html','.htm','.xml','.yaml','.yml','.toml','.ini','.cfg','.conf','.properties','.env','.sql']);

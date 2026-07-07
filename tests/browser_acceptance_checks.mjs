@@ -14009,6 +14009,18 @@ export async function assertAssistantInsightsPanelLocalOnly(page, origin) {
             '- **Важный риск**: не делать скрытый запрос.',
             '## Детали',
             'Проектный файл связан с проверкой [P1], а fallback-ссылка [S1] должна остаться метаданными.',
+            '| Поле | Значение |',
+            '| --- | --- |',
+            '| Источник | Локальный manifest |',
+            '## таблица "Входные параметры"',
+            '- **Столбцы таблицы:**',
+            '- № — порядковый номер параметра.',
+            '- Наименование параметра — название входного параметра.',
+            '- Тип — тип данных параметра, например string.',
+            '- Обязательность — указывает, является ли параметр обязательным.',
+            '- Описание — краткое описание назначения параметра.',
+            '- Путь сохранения данных — поле в базе данных.',
+            '- Новый атрибут — признак нового атрибута.',
             '## Следующие шаги',
             '- Проверить браузерный тест.',
             '- Документировать локальный источник.',
@@ -14017,6 +14029,12 @@ export async function assertAssistantInsightsPanelLocalOnly(page, origin) {
           status: 'complete',
           sourceManifest: [
             { kind: 'attached_file', sourceId: 'F1', title: 'answer-notes.md', path: 'answer-notes.md', includedInPayload: true, tokens: 42 },
+            { kind: 'attached_file', sourceId: 'F2', title: 'previous-attachment.md', path: 'previous-attachment.md', includedInPayload: true, tokens: 21 },
+            { kind: 'attached_file', sourceId: 'F3', title: 'overflow-source-3.md', path: 'overflow-source-3.md', includedInPayload: true, tokens: 11 },
+            { kind: 'attached_file', sourceId: 'F4', title: 'overflow-source-4.md', path: 'overflow-source-4.md', includedInPayload: true, tokens: 12 },
+            { kind: 'attached_file', sourceId: 'F5', title: 'overflow-source-5.md', path: 'overflow-source-5.md', includedInPayload: true, tokens: 13 },
+            { kind: 'attached_file', sourceId: 'F6', title: 'overflow-source-6.md', path: 'overflow-source-6.md', includedInPayload: true, tokens: 14 },
+            { kind: 'attached_file', sourceId: 'F7', title: 'overflow-source-7.md', path: 'overflow-source-7.md', includedInPayload: true, tokens: 15 },
             { kind: 'project', sourceId: 'P1', title: 'src/app_views.js', path: 'src/app_views.js', startLine: 10, endLine: 20, score: 0.93, includedInPayload: true },
             { kind: 'web', sourceId: 'W1', title: 'External note', url: 'https://example.test/local-only', includedInPayload: true },
           ],
@@ -14030,11 +14048,22 @@ export async function assertAssistantInsightsPanelLocalOnly(page, origin) {
         {
           id: 'registry-1',
           fileId: 'registry-1',
-          name: 'registry-notes.md',
+          name: 'previous-attachment.md',
           type: 'text/markdown',
           size: 80,
-          sourceId: 'F3',
+          sourceId: 'F2',
           text: 'registry body must stay outside insights drawer',
+          projectId: 'inbox',
+          createdAt: ts,
+        },
+        {
+          id: 'registry-unrelated',
+          fileId: 'registry-unrelated',
+          name: 'unrelated-library.md',
+          type: 'text/markdown',
+          size: 70,
+          sourceId: 'F9',
+          text: 'unrelated registry body must stay outside insights drawer',
           projectId: 'inbox',
           createdAt: ts,
         },
@@ -14079,13 +14108,27 @@ export async function assertAssistantInsightsPanelLocalOnly(page, origin) {
       await sleep(80);
       const afterChatScroll = chatScroll?.scrollTop || 0;
       let boundaryWheelContained = false;
+      const scrollMetrics = {
+        scrollHeight: body?.scrollHeight || 0,
+        clientHeight: body?.clientHeight || 0,
+        beforeChatScroll,
+        afterChatScroll,
+        bodyScrollTop: body?.scrollTop || 0,
+        chatClass: chatScroll?.className || '',
+        chatOverflowY: chatScroll ? getComputedStyle(chatScroll).overflowY : '',
+      };
       if (body) {
         body.scrollTop = Math.max(0, body.scrollHeight - body.clientHeight);
         const boundaryWheel = new WheelEvent('wheel', { deltaY: 420, bubbles: true, cancelable: true });
         boundaryWheelContained = body.dispatchEvent(boundaryWheel) === false || boundaryWheel.defaultPrevented === true;
+        scrollMetrics.maxScrollTop = body.scrollTop;
+        scrollMetrics.boundaryWheelContained = boundaryWheelContained;
       }
 
       const sectionText = (selector) => String(document.querySelector(selector)?.textContent || '');
+      const relatedTitles = Array
+        .from(document.querySelectorAll('[data-insights-section="related-files"] .insights-source-title'))
+        .map((node) => String(node.textContent || '').trim());
       const button = document.querySelector('#insightsBtn');
       const close = document.querySelector('#insightsCloseBtn');
       const openedState = {
@@ -14116,9 +14159,11 @@ export async function assertAssistantInsightsPanelLocalOnly(page, origin) {
         overlayVisible: openedState.overlayVisible,
         noPageOverflow: document.documentElement.scrollWidth <= window.innerWidth + 1 && document.body.scrollWidth <= window.innerWidth + 1,
         bodyScrollContainment: Boolean(body && ['auto', 'scroll'].includes(getComputedStyle(body).overflowY) && body.scrollHeight > body.clientHeight && body.scrollTop > 0 && afterChatScroll === beforeChatScroll && boundaryWheelContained),
+        scrollMetrics,
         keyThoughts: sectionText('[data-insights-section="key-thoughts"]'),
         recommendations: sectionText('[data-insights-section="recommendations"]'),
         relatedFiles: sectionText('[data-insights-section="related-files"]'),
+        relatedTitles,
         projectFolder: sectionText('[data-insights-section="project-folder"]'),
         metadata: sectionText('[data-insights-section="metadata"]'),
         allText: text,
@@ -14138,16 +14183,23 @@ export async function assertAssistantInsightsPanelLocalOnly(page, origin) {
     assert.equal(result.panelWidthOk, true, `insights panel width exceeds drawer contract at ${viewport.width}`);
     assert.equal(result.overlayVisible, true, `insights overlay missing at ${viewport.width}`);
     assert.equal(result.noPageOverflow, true, `insights page overflow at ${viewport.width}`);
-    assert.equal(result.bodyScrollContainment, true, `insights scroll containment broken at ${viewport.width}`);
+    assert.equal(result.bodyScrollContainment, true, `insights scroll containment broken at ${viewport.width}: ${JSON.stringify(result.scrollMetrics)}`);
     assert.match(result.keyThoughts, /Главный вывод/);
     assert.match(result.keyThoughts, /Важный риск/);
+    assert.match(result.keyThoughts, /Входные параметры/);
+    assert.match(result.keyThoughts, /типы данных/);
+    assert.doesNotMatch(result.keyThoughts, /№ —/);
+    assert.doesNotMatch(result.keyThoughts, /Тип —/);
+    assert.doesNotMatch(result.keyThoughts, /Обязательность —/);
+    assert.doesNotMatch(result.keyThoughts, /\| --- \|/);
     assert.doesNotMatch(result.keyThoughts, /Проверить браузерный тест/);
     assert.match(result.recommendations, /Проверить браузерный тест/);
     assert.match(result.recommendations, /Документировать локальный источник/);
     assert.match(result.relatedFiles, /answer-notes\.md/);
     assert.match(result.relatedFiles, /previous-attachment\.md/);
-    assert.match(result.relatedFiles, /registry-notes\.md/);
+    assert.doesNotMatch(result.relatedFiles, /unrelated-library\.md/);
     assert.match(result.relatedFiles, /\[S1\]/);
+    assert.equal(result.relatedTitles.filter((title) => title === 'previous-attachment.md').length, 1);
     assert.doesNotMatch(result.relatedFiles, /attachment body must stay outside/);
     assert.doesNotMatch(result.relatedFiles, /registry body must stay outside/);
     assert.match(result.projectFolder, /можно найти/);
@@ -14155,7 +14207,7 @@ export async function assertAssistantInsightsPanelLocalOnly(page, origin) {
     assert.match(result.projectFolder, /можно прочитать фрагмент/);
     assert.match(result.metadata, /browser-mock/);
     assert.match(result.metadata, /complete/);
-    assert.match(result.metadata, /3/);
+    assert.match(result.metadata, /9/);
     assert.deepEqual(result.blocked, [], `insights opened with hidden fetch at ${viewport.width}: ${JSON.stringify(result.blocked)}`);
     assert.deepEqual(result.storageWrites, [], `insights wrote web storage at ${viewport.width}: ${JSON.stringify(result.storageWrites)}`);
     assert.equal(result.closed, true, `insights Esc close failed at ${viewport.width}`);

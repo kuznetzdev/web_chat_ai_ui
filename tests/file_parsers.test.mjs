@@ -1,4 +1,4 @@
-﻿import assert from 'node:assert/strict';
+import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import vm from 'node:vm';
@@ -83,7 +83,7 @@ runBrowserScript(context, 'src/constants.js');
 runBrowserScript(context, 'src/file_parsers.js');
 
 const { constants, fileParsers } = context.LocalChatAI;
-assert.equal(constants.APP_VERSION, '0.17.9');
+assert.equal(constants.APP_VERSION, '0.17.10');
 assert.equal(typeof fileParsers.parseFileToText, 'function');
 
 assert.equal(fileParsers.extensionOf('Dockerfile'), '.dockerfile');
