@@ -28,6 +28,10 @@ function renderImagePreview(src, alt) {
   return `<button class="message-image-preview" type="button" role="listitem" data-image-preview-src="${mdEscapeHtml(src)}" data-image-preview-alt="${mdEscapeHtml(label)}" aria-label="Открыть изображение: ${mdEscapeHtml(label)}"><img src="${mdEscapeHtml(src)}" alt="${mdEscapeHtml(label)}" loading="lazy" decoding="async"></button>`;
 }
 
+function restoreEscapedCharacterReferences(value) {
+  return String(value ?? '').replace(/&amp;(#(?:x[0-9a-f]+|\d+)|[a-z][a-z0-9]+);/gi, '&$1;');
+}
+
 function splitTableRow(line) {
   const raw = String(line || '').trim().replace(/^\||\|$/g, '');
   const cells = [];
@@ -106,7 +110,8 @@ function looksLikeTableLine(line) {
 
 function renderInlineMarkdown(text) {
   const code = [];
-  let t = mdEscapeHtml(text).replace(/`([^`\n]+)`/g, (_, c) => `\u0000IC${code.push(c) - 1}\u0000`);
+  const source = String(text ?? '');
+  let t = restoreEscapedCharacterReferences(mdEscapeHtml(source.replace(/`([^`\n]+)`/g, (_, c) => `\u0000IC${code.push(c) - 1}\u0000`)));
   t = t.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_m, alt, u) => {
     const s = safeUrl(u);
     return s ? renderImagePreview(s, alt) : mdEscapeHtml(alt);

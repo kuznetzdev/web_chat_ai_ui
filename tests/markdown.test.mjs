@@ -22,6 +22,30 @@ function loadMarkdown() {
 const md = loadMarkdown();
 
 {
+  const html = md.renderMarkdown('Кавычки: &quot; &#34; &#x22;. Амперсанд: &amp;.');
+  assert.match(html, /Кавычки: &quot; &#34; &#x22;\. Амперсанд: &amp;\./, 'ordinary text must preserve entity references for browser decoding');
+  assert.doesNotMatch(html, /&amp;(quot|#34|#x22|amp);/i, 'ordinary entities must not be double-escaped');
+}
+
+{
+  const html = md.renderMarkdown('&lt;script&gt;alert(1)&lt;/script&gt; &lt;img src=x onerror=alert(1)&gt;');
+  assert.doesNotMatch(html, /<script>/i, 'decoded entity text must not create a script element');
+  assert.doesNotMatch(html, /<img\s+src=/i, 'decoded entity text must not create an image element');
+  assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/i, 'encoded script text must remain visible as text');
+}
+
+{
+  const html = md.renderMarkdown('[bad](javascript&amp;#58;alert(1))');
+  assert.doesNotMatch(html, /href=/i, 'entity-obfuscated unsafe href must not become a link');
+}
+
+{
+  const html = md.renderMarkdown('`&quot; &amp; &lt;script&gt;`\n\n```html\n&quot; &amp; &lt;script&gt;\n```');
+  assert.match(html, /<code class="inline-code">&amp;quot; &amp;amp; &amp;lt;script&amp;gt;<\/code>/, 'inline code must keep entity source literal');
+  assert.match(html, /<pre><code>&amp;quot; &amp;amp; &amp;lt;script&amp;gt;<\/code><\/pre>/, 'fenced code must keep entity source literal');
+}
+
+{
   const html = md.renderStreamingMarkdown('Готово\n\nНачало **жирного');
   assert.match(html, /Готово/, 'stable prefix must remain rendered');
   assert.match(html, /data-stream-plain-tail/, 'unclosed strong tail must be marked as plain streaming tail');

@@ -13867,6 +13867,9 @@ export async function assertAgentDialogResponsiveSections(page, origin) {
         while (Date.now() < deadline && !document.querySelector('#agentDialogBackdrop')?.classList.contains('visible')) {
           await sleep(25);
         }
+        const initialDraftStatus = document.querySelector('#agentDraftStatus')?.textContent || '';
+        document.querySelector('[data-agent-remove-file]')?.click();
+        const draftStatusAfterFileRemoval = document.querySelector('#agentDraftStatus')?.textContent || '';
         const setValue = (selector, value) => {
           const node = document.querySelector(selector);
           if (!node) throw new Error('missing ' + selector);
@@ -13980,6 +13983,21 @@ export async function assertAgentDialogResponsiveSections(page, origin) {
         const nestedDialogScrollTop = dialog.scrollTop;
         nestedTextarea.remove();
         const summaryText = document.querySelector('#agentDialogSummary')?.textContent || '';
+        const draftStatus = document.querySelector('#agentDraftStatus')?.textContent || '';
+        const advancedAria = {
+          controls: document.querySelector('#agentAdvancedToggle')?.getAttribute('aria-controls') || '',
+          expanded: document.querySelector('#agentAdvancedToggle')?.getAttribute('aria-expanded') || '',
+        };
+        const retrievalAria = {
+          controls: document.querySelector('#agentRetrievalToggle')?.getAttribute('aria-controls') || '',
+          expanded: document.querySelector('#agentRetrievalToggle')?.getAttribute('aria-expanded') || '',
+        };
+        const progress = Array.from(document.querySelectorAll('#agentDialogBox .agent-dialog-progress li')).map((item) => item.textContent?.trim() || '');
+        const sectionsHaveDescriptions = sections.every((section) => {
+          const labelledBy = section.getAttribute('aria-labelledby') || '';
+          const describedBy = section.getAttribute('aria-describedby') || '';
+          return Boolean(labelledBy && describedBy && document.getElementById(labelledBy) && document.getElementById(describedBy));
+        });
         const listRows = Array.from(document.querySelectorAll('#agentList .agent-row')).map((row) => ({
           text: row.textContent || '',
           metaVisible: Array.from(row.querySelectorAll('.agent-meta')).some(visible),
@@ -14013,6 +14031,13 @@ export async function assertAgentDialogResponsiveSections(page, origin) {
           stickyFooterClear,
           noHorizontalOverflow: noOverflow('#agentDialogBox, #agentDialogBox > .fields, #agentDialogBox .agent-editor-section, #agentAdvancedBlock, #agentRetrievalParams, #agentDialogBox .dialog-actions'),
           summaryText,
+          draftStatus,
+          initialDraftStatus,
+          draftStatusAfterFileRemoval,
+          advancedAria,
+          retrievalAria,
+          progress,
+          sectionsHaveDescriptions,
           visibleListText,
           listRows,
           chunkOverlapValue: document.querySelector('#agentChunkOverlap')?.value || '',
@@ -14053,6 +14078,13 @@ export async function assertAgentDialogResponsiveSections(page, origin) {
       assert.equal(state.noHorizontalOverflow, true, `agent dialog horizontal overflow at ${label}`);
       assert.doesNotMatch(state.summaryText, /persona/i, `summary leaks persona at ${label}`);
       assert.match(state.summaryText, /личность/i, `summary misses russian personality label at ${label}`);
+      assert.match(state.draftStatus, /черновик не сохранён/i, `agent draft status is missing at ${label}`);
+      assert.match(state.initialDraftStatus, /изменений нет/i, `saved agent starts as changed at ${label}`);
+      assert.match(state.draftStatusAfterFileRemoval, /черновик не сохранён/i, `file removal does not mark agent draft at ${label}`);
+      assert.deepEqual(state.advancedAria, { controls: 'agentAdvancedBlock', expanded: 'true' }, `advanced toggle ARIA is not synchronized at ${label}`);
+      assert.deepEqual(state.retrievalAria, { controls: 'agentRetrievalParams', expanded: 'true' }, `retrieval toggle ARIA is not synchronized at ${label}`);
+      assert.deepEqual(state.progress, ['Собрать требования', 'Настроить черновик', 'Сохранить'], `agent progress is incomplete at ${label}`);
+      assert.equal(state.sectionsHaveDescriptions, true, `agent sections are missing accessible descriptions at ${label}`);
       assert.doesNotMatch(state.visibleListText, /persona|retrieval|format|t°|личность/i, `agent list leaks service text at ${label}`);
       assert.equal(state.listRows.every((row) => row.metaCount === 0 && !row.metaVisible), true, `visible agent meta exists at ${label}`);
       assert.equal(state.listRows.every((row) => row.markerText === ''), true, `agent active marker has visible text at ${label}`);
@@ -14061,6 +14093,53 @@ export async function assertAgentDialogResponsiveSections(page, origin) {
       assert.equal(state.thresholdValue, '0.42', `retrieval threshold field missing at ${label}`);
     }
   }
+}
+
+export async function assertJumpToLatestMessage(page) {
+  await closeTransientUi(page);
+  const initial = await page.evaluate(`(async () => {
+    const app = window.LocalChatAI.app;
+    const snapshot = { chats: JSON.parse(JSON.stringify(app.state.chats)), currentChatId: app.state.currentChatId };
+    window.__jumpToLatestSnapshot = snapshot;
+    const chat = app.state.chats.find((item) => item.id === app.state.currentChatId);
+    chat.messages = Array.from({ length: 80 }, (_item, index) => ({
+      id: 'jump-to-latest-' + index,
+      role: index % 2 ? 'assistant' : 'user',
+      content: ('Сообщение ' + index + ' для проверки перехода вниз. ').repeat(8),
+      createdAt: new Date(1700000000000 + index * 1000).toISOString(),
+      status: 'complete',
+    }));
+    app.renderAll();
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    const scroll = document.querySelector('#chatScroll');
+    scroll.scrollTop = 0;
+    scroll.dispatchEvent(new Event('scroll', { bubbles: true }));
+    const button = document.querySelector('#scrollToBottomBtn');
+    const composer = document.querySelector('#composer');
+    const buttonBox = button?.getBoundingClientRect();
+    const composerBox = composer?.getBoundingClientRect();
+    return {
+      snapshot,
+      visible: Boolean(button && !button.hidden),
+      accessible: button?.getAttribute('aria-label') || '',
+      title: button?.getAttribute('title') || '',
+      doesNotCoverComposer: Boolean(buttonBox && composerBox && buttonBox.bottom <= composerBox.top),
+    };
+  })()`);
+  assert.equal(initial.visible, true, 'jump-to-latest button must appear away from the bottom');
+  assert.match(initial.accessible, /вниз/i, 'jump-to-latest button needs an accessible label');
+  assert.match(initial.title, /вниз/i, 'jump-to-latest button needs a title');
+  assert.equal(initial.doesNotCoverComposer, true, 'jump-to-latest button covers composer');
+  await page.click('#scrollToBottomBtn');
+  await page.waitFor(`(() => { const scroll = document.querySelector('#chatScroll'); return scroll && scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight <= 1; })()`);
+  const after = await page.evaluate(`(() => {
+    const scroll = document.querySelector('#chatScroll');
+    const button = document.querySelector('#scrollToBottomBtn');
+    return { hidden: Boolean(button?.hidden), atBottom: Boolean(scroll && scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight <= 1) };
+  })()`);
+  assert.equal(after.atBottom, true, 'jump-to-latest button must scroll chat to the end');
+  assert.equal(after.hidden, true, 'jump-to-latest button must hide at the bottom');
+  await page.evaluate(`(() => { const app = window.LocalChatAI.app; const snapshot = window.__jumpToLatestSnapshot; if (snapshot) { app.state.chats = snapshot.chats; app.state.currentChatId = snapshot.currentChatId; app.renderAll(); } delete window.__jumpToLatestSnapshot; })()`);
 }
 
 export async function assertResponsiveCompareDialog(page) {

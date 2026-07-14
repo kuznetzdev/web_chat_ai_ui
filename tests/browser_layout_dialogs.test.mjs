@@ -31,6 +31,7 @@ import {
   runViewportSmoke,
   assertResponsiveCompareDialog,
   assertAssistantInsightsPanelLocalOnly,
+  assertJumpToLatestMessage,
 } from './browser_acceptance_checks.mjs';
 
 export async function runSuite() {
@@ -60,6 +61,7 @@ export async function runSuite() {
     await assertChatSelectionToolbarResponsive(page, origin);
     await assertPayloadIndicatorResponsiveCompactStatus(page, origin);
     await assertAgentDialogResponsiveSections(page, origin);
+    await assertJumpToLatestMessage(page);
     await runViewportSmoke(page, origin, { width: 360, height: 740, mobile: true, deviceScaleFactor: 2 });
     await runViewportSmoke(page, origin, { width: 390, height: 844, mobile: true, deviceScaleFactor: 2 });
     await runViewportSmoke(page, origin, { width: 768, height: 1024, mobile: true, deviceScaleFactor: 2 });
@@ -95,6 +97,7 @@ export async function runSuite() {
       'assertChatSelectionToolbarResponsive',
       'assertPayloadIndicatorResponsiveCompactStatus',
       'assertAgentDialogResponsiveSections',
+      'assertJumpToLatestMessage',
       'runViewportSmoke',
       'runViewportSmoke',
       'runViewportSmoke',
