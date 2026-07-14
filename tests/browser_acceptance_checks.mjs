@@ -1811,22 +1811,32 @@ export async function assertWebSearchQuickToggle(page) {
   const initial = await page.evaluate(`(() => {
     const quick = document.querySelector('#webSearchQuickToggle');
     const settings = document.querySelector('#webSearchToggle');
-    return { quick: Boolean(quick), settings: Boolean(settings), duplicateIds: document.querySelectorAll('#webSearchQuickToggle').length, nearContext: Boolean(quick?.closest('.composer-toolbar-left')?.querySelector('#chatUseProjectMemoryToggle')) };
+    const status = document.querySelector('#webSearchQuickToggleStatus');
+    return { quick: Boolean(quick), settings: Boolean(settings), status: Boolean(status), statusText: status?.textContent?.trim() || '', duplicateIds: document.querySelectorAll('#webSearchQuickToggle').length, nearContext: Boolean(quick?.closest('.composer-toolbar-left')?.querySelector('#chatUseProjectMemoryToggle')) };
   })()`);
-  assert.deepEqual(initial, { quick: true, settings: true, duplicateIds: 1, nearContext: true });
+  assert.deepEqual(initial, { quick: true, settings: true, status: true, statusText: 'Выключен', duplicateIds: 1, nearContext: true });
 
   await page.click('#webSearchQuickToggle');
   const synced = await page.evaluate(`({ quick: document.querySelector('#webSearchQuickToggle')?.checked, settings: document.querySelector('#webSearchToggle')?.checked })`);
   assert.deepEqual(synced, { quick: true, settings: true });
+  const enabledStatus = await page.evaluate(`document.querySelector('#webSearchQuickToggleStatus')?.textContent?.trim()`);
+  assert.equal(enabledStatus, 'Включён');
+
+  await page.evaluate(`window.LocalChatAI.app.applySettings({ ...window.LocalChatAI.app.state.chats.find(c => c.id === window.LocalChatAI.app.state.currentChatId).settings, webSearch: false, filesOnly: false, operationMode: 'chat' }, { keepApiKey: true })`);
+  const restoredOff = await page.evaluate(`({ quick: document.querySelector('#webSearchQuickToggle')?.checked, settings: document.querySelector('#webSearchToggle')?.checked, disabled: document.querySelector('#webSearchQuickToggle')?.disabled, status: document.querySelector('#webSearchQuickToggleStatus')?.textContent?.trim() })`);
+  assert.deepEqual(restoredOff, { quick: false, settings: false, disabled: false, status: 'Выключен' });
 
   await page.click('#filesOnlyToggle');
   const filesOnly = await page.evaluate(`({ quick: document.querySelector('#webSearchQuickToggle')?.disabled, settings: document.querySelector('#webSearchToggle')?.disabled })`);
   assert.deepEqual(filesOnly, { quick: true, settings: true });
+  assert.equal(await page.evaluate(`document.querySelector('#webSearchQuickToggleStatus')?.textContent?.trim()`), 'Недоступен в текущем режиме');
   await page.click('#filesOnlyToggle');
   await page.click('#operationImageRadio');
   const imageMode = await page.evaluate(`({ quick: document.querySelector('#webSearchQuickToggle')?.disabled, settings: document.querySelector('#webSearchToggle')?.disabled })`);
   assert.deepEqual(imageMode, { quick: true, settings: true });
+  assert.equal(await page.evaluate(`document.querySelector('#webSearchQuickToggleStatus')?.textContent?.trim()`), 'Недоступен в текущем режиме');
   await page.click('#operationChatRadio');
+  assert.equal(await page.evaluate(`document.querySelector('#webSearchQuickToggleStatus')?.textContent?.trim()`), 'Выключен');
 
   await page.evaluate(`setTheme('dark')`);
   const contrast = await page.evaluate(`(() => {

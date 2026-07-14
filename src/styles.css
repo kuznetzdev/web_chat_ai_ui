@@ -3695,6 +3695,9 @@ body{
 }
 .web-search-quick-toggle{display:inline-flex;align-items:center;gap:.5rem;min-height:42px;padding:.28rem .62rem;border:1px solid transparent;border-radius:var(--r-sm);color:var(--text);cursor:pointer;white-space:nowrap}
 .web-search-quick-toggle .toggle-title{font-size:.82rem;line-height:1.2}
+.web-search-quick-toggle-status{font-size:.68rem;line-height:1.1;color:var(--muted);white-space:nowrap}
+.web-search-quick-toggle-status.is-enabled{color:var(--accent)}
+.web-search-quick-toggle-status.is-unavailable{color:var(--muted);font-style:italic}
 .web-search-quick-toggle.is-disabled{cursor:not-allowed;opacity:.58}
 .web-search-quick-toggle.is-disabled .toggle{filter:grayscale(.35)}
 @media(max-width:760px){.web-search-quick-toggle{width:max-content;max-width:100%;justify-content:space-between}.web-search-quick-toggle .toggle-title{min-width:0;overflow:hidden;text-overflow:ellipsis}}
