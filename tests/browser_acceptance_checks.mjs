@@ -14119,10 +14119,10 @@ export async function assertJumpToLatestMessage(page) {
       scroll.scrollTop = Math.max(0, scroll.scrollHeight - scroll.clientHeight - distance);
       scroll.dispatchEvent(new Event('scroll', { bubbles: true }));
     };
-    setDistanceFromBottom(180);
+    setDistanceFromBottom(360);
     const button = document.querySelector('#scrollToBottomBtn');
     const hiddenAtThreshold = Boolean(button?.hidden);
-    setDistanceFromBottom(181);
+    setDistanceFromBottom(361);
     const visibleAboveThreshold = Boolean(button && !button.hidden);
     scroll.scrollTop = 0;
     scroll.dispatchEvent(new Event('scroll', { bubbles: true }));
@@ -14139,13 +14139,27 @@ export async function assertJumpToLatestMessage(page) {
       doesNotCoverComposer: Boolean(buttonBox && composerBox && buttonBox.bottom <= composerBox.top),
     };
   })()`);
-  assert.equal(initial.hiddenAtThreshold, true, 'jump-to-latest button must stay hidden within 180px of the bottom');
-  assert.equal(initial.visibleAboveThreshold, true, 'jump-to-latest button must appear beyond 180px from the bottom');
+  assert.equal(initial.hiddenAtThreshold, true, 'jump-to-latest button must stay hidden within 360px of the bottom');
+  assert.equal(initial.visibleAboveThreshold, true, 'jump-to-latest button must appear beyond 360px from the bottom');
   assert.equal(initial.visible, true, 'jump-to-latest button must appear away from the bottom');
   assert.match(initial.accessible, /вниз/i, 'jump-to-latest button needs an accessible label');
   assert.match(initial.title, /вниз/i, 'jump-to-latest button needs a title');
   assert.equal(initial.doesNotCoverComposer, true, 'jump-to-latest button covers composer');
+  const beforeAnimation = await page.evaluate(`(() => {
+    const scroll = document.querySelector('#chatScroll');
+    return { top: scroll?.scrollTop || 0, maxTop: Math.max(0, (scroll?.scrollHeight || 0) - (scroll?.clientHeight || 0)) };
+  })()`);
+  assert.ok(beforeAnimation.maxTop > beforeAnimation.top, 'jump-to-latest requires scrollable chat content');
   await page.click('#scrollToBottomBtn');
+  await page.evaluate(`new Promise((resolve) => setTimeout(resolve, 45))`);
+  const duringAnimation = await page.evaluate(`(() => {
+    const scroll = document.querySelector('#chatScroll');
+    const button = document.querySelector('#scrollToBottomBtn');
+    return { top: scroll?.scrollTop || 0, maxTop: Math.max(0, (scroll?.scrollHeight || 0) - (scroll?.clientHeight || 0)), hidden: Boolean(button?.hidden) };
+  })()`);
+  assert.ok(duringAnimation.top > beforeAnimation.top, 'jump-to-latest must begin moving before completion');
+  assert.ok(duringAnimation.top < duringAnimation.maxTop, 'jump-to-latest must animate instead of jumping immediately');
+  assert.equal(duringAnimation.hidden, false, 'jump-to-latest button must stay visible until the end is reached');
   await page.waitFor(`(() => { const scroll = document.querySelector('#chatScroll'); return scroll && scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight <= 1; })()`);
   const after = await page.evaluate(`(() => {
     const scroll = document.querySelector('#chatScroll');
@@ -14154,7 +14168,23 @@ export async function assertJumpToLatestMessage(page) {
   })()`);
   assert.equal(after.atBottom, true, 'jump-to-latest button must scroll chat to the end');
   assert.equal(after.hidden, true, 'jump-to-latest button must hide at the bottom');
-  await page.evaluate(`(() => { const app = window.LocalChatAI.app; const snapshot = window.__jumpToLatestSnapshot; if (snapshot) { app.state.chats = snapshot.chats; app.state.currentChatId = snapshot.currentChatId; app.renderAll(); } const scroll = document.querySelector('#chatScroll'); if (scroll) scroll.style.scrollBehavior = window.__jumpToLatestScrollBehavior || ''; delete window.__jumpToLatestSnapshot; delete window.__jumpToLatestScrollBehavior; })()`);
+  await page.evaluate(`(() => {
+    const originalMatchMedia = window.matchMedia;
+    window.matchMedia = (query) => query === '(prefers-reduced-motion: reduce)' ? { matches: true } : originalMatchMedia(query);
+    window.__jumpToLatestMatchMedia = originalMatchMedia;
+    const scroll = document.querySelector('#chatScroll');
+    scroll.scrollTop = 0;
+    scroll.dispatchEvent(new Event('scroll', { bubbles: true }));
+  })()`);
+  await page.click('#scrollToBottomBtn');
+  const reducedMotion = await page.evaluate(`(() => {
+    const scroll = document.querySelector('#chatScroll');
+    const button = document.querySelector('#scrollToBottomBtn');
+    return { atBottom: Boolean(scroll && scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight <= 1), hidden: Boolean(button?.hidden) };
+  })()`);
+  assert.equal(reducedMotion.atBottom, true, 'reduced-motion jump-to-latest must finish immediately');
+  assert.equal(reducedMotion.hidden, true, 'reduced-motion jump-to-latest must hide after reaching the end');
+  await page.evaluate(`(() => { const scroll = document.querySelector('#chatScroll'); const app = window.LocalChatAI.app; const snapshot = window.__jumpToLatestSnapshot; if (snapshot) { app.state.chats = snapshot.chats; app.state.currentChatId = snapshot.currentChatId; app.renderAll(); } if (scroll) scroll.style.scrollBehavior = window.__jumpToLatestScrollBehavior || ''; if (window.__jumpToLatestMatchMedia) window.matchMedia = window.__jumpToLatestMatchMedia; delete window.__jumpToLatestSnapshot; delete window.__jumpToLatestScrollBehavior; delete window.__jumpToLatestMatchMedia; })()`);
 }
 
 export async function assertResponsiveCompareDialog(page) {
