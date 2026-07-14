@@ -1807,6 +1807,38 @@ export async function assertComposerToolbarLayout(page) {
   await page.click('#operationChatRadio');
 }
 
+export async function assertWebSearchQuickToggle(page) {
+  const initial = await page.evaluate(`(() => {
+    const quick = document.querySelector('#webSearchQuickToggle');
+    const settings = document.querySelector('#webSearchToggle');
+    return { quick: Boolean(quick), settings: Boolean(settings), duplicateIds: document.querySelectorAll('#webSearchQuickToggle').length, nearContext: Boolean(quick?.closest('.composer-toolbar-left')?.querySelector('#chatUseProjectMemoryToggle')) };
+  })()`);
+  assert.deepEqual(initial, { quick: true, settings: true, duplicateIds: 1, nearContext: true });
+
+  await page.click('#webSearchQuickToggle');
+  const synced = await page.evaluate(`({ quick: document.querySelector('#webSearchQuickToggle')?.checked, settings: document.querySelector('#webSearchToggle')?.checked })`);
+  assert.deepEqual(synced, { quick: true, settings: true });
+
+  await page.click('#filesOnlyToggle');
+  const filesOnly = await page.evaluate(`({ quick: document.querySelector('#webSearchQuickToggle')?.disabled, settings: document.querySelector('#webSearchToggle')?.disabled })`);
+  assert.deepEqual(filesOnly, { quick: true, settings: true });
+  await page.click('#filesOnlyToggle');
+  await page.click('#operationImageRadio');
+  const imageMode = await page.evaluate(`({ quick: document.querySelector('#webSearchQuickToggle')?.disabled, settings: document.querySelector('#webSearchToggle')?.disabled })`);
+  assert.deepEqual(imageMode, { quick: true, settings: true });
+  await page.click('#operationChatRadio');
+
+  await page.evaluate(`setTheme('dark')`);
+  const contrast = await page.evaluate(`(() => {
+    const quick = document.querySelector('.web-search-quick-toggle');
+    const style = quick ? getComputedStyle(quick) : null;
+    return { background: style?.backgroundColor || '', border: style?.borderTopColor || '', visible: Boolean(quick) };
+  })()`);
+  assert.equal(contrast.visible, true);
+  assert.notEqual(contrast.background, 'rgba(0, 0, 0, 0)');
+  assert.notEqual(contrast.border, 'rgba(0, 0, 0, 0)');
+}
+
 export async function assertProjectFilesPanelToggleUx(page) {
   const initial = await page.evaluate(`(() => {
     const panel = document.querySelector('#projectFilesPanel');
@@ -7632,10 +7664,17 @@ export async function assertReleaseAuditAccessibility(page) {
         const labelId = input.getAttribute('aria-labelledby');
         return labelId && document.getElementById(labelId)?.classList.contains('toggle-title');
       });
+    const unlabelledToggles = Array.from(document.querySelectorAll('.toggle input[type="checkbox"]'))
+      .filter((input) => {
+        const labelId = input.getAttribute('aria-labelledby');
+        return !labelId || !document.getElementById(labelId)?.classList.contains('toggle-title');
+      })
+      .map((input) => ({ id: input.id, ariaLabelledby: input.getAttribute('aria-labelledby'), row: input.closest('.toggle-row')?.textContent?.trim() || '' }));
     return {
       settingsHidden: panel?.getAttribute('aria-hidden') === 'true',
       settingsInert: panel?.inert === true,
       labelledToggles,
+      unlabelledToggles,
       apiKeyAutocomplete: document.querySelector('#apiKey')?.getAttribute('autocomplete'),
       labels: ['renameTopBtn', 'attachBtn', 'previewToggleBtn', 'sendBtn', 'closePreviewBtn', 'agentDialogCloseBtn']
         .map((id) => [id, document.querySelector('#' + id)?.getAttribute('aria-label')]),
@@ -7645,7 +7684,7 @@ export async function assertReleaseAuditAccessibility(page) {
   })()`);
   assert.equal(initial.settingsHidden, true);
   assert.equal(initial.settingsInert, true);
-  assert.equal(initial.labelledToggles, true);
+  assert.equal(initial.labelledToggles, true, `unlabelled toggles: ${JSON.stringify(initial.unlabelledToggles)}`);
   assert.equal(initial.apiKeyAutocomplete, 'off');
   for (const [id, label] of initial.labels) {
     assert.equal(Boolean(label), true, `${id} must have aria-label`);
@@ -7935,6 +7974,135 @@ export async function assertEscapeClosesOnlyTopLayer(page) {
     agentVisible: false,
     personaVisible: false,
   });
+}
+
+export async function assertAgentEditorDraftCloseGuard(page, origin) {
+  await closeTransientUi(page);
+  await page.click('#newAgentBtn');
+  await page.waitFor('document.querySelector("#agentDialogBackdrop")?.classList.contains("visible")');
+  await page.evaluate(`(() => {
+    const name = document.querySelector('#agentNameInput');
+    const prompt = document.querySelector('#agentSystemPrompt');
+    name.value = 'Черновик важного агента';
+    name.dispatchEvent(new Event('input', { bubbles: true }));
+    prompt.value = 'Скопированный текст должен остаться в редакторе.';
+    prompt.dispatchEvent(new Event('input', { bubbles: true }));
+    prompt.focus();
+    prompt.setSelectionRange(0, prompt.value.length);
+    window.__agentEditorCopied = '';
+    prompt.addEventListener('copy', () => { window.__agentEditorCopied = prompt.value.slice(prompt.selectionStart, prompt.selectionEnd); }, { once: true });
+  })()`);
+  await page.connection.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'c', code: 'KeyC', modifiers: 2, windowsVirtualKeyCode: 67 }, page.sessionId);
+  await page.connection.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'c', code: 'KeyC', modifiers: 2, windowsVirtualKeyCode: 67 }, page.sessionId);
+  const copied = await page.evaluate(`(() => ({
+    text: window.__agentEditorCopied || '',
+    focused: document.activeElement?.id || '',
+    start: document.querySelector('#agentSystemPrompt')?.selectionStart,
+    end: document.querySelector('#agentSystemPrompt')?.selectionEnd,
+  }))()`);
+  assert.deepEqual(copied, { text: 'Скопированный текст должен остаться в редакторе.', focused: 'agentSystemPrompt', start: 0, end: 48 });
+  await page.evaluate(`document.querySelector('#agentDialogBackdrop').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerId: 1 }))`);
+  await page.evaluate(`document.querySelector('#agentDialogBackdrop').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))`);
+  const preserved = await page.evaluate(`(() => ({
+    visible: document.querySelector('#agentDialogBackdrop')?.classList.contains('visible') || false,
+    name: document.querySelector('#agentNameInput')?.value || '',
+    prompt: document.querySelector('#agentSystemPrompt')?.value || '',
+  }))()`);
+  assert.deepEqual(preserved, {
+    visible: true,
+    name: 'Черновик важного агента',
+    prompt: 'Скопированный текст должен остаться в редакторе.',
+  });
+
+  await dispatchEscape(page);
+  await page.waitFor('document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
+  assert.match(await page.evaluate(`document.querySelector('#dialogTitle')?.textContent || ''`), /изменения/i);
+  await page.click('#dialogCancel');
+  await page.waitFor('!document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
+  assert.equal(await page.evaluate(`document.querySelector('#agentDialogBackdrop')?.classList.contains('visible') || false`), true);
+  assert.equal(await page.evaluate(`document.querySelector('#agentNameInput')?.value || ''`), 'Черновик важного агента');
+
+  await page.click('#agentDialogCancel');
+  await page.waitFor('document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
+  await page.click('#dialogOk');
+  await page.waitFor('!document.querySelector("#agentDialogBackdrop")?.classList.contains("visible")');
+
+  await page.click('#newAgentBtn');
+  await page.waitFor('document.querySelector("#agentDialogBackdrop")?.classList.contains("visible")');
+  await page.click('#agentDialogCloseBtn');
+  await page.waitFor('!document.querySelector("#agentDialogBackdrop")?.classList.contains("visible")');
+
+  try {
+    await page.click('#newAgentBtn');
+    await page.waitFor('document.querySelector("#agentDialogBackdrop")?.classList.contains("visible")');
+    await page.evaluate(`(() => { const name=document.querySelector('#agentNameInput');name.value='Сохраненный агент guard';name.dispatchEvent(new Event('input',{bubbles:true})) })()`);
+    await page.click('#agentDialogSave');
+    await page.waitFor('!document.querySelector("#agentDialogBackdrop")?.classList.contains("visible")');
+    assert.equal(await page.evaluate(`window.LocalChatAI.app.state.agents.some((agent) => agent.name === 'Сохраненный агент guard')`), true);
+  } finally {
+    await page.evaluate(`(async () => { const app=window.LocalChatAI.app;const found=app.state.agents.find(agent=>agent.name==='Сохраненный агент guard');if(found&&typeof idbDeleteAgent==='function')await idbDeleteAgent(found.id);app.state.agents=app.state.agents.filter(agent=>agent.name!=='Сохраненный агент guard');app.renderAll() })()`);
+  }
+
+  const stagedIds = await page.evaluate(`(async () => {
+    const app=window.LocalChatAI.app;
+    const agent={...DEFAULT_AGENT,id:'draft-file-guard-agent',name:'Файловый guard',files:[{id:'draft-file-original',name:'original.txt',size:8,text:'original'}],createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
+    app.state.agents=app.state.agents.filter(item=>item.id!==agent.id).concat(agent);
+    await idbPutAgentWithFiles(agent);
+    app.renderAll();
+    return {agentId:agent.id,originalId:agent.files[0].id};
+  })()`);
+  try {
+    await page.click(`[data-agent-edit="${stagedIds.agentId}"]`);
+    await page.waitFor('document.querySelector("#agentDialogBackdrop")?.classList.contains("visible")');
+    await page.click(`[data-agent-remove-file="${stagedIds.originalId}"]`);
+    await page.evaluate(`(() => { const input=document.querySelector('#agentFileInput');const transfer=new DataTransfer();transfer.items.add(new File(['staged'], 'staged.txt', {type:'text/plain'}));input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true})) })()`);
+    await page.waitFor('document.querySelector("#agentFileList")?.textContent.includes("staged.txt")');
+    const beforeDiscard = await page.evaluate(`(async () => ({ files:(await idbAllAgentFiles()).filter(file=>file.agentId==='draft-file-guard-agent').map(file=>file.id).sort() }))()`);
+    assert.deepEqual(beforeDiscard.files, ['draft-file-original']);
+    await page.click('#agentDialogCancel');
+    await page.waitFor('document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
+    await page.click('#dialogOk');
+    await page.waitFor('!document.querySelector("#agentDialogBackdrop")?.classList.contains("visible")');
+    await page.click(`[data-agent-edit="${stagedIds.agentId}"]`);
+    await page.waitFor('document.querySelector("#agentDialogBackdrop")?.classList.contains("visible")');
+    assert.match(await page.evaluate(`document.querySelector('#agentFileList')?.textContent || ''`), /original\.txt/);
+    await page.click('#agentDialogCloseBtn');
+    await page.navigate(`${origin}/`);
+    await waitForAppReady(page);
+    const afterReload = await page.evaluate(`(async () => ({ agentFiles:(window.LocalChatAI.app.state.agents.find(agent=>agent.id==='draft-file-guard-agent')?.files||[]).map(file=>file.id),storedFiles:(await idbAllAgentFiles()).filter(file=>file.agentId==='draft-file-guard-agent').map(file=>file.id) }))()`);
+    assert.deepEqual(afterReload.agentFiles, ['draft-file-original']);
+    assert.deepEqual(afterReload.storedFiles, ['draft-file-original']);
+  } finally {
+    await page.evaluate(`(async () => { if(typeof idbDeleteAgent==='function')await idbDeleteAgent('draft-file-guard-agent');if(typeof idbDeleteAgentFile==='function'){await idbDeleteAgentFile('draft-file-original');const staged=(await idbAllAgentFiles()).filter(file=>file.agentId==='draft-file-guard-agent');for(const file of staged)await idbDeleteAgentFile(file.id)}window.LocalChatAI.app.state.agents=window.LocalChatAI.app.state.agents.filter(agent=>agent.id!=='draft-file-guard-agent');window.LocalChatAI.app.renderAll() })()`);
+  }
+
+  await page.evaluate(`(async () => {
+    const app=window.LocalChatAI.app;
+    const agent={...DEFAULT_AGENT,id:'draft-file-commit-agent',name:'Файловый commit',files:[{id:'draft-file-commit-original',name:'commit-original.txt',size:8,text:'original'}],createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
+    app.state.agents=app.state.agents.filter(item=>item.id!==agent.id).concat(agent);
+    await idbPutAgentWithFiles(agent);
+    app.renderAll();
+  })()`);
+  try {
+    await page.click('[data-agent-edit="draft-file-commit-agent"]');
+    await page.waitFor('document.querySelector("#agentDialogBackdrop")?.classList.contains("visible")');
+    await page.click('[data-agent-remove-file="draft-file-commit-original"]');
+    await page.evaluate(`(() => { const input=document.querySelector('#agentFileInput');const transfer=new DataTransfer();transfer.items.add(new File(['committed staged content'], 'commit-staged.txt', {type:'text/plain'}));input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true})) })()`);
+    await page.waitFor('document.querySelector("#agentFileList")?.textContent.includes("commit-staged.txt")');
+    const stagedId = await page.evaluate(`document.querySelector('#agentFileList [data-agent-remove-file]')?.dataset.agentRemoveFile || ''`);
+    assert.equal(Boolean(stagedId), true);
+    await page.click('#agentDialogSave');
+    await page.waitFor('!document.querySelector("#agentDialogBackdrop")?.classList.contains("visible")');
+    await page.navigate(`${origin}/`);
+    await waitForAppReady(page);
+    const committed = await page.evaluate(`(async () => ({ agentFiles:(window.LocalChatAI.app.state.agents.find(agent=>agent.id==='draft-file-commit-agent')?.files||[]).map(file=>file.id).sort(),storedFiles:(await idbAllAgentFiles()).filter(file=>file.agentId==='draft-file-commit-agent').map(file=>file.id).sort() }))()`);
+    assert.deepEqual(committed.agentFiles, [stagedId]);
+    assert.deepEqual(committed.storedFiles, [stagedId]);
+    assert.equal(committed.agentFiles.includes('draft-file-commit-original'), false);
+    assert.equal(committed.storedFiles.includes('draft-file-commit-original'), false);
+  } finally {
+    await page.evaluate(`(async () => { if(typeof idbDeleteAgent==='function')await idbDeleteAgent('draft-file-commit-agent');const files=(await idbAllAgentFiles()).filter(file=>file.agentId==='draft-file-commit-agent'||file.id==='draft-file-commit-original');for(const file of files)await idbDeleteAgentFile(file.id);window.LocalChatAI.app.state.agents=window.LocalChatAI.app.state.agents.filter(agent=>agent.id!=='draft-file-commit-agent');window.LocalChatAI.app.renderAll() })()`);
+  }
 }
 
 export async function assertDialogsReturnFocusToOpeners(page) {
@@ -9638,12 +9806,12 @@ export async function assertPersonaEditorStoryLoop(page) {
 export async function assertSaveAgentIdbFailureIsHonest(page) {
   await closeTransientUi(page);
   await page.evaluate(`(() => {
-    const originalPut = idbPutAgent;
-    window.__restoreFailingAgentPut = () => {
-      idbPutAgent = originalPut;
-      delete window.__restoreFailingAgentPut;
+    const originalPutWithFiles = idbPutAgentWithFiles;
+    window.__restoreFailingAgentPutWithFiles = () => {
+      idbPutAgentWithFiles = originalPutWithFiles;
+      delete window.__restoreFailingAgentPutWithFiles;
     };
-    idbPutAgent = async () => {
+    idbPutAgentWithFiles = async () => {
       throw new Error('mock IndexedDB write failed');
     };
   })()`);
@@ -9655,19 +9823,22 @@ export async function assertSaveAgentIdbFailureIsHonest(page) {
     await page.fill('#agentSystemPrompt', 'This agent must not report success when persistence fails.');
     await page.click('#agentDialogSave');
     await page.waitFor('document.querySelector("#toastBox .toast") || !document.querySelector("#agentDialogBackdrop")?.classList.contains("visible")', 5_000);
-    const result = await page.evaluate(`((beforeCount) => {
+    const result = await page.evaluate(`(async (beforeCount) => {
       const toast = document.querySelector('#toastBox .toast:last-child');
+      const persisted = typeof idbAllAgents === 'function' ? await idbAllAgents() : [];
       return {
         dialogVisible: document.querySelector('#agentDialogBackdrop')?.classList.contains('visible'),
         count: window.LocalChatAI.app.state.agents.length,
         toastText: toast?.textContent || '',
         toastClass: toast?.className || '',
+        persisted: persisted.some((agent) => String(agent.name || '').startsWith('IDB Failure Agent')),
       };
     })(${beforeCount})`);
     assert.equal(result.dialogVisible, true);
     assert.equal(result.count, beforeCount + 1);
     assert.match(result.toastText, /IndexedDB|РїР°РјСЏС‚|РѕС€РёР±|РЅРµ СѓРґР°Р»РѕСЃСЊ/i);
     assert.doesNotMatch(result.toastClass, /\bsuccess\b/);
+    assert.equal(result.persisted, false);
     await page.fill('#agentNameInput', 'IDB Failure Agent Retry');
     await page.click('#agentDialogSave');
     await page.waitFor(`(document.querySelector('#toastBox .toast:last-child')?.textContent || '').includes('IDB Failure Agent Retry')`, 5_000);
@@ -9680,9 +9851,13 @@ export async function assertSaveAgentIdbFailureIsHonest(page) {
     assert.equal(retryResult.count, beforeCount + 1);
     assert.match(retryResult.toastText, /IDB Failure Agent Retry/);
   } finally {
-    await page.evaluate(`(() => {
-      window.__restoreFailingAgentPut?.();
+    await page.evaluate(`(async () => {
+      window.__restoreFailingAgentPutWithFiles?.();
       const app = window.LocalChatAI.app;
+      if (typeof idbAllAgents === 'function' && typeof idbDeleteAgent === 'function') {
+        const leaked = (await idbAllAgents()).filter((agent) => String(agent.name || '').startsWith('IDB Failure Agent'));
+        for (const agent of leaked) await idbDeleteAgent(agent.id);
+      }
       app.state.agents = app.state.agents.filter((agent) => !String(agent.name || '').startsWith('IDB Failure Agent'));
       app.state.activeAgentId = '';
       app.renderAll();

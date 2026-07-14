@@ -33,7 +33,17 @@ function hideDialogBackdrop(backdrop,options={}){dialogController.hideBackdrop(b
 function labelToggleInputs(){document.querySelectorAll('.toggle-row').forEach((row,i)=>{const input=row.querySelector('.toggle input[type="checkbox"]');const title=row.querySelector('.toggle-title');if(!input||!title)return;if(!title.id)title.id=`toggle-title-${input.id||i}`;input.setAttribute('aria-labelledby',title.id)})}
 function openImageLightbox(src,alt,opener=document.activeElement){dialogController.openImageLightbox(src,alt,opener)}
 function closeImageLightbox(){dialogController.closeImageLightbox()}
-function closeAgentDialog(){hideDialogBackdrop(dom.agentDialogBackdrop)}
+function agentDialogSnapshot(){
+  const controls=Array.from(dom.agentDialogBox?.querySelectorAll('input:not([type="file"]),textarea,select')||[]).map(control=>({id:control.id,value:control.value,checked:'checked'in control?Boolean(control.checked):null}));
+  return JSON.stringify({controls,files:(dom.agentDialogBox?._files||[]).map(file=>({id:file.id||'',name:file.name||'',size:file.size||0})),modes:dom.agentDialogBox?._modes||{},generationParams:dom.agentDialogBox?._generationParams||{},retrieval:dom.agentDialogBox?._retrieval||{}});
+}
+function closeAgentDialog(){dom.agentDialogBox._initialSnapshot='';hideDialogBackdrop(dom.agentDialogBackdrop)}
+function agentDialogHasUnsavedChanges(){return Boolean(dom.agentDialogBackdrop?.classList.contains('visible')&&dom.agentDialogBox?._initialSnapshot&&dom.agentDialogBox._initialSnapshot!==agentDialogSnapshot())}
+async function requestAgentDialogClose(){
+  if(!agentDialogHasUnsavedChanges()){closeAgentDialog();return}
+  const discard=await confirmDialog('Отменить изменения?','Несохраненные изменения агента будут потеряны.','Не сохранять');
+  if(discard)closeAgentDialog()
+}
 function closeFileSearch(){hideDialogBackdrop(dom.fileSearchBackdrop)}
 function closeComparePanel(){hideDialogBackdrop(dom.compareBackdrop)}
 function setMessageStreamingState(node,{streaming=false,contentHtml=null}={}){if(!(node instanceof HTMLElement))return;const bubble=node.querySelector('.bubble');const content=node.querySelector('[data-message-content]');const actions=node.querySelector('.msg-actions');node.classList.toggle('is-streaming',Boolean(streaming));if(content){content.classList.toggle('stream-cursor',Boolean(streaming));if(typeof contentHtml==='string')content.innerHTML=contentHtml}if(actions){actions.classList.toggle('hidden',Boolean(streaming));actions.setAttribute('aria-hidden',String(Boolean(streaming)))}if(streaming&&bubble){bubble.querySelector('.tag-row')?.remove();bubble.querySelector('.source-list')?.remove();bubble.querySelector('.source-manifest')?.remove()}}
@@ -102,6 +112,7 @@ function openAgentDialog(agentId,prefill){
   renderAgentPersonaControl(a.personaId||state.activePersonaId||'');
   updateAgentDialogSummary();
   showDialogBackdrop(dom.agentDialogBackdrop,{focusTarget:dom.agentNameInput});
+  dom.agentDialogBox._initialSnapshot=agentDialogSnapshot();
 }
 async function saveAgent(){
   const id=dom.agentDialogBox._editId||uid('agent');
@@ -124,7 +135,7 @@ async function saveAgent(){
   dom.agentDialogBox._editId=id;
   let persistenceError=null;
   if(state.storage.enabled){
-    try{await idbPutAgent(agent)}catch(e){persistenceError=e}
+    try{await idbPutAgentWithFiles(agent)}catch(e){persistenceError=e}
   }else{
     persistenceError=new Error(state.storage.failedReason||'IndexedDB недоступен.');
   }
@@ -203,6 +214,8 @@ function renderTopModelSearchResults(current,q=topModelSearchValue()){if(!dom.to
 function renderModelSearchResults(list,current){if(dom.modelSearchResults)dom.modelSearchResults.innerHTML=optionListHtml(list,current,'model-search-option');renderTopModelSearchResults(current,dom.topModelSearchResults?.hidden?'':topModelSearchValue())}
 function formatCapabilities(caps){const parts=[];if(caps.chat)parts.push('\u0427\u0430\u0442');if(caps.image)parts.push('\u0418\u0437\u043e\u0431\u0440.');if(caps.embeddings)parts.push('\u0412\u0435\u043a\u0442\u043e\u0440\u044b');return parts.length?parts.join(' + '):'\u041d\u0435\u044f\u0441\u043d\u043e'}
 function renderOperationHelp(mode){if(dom.operationModeHelp)dom.operationModeHelp.textContent=OPERATION_HELP[mode]||OPERATION_HELP.chat}
+function syncWebSearchControls(source=null){const quick=document.getElementById('webSearchQuickToggle');const controls=[dom.webSearchToggle,quick].filter(Boolean);if(!controls.length)return;const checked=source?Boolean(source.checked):Boolean(controls.find(control=>control.checked)?.checked);controls.forEach(control=>{if(control!==source)control.checked=checked});const disabled=getOperationMode()!=='chat'||Boolean(dom.filesOnlyToggle?.checked);controls.forEach(control=>{control.disabled=disabled;control.setAttribute('aria-disabled',String(disabled));control.closest('label')?.classList.toggle('is-disabled',disabled)})}
+if(typeof window.addEventListener==='function')window.addEventListener('load',()=>syncWebSearchControls());
 function renderOperationModeHint(support){if(!dom.operationModeHint)return;const s=readSettingsSnapshot();const mode=OPERATION_LABELS[s.operationMode]||s.operationMode;const model=s.modelId||'модель не выбрана';dom.operationModeHint.textContent=support.supported?`${mode}: выбранная модель «${model}» совместима.`:`${mode}: ${operationUnsupportedText(s.operationMode,support)}`;dom.operationModeHint.className='operation-mode-hint '+(support.supported?'ok':'warn')}
 renderModelOptions=function(models){const cur=dom.modelInput.value.trim();const q=modelSearchValue();const statusFilter=modelAvailabilityFilterValue();const list=filteredModels(models,cur,q,{statusFilter});dom.modelSelect.innerHTML='<option value="">-- choose model --</option>';list.forEach(m=>{const o=document.createElement('option');o.value=m;o.textContent=m;if(m===cur)o.selected=true;dom.modelSelect.appendChild(o)});const total=uniqueModelsWithCurrent(models,cur).length;updateModelSearchCount(total,list.length,q);setModelSearchStatus(total?q?`Показано ${list.length} из ${total}. Стрелки выбирают вариант, Enter применяет.`:`Загружено моделей: ${total}. Стрелки выбирают вариант, Enter применяет.`:'Список пуст. Нажмите «Загрузить модели» или введите Model ID вручную.');populateTopModelSelect(models,cur);renderModelSearchResults(list,cur);renderCompareSelection();updateModelAvailabilityPanel(models)};
 syncTopModelSelect=function(modelId){if(!dom.topModelSelect)return;const v=modelId||'';const exists=Array.from(dom.topModelSelect.options).some(o=>o.value===v);if(!exists&&v){const o=document.createElement('option');o.value=v;o.textContent=v;dom.topModelSelect.appendChild(o)}dom.topModelSelect.value=v;if(dom.topModelSearchInput)dom.topModelSearchInput.value=v};
@@ -558,6 +571,8 @@ if(dom.projectMemoryEditBtn)dom.projectMemoryEditBtn.addEventListener('click',as
 if(dom.projectMemoryClearBtn)dom.projectMemoryClearBtn.addEventListener('click',async()=>{const ok=await confirmDialog('Очистить память проекта?','Действие можно отменить только вручную заполнением.','Очистить');if(!ok)return;const pid=getCurrentChat()?.projectId||'inbox';state.projectMemories[pid]={...DEFAULT_PROJECT_MEMORY};renderProjectMemoryPanel();updatePayloadIndicator();await persistMeta().catch(console.warn)});
 if(dom.projectMemoryDefaultToggle)dom.projectMemoryDefaultToggle.addEventListener('change',async()=>{const pid=getCurrentChat()?.projectId||'inbox';setProjectMemory(pid,{enabled:Boolean(dom.projectMemoryDefaultToggle.checked)});renderProjectMemoryPanel();updatePayloadIndicator();await persistMeta().catch(console.warn)});
 if(dom.chatUseProjectMemoryToggle)dom.chatUseProjectMemoryToggle.addEventListener('change',async()=>{const c=getCurrentChat();if(!c)return;c.useProjectMemory=Boolean(dom.chatUseProjectMemoryToggle.checked);c.updatedAt=nowIso();renderProjectMemoryPanel();updatePayloadIndicator();schedulePersist(c.id);await persistMeta().catch(console.warn)});
+const webSearchQuickToggle=document.getElementById('webSearchQuickToggle');
+if(webSearchQuickToggle)webSearchQuickToggle.addEventListener('change',()=>{syncWebSearchControls(webSearchQuickToggle);saveSettingsToCurrentChat();updateTopMeta();updatePayloadIndicator()});
 if(dom.projectFilesToggleBtn)dom.projectFilesToggleBtn.addEventListener('click',toggleProjectFilesPanel);
 if(dom.projectFilesRefreshRootsBtn)dom.projectFilesRefreshRootsBtn.addEventListener('click',()=>refreshProjectRoots());
 if(dom.projectRepoEnabledToggle)dom.projectRepoEnabledToggle.addEventListener('change',()=>setProjectRepoEnabled(Boolean(dom.projectRepoEnabledToggle.checked)));
@@ -600,7 +615,7 @@ if(dom.comparePromptToggleBtn)dom.comparePromptToggleBtn.addEventListener('click
 if(dom.compareColumns)dom.compareColumns.addEventListener('click',async e=>{const cc=e.target.closest('[data-compare-collapse]'),cp=e.target.closest('[data-compare-copy]'),pk=e.target.closest('[data-compare-pick]');if(cc){const i=parseInt(cc.dataset.compareCollapse,10);state.compareUi.results[i].collapsed=!state.compareUi.results[i].collapsed;renderComparePanel();return}if(cp){const i=parseInt(cp.dataset.compareCopy,10);await copyText(state.compareUi.results[i]?.content||'');toast('Скопировано','success',1500);return}if(pk){const i=parseInt(pk.dataset.comparePick,10);if(isBusy()){toast('Дождитесь завершения сравнения.','warn');return}const c=getCurrentChat();if(!c)return;const r=state.compareUi.results[i];c.messages.push({id:uid('msg'),role:'assistant',modelId:r.modelId,content:`[Сравнение: ${r.modelId}]\n\n${r.content}`,createdAt:nowIso(),status:'complete',sourceManifest:Array.isArray(r.sourceManifest)?r.sourceManifest:[]});c.updatedAt=nowIso();markChatSearchDirty(c);renderAll();schedulePersist(c.id);toast('Ответ добавлен в чат','success')}});
 if(dom.compareSyncScrollToggle)dom.compareSyncScrollToggle.addEventListener('change',()=>{state.compareUi.syncScroll=Boolean(dom.compareSyncScrollToggle.checked);bindCompareSyncScroll()});
 if(dom.agentFileInput)dom.agentFileInput.addEventListener('change',()=>setTimeout(renderAgentDialogFiles,0));
-if(dom.agentFileList)dom.agentFileList.addEventListener('click',async e=>{const btn=e.target.closest('[data-agent-remove-file]');if(!btn)return;const fileId=btn.dataset.agentRemoveFile;dom.agentDialogBox._files=(dom.agentDialogBox._files||[]).filter(f=>f.id!==fileId);const agentId=dom.agentDialogBox._editId;if(agentId)await idbDeleteAgentFile(fileId).catch(console.warn);renderAgentDialogFiles()});
+if(dom.agentFileList)dom.agentFileList.addEventListener('click',e=>{const btn=e.target.closest('[data-agent-remove-file]');if(!btn)return;const fileId=btn.dataset.agentRemoveFile;dom.agentDialogBox._files=(dom.agentDialogBox._files||[]).filter(f=>f.id!==fileId);renderAgentDialogFiles()});
 }
 
 // =============================================================================
@@ -617,7 +632,7 @@ function closeSidebar(){dom.sidebar.classList.remove('open');syncSidebarAria();s
 function openSettings(){if(typeof closeChatMenu==='function')closeChatMenu();closeSidebar();if(typeof closeAssistantInsightsPanel==='function')closeAssistantInsightsPanel({keepOverlay:true,returnFocus:false});setSettingsPanelOpen(true)}
 function closeSettings(options={}){setSettingsPanelOpen(false,options)}
 function closePanels(){closeSidebar();closeSettings();if(typeof closeAssistantInsightsPanel==='function')closeAssistantInsightsPanel()}
-function dismissTopLayer(){const top=activeDialogBackdrop();if(top===dom.commandBackdrop){closeCommandMenu();return true}if(top===dom.dialogBackdrop){if(!dom.dialogCancel?.classList.contains('hidden'))dom.dialogCancel.click();else dom.dialogOk?.click();return true}if(top===dom.imageLightboxBackdrop){closeImageLightbox();return true}if(top===dom.personaDialogBackdrop){closePersonaDialog();return true}if(top===dom.agentDialogBackdrop){closeAgentDialog();return true}if(top===dom.projectActionBackdrop){closeProjectActionDialog();return true}if(top===dom.fileSearchBackdrop){closeFileSearch();return true}if(top===dom.fileRegistryBackdrop){closeFileRegistry();return true}if(top===dom.compareBackdrop){closeComparePanel();return true}if(top===dom.builderBackdrop){closeAiBuilder();return true}return false}
+function dismissTopLayer(){const top=activeDialogBackdrop();if(top===dom.commandBackdrop){closeCommandMenu();return true}if(top===dom.dialogBackdrop){if(!dom.dialogCancel?.classList.contains('hidden'))dom.dialogCancel.click();else dom.dialogOk?.click();return true}if(top===dom.imageLightboxBackdrop){closeImageLightbox();return true}if(top===dom.personaDialogBackdrop){closePersonaDialog();return true}if(top===dom.agentDialogBackdrop){requestAgentDialogClose();return true}if(top===dom.projectActionBackdrop){closeProjectActionDialog();return true}if(top===dom.fileSearchBackdrop){closeFileSearch();return true}if(top===dom.fileRegistryBackdrop){closeFileRegistry();return true}if(top===dom.compareBackdrop){closeComparePanel();return true}if(top===dom.builderBackdrop){closeAiBuilder();return true}return false}
 let dragOverlayCounter=0,dragOverlayTimer=null;
 function hideDropOverlay(){if(dom.dropOverlay)setUiVisibility(dom.dropOverlay,false,{hiddenClass:'hidden',syncAriaHidden:true})}
 function resetDragOverlay(){dragOverlayCounter=0;if(dragOverlayTimer){clearTimeout(dragOverlayTimer);dragOverlayTimer=null}hideDropOverlay()}
@@ -680,7 +695,7 @@ if(dom.topModelSelect){dom.topModelSelect.addEventListener('change',()=>{const v
 if(dom.systemPrompt)dom.systemPrompt.addEventListener('input',updateGlobalSystemPromptUi);
 if(dom.saveGlobalSystemPromptBtn)dom.saveGlobalSystemPromptBtn.addEventListener('click',()=>saveGlobalSystemPrompt(dom.globalSystemPrompt?.value||''));
 if(dom.applyGlobalSystemPromptBtn)dom.applyGlobalSystemPromptBtn.addEventListener('click',applyGlobalSystemPromptToCurrentChat);
-[dom.operationChatRadio,dom.operationImageRadio,dom.operationEmbeddingsRadio].forEach(el=>{if(el)el.addEventListener('change',()=>{if(el.checked)setOperationMode(el.value)})});
+[dom.operationChatRadio,dom.operationImageRadio,dom.operationEmbeddingsRadio].forEach(el=>{if(el)el.addEventListener('change',()=>{if(el.checked){setOperationMode(el.value);syncWebSearchControls()}})});
 if(dom.imageSizeSelect)dom.imageSizeSelect.addEventListener('change',()=>{saveSettingsToCurrentChat();updatePayloadIndicator()});
 if(dom.imageCountInput)dom.imageCountInput.addEventListener('input',()=>{saveSettingsToCurrentChat();updatePayloadIndicator()});
 if(dom.embeddingsIncludeFilesToggle)dom.embeddingsIncludeFilesToggle.addEventListener('change',()=>{saveSettingsToCurrentChat();updatePayloadIndicator();updateSendAvailability()});
@@ -692,7 +707,7 @@ if(dom.semanticProjectRetryBtn)dom.semanticProjectRetryBtn.addEventListener('cli
 [dom.semanticEmbeddingModelInput,dom.semanticTopKInput,dom.semanticMaxIndexBatchInput,dom.semanticMaxProjectFilesInput,dom.semanticMaxBackgroundProjectFilesInput,dom.semanticMaxCacheRecordsInput].forEach(el=>{if(el)el.addEventListener('input',()=>{saveSettingsToCurrentChat();updatePayloadIndicator();renderSemanticSearchStatus()})});
 dom.temperature.addEventListener('input',()=>{syncTemperatureUi();saveSettingsToCurrentChat();updateTopMeta();updatePayloadIndicator()});
 dom.settingsPanel.addEventListener('click',e=>{const t=e.target.closest('[data-temp]');if(t){dom.temperature.value=t.dataset.temp;syncTemperatureUi();saveSettingsToCurrentChat();updateTopMeta();updatePayloadIndicator()}const remove=e.target.closest('[data-compare-remove]');if(remove){const model=remove.dataset.compareRemove;const selected=new Set(parseCompareModels(readSettingsSnapshot()));selected.delete(model);dom.compareModels.value=[...selected].filter(m=>m!==dom.modelInput.value.trim()).join('\n');saveSettingsToCurrentChat();renderCompareSelection();updatePayloadIndicator();return}const cb=e.target.closest('[data-compare-choice]');if(cb){if(cb.disabled)return;const selected=new Set(parseCompareModels(readSettingsSnapshot()));if(cb.checked)selected.add(cb.dataset.compareChoice);else selected.delete(cb.dataset.compareChoice);dom.compareModels.value=[...selected].filter(m=>m!==dom.modelInput.value.trim()).join('\n');saveSettingsToCurrentChat();renderCompareSelection();updatePayloadIndicator()}});
-[dom.streamToggle,dom.systemPromptToggle,dom.jsonToggle,dom.structuredToggle,dom.compareToggle,dom.filesOnlyToggle,dom.citeFilesToggle,dom.sourceContextModeSelect,dom.webSearchToggle,dom.autoCompactToggle].forEach(el=>{if(el)el.addEventListener('change',()=>{saveSettingsToCurrentChat();updateTopMeta();updatePayloadIndicator();renderCompareSelection()})});
+[dom.streamToggle,dom.systemPromptToggle,dom.jsonToggle,dom.structuredToggle,dom.compareToggle,dom.filesOnlyToggle,dom.citeFilesToggle,dom.sourceContextModeSelect,dom.webSearchToggle,dom.autoCompactToggle].forEach(el=>{if(el)el.addEventListener('change',()=>{if(el===dom.webSearchToggle)syncWebSearchControls(dom.webSearchToggle);if(el===dom.filesOnlyToggle)syncWebSearchControls();saveSettingsToCurrentChat();updateTopMeta();updatePayloadIndicator();renderCompareSelection()})});
 if(dom.webSearchResultCount)dom.webSearchResultCount.addEventListener('input',()=>{saveSettingsToCurrentChat();updateTopMeta();updatePayloadIndicator()});
 [dom.compactionTriggerChars,dom.compactionRecentMessages,dom.compactionMaxSummaryChars,dom.compactionRetryAttempts].forEach(el=>{if(el)el.addEventListener('change',saveCompactionSettingsFromControls)});
 dom.apiKey.addEventListener('input',()=>{invalidateModelAvailability();updateSendAvailability();updatePayloadIndicator();const _kp=state.profiles.find(x=>x.id===state.currentProfileId);if(_kp?.saveKey){_kp.apiKey=dom.apiKey.value.trim();persistMeta().catch(console.warn)}});
@@ -753,7 +768,6 @@ if(dom.personaDialogSaveBtn)dom.personaDialogSaveBtn.addEventListener('click',sa
 if(dom.personaDialogCancelBtn)dom.personaDialogCancelBtn.addEventListener('click',closePersonaDialog);
 if(dom.personaDialogCloseBtn)dom.personaDialogCloseBtn.addEventListener('click',closePersonaDialog);
 bindBackdropDismiss(dom.personaDialogBackdrop,closePersonaDialog);
-bindBackdropDismiss(dom.agentDialogBackdrop,closeAgentDialog);
 bindBackdropDismiss(dom.fileSearchBackdrop,closeFileSearch);
 bindBackdropDismiss(dom.fileRegistryBackdrop,closeFileRegistry);
 bindBackdropDismiss(dom.compareBackdrop,closeComparePanel);
@@ -769,8 +783,8 @@ if(dom.agentPersonaResetBtn)dom.agentPersonaResetBtn.addEventListener('click',()
 if(dom.agentPersonaDeleteBtn)dom.agentPersonaDeleteBtn.addEventListener('click',async()=>{const id=dom.agentPersonaSelect?.value||'';if(!id)return;const p=ensurePersonas().find(x=>x.id===id);const ok=await confirmDialog('Удалить личность?',`Личность «${p?.name||'Ассистент'}» будет удалена и отвязана от агентов.`,'Удалить');if(!ok)return;const changed=state.agents.filter(a=>a.personaId===id);for(const a of changed){a.personaId='';a.updatedAt=nowIso();idbPutAgent(a).catch(console.warn)}deletePersona(id);renderAgentPersonaControl('')});
 if(dom.agentDialogSave)dom.agentDialogSave.addEventListener('click',saveAgent);
 if(dom.agentDeleteBtn)dom.agentDeleteBtn.addEventListener('click',deleteAgent);
-if(dom.agentDialogCancel)dom.agentDialogCancel.addEventListener('click',closeAgentDialog);
-if(dom.agentDialogCloseBtn)dom.agentDialogCloseBtn.addEventListener('click',closeAgentDialog);
+if(dom.agentDialogCancel)dom.agentDialogCancel.addEventListener('click',requestAgentDialogClose);
+if(dom.agentDialogCloseBtn)dom.agentDialogCloseBtn.addEventListener('click',requestAgentDialogClose);
 if(dom.agentTemperature)dom.agentTemperature.addEventListener('input',()=>{if(dom.agentTemperatureValue)dom.agentTemperatureValue.textContent=formatTemperatureValue(dom.agentTemperature.value);updateAgentDialogSummary()});
 if(dom.agentAdvancedToggle)dom.agentAdvancedToggle.addEventListener('change',()=>{if(dom.agentAdvancedBlock)dom.agentAdvancedBlock.classList.toggle('hidden',!dom.agentAdvancedToggle.checked);updateAgentDialogSummary()});
 if(dom.agentRetrievalToggle)dom.agentRetrievalToggle.addEventListener('change',()=>{if(dom.agentRetrievalParams)dom.agentRetrievalParams.style.display=dom.agentRetrievalToggle.checked?'':'none';updateAgentDialogSummary()});
@@ -780,7 +794,7 @@ bindAgentDialogSummaryControl(agentRetrievalThresholdControl(),'input');
 bindAgentDialogSummaryControl(dom.agentOutputFormat,'change');
 bindAgentDialogSummaryControl(dom.agentVerbosity,'change');
 if(dom.agentAddFileBtn)dom.agentAddFileBtn.addEventListener('click',()=>dom.agentFileInput?.click());
-if(dom.agentFileInput)dom.agentFileInput.addEventListener('change',async e=>{const files=Array.from(e.target.files||[]);for(const file of files){const parsed=await parseFile(file,0);dom.agentDialogBox._files=[...(dom.agentDialogBox._files||[]),parsed];const agentId=dom.agentDialogBox._editId;if(agentId){await idbPutAgentFile({...parsed,agentId}).catch(console.warn)}}renderAgentDialogFiles();dom.agentFileInput.value=''});
+if(dom.agentFileInput)dom.agentFileInput.addEventListener('change',async e=>{const files=Array.from(e.target.files||[]);for(const file of files){const parsed=await parseFile(file,0);dom.agentDialogBox._files=[...(dom.agentDialogBox._files||[]),parsed]}renderAgentDialogFiles();dom.agentFileInput.value=''});
 document.addEventListener('click',e=>{const target=e.target instanceof Element?e.target:null;if(dom.topModelSearchResults&&target&&!target.closest('#topModelPicker'))hideTopModelSearchResults()});
 document.addEventListener('keydown',e=>{if(e.key==='Tab'){const modal=activeDialogBackdrop();if(modal){trapFocusWithin(modal,e);return}if(dom.settingsPanel?.classList.contains('open')){trapFocusWithin(dom.settingsPanel,e);return}if(typeof isAssistantInsightsOpen==='function'&&isAssistantInsightsOpen()){trapFocusWithin(dom.insightsPanel,e);return}}if(e.key==='Escape'){resetDragOverlay();closeChatMenu();hideTopModelSearchResults();if(dismissTopLayer())return;if(dom.settingsPanel?.classList.contains('open')){closeSettings();return}if(typeof isAssistantInsightsOpen==='function'&&isAssistantInsightsOpen()){closeAssistantInsightsPanel();return}if(dom.sidebar?.classList.contains('open')){closeSidebar();return}if(state.editMode.active)cancelEdit();return}if(state.command.open){if(e.key==='ArrowDown'){e.preventDefault();state.command.index=Math.min(state.command.items.length-1,state.command.index+1);renderCommandMenu()}else if(e.key==='ArrowUp'){e.preventDefault();state.command.index=Math.max(0,state.command.index-1);renderCommandMenu()}else if(e.key==='Enter'){e.preventDefault();runCommand()}return}if((e.ctrlKey||e.metaKey)&&e.shiftKey&&e.key.toLowerCase()==='k'){e.preventDefault();openCommandMenu()}else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();showContextInspector()}});
 dom.emptyState.addEventListener('click',e=>{const b=e.target.closest('[data-prompt]');if(b){dom.messageInput.value=b.dataset.prompt;autoResizeComposer();updateSendAvailability();dom.messageInput.focus();updatePayloadIndicator()}});
