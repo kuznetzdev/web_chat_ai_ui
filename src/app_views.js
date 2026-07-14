@@ -13,6 +13,7 @@ async function saveAndResend(){if(!state.editMode.active)return;const c=getChat(
 // =============================================================================
 const markdownPreview=window.LocalChatAI.viewMarkdownPreview.createMarkdownPreviewController({dom,escapeHtml,renderMarkdown});
 const previewState=markdownPreview.state;
+const SCROLL_TO_BOTTOM_THRESHOLD_PX=180;
 function updateMarkdownPreview(){markdownPreview.update()}
 function setMarkdownPreview(open){markdownPreview.setOpen(open)}
 function toggleMarkdownPreview(){markdownPreview.toggle()}
@@ -389,8 +390,8 @@ const _renderStreamNodeBase=_renderStreamNode;
 _renderStreamNode=function(chatId,id,content,thinking,final){_renderStreamNodeBase(chatId,id,content,thinking,final);if(state.currentChatId===chatId){const node=dom.messageList.querySelector(`[data-message-id="${CSS.escape(id)}"]`);if(node)setMessageStreamingState(node,{streaming:!final});if(!final)enhanceStreamingBlocks(node?.querySelector('[data-message-content]'),content||'')}applyStreamingUiState()};
 
 function updateStreamingMessage(chatId,id,content,thinking='',{final=false}={}){const c=getChat(chatId);const m=c?.messages.find(x=>x.id===id);if(!m)return;m.content=content;if(thinking)m.thinking=thinking;if(final&&m.status==='streaming')m.status='complete';if(final)markChatSearchDirty(c);c.updatedAt=nowIso();if(state.currentChatId===chatId){if(final){if(_streamBatchTimer){clearTimeout(_streamBatchTimer);_streamBatchTimer=null}_streamBatch.delete(chatId);_renderStreamNode(chatId,id,content,m.thinking||'',true);if(typeof refreshAssistantInsightsPanel==='function')refreshAssistantInsightsPanel({force:false})}else{_streamBatch.set(chatId,{id,content,thinking:m.thinking||''});if(!_streamBatchTimer)_streamBatchTimer=setTimeout(_flushStreamBatch,STREAM_RENDER_INTERVAL_MS)}}schedulePersist(chatId)}
-function updateScrollToBottomButton(){const button=$('scrollToBottomBtn'),el=dom.chatScroll;if(!button||!el)return;button.hidden=el.scrollHeight-el.scrollTop-el.clientHeight<=8}
-function scrollToBottom(force=false){const el=dom.chatScroll;if(!el)return;if(!force&&el.scrollHeight-el.scrollTop-el.clientHeight>180){updateScrollToBottomButton();return}requestAnimationFrame(()=>{el.scrollTop=el.scrollHeight;updateScrollToBottomButton()})}
+function updateScrollToBottomButton(){const button=$('scrollToBottomBtn'),el=dom.chatScroll;if(!button||!el)return;button.hidden=el.scrollHeight-el.scrollTop-el.clientHeight<=SCROLL_TO_BOTTOM_THRESHOLD_PX}
+function scrollToBottom(force=false){const el=dom.chatScroll;if(!el)return;if(!force&&el.scrollHeight-el.scrollTop-el.clientHeight>SCROLL_TO_BOTTOM_THRESHOLD_PX){updateScrollToBottomButton();return}requestAnimationFrame(()=>{el.scrollTop=el.scrollHeight;updateScrollToBottomButton()})}
 
 // =============================================================================
 // CONTEXT INSPECTOR / FAVORITES / COMPACT

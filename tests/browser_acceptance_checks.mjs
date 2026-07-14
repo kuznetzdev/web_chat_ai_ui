@@ -14110,22 +14110,37 @@ export async function assertJumpToLatestMessage(page) {
       status: 'complete',
     }));
     app.renderAll();
-    await new Promise((resolve) => requestAnimationFrame(resolve));
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     const scroll = document.querySelector('#chatScroll');
+    const previousScrollBehavior = scroll.style.scrollBehavior;
+    window.__jumpToLatestScrollBehavior = previousScrollBehavior;
+    scroll.style.scrollBehavior = 'auto';
+    const setDistanceFromBottom = (distance) => {
+      scroll.scrollTop = Math.max(0, scroll.scrollHeight - scroll.clientHeight - distance);
+      scroll.dispatchEvent(new Event('scroll', { bubbles: true }));
+    };
+    setDistanceFromBottom(180);
+    const button = document.querySelector('#scrollToBottomBtn');
+    const hiddenAtThreshold = Boolean(button?.hidden);
+    setDistanceFromBottom(181);
+    const visibleAboveThreshold = Boolean(button && !button.hidden);
     scroll.scrollTop = 0;
     scroll.dispatchEvent(new Event('scroll', { bubbles: true }));
-    const button = document.querySelector('#scrollToBottomBtn');
     const composer = document.querySelector('#composer');
     const buttonBox = button?.getBoundingClientRect();
     const composerBox = composer?.getBoundingClientRect();
     return {
       snapshot,
+      hiddenAtThreshold,
+      visibleAboveThreshold,
       visible: Boolean(button && !button.hidden),
       accessible: button?.getAttribute('aria-label') || '',
       title: button?.getAttribute('title') || '',
       doesNotCoverComposer: Boolean(buttonBox && composerBox && buttonBox.bottom <= composerBox.top),
     };
   })()`);
+  assert.equal(initial.hiddenAtThreshold, true, 'jump-to-latest button must stay hidden within 180px of the bottom');
+  assert.equal(initial.visibleAboveThreshold, true, 'jump-to-latest button must appear beyond 180px from the bottom');
   assert.equal(initial.visible, true, 'jump-to-latest button must appear away from the bottom');
   assert.match(initial.accessible, /вниз/i, 'jump-to-latest button needs an accessible label');
   assert.match(initial.title, /вниз/i, 'jump-to-latest button needs a title');
@@ -14139,7 +14154,7 @@ export async function assertJumpToLatestMessage(page) {
   })()`);
   assert.equal(after.atBottom, true, 'jump-to-latest button must scroll chat to the end');
   assert.equal(after.hidden, true, 'jump-to-latest button must hide at the bottom');
-  await page.evaluate(`(() => { const app = window.LocalChatAI.app; const snapshot = window.__jumpToLatestSnapshot; if (snapshot) { app.state.chats = snapshot.chats; app.state.currentChatId = snapshot.currentChatId; app.renderAll(); } delete window.__jumpToLatestSnapshot; })()`);
+  await page.evaluate(`(() => { const app = window.LocalChatAI.app; const snapshot = window.__jumpToLatestSnapshot; if (snapshot) { app.state.chats = snapshot.chats; app.state.currentChatId = snapshot.currentChatId; app.renderAll(); } const scroll = document.querySelector('#chatScroll'); if (scroll) scroll.style.scrollBehavior = window.__jumpToLatestScrollBehavior || ''; delete window.__jumpToLatestSnapshot; delete window.__jumpToLatestScrollBehavior; })()`);
 }
 
 export async function assertResponsiveCompareDialog(page) {
