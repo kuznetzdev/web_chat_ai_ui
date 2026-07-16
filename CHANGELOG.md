@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 0.17.23 - Full model names in chat UI
+
+Дата: 2026-07-16
+
+- В сообщениях ассистента модель вынесена из uppercase-role в отдельный `.msg-model` с полным id и переносом.
+- Top meta / picker / compare chips / списки моделей: убраны ellipsis-обрезки, имена переносятся (`overflow-wrap:anywhere`).
+- Top model picker расширен до ~520px; input получает `title` с полным Model ID.
+- Тест: `tests/model_name_display.test.mjs`.
+- Релизные маркеры синхронизированы на `0.17.23`.
+
 ## 0.17.22 - Compare vision column error cards
 
 Дата: 2026-07-16

@@ -1,12 +1,12 @@
 ﻿{
   "name": "local-chat-adapter-ai",
-  "version": "0.17.22",
+  "version": "0.17.23",
   "private": false,
   "description": "Локальный OpenAI-compatible чат-адаптер для некоммерческих рабочих задач.",
   "type": "module",
   "scripts": {
     "start": "powershell -NoProfile -ExecutionPolicy Bypass -STA -File tools/start-web-chat.ps1",
-    "test": "npm run test:smoke && npm run test:stage10 && npm run test:markdown && npm run test:feature_audit && npm run test:favorite_hints && npm run test:server && npm run test:windows_launcher && npm run test:file_parsers && npm run test:ai_builder && npm run test:context_inspector_ux && npm run test:image_input_override && npm run test:compare_vision_columns && npm run test:retrieval && npm run test:semantic_index && npm run test:storage_migration && npm run test:api_compat && npm run test:chat_search_cache && npm run test:browser_acceptance",
+    "test": "npm run test:smoke && npm run test:stage10 && npm run test:markdown && npm run test:feature_audit && npm run test:favorite_hints && npm run test:server && npm run test:windows_launcher && npm run test:file_parsers && npm run test:ai_builder && npm run test:context_inspector_ux && npm run test:image_input_override && npm run test:compare_vision_columns && npm run test:model_name_display && npm run test:retrieval && npm run test:semantic_index && npm run test:storage_migration && npm run test:api_compat && npm run test:chat_search_cache && npm run test:browser_acceptance",
     "test:smoke": "node tests/smoke.test.mjs",
     "test:stage10": "node tests/stage10.test.mjs",
     "test:markdown": "node tests/markdown.test.mjs",
@@ -19,6 +19,7 @@
     "test:context_inspector_ux": "node tests/context_inspector_ux.test.mjs",
     "test:image_input_override": "node tests/image_input_override.test.mjs",
     "test:compare_vision_columns": "node tests/compare_vision_columns.test.mjs",
+    "test:model_name_display": "node tests/model_name_display.test.mjs",
     "test:retrieval": "node tests/retrieval.test.mjs",
     "test:semantic_index": "node tests/semantic_index.test.mjs",
     "test:storage_migration": "node tests/storage_migration.test.mjs",
