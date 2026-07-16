@@ -70,7 +70,25 @@ function buildContextInspectorHumanSummary(view={}){
   if(web?.enabled)lines.push(`Интернет: включён${web.resultCount?` · до ${web.resultCount} рез.`:''}`);
   return lines.join('\n')||'Нет данных для сводки.';
 }
-(function exposeCore(global){const ns=global.LocalChatAI=global.LocalChatAI||{};ns.core=Object.freeze({...(ns.core||{}),parseAgentConfigBlock,validateAgentConfig,buildAgentEditorPrefill,stripSecretFields,buildContextInspectorHumanSummary});})(typeof window!=='undefined'?window:globalThis);
+function normalizeImageInputOverride(value){
+  if(value===true||value===1||value==='1'||value==='true'||value==='on'||value==='force'||value==='force-on')return true;
+  if(value===false||value===0||value==='0'||value==='false'||value==='off'||value==='force-off')return false;
+  return null;
+}
+function imageInputOverrideSelectValue(value){
+  const normalized=normalizeImageInputOverride(value);
+  return normalized===true?'true':normalized===false?'false':'auto';
+}
+function modelCapabilitiesOverrideFromImageInput(imageInput){
+  const normalized=normalizeImageInputOverride(imageInput);
+  return normalized===null?undefined:{imageInput:normalized};
+}
+function readImageInputOverrideFromSettings(settings={}){
+  const override=settings?.modelCapabilitiesOverride;
+  if(!override||typeof override!=='object'||!Object.prototype.hasOwnProperty.call(override,'imageInput'))return null;
+  return normalizeImageInputOverride(override.imageInput);
+}
+(function exposeCore(global){const ns=global.LocalChatAI=global.LocalChatAI||{};ns.core=Object.freeze({...(ns.core||{}),parseAgentConfigBlock,validateAgentConfig,buildAgentEditorPrefill,stripSecretFields,buildContextInspectorHumanSummary,normalizeImageInputOverride,imageInputOverrideSelectValue,modelCapabilitiesOverrideFromImageInput,readImageInputOverrideFromSettings});})(typeof window!=='undefined'?window:globalThis);
 
 function providerKind(profile){const base=String(typeof profile==='string'?profile:(profile?.baseUrl||profile?.id||'')).toLowerCase();if(/openrouter/.test(base))return'openrouter';if(/openai/.test(base))return'openai';if(/localhost|127\.0\.0\.1|ollama/.test(base))return'local';return'compatible'}
 function thinkingPayloadPolicy(settings={},profile={}){if(!settings.thinkingMode)return{enabled:false,reason:'disabled'};if(settings.thinkingUnsupported)return{enabled:false,reason:'model_marked_unsupported'};const kind=providerKind(profile?.baseUrl?profile:settings);const model=String(settings.modelId||'').toLowerCase();const budget=Math.max(1024,parseInt(settings.thinkingBudget||'8000',10)||8000);if(kind==='openrouter'&&/(thinking|claude|deepseek|qwq|reasoning)/.test(model))return{enabled:true,field:'reasoning',payload:{max_tokens:budget,exclude:false}};if(kind==='openai'&&/^(o[134]|o4|gpt-5|gpt-4.1).*|reasoning/.test(model)){const payload=budget>=8000?'high':budget>=4096?'medium':'low';return{enabled:true,field:'reasoning_effort',payload}}return{enabled:false,reason:'unsafe_or_unknown_provider'}}

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.17.20 - Explicit imageInput / vision override
+
+Дата: 2026-07-16
+
+- В настройках совместимости модели добавлен явный override Vision input: авто / принудительно вкл / принудительно выкл.
+- Override сохраняется в настройках чата как `modelCapabilitiesOverride.imageInput` и учитывается capability UI / payload / preflight.
+- Релизные маркеры синхронизированы на `0.17.20`.
+
 ## 0.17.19 - Reliability, vision budget, UX stop/inspector
 
 Дата: 2026-07-16
