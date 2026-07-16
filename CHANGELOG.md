@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+## 0.17.19 - Reliability, vision budget, UX stop/inspector
+
+Дата: 2026-07-16
+
+- Исправлен race dirty-set в `persistCurrentNow` (atomic swap + drain-loop) и badge `DB err` при сбое IndexedDB.
+- Guard `safeFromCodePoint` в XML/RTF парсерах; line-oriented markdown fences; clamp `sliceTextByLineRange`.
+- Compaction сохраняет `image_url` под budget pressure; payload meter сигналит trim/vision.
+- Каталог моделей сохраняет `authFingerprint`; `providerKind` lowercase; embedding payload через `??`.
+- Deny-list project-read синхронизирован с server (`.local`, `.npmrc`/`.pypirc`/`.netrc`, `.ppk`).
+- Stop фоновой генерации в списке чатов; abort в AI Builder с `#builderStopBtn`.
+- Context Inspector: human summary; редактор агента — UI-переключатели modes.
+- Релизные маркеры `package.json`, `package-lock.json`, `APP_VERSION`, проверки и документация синхронизированы на `0.17.19`.
+
 ## 0.17.3 - Стабилизация моделей, builder и контекста
 
 Дата: 2026-05-27

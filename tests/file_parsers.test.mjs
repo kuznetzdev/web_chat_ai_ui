@@ -1,4 +1,4 @@
-import assert from 'node:assert/strict';
+﻿import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import vm from 'node:vm';
@@ -83,7 +83,7 @@ runBrowserScript(context, 'src/constants.js');
 runBrowserScript(context, 'src/file_parsers.js');
 
 const { constants, fileParsers } = context.LocalChatAI;
-assert.equal(constants.APP_VERSION, '0.17.14');
+assert.equal(constants.APP_VERSION, '0.17.19');
 assert.equal(typeof fileParsers.parseFileToText, 'function');
 
 assert.equal(fileParsers.extensionOf('Dockerfile'), '.dockerfile');
@@ -326,6 +326,17 @@ assert.match(rtfCyrillicParsed.text, /Привет/);
 assert.match(rtfCyrillicParsed.text, /А text/);
 assert.equal(rtfCyrillicParsed.text.includes('АA text'), false);
 
+const docxOutOfRangeEntity = await fileParsers.parseFileToText(makeStoredZipFile('bad-entity.docx', [
+  ['word/document.xml', '<?xml version="1.0"?><w:document xmlns:w="w"><w:body><w:p><w:r><w:t>Before &#x110000; after &#x41; end</w:t></w:r></w:p></w:body></w:document>'],
+], 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'));
+assert.equal(docxOutOfRangeEntity.extractor, 'docx-ooxml');
+assert.match(docxOutOfRangeEntity.text, /Before/);
+assert.match(docxOutOfRangeEntity.text, /after A end/);
+assert.doesNotThrow(() => fileParsers.rtfToText(String.raw`{\rtf1\ansi bad \u1114112? keep}`));
+const rtfOutOfRange = fileParsers.rtfToText(String.raw`{\rtf1\ansi before \u1114112? after}`);
+assert.match(rtfOutOfRange, /before/);
+assert.match(rtfOutOfRange, /after/);
+
 let pdfParserSawFile = false;
 const pdfParsed = await fileParsers.parseFileToText(
   makeBinaryFile('brief.pdf', new TextEncoder().encode('%PDF-1.7 test body'), 'application/pdf'),
@@ -406,5 +417,6 @@ console.log(JSON.stringify({
     'per-file and total trimming',
     'table rendering',
     'text/html/doc/pdf/image/unsupported parsing without external APIs',
+    'out-of-range XML entity and RTF code points',
   ],
 }, null, 2));

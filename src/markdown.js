@@ -174,11 +174,39 @@ function highlightCode(code, lang = '') {
 
 function extractFencedBlocks(raw) {
   const blocks = [];
-  const text = String(raw || '').replace(/```([^\n`]*)\n?([\s\S]*?)```/g, (_m, lang, code) => {
-    const id = blocks.push({ lang: String(lang || '').trim() || 'code', code: code.replace(/\n$/, '') }) - 1;
-    return `\n\u0000CB${id}\u0000\n`;
-  });
-  return { text, blocks };
+  const lines = String(raw || '').split('\n');
+  const out = [];
+  let i = 0;
+  while (i < lines.length) {
+    const open = lines[i].match(/^```([^`]*)$/);
+    if (!open) {
+      out.push(lines[i]);
+      i += 1;
+      continue;
+    }
+    const lang = String(open[1] || '').trim() || 'code';
+    const body = [];
+    const openIndex = i;
+    i += 1;
+    let closed = false;
+    while (i < lines.length) {
+      if (/^```\s*$/.test(lines[i])) {
+        closed = true;
+        i += 1;
+        break;
+      }
+      body.push(lines[i]);
+      i += 1;
+    }
+    if (!closed) {
+      out.push(lines[openIndex]);
+      i = openIndex + 1;
+      continue;
+    }
+    const id = blocks.push({ lang, code: body.join('\n') }) - 1;
+    out.push(`\u0000CB${id}\u0000`);
+  }
+  return { text: out.join('\n'), blocks };
 }
 
 function renderTable(rows) {

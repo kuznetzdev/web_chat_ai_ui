@@ -1,4 +1,4 @@
-import assert from 'node:assert/strict';
+﻿import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -67,6 +67,7 @@ const aiBuilderDomIds = [
   'builderMessages',
   'builderInput',
   'builderSendBtn',
+  'builderStopBtn',
   'builderCloseBtn',
   'builderApplyBtn',
 ];
@@ -225,7 +226,7 @@ for (const fn of appFunctions) {
 }
 
 const moduleMarkers = [
-  "APP_VERSION='0.17.14'",
+  "APP_VERSION='0.17.19'",
   'FILE_STORE',
   'DEFAULT_SETTINGS_STAGE11',
   'AGENT_BUILDER_SYSTEM_PROMPT',

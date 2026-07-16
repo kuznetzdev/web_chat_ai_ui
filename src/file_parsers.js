@@ -98,6 +98,10 @@
     return text;
   }
 
+  function safeFromCodePoint(code, fallback = '') {
+    return Number.isFinite(code) && code >= 0 && code <= 0x10FFFF ? String.fromCodePoint(code) : fallback;
+  }
+
   function decodeXmlEntities(text) {
     const named = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
     return String(text || '').replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (match, entity) => {
@@ -105,11 +109,11 @@
       if (Object.prototype.hasOwnProperty.call(named, key)) return named[key];
       if (key.startsWith('#x')) {
         const code = Number.parseInt(key.slice(2), 16);
-        return Number.isFinite(code) ? String.fromCodePoint(code) : match;
+        return safeFromCodePoint(code, match);
       }
       if (key.startsWith('#')) {
         const code = Number.parseInt(key.slice(1), 10);
-        return Number.isFinite(code) ? String.fromCodePoint(code) : match;
+        return safeFromCodePoint(code, match);
       }
       return match;
     });
@@ -472,7 +476,7 @@
         if (match) {
           const code = Number.parseInt(match[1], 10);
           const normalized = code < 0 ? code + 65536 : code;
-          decoded += Number.isFinite(normalized) ? String.fromCodePoint(normalized) : '';
+          decoded += safeFromCodePoint(normalized, '');
           index += match[0].length - 1 + fallbackSkip;
           continue;
         }
@@ -484,7 +488,7 @@
         const code = Number.parseInt(value, 10);
         if (!Number.isFinite(code)) return '';
         const normalized = code < 0 ? code + 65536 : code;
-        return String.fromCodePoint(normalized);
+        return safeFromCodePoint(normalized, '');
       })
       .replace(/\\par[d]?/gi, '\n')
       .replace(/\\tab/gi, '\t')

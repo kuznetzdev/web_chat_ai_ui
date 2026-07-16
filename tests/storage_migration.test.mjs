@@ -528,4 +528,86 @@ assert.doesNotMatch(JSON.stringify(singleChatBackup), /single-key/);
   );
 }
 
-console.log(JSON.stringify({ ok: true, checks: ['schema versions', 'IndexedDB store contract', 'optional meta persistence', 'chat draft and compact persistence', 'draft flush', 'backup secret stripping', 'safe import migration', 'model cache secret stripping', 'export secret stripping', 'public file secret scan', 'IndexedDB blocked fallback', 'IndexedDB v4 normal open', 'IndexedDB transient blocked recovery', 'IndexedDB open timeout'] }, null, 2));
+{
+  const writes = [];
+  let releaseChatA;
+  const chatAGate = new Promise((resolve) => { releaseChatA = resolve; });
+  let chatAPutStarted = false;
+  const appState = vm.runInContext('state', context);
+  Object.assign(appState, {
+    currentChatId: 'chat-a',
+    chats: [
+      { id: 'chat-a', title: 'A', messages: [{ role: 'user', content: 'a' }], updatedAt: '2026-07-16T10:00:00.000Z', searchText: 'a', searchTextDirty: false },
+      { id: 'chat-b', title: 'B', messages: [{ role: 'user', content: 'b' }], updatedAt: '2026-07-16T10:00:01.000Z', searchText: 'b', searchTextDirty: false },
+    ],
+    theme: 'dark',
+    projects: [{ id: 'inbox', name: 'Inbox' }],
+    profiles: [{ id: 'default', name: 'Default', saveKey: false, apiKey: '' }],
+    activeProjectId: 'inbox',
+    projectFilterId: 'all',
+    activeTagFilter: '',
+    favoriteOnly: false,
+    favoriteHintsHidden: false,
+    currentProfileId: 'default',
+    activeAgentId: '',
+    personas: [],
+    activePersonaId: null,
+    globalSystemPrompt: 'global',
+    globalSystemPromptEnabled: true,
+    promptProfiles: [],
+    projectMemories: {},
+    compactionSettings: { triggerChars: 4000, recentMessages: 4, maxSummaryChars: 1000, retryAttempts: 1 },
+    modelCatalog: null,
+    modelCheckCache: {},
+    storage: {
+      enabled: true,
+      dirtyChatIds: new Set(['chat-a']),
+      db: {
+        transaction(store) {
+          return {
+            objectStore() {
+              return {
+                put(value) {
+                  writes.push([store, value]);
+                  const request = {};
+                  if (store === 'chats' && value?.id === 'chat-a') {
+                    chatAPutStarted = true;
+                    chatAGate.then(() => setTimeout(() => request.onsuccess?.(), 0));
+                  } else {
+                    setTimeout(() => request.onsuccess?.(), 0);
+                  }
+                  return request;
+                },
+              };
+            },
+          };
+        },
+      },
+    },
+  });
+  context.readSettingsSnapshot = () => ({ baseUrl: 'https://api.example/v1', modelId: 'gpt-test', apiKey: '' });
+  context.nowIso = () => '2026-07-16T10:00:02.000Z';
+
+  const flush = context.persistCurrentNow();
+  for (let i = 0; i < 20 && !chatAPutStarted; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  assert.equal(chatAPutStarted, true, 'persistCurrentNow must start writing the first dirty chat');
+  context.schedulePersist('chat-b');
+  releaseChatA();
+  await flush;
+
+  const dirtyAfter = appState.storage.dirtyChatIds;
+  const wroteB = writes.some(([store, value]) => store === 'chats' && value?.id === 'chat-b');
+  assert.ok(
+    wroteB || (dirtyAfter && typeof dirtyAfter.has === 'function' && dirtyAfter.has('chat-b')),
+    'schedulePersist during await must not lose another dirty chat (atomic dirty-set swap)',
+  );
+  assert.equal(
+    writes.some(([store, value]) => store === 'chats' && value?.id === 'chat-a'),
+    true,
+    'original dirty chat must still be persisted',
+  );
+}
+
+console.log(JSON.stringify({ ok: true, checks: ['schema versions', 'IndexedDB store contract', 'optional meta persistence', 'chat draft and compact persistence', 'draft flush', 'backup secret stripping', 'safe import migration', 'model cache secret stripping', 'export secret stripping', 'public file secret scan', 'IndexedDB blocked fallback', 'IndexedDB v4 normal open', 'IndexedDB transient blocked recovery', 'IndexedDB open timeout', 'persist dirty-set race'] }, null, 2));

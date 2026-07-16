@@ -120,7 +120,7 @@ function buildImagePayload(options={}){
 }
 function buildEmbeddingPayload(options={}){
   const model=normalizeText(options.modelId||options.model);
-  const input=Array.isArray(options.input)?options.input.map(x=>String(x||'')):String(options.input||'');
+  const input=Array.isArray(options.input)?options.input.map(x=>String(x??'')):String(options.input??'');
   if(!model)throw new Error('Model ID is required for embeddings.');
   if(Array.isArray(input)&&!input.some(x=>x.trim()))throw new Error('Input is required for embeddings.');
   if(!Array.isArray(input)&&!input.trim())throw new Error('Input is required for embeddings.');

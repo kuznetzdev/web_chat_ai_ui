@@ -4,6 +4,7 @@ import { basename, delimiter, extname, isAbsolute, relative, resolve, sep } from
 
 const EXCLUDED_DIR_NAMES = new Set([
   '.git',
+  '.local',
   'node_modules',
   'dist',
   'build',
@@ -16,6 +17,12 @@ const PRIVATE_KEY_FILE_NAMES = new Set([
   'id_dsa',
   'id_ecdsa',
   'id_ed25519',
+]);
+
+const EXCLUDED_SECRET_FILE_NAMES = new Set([
+  '.npmrc',
+  '.pypirc',
+  '.netrc',
 ]);
 
 const MAX_FILE_BYTES = 512 * 1024;
@@ -913,7 +920,7 @@ function normalizeReadContextLines(value) {
   return Math.min(lines, 20);
 }
 
-function sliceTextByLineRange(text, request = {}) {
+export function sliceTextByLineRange(text, request = {}) {
   const requestedStartLine = normalizeReadLine(request.startLine ?? request.lineStart, 0);
   const requestedEndLine = normalizeReadLine(request.endLine ?? request.lineEnd, requestedStartLine);
   const lineCount = countLines(text);
@@ -924,11 +931,16 @@ function sliceTextByLineRange(text, request = {}) {
   const normalized = String(text || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
   const lines = normalized ? normalized.split('\n') : [];
   const contextLines = normalizeReadContextLines(request.contextLines);
-  const from = Math.max(1, requestedStartLine || requestedEndLine || 1);
-  const to = Math.max(from, requestedEndLine || from);
+  const rawFrom = Math.max(1, requestedStartLine || requestedEndLine || 1);
+  const rawTo = Math.max(rawFrom, requestedEndLine || rawFrom);
+  if (lineCount <= 0) {
+    return { text: '', ranged: true, startLine: 1, endLine: 0, lineCount: 0, requestedStartLine: rawFrom, requestedEndLine: rawTo, contextLines };
+  }
+  const from = Math.min(rawFrom, lineCount);
+  const to = Math.min(Math.max(from, rawTo), lineCount);
   const startLine = Math.max(1, from - contextLines);
-  const endLine = Math.min(Math.max(1, lineCount), to + contextLines);
-  return { text: lines.slice(startLine - 1, endLine).join('\n'), ranged: true, startLine, endLine, lineCount, requestedStartLine: from, requestedEndLine: to, contextLines };
+  const endLine = Math.min(lineCount, Math.max(to + contextLines, startLine));
+  return { text: lines.slice(startLine - 1, endLine).join('\n'), ranged: true, startLine, endLine, lineCount, requestedStartLine: rawFrom, requestedEndLine: rawTo, contextLines };
 }
 
 function isManualRefresh(request) {
@@ -1123,10 +1135,12 @@ function isExcludedFileName(filePath) {
   return (
     name.startsWith('.env')
     || PRIVATE_KEY_FILE_NAMES.has(name)
+    || EXCLUDED_SECRET_FILE_NAMES.has(name)
     || name.endsWith('.pem')
     || name.endsWith('.key')
     || name.endsWith('.p12')
     || name.endsWith('.pfx')
+    || name.endsWith('.ppk')
     || SECRET_LIKE_FILE_NAME_PATTERN.test(name)
   );
 }

@@ -84,6 +84,8 @@ assert.equal(core.providerKind({ id: 'openrouter', baseUrl: 'https://openrouter.
 assert.equal(core.providerKind('https://api.openai.com/v1'), 'openai');
 assert.equal(core.providerKind('http://localhost:11434/v1'), 'local');
 assert.equal(core.providerKind('https://example.test/v1'), 'compatible');
+assert.equal(core.providerKind('HTTPS://API.OPENAI.COM/V1'), 'openai', 'providerKind(string) must lowercase input');
+assert.equal(core.providerKind('OPENROUTER.AI'), 'openrouter');
 
 const openRouterThinking = core.thinkingPayloadPolicy(
   { baseUrl: 'https://openrouter.ai/api/v1', modelId: 'anthropic/claude-3.7-sonnet:thinking', thinkingMode: true, thinkingBudget: 2048 },
@@ -296,7 +298,9 @@ assert.deepEqual(JSON.parse(JSON.stringify(refetchedCatalog.models)), ['model-fo
 const sanitizedCatalog = appContext.sanitizeModelCatalogForStorage(appContext.window.LocalChatAI.app.state.modelCatalog);
 assert.equal(JSON.stringify(sanitizedCatalog).includes('good-catalog-key'), false);
 assert.equal(JSON.stringify(sanitizedCatalog).includes('bad-catalog-key'), false);
-assert.equal(JSON.stringify(sanitizedCatalog).includes('authFingerprint'), false);
+assert.match(String(sanitizedCatalog.authFingerprint || ''), /^auth:[a-z0-9]+$/, 'sanitized modelCatalog must persist auth fingerprint hash');
+assert.equal(JSON.stringify(sanitizedCatalog).includes('good-catalog-key'), false, 'auth fingerprint must not embed raw API key');
+assert.equal(sanitizedCatalog.authFingerprint, appContext.modelAuthFingerprint({ apiKey: 'good-catalog-key' }));
 
 {
   const appState = appContext.window.LocalChatAI.app.state;
@@ -374,6 +378,88 @@ assert.equal(JSON.stringify(sanitizedCatalog).includes('authFingerprint'), false
     await appContext.silentLoadModels();
     assert.equal(reloadModelFetches, 1, 'silentLoadModels must refetch when persisted catalog was not valid for the runtime key');
     assert.deepEqual(JSON.parse(JSON.stringify(appState.models)), ['fresh-runtime-model']);
+  } finally {
+    Object.assign(appContext, originals);
+  }
+}
+
+{
+  const appState = appContext.window.LocalChatAI.app.state;
+  const reloadBaseUrl = 'https://catalog-fingerprint.example/v1';
+  const reloadProfileId = 'catalog-fingerprint-profile';
+  const runtimeKey = 'stable-catalog-key';
+  const fingerprint = appContext.modelAuthFingerprint({ apiKey: runtimeKey });
+  const persistedCatalog = {
+    providerKey: `${reloadBaseUrl}|${reloadProfileId}`,
+    authFingerprint: fingerprint,
+    fetchedAt: '2026-05-26T00:00:00.000Z',
+    expiresAt: new Date(Date.now() + 60000).toISOString(),
+    models: ['fingerprint-cached-model'],
+    detailsById: { 'fingerprint-cached-model': { owned_by: 'cached' } },
+  };
+  const reloadChat = {
+    id: 'fingerprint-reload-chat',
+    title: 'Fingerprint reload',
+    messages: [],
+    settings: { baseUrl: reloadBaseUrl, modelId: 'manual-model', operationMode: 'chat' },
+    draft: { text: '', pendingFiles: [], operationMode: 'chat' },
+  };
+  const persistedMeta = {
+    key: 'app',
+    currentChatId: reloadChat.id,
+    currentProfileId: reloadProfileId,
+    profiles: [{ id: reloadProfileId, name: 'Fingerprint profile', baseUrl: reloadBaseUrl, modelId: 'manual-model', saveKey: false, apiKey: '' }],
+    settings: { baseUrl: reloadBaseUrl, modelId: 'manual-model', operationMode: 'chat' },
+    modelCatalog: persistedCatalog,
+  };
+  let runtimeSettings = { ...modelTestBaseSettings, baseUrl: reloadBaseUrl, apiKey: runtimeKey, modelId: 'manual-model' };
+  let reloadModelFetches = 0;
+  const originals = {
+    openDb: appContext.openDb,
+    idbAll: appContext.idbAll,
+    idbGet: appContext.idbGet,
+    idbAllFiles: appContext.idbAllFiles,
+    applyCompactionSettingsToControls: appContext.applyCompactionSettingsToControls,
+    applySettings: appContext.applySettings,
+    readSettingsSnapshot: appContext.readSettingsSnapshot,
+    setTheme: appContext.setTheme,
+    migrateLegacyAttachments: appContext.migrateLegacyAttachments,
+    restoreDraft: appContext.restoreDraft,
+    loadAgents: appContext.loadAgents,
+    setModelSearchStatus: appContext.setModelSearchStatus,
+    setConnectionStatus: appContext.setConnectionStatus,
+    renderModelOptions: appContext.renderModelOptions,
+    fetch: appContext.fetch,
+  };
+  try {
+    Object.assign(appState, { models: [], modelDetails: {}, modelCatalog: null, modelCheckCache: {}, chats: [], fileRegistry: [] });
+    appContext.openDb = async () => ({});
+    appContext.idbAll = async (store) => (store === 'chats' ? [reloadChat] : []);
+    appContext.idbGet = async () => persistedMeta;
+    appContext.idbAllFiles = async () => [];
+    appContext.applyCompactionSettingsToControls = () => {};
+    appContext.applySettings = (settings = {}, { keepApiKey = true } = {}) => {
+      runtimeSettings = { ...runtimeSettings, ...settings, apiKey: keepApiKey ? runtimeSettings.apiKey : runtimeSettings.apiKey };
+    };
+    appContext.readSettingsSnapshot = () => ({ ...runtimeSettings, profileId: appState.currentProfileId });
+    appContext.setTheme = () => {};
+    appContext.migrateLegacyAttachments = () => false;
+    appContext.restoreDraft = () => {};
+    appContext.loadAgents = async () => {};
+    appContext.fetch = async () => {
+      reloadModelFetches += 1;
+      return { ok: true, async text() { return JSON.stringify({ data: [{ id: 'should-not-fetch' }] }); } };
+    };
+    await vm.runInContext('initStorage()', appContext);
+    appState.storage.enabled = false;
+    assert.deepEqual(JSON.parse(JSON.stringify(appState.models)), ['fingerprint-cached-model'], 'persisted modelCatalog with matching authFingerprint must hydrate state.models');
+    assert.ok(appContext.validModelCatalog(appContext.readSettingsSnapshot()), 'persisted modelCatalog with matching authFingerprint must stay valid after reload');
+    appContext.setModelSearchStatus = () => {};
+    appContext.setConnectionStatus = () => {};
+    appContext.renderModelOptions = () => {};
+    await appContext.silentLoadModels();
+    assert.equal(reloadModelFetches, 0, 'silentLoadModels must reuse fingerprint-valid catalog without refetch');
+    assert.deepEqual(JSON.parse(JSON.stringify(appState.models)), ['fingerprint-cached-model']);
   } finally {
     Object.assign(appContext, originals);
   }
@@ -822,6 +908,49 @@ assert.deepEqual(JSON.parse(JSON.stringify(visionUserMessage.content)), [
   { type: 'text', text: 'Что на фото?\n\nИзображение [F2]: photo.jpg.' },
   { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,AAAA1111' } },
 ]);
+
+appContext.window.LocalChatAI.app.state.modelDetails = {
+  ...(appContext.window.LocalChatAI.app.state.modelDetails || {}),
+  tiny_vision_budget: { contextWindow: 4096 },
+};
+const visionBudgetPressureChat = {
+  ...visionAttachmentChat,
+  id: 'vision_budget_pressure',
+  messages: [{
+    ...visionAttachmentChat.messages[0],
+    content: `Опиши изображение подробно. ${'vision filler text '.repeat(220)}`,
+    attachments: [{
+      ...visionAttachmentChat.messages[0].attachments[0],
+      image: {
+        ...visionAttachmentChat.messages[0].attachments[0].image,
+        dataUrl: `data:image/jpeg;base64,${'A'.repeat(2400)}`,
+      },
+    }],
+  }],
+};
+const visionBudgetPayload = appContext.buildPayload(visionBudgetPressureChat, {
+  baseUrl: 'https://api.openai.com/v1',
+  modelId: 'tiny_vision_budget',
+  temperature: 0.2,
+  maxTokens: 3600,
+  systemPromptEnabled: true,
+  systemPrompt: `Keep system. ${'sys '.repeat(80)}`,
+  stream: false,
+  filesOnly: false,
+  citeFiles: true,
+  modelCapabilitiesOverride: { imageInput: true },
+}, false);
+const visionBudgetUser = visionBudgetPayload.messages.find((message) => Array.isArray(message.content));
+assert.ok(visionBudgetUser, 'budget-pressed vision payload must keep multimodal content array');
+assert.equal(
+  visionBudgetUser.content.some((part) => part?.type === 'image_url' && part?.image_url?.url),
+  true,
+  'final prompt budget must not strip image_url from vision messages',
+);
+const visionBudgetDiag = appContext.payloadBudgetDiagnosticsForPayload(visionBudgetPayload);
+assert.equal(visionBudgetDiag?.applied, true, 'tight vision budget must apply prompt compaction diagnostics');
+assert.equal(visionBudgetDiag?.visionPreserved, true, 'diagnostics must mark that vision parts were preserved under budget pressure');
+
 const textOnlyGuardPayload = appContext.buildPayload(visionAttachmentChat, {
   baseUrl: 'https://api.openai.com/v1',
   modelId: 'text-only-local-model',
@@ -2924,6 +3053,14 @@ assert.equal(providerAdapter.operationSupport('embeddings', openAiChatAsImage).s
 assert.deepEqual(JSON.parse(JSON.stringify(providerAdapter.buildEmbeddingPayload({ modelId: 'text-embedding-3-small', input: 'hello' }))), {
   model: 'text-embedding-3-small',
   input: 'hello',
+});
+assert.deepEqual(JSON.parse(JSON.stringify(providerAdapter.buildEmbeddingPayload({ modelId: 'text-embedding-3-small', input: 0 }))), {
+  model: 'text-embedding-3-small',
+  input: '0',
+}, 'buildEmbeddingPayload must preserve falsy numeric input via nullish coalescing');
+assert.deepEqual(JSON.parse(JSON.stringify(providerAdapter.buildEmbeddingPayload({ modelId: 'text-embedding-3-small', input: [0, 'a'] }))), {
+  model: 'text-embedding-3-small',
+  input: ['0', 'a'],
 });
 
 const parsedImages = providerAdapter.parseImageGenerationResponse({ data: [{ url: 'https://example.test/i.png' }, { b64_json: 'AAAA' }] });

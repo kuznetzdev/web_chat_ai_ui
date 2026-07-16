@@ -1,4 +1,4 @@
-import assert from 'node:assert/strict';
+﻿import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import vm from 'node:vm';
@@ -149,7 +149,7 @@ const context = {
   downloadText: () => {},
   safeFilename: (value) => String(value || 'chat'),
   nowIso: () => '2026-05-21T00:00:00.000Z',
-  APP_VERSION: '0.17.14',
+  APP_VERSION: '0.17.19',
   sanitizeSettingsForStorage: (value) => value || {},
   readSettingsSnapshot: () => ({}),
   clone: (value) => JSON.parse(JSON.stringify(value)),

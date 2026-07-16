@@ -1,4 +1,4 @@
-import assert from 'node:assert/strict';
+﻿import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import vm from 'node:vm';
@@ -24,7 +24,7 @@ runBrowserScript(context, 'src/core.js');
 
 const { constants, core } = context.LocalChatAI;
 
-assert.equal(constants.APP_VERSION, '0.17.14');
+assert.equal(constants.APP_VERSION, '0.17.19');
 assert.match(constants.AGENT_BUILDER_SYSTEM_PROMPT, /<agent-config>/);
 assert.doesNotMatch(constants.AGENT_BUILDER_SYSTEM_PROMPT, /API key.*<agent-config>/i);
 [
@@ -51,9 +51,10 @@ assert.match(builderGreeting, /пользовател|сценари/i);
   /тон/i,
   /хорош(ий|его) результат|критери/i,
 ].forEach((pattern) => assert.doesNotMatch(builderGreeting, pattern));
-assert.equal(typeof core.parseAgentConfigBlock, 'function');
-assert.equal(typeof core.validateAgentConfig, 'function');
-assert.equal(typeof core.buildAgentEditorPrefill, 'function');
+assert.match(appViewsSource, /data-chat-stop/, 'chat list must expose stop control for background generation');
+assert.match(appViewsSource, /builderState\.controller/, 'AI Builder must keep AbortController for stop');
+assert.match(appViewsSource, /runNonStreamRequest\([^\n]*\{signal:/, 'AI Builder must pass abort signal into runNonStreamRequest');
+assert.match(appViewsSource, /builderStopBtn/, 'AI Builder stop button must be wired');
 
 const parsedMissing = core.parseAgentConfigBlock('plain answer');
 assert.equal(parsedMissing.ok, false);

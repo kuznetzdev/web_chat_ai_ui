@@ -35,9 +35,44 @@ function nullableNumber(value,min,max){if(value===null||value===undefined||value
 function nullableInteger(value,min,max){if(value===null||value===undefined||value==='')return null;return Math.round(clamp(value,min,max))}
 function validateAgentConfig(input){const raw=input&&typeof input==='object'?stripSecretFields(input):{};const warnings=[];const allowed=new Set(['name','systemPrompt','temperature','modes','retrieval','generationParams','retryPolicy','outputStyle']);Object.keys(raw).forEach(k=>{if(!allowed.has(k))warnings.push('ignored unknown field: '+k)});const gp=raw.generationParams&&typeof raw.generationParams==='object'?raw.generationParams:{};const name=String(raw.name||'').trim().slice(0,80);const systemPrompt=String(raw.systemPrompt||gp.systemPrompt||'').trim();const temperature=clamp(raw.temperature??gp.temperature??0.3,0,2);const generationParams={temperature,topP:nullableNumber(gp.topP,0,1),maxTokens:nullableInteger(gp.maxTokens,1,200000),presencePenalty:nullableNumber(gp.presencePenalty,-2,2),frequencyPenalty:nullableNumber(gp.frequencyPenalty,-2,2)};const modes={filesOnly:Boolean(raw.modes?.filesOnly),citeFiles:raw.modes?.citeFiles!==false,autoCompact:raw.modes?.autoCompact!==false,stream:raw.modes?.stream!==false};const ret=raw.retrieval&&typeof raw.retrieval==='object'?raw.retrieval:{};let chunkSize=Math.round(clamp(ret.chunkSize??500,120,4000));let chunkOverlap=Math.round(clamp(ret.chunkOverlap??50,0,1000));if(chunkOverlap>=chunkSize){chunkOverlap=Math.max(0,Math.floor(chunkSize/5));warnings.push('chunkOverlap clamped below chunkSize')}const folderRaw=ret.folderRead&&typeof ret.folderRead==='object'?ret.folderRead:{};const folderRead={enabled:Boolean(folderRaw.enabled),maxDepth:Math.round(clamp(folderRaw.maxDepth??3,1,12)),maxFiles:Math.round(clamp(folderRaw.maxFiles??50,1,500)),maxFileBytes:Math.round(clamp(folderRaw.maxFileBytes??65536,1024,1048576)),maxResults:Math.round(clamp(folderRaw.maxResults??10,1,50))};const retry=raw.retryPolicy&&typeof raw.retryPolicy==='object'?raw.retryPolicy:{};const style=raw.outputStyle&&typeof raw.outputStyle==='object'?raw.outputStyle:{};const config={name,systemPrompt,temperature,generationParams,modes,retrieval:{enabled:Boolean(ret.enabled),topK:Math.round(clamp(ret.topK??5,1,20)),chunkSize,chunkOverlap,threshold:clamp(ret.threshold??0.35,0,1),folderRead},retryPolicy:{maxRetries:Math.round(clamp(retry.maxRetries??1,0,5)),timeoutMs:Math.round(clamp(retry.timeoutMs??120000,1000,600000))},outputStyle:{language:String(style.language||'auto').slice(0,32),verbosity:String(style.verbosity||'normal').slice(0,32),format:String(style.format||'markdown').slice(0,32)}};const errors=[];if(!name)errors.push('name is required');if(!systemPrompt)errors.push('systemPrompt is required');return{ok:errors.length===0,config,warnings,errors}}
 function buildAgentEditorPrefill(config){const base=(globalThis.LocalChatAI?.constants?.DEFAULT_AGENT_CONFIG)||{};return{...clone(base),id:'',createdAt:'',updatedAt:'',name:config.name,systemPrompt:config.systemPrompt,generationParams:{...(base.generationParams||{}),...(config.generationParams||{}),temperature:config.temperature},modes:{...(base.modes||{}),...(config.modes||{})},retrieval:{...(base.retrieval||{}),...(config.retrieval||{})},retryPolicy:{...(base.retryPolicy||{}),...(config.retryPolicy||{})},outputStyle:{...(base.outputStyle||{}),...(config.outputStyle||{})},retrievalExperimental:Boolean(config.retrieval?.enabled)}}
-(function exposeCore(global){const ns=global.LocalChatAI=global.LocalChatAI||{};ns.core=Object.freeze({...(ns.core||{}),parseAgentConfigBlock,validateAgentConfig,buildAgentEditorPrefill,stripSecretFields});})(typeof window!=='undefined'?window:globalThis);
+function buildContextInspectorHumanSummary(view={}){
+  const lines=[];
+  const estimated=view.estimated||{};
+  const tokens=Number(estimated.tokens)||0;
+  const bytes=Number(estimated.bytes)||0;
+  if(tokens||bytes)lines.push(`Размер следующего запроса: ≈${tokens.toLocaleString('ru-RU')} ток. · ${bytesToHuman(bytes)}`);
+  const budget=view.payloadBudget;
+  if(budget?.applied){
+    const trimmed=Number.isFinite(Number(budget.trimmedTokens))?` (−${Number(budget.trimmedTokens).toLocaleString('ru-RU')} ток.)`:'';
+    lines.push(budget.visionPreserved?`Бюджет: обрезан текст, vision сохранён${trimmed}`:`Бюджет: применён${trimmed}`);
+  }
+  const compact=view.compactState||view.compact?.state;
+  if(compact?.label)lines.push(`Сжатие: ${compact.label}${compact.status?` (${compact.status})`:''}`);
+  const mode=view.mode||{};
+  const modeParts=[];
+  if(mode.filesOnly)modeParts.push('только по файлам');
+  if(mode.citeFiles)modeParts.push('цитаты');
+  if(mode.autoCompact)modeParts.push('автосжатие');
+  if(modeParts.length)lines.push(`Режимы: ${modeParts.join(', ')}`);
+  const systemPrompt=view.systemPrompt||{};
+  if(systemPrompt.enabled===false)lines.push('Системный промпт: выключен');
+  else if(systemPrompt.includedInPayload)lines.push(`Системный промпт: в запросе (${Number(systemPrompt.chars)||0} зн.)`);
+  else if('includedInPayload' in systemPrompt||'enabled' in systemPrompt)lines.push('Системный промпт: не в запросе');
+  const fileSources=view.fileSources||[];
+  const projectSources=view.projectSources||[];
+  const agentSources=view.agentSources||[];
+  const included=list=>list.filter(item=>item&&item.includedInPayload).length;
+  if(fileSources.length||projectSources.length||agentSources.length||view.project){
+    lines.push(`Источники: файлы ${included(fileSources)}/${fileSources.length}, проект ${included(projectSources)}/${projectSources.length}, агент ${included(agentSources)}/${agentSources.length}`);
+  }
+  if(view.project)lines.push(`Проект: ${view.project}`);
+  const web=view.webSearch;
+  if(web?.enabled)lines.push(`Интернет: включён${web.resultCount?` · до ${web.resultCount} рез.`:''}`);
+  return lines.join('\n')||'Нет данных для сводки.';
+}
+(function exposeCore(global){const ns=global.LocalChatAI=global.LocalChatAI||{};ns.core=Object.freeze({...(ns.core||{}),parseAgentConfigBlock,validateAgentConfig,buildAgentEditorPrefill,stripSecretFields,buildContextInspectorHumanSummary});})(typeof window!=='undefined'?window:globalThis);
 
-function providerKind(profile){const base=typeof profile==='string'?profile:String(profile?.baseUrl||profile?.id||'').toLowerCase();if(/openrouter/.test(base))return'openrouter';if(/openai/.test(base))return'openai';if(/localhost|127\.0\.0\.1|ollama/.test(base))return'local';return'compatible'}
+function providerKind(profile){const base=String(typeof profile==='string'?profile:(profile?.baseUrl||profile?.id||'')).toLowerCase();if(/openrouter/.test(base))return'openrouter';if(/openai/.test(base))return'openai';if(/localhost|127\.0\.0\.1|ollama/.test(base))return'local';return'compatible'}
 function thinkingPayloadPolicy(settings={},profile={}){if(!settings.thinkingMode)return{enabled:false,reason:'disabled'};if(settings.thinkingUnsupported)return{enabled:false,reason:'model_marked_unsupported'};const kind=providerKind(profile?.baseUrl?profile:settings);const model=String(settings.modelId||'').toLowerCase();const budget=Math.max(1024,parseInt(settings.thinkingBudget||'8000',10)||8000);if(kind==='openrouter'&&/(thinking|claude|deepseek|qwq|reasoning)/.test(model))return{enabled:true,field:'reasoning',payload:{max_tokens:budget,exclude:false}};if(kind==='openai'&&/^(o[134]|o4|gpt-5|gpt-4.1).*|reasoning/.test(model)){const payload=budget>=8000?'high':budget>=4096?'medium':'low';return{enabled:true,field:'reasoning_effort',payload}}return{enabled:false,reason:'unsafe_or_unknown_provider'}}
 function classifyApiError(status,body=''){const text=String(body||'').toLowerCase();if(status===401||status===403||/api key|unauthorized|forbidden|auth/.test(text))return{kind:'auth',retryable:false};if(status===402||/quota|credits|billing/.test(text))return{kind:'quota',retryable:false};if(status===429||/rate limit|too many/.test(text))return{kind:'rate_limit',retryable:true};if(/reasoning|thinking/.test(text)&&/unsupported|not support/.test(text))return{kind:'thinking_unsupported',retryable:true};if(/response_format/.test(text)&&/unsupported|not support/.test(text))return{kind:'unsupported_response_format',retryable:true};if(/context length|maximum context|too many tokens/.test(text))return{kind:'context_length',retryable:false};return{kind:status?'http':'network',retryable:status>=500||!status}}
 function httpKind(status,body=''){return classifyApiError(status,body).kind}

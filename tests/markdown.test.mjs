@@ -189,6 +189,24 @@ const md = loadMarkdown();
 
 {
   const html = md.renderMarkdown([
+    'Before',
+    '',
+    '```js',
+    'const sample = "```";',
+    'const again = `still code`;',
+    '```',
+    '',
+    'After **bold**',
+  ].join('\n'));
+  assert.match(html, /data-code-lang="js"/, 'nested fence opener must keep outer language');
+  assert.match(html, /sample =[\s\S]*&quot;```&quot;/, 'inner triple backticks must stay inside the code block');
+  assert.match(html, /After <strong>bold<\/strong>/, 'markdown after nested fence must still render');
+  assert.match(html, /<pre><code>[\s\S]*still code[\s\S]*<\/code><\/pre>/, 'code after inner backticks must remain in the same fence');
+  assert.doesNotMatch(html, /<\/code><\/pre>[\s\S]*still code/, 'inner backticks must not close the fence early');
+}
+
+{
+  const html = md.renderMarkdown([
     '<img src=x onerror=alert(1)>',
     '',
     '```html',

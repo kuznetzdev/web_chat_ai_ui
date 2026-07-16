@@ -344,6 +344,14 @@
           <button class="btn btn-secondary btn-sm" id="agentPersonaDeleteBtn" type="button">Удалить</button>
         </div>
       </div>
+      <div class="agent-modes-block" id="agentModesBlock">
+        <div class="field-label">Режимы при активации</div>
+        <div class="field-desc">Эти переключатели применятся к текущему чату, когда агент станет активным.</div>
+        <div class="toggle-row"><div class="toggle-copy"><span class="toggle-title">Потоковый ответ</span><span class="toggle-desc">stream</span></div><label class="toggle"><input id="agentModeStreamToggle" type="checkbox"><span></span></label></div>
+        <div class="toggle-row"><div class="toggle-copy"><span class="toggle-title">Только по файлам</span><span class="toggle-desc">не использовать внешний контекст сверх файлов</span></div><label class="toggle"><input id="agentModeFilesOnlyToggle" type="checkbox"><span></span></label></div>
+        <div class="toggle-row"><div class="toggle-copy"><span class="toggle-title">Цитировать источники</span><span class="toggle-desc">просить ссылки на файлы в ответе</span></div><label class="toggle"><input id="agentModeCiteFilesToggle" type="checkbox"><span></span></label></div>
+        <div class="toggle-row"><div class="toggle-copy"><span class="toggle-title">Автосжатие контекста</span><span class="toggle-desc">сжимать историю при переполнении</span></div><label class="toggle"><input id="agentModeAutoCompactToggle" type="checkbox"><span></span></label></div>
+      </div>
       <div class="toggle-row"><div class="toggle-copy"><span class="toggle-title">Расширенный режим</span></div><label class="toggle"><input id="agentAdvancedToggle" type="checkbox" aria-controls="agentAdvancedBlock" aria-expanded="false"><span></span></label></div>
       <div id="agentAdvancedBlock" class="hidden">
         <div class="grid-2">
@@ -501,8 +509,9 @@
       <span style="font-size:.78rem;color:var(--muted);margin-left:.3rem">Думает…</span>
     </div>
     <div class="builder-compose">
-      <textarea class="input" id="builderInput" rows="2" placeholder="Напишите ответ… (Enter — отправить, Shift+Enter — перенос строки)"></textarea>
+      <textarea class="input" id="builderInput" rows="2" placeholder="Напишите ответ… (Enter — отправить, Shift+Enter — перенос строки)" aria-label="Сообщение конструктору агента"></textarea>
       <button class="btn btn-primary" id="builderSendBtn" type="button">Отправить</button>
+      <button class="btn btn-secondary hidden" id="builderStopBtn" type="button" aria-hidden="true">Остановить</button>
     </div>
     <div class="dialog-actions">
       <button class="btn btn-secondary" id="builderCancelBtn" type="button">Отмена</button>

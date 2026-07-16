@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 
 import { contentType, createProjectRootStore, createStaticServer, safeResolve } from '../server.js';
-import { MAX_VISITED_ENTRIES } from '../src/project_files.js';
+import { MAX_VISITED_ENTRIES, sliceTextByLineRange } from '../src/project_files.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -18,6 +18,17 @@ const projectFilesSource = await readFile(resolve(root, 'src', 'project_files.js
 assert.match(projectFilesSource, /\bopendir\b/, 'project file walk must use stepwise directory reads');
 assert.doesNotMatch(projectFilesSource, /\breaddir\b/, 'project file walk must not fully materialize directories');
 assert.doesNotMatch(projectFilesSource, /entries\.sort\s*\(/, 'project file walk must not sort a fully materialized directory');
+
+{
+  const pastEof = sliceTextByLineRange('one\ntwo\nthree', { startLine: 10, endLine: 12, contextLines: 0 });
+  assert.equal(pastEof.lineCount, 3);
+  assert.equal(pastEof.startLine <= pastEof.endLine, true, 'past-EOF range must keep startLine <= endLine');
+  assert.equal(pastEof.startLine, 3);
+  assert.equal(pastEof.endLine, 3);
+  assert.equal(pastEof.text, 'three');
+  assert.equal(pastEof.requestedStartLine, 10);
+  assert.equal(pastEof.requestedEndLine, 12);
+}
 const serverSource = await readFile(resolve(root, 'server.js'), 'utf8');
 for (const marker of [
   'createProjectRootStore',
@@ -140,6 +151,9 @@ await writeFile(join(projectRoot, 'build.gradle'), 'tasks.register("needle") {}\
 await writeFile(join(projectRoot, 'Dockerfile.dev'), 'FROM node:20\n# dockerfile needle\n', 'utf8');
 await writeFile(join(projectRoot, 'Makefile'), 'test:\n\t@echo makefile needle\n', 'utf8');
 await writeFile(join(projectRoot, '.env.local'), 'SHOULD_NOT_LEAK=needle', 'utf8');
+await writeFile(join(projectRoot, '.npmrc'), '//registry.example/:_authToken=npm-secret-token', 'utf8');
+await mkdir(join(projectRoot, '.local'), { recursive: true });
+await writeFile(join(projectRoot, '.local', 'service-note.txt'), 'local service secret should stay blocked', 'utf8');
 await writeFile(join(projectRoot, 'secret.txt'), 'apiKey = "needle-secret"', 'utf8');
 await writeFile(join(projectRoot, 'credentials.json'), '{"safe":"credential marker without secret value"}', 'utf8');
 await writeFile(join(projectRoot, 'token.txt'), 'benign token-like filename without secret value', 'utf8');
@@ -1026,6 +1040,8 @@ try {
   await assertProjectReadError({ rootId: envRoot.id, path: 'large.txt', maxBytes: 4096 }, 413, 'too_large');
   await assertProjectReadError({ rootId: envRoot.id, path: 'binary.bin' }, 415, 'binary_or_secret');
   await assertProjectReadError({ rootId: envRoot.id, path: '.env.local' }, 415, 'binary_or_secret');
+  await assertProjectReadError({ rootId: envRoot.id, path: '.npmrc' }, 415, 'binary_or_secret');
+  await assertProjectReadError({ rootId: envRoot.id, path: '.local/service-note.txt' }, 415, 'binary_or_secret');
   await assertProjectReadError({ rootId: envRoot.id, path: 'secret.txt' }, 415, 'binary_or_secret');
   await assertProjectReadError({ rootId: envRoot.id, path: 'docs/leaky-note.md' }, 415, 'binary_or_secret');
   await assertProjectReadError({ rootId: envRoot.id, path: 'private.pem' }, 415, 'binary_or_secret');

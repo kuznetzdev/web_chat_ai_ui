@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+﻿import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
@@ -147,7 +147,7 @@ const requiredSnippets = [
   'response_format',
   'Ctrl+Shift+K — команды',
   'MAX_FILES=15',
-  "APP_VERSION='0.17.14'",
+  "APP_VERSION='0.17.19'",
   'Продуктовый аналитик',
   'Новый чат: код-ревью',
   // Stage 10
