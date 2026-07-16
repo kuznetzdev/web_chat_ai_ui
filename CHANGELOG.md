@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 0.17.22 - Compare vision column error cards
+
+Дата: 2026-07-16
+
+- Mixed Compare: text-only модель при vision-вложениях больше не получает тихий text-only payload — колонка пропускается с явной error-card.
+- API-ошибки compare тоже показывают карточку ошибки по колонке (`compare-error-card`).
+- Тест: `tests/compare_vision_columns.test.mjs`.
+- Релизные маркеры синхронизированы на `0.17.22`.
+
 ## 0.17.21 - JSON export image dataUrl policy
 
 Дата: 2026-07-16

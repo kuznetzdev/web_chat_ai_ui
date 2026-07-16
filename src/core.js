@@ -88,7 +88,19 @@ function readImageInputOverrideFromSettings(settings={}){
   if(!override||typeof override!=='object'||!Object.prototype.hasOwnProperty.call(override,'imageInput'))return null;
   return normalizeImageInputOverride(override.imageInput);
 }
-(function exposeCore(global){const ns=global.LocalChatAI=global.LocalChatAI||{};ns.core=Object.freeze({...(ns.core||{}),parseAgentConfigBlock,validateAgentConfig,buildAgentEditorPrefill,stripSecretFields,buildContextInspectorHumanSummary,normalizeImageInputOverride,imageInputOverrideSelectValue,modelCapabilitiesOverrideFromImageInput,readImageInputOverrideFromSettings});})(typeof window!=='undefined'?window:globalThis);
+function shouldSkipCompareModelForVision(caps,hasVisionAttachments){
+  return Boolean(hasVisionAttachments)&&caps?.imageInput===false;
+}
+function buildCompareVisionSkipError(modelId=''){
+  const model=String(modelId||'').trim()||'модель';
+  return{
+    kind:'vision_unsupported',
+    title:'Запрос не отправлен',
+    message:`Модель «${model}» не поддерживает входные изображения. В этой колонке сравнения vision-вложения не отправлялись.`,
+    hint:'Выберите vision-модель для этой колонки или уберите изображения из запроса.',
+  };
+}
+(function exposeCore(global){const ns=global.LocalChatAI=global.LocalChatAI||{};ns.core=Object.freeze({...(ns.core||{}),parseAgentConfigBlock,validateAgentConfig,buildAgentEditorPrefill,stripSecretFields,buildContextInspectorHumanSummary,normalizeImageInputOverride,imageInputOverrideSelectValue,modelCapabilitiesOverrideFromImageInput,readImageInputOverrideFromSettings,shouldSkipCompareModelForVision,buildCompareVisionSkipError});})(typeof window!=='undefined'?window:globalThis);
 
 function providerKind(profile){const base=String(typeof profile==='string'?profile:(profile?.baseUrl||profile?.id||'')).toLowerCase();if(/openrouter/.test(base))return'openrouter';if(/openai/.test(base))return'openai';if(/localhost|127\.0\.0\.1|ollama/.test(base))return'local';return'compatible'}
 function thinkingPayloadPolicy(settings={},profile={}){if(!settings.thinkingMode)return{enabled:false,reason:'disabled'};if(settings.thinkingUnsupported)return{enabled:false,reason:'model_marked_unsupported'};const kind=providerKind(profile?.baseUrl?profile:settings);const model=String(settings.modelId||'').toLowerCase();const budget=Math.max(1024,parseInt(settings.thinkingBudget||'8000',10)||8000);if(kind==='openrouter'&&/(thinking|claude|deepseek|qwq|reasoning)/.test(model))return{enabled:true,field:'reasoning',payload:{max_tokens:budget,exclude:false}};if(kind==='openai'&&/^(o[134]|o4|gpt-5|gpt-4.1).*|reasoning/.test(model)){const payload=budget>=8000?'high':budget>=4096?'medium':'low';return{enabled:true,field:'reasoning_effort',payload}}return{enabled:false,reason:'unsafe_or_unknown_provider'}}

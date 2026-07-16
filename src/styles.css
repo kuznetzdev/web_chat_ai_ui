@@ -2306,6 +2306,31 @@ body{
   color:var(--danger);
 }
 
+.compare-col-error{
+  border-color:color-mix(in srgb,var(--danger) 34%,var(--border));
+}
+.compare-error-card{
+  display:grid;
+  gap:.45rem;
+  padding:.7rem .75rem;
+  border:1px solid color-mix(in srgb,var(--danger) 28%,var(--border));
+  border-radius:var(--r-sm);
+  background:color-mix(in srgb,var(--danger) 8%,var(--surface2));
+  color:var(--text);
+}
+.compare-error-card strong{
+  color:var(--danger);
+  font-size:.86rem;
+}
+.compare-error-card p{
+  margin:0;
+  font-size:.8rem;
+  line-height:1.4;
+}
+.compare-error-hint{
+  color:var(--muted);
+}
+
 .inspector-textarea{
   max-height:min(66vh,620px);
   overflow:auto;
