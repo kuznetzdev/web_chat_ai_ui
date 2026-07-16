@@ -252,8 +252,8 @@ async function runSemanticProjectIndexFromUi(){const chat=getCurrentChat();if(!c
 // =============================================================================
 // EXPORT / IMPORT
 // =============================================================================
-const exportImportController=window.LocalChatAI.viewExportImport.createExportImportController({getCurrentChat,downloadText,safeFilename,nowIso,appVersion:APP_VERSION,sanitizeSettingsForStorage,readSettingsSnapshot,clone,toast,uid,defaultSettings:DEFAULT_SETTINGS,state,normalizeChatDraft,rebuildChatSearchText,saveDraft,applySettings,restoreDraft,renderAll,persistChat,persistMeta,projectName,bytesToHuman});
-function exportCurrentChat(){exportImportController.exportCurrentChat()}
+const exportImportController=window.LocalChatAI.viewExportImport.createExportImportController({getCurrentChat,downloadText,safeFilename,nowIso,appVersion:APP_VERSION,sanitizeSettingsForStorage,readSettingsSnapshot,clone,toast,uid,defaultSettings:DEFAULT_SETTINGS,state,normalizeChatDraft,rebuildChatSearchText,saveDraft,applySettings,restoreDraft,renderAll,persistChat,persistMeta,projectName,bytesToHuman,confirmDialog});
+function exportCurrentChat(){return exportImportController.exportCurrentChat()}
 function findImportedChat(raw){return exportImportController.findImportedChat(raw)}
 function normalizeImportedMessage(m){return exportImportController.normalizeImportedMessage(m)}
 function normalizeImportedChat(raw){return exportImportController.normalizeImportedChat(raw)}

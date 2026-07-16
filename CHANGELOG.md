@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 0.17.21 - JSON export image dataUrl policy
+
+Дата: 2026-07-16
+
+- JSON-экспорт чата спрашивает, включать ли полные image `dataUrl` (перенос) или оставить безопасный redacted-экспорт.
+- По умолчанию и при отказе изображения остаются redacted; secrets по-прежнему вычищаются. Workspace backup всегда redacted.
+- В payload добавлено поле `imageData.policy` (`full` | `redacted`).
+- Релизные маркеры синхронизированы на `0.17.21`.
+
 ## 0.17.20 - Explicit imageInput / vision override
 
 Дата: 2026-07-16

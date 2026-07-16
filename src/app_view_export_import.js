@@ -24,12 +24,28 @@ function createExportImportController(deps) {
     persistMeta,
     projectName,
     bytesToHuman,
+    confirmDialog,
   } = deps;
 
-  function portableExportData(value) {
+  function portableExportData(value, { includeImageData = false } = {}) {
+    if (includeImageData) {
+      if (typeof redactWorkspaceSecrets === 'function') return redactWorkspaceSecrets(value);
+      if (window.LocalChatAI?.db?.redactWorkspaceSecrets) return window.LocalChatAI.db.redactWorkspaceSecrets(value);
+      return value;
+    }
     if (typeof redactWorkspacePortableData === 'function') return redactWorkspacePortableData(value);
     if (window.LocalChatAI?.db?.redactWorkspacePortableData) return window.LocalChatAI.db.redactWorkspacePortableData(value);
     return typeof redactWorkspaceSecrets === 'function' ? redactWorkspaceSecrets(value) : value;
+  }
+
+  function chatHasExportableImageData(chat) {
+    const scan = (value) => {
+      if (typeof value === 'string') return /^data:image\/[a-z0-9.+-]+;base64,/i.test(value);
+      if (Array.isArray(value)) return value.some(scan);
+      if (value && typeof value === 'object') return Object.values(value).some(scan);
+      return false;
+    };
+    return scan(chat);
   }
 
   function normalizeImportedImage(image) {
@@ -49,24 +65,41 @@ function createExportImportController(deps) {
     };
   }
 
-  function exportCurrentChat() {
+  async function exportCurrentChat(options = {}) {
     const chat = getCurrentChat();
-    if (!chat) return;
+    if (!chat) return null;
+    let includeImageData = options.includeImageData;
+    if (includeImageData === undefined) {
+      includeImageData = false;
+      if (chatHasExportableImageData(chat) && typeof confirmDialog === 'function') {
+        includeImageData = Boolean(await confirmDialog(
+          'Экспорт изображений?',
+          'В чате есть image dataUrl. «Включить изображения» сохранит полные картинки для переноса на другой ПК. Отмена оставит безопасный redacted-экспорт без base64.',
+          'Включить изображения',
+        ));
+      }
+    }
     const settings = readSettingsSnapshot();
-    const cleanChat = portableExportData(clone(chat));
+    const cleanChat = portableExportData(clone(chat), { includeImageData: Boolean(includeImageData) });
+    const payload = {
+      exportedAt: nowIso(),
+      app: 'web_chat_ai_ui',
+      version: appVersion,
+      session: sanitizeSettingsForStorage(settings),
+      apiKey: { exported: false, configured: Boolean(settings.apiKey) },
+      imageData: {
+        policy: includeImageData ? 'full' : 'redacted',
+        exported: Boolean(includeImageData),
+      },
+      chat: cleanChat,
+    };
     downloadText(
       safeFilename(chat.title) + '.json',
-      JSON.stringify({
-        exportedAt: nowIso(),
-        app: 'web_chat_ai_ui',
-        version: appVersion,
-        session: sanitizeSettingsForStorage(settings),
-        apiKey: { exported: false, configured: Boolean(settings.apiKey) },
-        chat: cleanChat,
-      }, null, 2),
+      JSON.stringify(payload, null, 2),
       'application/json;charset=utf-8',
     );
-    toast('JSON экспорт готов', 'success');
+    toast(includeImageData ? 'JSON экспорт готов (с изображениями)' : 'JSON экспорт готов', 'success');
+    return payload;
   }
 
   function findImportedChat(raw) {
@@ -205,6 +238,7 @@ function createExportImportController(deps) {
 
   return {
     exportCurrentChat,
+    chatHasExportableImageData,
     findImportedChat,
     normalizeImportedMessage,
     normalizeImportedChat,

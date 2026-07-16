@@ -451,8 +451,63 @@ assert.doesNotMatch(JSON.stringify(singleChatBackup), /single-key/);
   exportController.exportCurrentChat();
   assert.equal(downloads.length, 1);
   assert.equal(downloads[0].includes(enteredKey), false, 'JSON export must not contain the entered API key');
-  assert.equal(downloads[0].includes('data:image'), false, 'JSON export must not contain image data URLs');
-  assert.equal(downloads[0].includes('EXPORTIMAGESECRET'), false, 'JSON export must redact image base64 payloads');
+  assert.equal(downloads[0].includes('data:image'), false, 'JSON export must not contain image data URLs by default');
+  assert.equal(downloads[0].includes('EXPORTIMAGESECRET'), false, 'JSON export must redact image base64 payloads by default');
+  assert.match(downloads[0], /"policy": "redacted"/);
+
+  downloads.length = 0;
+  await exportController.exportCurrentChat({ includeImageData: true });
+  assert.equal(downloads.length, 1);
+  assert.equal(downloads[0].includes(enteredKey), false, 'full image export must still strip API keys');
+  assert.equal(downloads[0].includes('data:image/png;base64,EXPORTIMAGESECRET'), true, 'full image export keeps portable dataUrl when explicitly requested');
+  assert.match(downloads[0], /"policy": "full"/);
+
+  downloads.length = 0;
+  let asked = false;
+  const prompted = window.LocalChatAI.viewExportImport.createExportImportController({
+    getCurrentChat: () => ({
+      id: 'chat-export-prompt',
+      title: 'Export Prompt',
+      messages: [{
+        role: 'user',
+        content: 'photo',
+        attachments: [{
+          sourceId: 'F1',
+          name: 'photo.png',
+          type: 'image/png',
+          mediaKind: 'image',
+          image: { dataUrl: 'data:image/png;base64,PROMPTIMAGE', previewUrl: 'data:image/png;base64,PROMPTIMAGE' },
+        }],
+      }],
+      settings: {},
+    }),
+    downloadText: (_name, text) => downloads.push(text),
+    safeFilename: (name) => name,
+    nowIso: () => '2026-05-29T00:00:00.000Z',
+    appVersion: 'test',
+    sanitizeSettingsForStorage: context.sanitizeSettingsForStorage,
+    readSettingsSnapshot: () => ({ apiKey: '', baseUrl: 'https://api.example/v1', modelId: 'model' }),
+    clone: (value) => JSON.parse(JSON.stringify(value)),
+    toast: () => {},
+    uid: (prefix) => `${prefix}_prompt`,
+    defaultSettings: {},
+    state: { projects: [] },
+    normalizeChatDraft: (draft) => draft,
+    rebuildChatSearchText: () => {},
+    saveDraft: () => {},
+    applySettings: () => {},
+    restoreDraft: () => {},
+    renderAll: () => {},
+    persistChat: async () => {},
+    persistMeta: async () => {},
+    projectName: () => 'Inbox',
+    bytesToHuman: () => '0 B',
+    confirmDialog: async () => { asked = true; return false; },
+  });
+  await prompted.exportCurrentChat();
+  assert.equal(asked, true, 'JSON export with images must ask before including dataUrl');
+  assert.equal(downloads[0].includes('PROMPTIMAGE'), false, 'declining image export keeps redacted payload');
+  assert.match(downloads[0], /"policy": "redacted"/);
 
   const tracked = execFileSync('git', ['ls-files', '-z'], { cwd: root }).toString('utf8').split('\0').filter(Boolean).map((file) => resolve(root, file));
   assertFilesDoNotContain(enteredKey, tracked, 'git-tracked files');
