@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.17.32 - Safe upgrade restart for stale own process
+
+Дата: 2026-07-17
+
+- Launcher не открывает старый процесс на `:4173` при upgrade: нужны version + fingerprint + `X-Web-Chat-Asset-Stamp`.
+- Свой stale owner порта безопасно останавливается, затем поднимается свежий `server.js`.
+- Закрыта дыра: `Clear-WebChatRunState` без Stop → `Open-WebChatCanonicalUrlIfAvailable` на старом процессе.
+
 ## 0.17.31 - Fresh restart cache bust and jump-to-bottom visibility
 
 Дата: 2026-07-17

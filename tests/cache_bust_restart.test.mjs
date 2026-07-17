@@ -52,8 +52,8 @@ const root = resolve(__dirname, '..');
   const startPs = await readFile(resolve(root, 'tools/start-web-chat.ps1'), 'utf8');
   assert.match(
     startPs,
-    /contentFingerprint|Get-WebChatContentFingerprint/,
-    'launcher must track a content fingerprint to force restart after source updates',
+    /Stop-WebChatCanonicalPortOwnerIfOwned|Test-WebChatRunningServerIsFresh/,
+    'launcher must stop stale own port owners and require a fresh asset stamp before reuse',
   );
   assert.match(
     startPs,
@@ -62,8 +62,8 @@ const root = resolve(__dirname, '..');
   );
   assert.match(
     startPs,
-    /fingerprint|Force-WebChatRestart|Stop-Process[\s\S]*contentFingerprint|contentFingerprint[\s\S]*Stop-Process/,
-    'launcher must restart own process when source fingerprint changes',
+    /Test-WebChatMetadataIsCurrentRelease[\s\S]*Stop-WebChatOwnedProcess|contentFingerprint[\s\S]*Stop-WebChatOwnedProcess/,
+    'launcher must restart own process when release metadata is stale',
   );
 }
 

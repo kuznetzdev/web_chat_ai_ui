@@ -884,6 +884,154 @@ function Test-WebChatCanonicalAppServer {
   }
 }
 
+function Get-WebChatAssetStampFromUrl {
+  param([Parameter(Mandatory = $true)][string]$Url)
+
+  try {
+    $response = Invoke-WebRequest -Uri $Url -Method Head -UseBasicParsing -TimeoutSec 2
+    if ($response.StatusCode -lt 200 -or $response.StatusCode -ge 500) {
+      return ''
+    }
+    $marker = [string]$response.Headers[$webChatServerHeader]
+    if ($marker -ne $webChatServerMarker) {
+      return ''
+    }
+    return [string]$response.Headers['X-Web-Chat-Asset-Stamp']
+  } catch {
+    return ''
+  }
+}
+
+function Test-WebChatRunningServerIsFresh {
+  param(
+    [Parameter(Mandatory = $true)][string]$Url,
+    [Parameter(Mandatory = $true)][string]$PackageVersion
+  )
+
+  $stamp = Get-WebChatAssetStampFromUrl -Url $Url
+  if ([string]::IsNullOrWhiteSpace($stamp)) {
+    return $false
+  }
+
+  $prefix = $PackageVersion + '-'
+  return $stamp.StartsWith($prefix, [System.StringComparison]::Ordinal)
+}
+
+function Get-WebChatCanonicalPortOwnerPid {
+  try {
+    $connection = Get-NetTCPConnection `
+      -LocalAddress $hostName `
+      -LocalPort $startPort `
+      -State Listen `
+      -ErrorAction Stop |
+      Select-Object -First 1
+
+    if ($null -ne $connection -and $null -ne $connection.OwningProcess -and [int]$connection.OwningProcess -gt 0) {
+      return [int]$connection.OwningProcess
+    }
+  } catch {
+    # Older Windows/PowerShell hosts may not expose Get-NetTCPConnection.
+  }
+
+  $endpoint = "$hostName`:$startPort"
+  $escapedEndpoint = [regex]::Escape($endpoint)
+  try {
+    $netstatLines = & netstat -ano -p tcp 2>$null
+    foreach ($line in $netstatLines) {
+      $lineText = [string]$line
+      $match = [regex]::Match(
+        $lineText,
+        "^\s*TCP\s+$escapedEndpoint\s+\S+\s+LISTENING\s+(\d+)\s*$",
+        [System.Text.RegularExpressions.RegexOptions]::IgnoreCase
+      )
+      if ($match.Success) {
+        return [int]$match.Groups[1].Value
+      }
+    }
+  } catch {
+    # If owner detection fails, fallback remains disabled.
+  }
+
+  return $null
+}
+
+function Test-WebChatPortOwnerProcess {
+  param($ProcessId)
+
+  if ($null -eq $ProcessId) {
+    return $false
+  }
+
+  $portOwnerPid = 0
+  if (-not [int]::TryParse([string]$ProcessId, [ref]$portOwnerPid) -or $portOwnerPid -le 0) {
+    return $false
+  }
+
+  try {
+    $process = Get-Process -Id $portOwnerPid -ErrorAction Stop
+  } catch {
+    return $false
+  }
+
+  if ($process.ProcessName -notmatch '^node') {
+    return $false
+  }
+
+  try {
+    $cimProcess = Get-CimInstance -ClassName Win32_Process -Filter "ProcessId = $portOwnerPid" -ErrorAction Stop
+    if ($null -eq $cimProcess -or [string]::IsNullOrWhiteSpace([string]$cimProcess.CommandLine)) {
+      return $false
+    }
+
+    return Test-WebChatCommandLineServerScript -CommandLine ([string]$cimProcess.CommandLine) -ServerScript $serverScript
+  } catch {
+    return $false
+  }
+}
+
+function Wait-WebChatPortFree {
+  param([int]$TimeoutSeconds = 8)
+
+  $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+  while ((Get-Date) -lt $deadline) {
+    if (Test-WebChatCanonicalPortAvailable) {
+      return $true
+    }
+    Start-Sleep -Milliseconds 150
+  }
+  return Test-WebChatCanonicalPortAvailable
+}
+
+function Stop-WebChatCanonicalPortOwnerIfOwned {
+  $portOwnerPid = Get-WebChatCanonicalPortOwnerPid
+  if (-not (Test-WebChatPortOwnerProcess -ProcessId $portOwnerPid)) {
+    return $false
+  }
+
+  Stop-WebChatOwnedProcess -ProcessId ([int]$portOwnerPid) -Metadata $null
+  return Wait-WebChatPortFree
+}
+
+function Test-WebChatMetadataIsCurrentRelease {
+  param($Metadata)
+
+  if ($null -eq $Metadata) {
+    return $false
+  }
+
+  $metadataPackageVersion = Get-WebChatMetadataValue -Metadata $Metadata -Name 'packageVersion'
+  if ([string]::IsNullOrWhiteSpace($metadataPackageVersion) -or $metadataPackageVersion -ne $currentPackageVersion) {
+    return $false
+  }
+
+  $metadataFingerprint = Get-WebChatMetadataValue -Metadata $Metadata -Name 'contentFingerprint'
+  if ([string]::IsNullOrWhiteSpace($metadataFingerprint) -or $metadataFingerprint -ne $currentContentFingerprint) {
+    return $false
+  }
+
+  return $true
+}
+
 function Test-WebChatLegacyProcess {
   param(
     [Parameter(Mandatory = $true)][int]$ProcessId,
@@ -922,12 +1070,16 @@ function Test-WebChatLegacyProcess {
 
 function Open-WebChatCanonicalUrlIfAvailable {
   $canonicalUrl = "http://$hostName`:$startPort/"
-  if (Test-WebChatCanonicalAppServer -Url $canonicalUrl) {
-    Open-WebChatUrl -Url (Build-WebChatLaunchUrl -BaseUrl $canonicalUrl -PackageVersion $currentPackageVersion)
-    return $true
+  if (-not (Test-WebChatCanonicalAppServer -Url $canonicalUrl)) {
+    return $false
   }
 
-  return $false
+  if (-not (Test-WebChatRunningServerIsFresh -Url $canonicalUrl -PackageVersion $currentPackageVersion)) {
+    return $false
+  }
+
+  Open-WebChatUrl -Url (Build-WebChatLaunchUrl -BaseUrl $canonicalUrl -PackageVersion $currentPackageVersion)
+  return $true
 }
 
 function Wait-WebChatServer {
@@ -973,29 +1125,30 @@ if ($null -ne $existingPid) {
   }
 
   if ($existingProcessVerified) {
-    $existingFingerprint = Get-WebChatMetadataValue -Metadata $existingMetadata -Name 'contentFingerprint'
-    if (
-      [string]::IsNullOrWhiteSpace($existingFingerprint) `
-      -or $existingFingerprint -ne $currentContentFingerprint
-    ) {
-      Stop-WebChatOwnedProcess -ProcessId $existingPid -Metadata $existingMetadata
-    } else {
-      $existingWebChatStatePreserved = $true
-      $savedUrl = $null
-      if (Test-Path -LiteralPath $urlFile) {
-        $savedUrl = (Get-Content -LiteralPath $urlFile -Raw -ErrorAction SilentlyContinue).Trim()
-      }
-      if (-not $savedUrl) {
-        $savedUrl = "http://$hostName`:$startPort/"
-      }
-
-      if (Test-WebChatCanonicalAppServer -Url $savedUrl) {
-        Open-WebChatUrl -Url (Build-WebChatLaunchUrl -BaseUrl $savedUrl -PackageVersion $currentPackageVersion)
-        exit 0
-      }
+    $savedUrl = $null
+    if (Test-Path -LiteralPath $urlFile) {
+      $savedUrl = (Get-Content -LiteralPath $urlFile -Raw -ErrorAction SilentlyContinue).Trim()
     }
+    if (-not $savedUrl) {
+      $savedUrl = "http://$hostName`:$startPort/"
+    }
+
+    $canReuse =
+      (Test-WebChatMetadataIsCurrentRelease -Metadata $existingMetadata) `
+      -and (Test-WebChatCanonicalAppServer -Url $savedUrl) `
+      -and (Test-WebChatRunningServerIsFresh -Url $savedUrl -PackageVersion $currentPackageVersion)
+
+    if ($canReuse) {
+      $existingWebChatStatePreserved = $true
+      Open-WebChatUrl -Url (Build-WebChatLaunchUrl -BaseUrl $savedUrl -PackageVersion $currentPackageVersion)
+      exit 0
+    }
+
+    Stop-WebChatOwnedProcess -ProcessId $existingPid -Metadata $existingMetadata
+    [void](Wait-WebChatPortFree)
   } else {
     Clear-WebChatRunState
+    [void](Stop-WebChatCanonicalPortOwnerIfOwned)
   }
 }
 
@@ -1032,12 +1185,26 @@ if (-not (Test-WebChatDependenciesReady -PackageJson $packageJson)) {
 }
 
 if (-not (Test-WebChatCanonicalPortAvailable)) {
-  if (Open-WebChatCanonicalUrlIfAvailable) {
-    exit 0
+  $canonicalUrl = "http://$hostName`:$startPort/"
+  if (Test-WebChatCanonicalAppServer -Url $canonicalUrl) {
+    if (Test-WebChatRunningServerIsFresh -Url $canonicalUrl -PackageVersion $currentPackageVersion) {
+      if (Open-WebChatCanonicalUrlIfAvailable) {
+        exit 0
+      }
+    }
+
+    if (Stop-WebChatCanonicalPortOwnerIfOwned) {
+      # Own stale Web Chat on the canonical port was stopped; continue with a fresh start.
+    } else {
+      Show-WebChatPopup -Message (Get-WebChatOccupiedPortMessage -ExistingWebChatStatePreserved $existingWebChatStatePreserved) -Seconds 0 -Icon 16
+      exit 1
+    }
   }
 
-  Show-WebChatPopup -Message (Get-WebChatOccupiedPortMessage -ExistingWebChatStatePreserved $existingWebChatStatePreserved) -Seconds 0 -Icon 16
-  exit 1
+  if (-not (Test-WebChatCanonicalPortAvailable)) {
+    Show-WebChatPopup -Message (Get-WebChatOccupiedPortMessage -ExistingWebChatStatePreserved $existingWebChatStatePreserved) -Seconds 0 -Icon 16
+    exit 1
+  }
 }
 
 if ($existingWebChatStatePreserved) {
