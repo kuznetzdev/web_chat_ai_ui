@@ -14045,11 +14045,26 @@ export async function assertAgentDialogResponsiveSections(page, origin) {
         };
         document.querySelector('#agentDialogCancel')?.click();
         await sleep(30);
+        if (document.querySelector('#dialogBackdrop')?.classList.contains('visible')) {
+          document.querySelector('#dialogOk')?.click();
+          await sleep(40);
+        }
+        const closeDeadline = Date.now() + 2000;
+        while (Date.now() < closeDeadline && document.querySelector('#agentDialogBackdrop')?.classList.contains('visible')) {
+          if (document.querySelector('#dialogBackdrop')?.classList.contains('visible')) {
+            document.querySelector('#dialogOk')?.click();
+          } else {
+            document.querySelector('#agentDialogCancel')?.click();
+          }
+          await sleep(40);
+        }
         app.state.agents = snapshot.agents;
         app.state.personas = snapshot.personas;
         app.state.activeAgentId = snapshot.activeAgentId;
         document.documentElement.style.fontSize = '';
         app.renderAll();
+        result.agentClosedAfterCleanup = !document.querySelector('#agentDialogBackdrop')?.classList.contains('visible');
+        result.confirmClosedAfterCleanup = !document.querySelector('#dialogBackdrop')?.classList.contains('visible');
         return result;
       })()`);
 
@@ -14091,12 +14106,47 @@ export async function assertAgentDialogResponsiveSections(page, origin) {
       assert.doesNotMatch(state.listRows.map((row) => row.settingsLabel + row.settingsTitle).join(' '), /личность|persona|t°|поиск|retrieval|json|detailed|format/i, `settings button leaks details at ${label}`);
       assert.equal(state.chunkOverlapValue, '180', `chunk overlap field missing at ${label}`);
       assert.equal(state.thresholdValue, '0.42', `retrieval threshold field missing at ${label}`);
+      assert.equal(state.agentClosedAfterCleanup, true, `agent dialog left open after cleanup at ${label}`);
+      assert.equal(state.confirmClosedAfterCleanup, true, `confirm dialog left open after cleanup at ${label}`);
     }
   }
 }
 
 export async function assertJumpToLatestMessage(page) {
   await closeTransientUi(page);
+  await page.evaluate(`(async () => {
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const deadline = Date.now() + 2000;
+    while (Date.now() < deadline) {
+      const confirmOpen = document.querySelector('#dialogBackdrop')?.classList.contains('visible');
+      const agentOpen = document.querySelector('#agentDialogBackdrop')?.classList.contains('visible');
+      if (!confirmOpen && !agentOpen) break;
+      if (confirmOpen) document.querySelector('#dialogOk')?.click();
+      else document.querySelector('#agentDialogCancel')?.click();
+      await sleep(40);
+    }
+    document.querySelectorAll('.dialog-backdrop.visible, .command-backdrop.visible').forEach((node) => {
+      node.classList.remove('visible');
+      node.setAttribute('aria-hidden', 'true');
+    });
+    const chatScroll = document.querySelector('#chatScroll');
+    if (chatScroll) {
+      chatScroll.classList.remove('insights-scroll-locked', 'modal-scroll-locked');
+      if (chatScroll._insightsScrollLockHandler) {
+        chatScroll.removeEventListener('scroll', chatScroll._insightsScrollLockHandler);
+        delete chatScroll._insightsScrollLockHandler;
+      }
+      if (chatScroll._modalScrollLockHandler) {
+        chatScroll.removeEventListener('scroll', chatScroll._modalScrollLockHandler);
+        delete chatScroll._modalScrollLockHandler;
+      }
+      delete chatScroll._insightsLockedScrollTop;
+      delete chatScroll._modalScrollLockTop;
+      delete chatScroll._modalScrollLockCount;
+    }
+    document.documentElement.style.fontSize = '';
+    return true;
+  })()`);
   const initial = await page.evaluate(`(async () => {
     const app = window.LocalChatAI.app;
     const snapshot = { chats: JSON.parse(JSON.stringify(app.state.chats)), currentChatId: app.state.currentChatId };
@@ -14151,11 +14201,27 @@ export async function assertJumpToLatestMessage(page) {
   })()`);
   assert.ok(beforeAnimation.maxTop > beforeAnimation.top, 'jump-to-latest requires scrollable chat content');
   await page.click('#scrollToBottomBtn');
-  await page.evaluate(`new Promise((resolve) => setTimeout(resolve, 45))`);
-  const duringAnimation = await page.evaluate(`(() => {
+  const duringAnimation = await page.evaluate(`(async () => {
     const scroll = document.querySelector('#chatScroll');
     const button = document.querySelector('#scrollToBottomBtn');
-    return { top: scroll?.scrollTop || 0, maxTop: Math.max(0, (scroll?.scrollHeight || 0) - (scroll?.clientHeight || 0)), hidden: Boolean(button?.hidden) };
+    const startTop = ${beforeAnimation.top};
+    const deadline = Date.now() + 500;
+    while (Date.now() < deadline) {
+      const top = scroll?.scrollTop || 0;
+      if (top > startTop) {
+        return {
+          top,
+          maxTop: Math.max(0, (scroll?.scrollHeight || 0) - (scroll?.clientHeight || 0)),
+          hidden: Boolean(button?.hidden),
+        };
+      }
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    }
+    return {
+      top: scroll?.scrollTop || 0,
+      maxTop: Math.max(0, (scroll?.scrollHeight || 0) - (scroll?.clientHeight || 0)),
+      hidden: Boolean(button?.hidden),
+    };
   })()`);
   assert.ok(duringAnimation.top > beforeAnimation.top, 'jump-to-latest must begin moving before completion');
   assert.ok(duringAnimation.top < duringAnimation.maxTop, 'jump-to-latest must animate instead of jumping immediately');

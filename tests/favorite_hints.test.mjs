@@ -1,4 +1,4 @@
-﻿import assert from 'node:assert/strict';
+import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import vm from 'node:vm';
@@ -8,6 +8,8 @@ const viewHelperSources = [
   'src/app_view_markdown_preview.js',
   'src/app_view_dialogs.js',
   'src/app_view_export_import.js',
+  'src/app_view_stream_blocks.js',
+  'src/app_view_scroll.js',
 ].map((file) => ({ file, source: readFileSync(resolve(root, file), 'utf8') }));
 const appViewsJs = readFileSync(resolve(root, 'src/app_views.js'), 'utf8');
 
@@ -149,7 +151,7 @@ const context = {
   downloadText: () => {},
   safeFilename: (value) => String(value || 'chat'),
   nowIso: () => '2026-05-21T00:00:00.000Z',
-  APP_VERSION: '0.17.23',
+  APP_VERSION: '0.17.30',
   sanitizeSettingsForStorage: (value) => value || {},
   readSettingsSnapshot: () => ({}),
   clone: (value) => JSON.parse(JSON.stringify(value)),

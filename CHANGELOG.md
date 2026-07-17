@@ -2,6 +2,45 @@
 
 ## Unreleased
 
+## 0.17.30 - Local Office parsers, views scroll split, strategy DEC
+
+Дата: 2026-07-16
+
+- Локальный BIFF8/OLE `.xls` без CDN (`xls-biff8`); SheetJS остаётся fallback.
+- `.ods` через ZIP+`content.xml`; `.xlsb` best-effort без silent empty.
+- Лимит разбора крупных Office (`MAX_OFFICE_PARSE_BYTES`) + warning UX.
+- `app_view_scroll.js`: scroll containment вынесен из `app_views.js`.
+- DEC-003/DEC-004: local-first стратегия и SemVer; AGENTS.md обновлён.
+- Фикстура `tests/fixtures/minimal_biff8.xls`; маркеры `0.17.30`.
+
+## 0.17.29 - Backlog sweep: AVIF, open source, IDB, deflated xlsx
+
+Дата: 2026-07-16
+
+- AVIF/HEIC/HEIF: локальная конвертация в JPEG через canvas (без OCR/CDN/API).
+- Явное «Открыть» локального источника в Инсайтах/manifest через allowlist project-read.
+- IndexedDB DB_VERSION=5 + индекс agentId для agentfiles.
+- Deflated OOXML fixture для xlsx; фикс кириллических asserts RTF.
+- verify_ui и docs маркеры синхронизированы на 0.17.29.
+
+## 0.17.25 - Excel extraction and attachment meta
+
+Дата: 2026-07-16
+
+- Локальный XLSX OOXML: колонки по `r` (пустые ячейки), rich shared strings, boolean, summary sheets/rows/cells в тексте.
+- Честный `.xls` без SheetJS: явный warning при пустом извлечении вместо silent empty.
+- Attachment UX: meta `office` (листы, счётчики) в pending chips / message cards через `formatOfficeAttachmentMeta`.
+- Тесты: `tests/file_parsers.test.mjs`; релизные маркеры `0.17.25`.
+
+## 0.17.24 - Composer mobile density
+
+Дата: 2026-07-16
+
+- Уплотнён mobile composer (≤760, особенно 390×844): меньше padding/gaps, toolbar в компактные ряды, status интернет-поиска визуально сжат, hint скрыт.
+- Цель: `#composer` ≤245 при `#composerBox` ≤84 без поднятия порога теста.
+- Тест: `tests/composer_mobile_density.test.mjs`; browser assert `assertInteractivePanelsResponsivePolish`.
+- Релизные маркеры синхронизированы на `0.17.24`.
+
 ## 0.17.23 - Full model names in chat UI
 
 Дата: 2026-07-16

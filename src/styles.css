@@ -3800,3 +3800,142 @@ body{
 .top-model-input{
   text-overflow:clip;
 }
+
+/* composer-mobile-density: keep #composer <=245px at 390x844 without raising the assert threshold */
+@media(max-width:760px){
+  .composer.toggle-row,
+  .composer-toolbar.toggle-row{
+    padding-top:0;
+    padding-bottom:0;
+  }
+
+  .composer{
+    padding:.4rem .5rem .48rem;
+  }
+
+  .composer-inner{
+    gap:.32rem;
+  }
+
+  .composer-toolbar{
+    align-items:stretch;
+    gap:.28rem;
+    min-height:0;
+  }
+
+  .composer-toolbar-left,
+  .composer-toolbar-right{
+    flex:1 1 100%;
+    width:100%;
+    max-width:100%;
+    gap:.28rem;
+  }
+
+  .composer-toolbar-left{
+    display:grid;
+    grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+    align-items:stretch;
+    flex-wrap:nowrap;
+  }
+
+  .composer-toolbar-right{
+    display:flex;
+    flex-direction:column;
+    flex-wrap:nowrap;
+    align-items:stretch;
+    justify-content:flex-start;
+  }
+
+  .project-context-toggle,
+  .web-search-quick-toggle{
+    width:auto;
+    max-width:100%;
+    min-width:0;
+    min-height:40px;
+    padding:.16rem .36rem;
+    gap:.28rem;
+    justify-content:flex-start;
+  }
+
+  .project-context-toggle .toggle-title,
+  .web-search-quick-toggle .toggle-title{
+    min-width:0;
+    overflow:hidden;
+    text-overflow:ellipsis;
+    font-size:.74rem;
+  }
+
+  .web-search-quick-toggle{
+    position:relative;
+  }
+
+  .web-search-quick-toggle-status{
+    position:absolute;
+    width:1px;
+    height:1px;
+    padding:0;
+    margin:-1px;
+    overflow:hidden;
+    clip:rect(0,0,0,0);
+    white-space:nowrap;
+    border:0;
+  }
+
+  .composer-mode-switch{
+    width:100%;
+    max-width:100%;
+    min-height:40px;
+    padding:.1rem;
+  }
+
+  .composer-mode-switch .operation-choice{
+    flex:1 1 0;
+    min-height:40px;
+  }
+
+  .composer-mode-switch .operation-choice span{
+    min-width:0;
+    width:100%;
+    padding:.28rem .2rem;
+  }
+
+  .composer-file-actions{
+    width:100%;
+    max-width:100%;
+    gap:.28rem;
+    flex-wrap:nowrap;
+    grid-template-columns:repeat(3,minmax(0,1fr));
+  }
+
+  .composer-file-actions .btn{
+    min-height:40px;
+    padding-top:.28rem;
+    padding-bottom:.28rem;
+  }
+
+  .composer-box{
+    min-height:50px;
+    padding:.32rem .4rem;
+  }
+
+  .composer textarea{
+    min-height:32px;
+    padding:.28rem .16rem;
+  }
+
+  .composer .round-btn,
+  .composer .icon-btn{
+    width:36px;
+    height:36px;
+    min-height:36px;
+    min-width:36px;
+  }
+
+  .composer .send-btn{
+    width:46px;
+  }
+
+  .hint-line{
+    display:none;
+  }
+}

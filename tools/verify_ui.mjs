@@ -1,4 +1,4 @@
-﻿import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import vm from 'node:vm';
 
@@ -39,6 +39,7 @@ const expectedScriptSources = [
   'src/app_insights.js',
   'src/app_view_export_import.js',
   'src/app_view_stream_blocks.js',
+  'src/app_view_scroll.js',
   'src/app_views.js',
   'src/app.js',
 ];
@@ -196,7 +197,7 @@ const requiredLifecycleFragments = [
 for (const fragment of requiredLifecycleFragments) requireText(fragment, fragment);
 
 const stage11Fragments = [
-  "APP_VERSION='0.17.23'",
+  "APP_VERSION='0.17.30'",
   'FILE_STORE',
   'DEFAULT_SETTINGS_STAGE11',
   'AGENT_BUILDER_SYSTEM_PROMPT',

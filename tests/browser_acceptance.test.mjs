@@ -7,7 +7,8 @@ const suites = [
   "browser_chat_runtime.test.mjs",
   "browser_files_project.test.mjs",
   "browser_context_settings.test.mjs",
-  "browser_layout_dialogs.test.mjs"
+  "browser_layout_dialogs.test.mjs",
+  "browser_local_user_entry.test.mjs",
 ];
 
 for (const suite of suites) {

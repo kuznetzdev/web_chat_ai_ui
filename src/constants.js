@@ -1,10 +1,10 @@
-﻿'use strict';
+'use strict';
 // ─── DB ───────────────────────────────────────────────────────────────────────
-const DB_NAME='web-chat-ai-ui-v4';const DB_VERSION=4;const CHAT_STORE='chats';const META_STORE='meta';const AGENT_STORE='agents';const AGENTFILE_STORE='agentfiles';const AGENTCHUNK_STORE='agentchunks';const SEMANTICCHUNK_STORE='semanticchunks';const FILE_STORE='files';
+const DB_NAME='web-chat-ai-ui-v4';const DB_VERSION=5;const CHAT_STORE='chats';const META_STORE='meta';const AGENT_STORE='agents';const AGENTFILE_STORE='agentfiles';const AGENTCHUNK_STORE='agentchunks';const SEMANTICCHUNK_STORE='semanticchunks';const FILE_STORE='files';
 
 // ─── Limits ───────────────────────────────────────────────────────────────────
 // Token estimation: tokens ≈ chars / 4
-const MAX_FILE_CHARS=160000;const MAX_TOTAL_FILE_CHARS=520000;const MAX_FILES=15;
+const MAX_FILE_CHARS=160000;const MAX_TOTAL_FILE_CHARS=520000;const MAX_OFFICE_PARSE_BYTES=25*1024*1024;const MAX_FILES=15;
 const RECENT_MESSAGE_LIMIT=18;const COMPACT_TRIGGER_CHARS=32000;const MAX_COMPACT_CHARS=8500;const MAX_PAYLOAD_CHARS=110000;
 const COMPACTION_SETTINGS_BOUNDS=Object.freeze({triggerChars:{min:4000,max:500000},recentMessages:{min:4,max:80},maxSummaryChars:{min:1000,max:50000},retryAttempts:{min:1,max:4}});
 const DEFAULT_CONTEXT_WINDOW_TOKENS=32000;const COMPACT_CAN_RATIO=0.35;const COMPACT_RECOMMENDED_RATIO=0.70;const COMPACT_CAN_NEW_TOKENS=1200;const COMPACT_RECOMMENDED_NEW_TOKENS=4000;
@@ -92,7 +92,7 @@ const DEFAULT_AGENT=Object.freeze({id:'',name:'Новый агент',systemProm
 
 
 // Stage 11/12 public constants for parser, retrieval and tests.
-const APP_VERSION='0.17.23';
+const APP_VERSION='0.17.30';
 const DEFAULT_SETTINGS_STAGE11=DEFAULT_SETTINGS;
 const DEFAULT_AGENT_CONFIG=DEFAULT_AGENT;
 const SUPPORTED_TEXT_EXTENSIONS=Object.freeze(['.txt','.md','.markdown','.mdx','.json','.jsonl','.ipynb','.csv','.tsv','.log','.html','.htm','.xml','.yaml','.yml','.toml','.ini','.cfg','.conf','.properties','.env','.sql']);
@@ -101,4 +101,4 @@ const SUPPORTED_CODE_FILENAMES=Object.freeze(['dockerfile','makefile','gnumakefi
 const SUPPORTED_OFFICE_EXTENSIONS=Object.freeze(['.docx','.xlsx','.xls','.xlsb','.csv','.ods','.pptx','.odt','.rtf']);
 const SUPPORTED_BINARY_DOC_EXTENSIONS=Object.freeze(['.pdf','.doc']);
 const STATIC_MIME_TYPES=Object.freeze({'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.md':'text/markdown; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.ico':'image/x-icon','.txt':'text/plain; charset=utf-8','.map':'application/json; charset=utf-8'});
-(function exposeConstants(global){const ns=global.LocalChatAI=global.LocalChatAI||{};ns.constants=Object.freeze({APP_VERSION,DEFAULT_SETTINGS_STAGE11,DEFAULT_SETTINGS,DEFAULT_GLOBAL_SYSTEM_PROMPT,DEFAULT_GLOBAL_DEFAULTS,DEFAULT_PERSONA,DEFAULT_AGENT_CONFIG,DEFAULT_AGENT,AGENT_BUILDER_SYSTEM_PROMPT,SOURCE_CONTEXT_MODES,MAX_FILE_CHARS,MAX_TOTAL_FILE_CHARS,MAX_FILES,MAX_PAYLOAD_CHARS,DEFAULT_CONTEXT_WINDOW_TOKENS,COMPACT_CAN_RATIO,COMPACT_RECOMMENDED_RATIO,COMPACT_CAN_NEW_TOKENS,COMPACT_RECOMMENDED_NEW_TOKENS,COMPACTION_SETTINGS_BOUNDS,DEFAULT_COMPACTION_SETTINGS,REQUEST_TIMEOUTS,MODEL_CATALOG_TTL_MS,SUPPORTED_TEXT_EXTENSIONS,SUPPORTED_CODE_EXTENSIONS,SUPPORTED_CODE_FILENAMES,SUPPORTED_OFFICE_EXTENSIONS,SUPPORTED_BINARY_DOC_EXTENSIONS,STATIC_MIME_TYPES,FILE_STORE,SEMANTICCHUNK_STORE});})(typeof window!=='undefined'?window:globalThis);
+(function exposeConstants(global){const ns=global.LocalChatAI=global.LocalChatAI||{};ns.constants=Object.freeze({APP_VERSION,DEFAULT_SETTINGS_STAGE11,DEFAULT_SETTINGS,DEFAULT_GLOBAL_SYSTEM_PROMPT,DEFAULT_GLOBAL_DEFAULTS,DEFAULT_PERSONA,DEFAULT_AGENT_CONFIG,DEFAULT_AGENT,AGENT_BUILDER_SYSTEM_PROMPT,SOURCE_CONTEXT_MODES,MAX_FILE_CHARS,MAX_TOTAL_FILE_CHARS,MAX_OFFICE_PARSE_BYTES,MAX_FILES,MAX_PAYLOAD_CHARS,DEFAULT_CONTEXT_WINDOW_TOKENS,COMPACT_CAN_RATIO,COMPACT_RECOMMENDED_RATIO,COMPACT_CAN_NEW_TOKENS,COMPACT_RECOMMENDED_NEW_TOKENS,COMPACTION_SETTINGS_BOUNDS,DEFAULT_COMPACTION_SETTINGS,REQUEST_TIMEOUTS,MODEL_CATALOG_TTL_MS,SUPPORTED_TEXT_EXTENSIONS,SUPPORTED_CODE_EXTENSIONS,SUPPORTED_CODE_FILENAMES,SUPPORTED_OFFICE_EXTENSIONS,SUPPORTED_BINARY_DOC_EXTENSIONS,STATIC_MIME_TYPES,FILE_STORE,SEMANTICCHUNK_STORE});})(typeof window!=='undefined'?window:globalThis);

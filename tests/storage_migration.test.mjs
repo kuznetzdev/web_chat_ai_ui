@@ -60,23 +60,42 @@ function assertFilesDoNotContain(needle, files, label) {
 const { db, context, window } = loadStorageHelpers();
 
 assert.equal(db.WORKSPACE_SCHEMA_VERSION, 4);
-assert.equal(db.DB_SCHEMA_VERSION, 4);
-assert.equal(db.storageHealth().dbSchemaVersion, 4);
+assert.equal(db.DB_SCHEMA_VERSION, 5);
+assert.equal(db.storageHealth().dbSchemaVersion, 5);
 
 {
   const createdStores = [];
+  const createdIndexes = [];
   const fakeDb = {
     objectStoreNames: { contains() { return false; } },
     createObjectStore(name, options) {
       createdStores.push([name, options.keyPath]);
+      const store = {
+        indexNames: { contains() { return false; }, length: 0 },
+        createIndex(indexName, keyPath, opts) {
+          createdIndexes.push([name, indexName, keyPath, opts]);
+        },
+      };
+      return store;
     },
   };
   const request = {};
   const fakeIndexedDb = {
     open(name, version) {
       assert.equal(name, 'web-chat-ai-ui-v4');
-      assert.equal(version, 4);
+      assert.equal(version, 5);
       request.result = fakeDb;
+      request.transaction = {
+        objectStore(storeName) {
+          assert.equal(storeName, 'agentfiles');
+          return {
+            indexNames: { contains(indexName) { return createdIndexes.some((row) => row[0] === 'agentfiles' && row[1] === indexName); } },
+            createIndex(indexName, keyPath, opts) {
+              createdIndexes.push(['agentfiles', indexName, keyPath, opts]);
+            },
+          };
+        },
+      };
       setTimeout(() => {
         request.onupgradeneeded?.();
         request.onsuccess?.();
@@ -96,6 +115,7 @@ assert.equal(db.storageHealth().dbSchemaVersion, 4);
     ['semanticchunks', 'id'],
     ['files', 'id'],
   ]);
+  assert.ok(createdIndexes.some((row) => row[0] === 'agentfiles' && row[1] === 'agentId' && row[2] === 'agentId'));
 }
 
 const secretObjectKey = `sk-proj-${'K'.repeat(48)}`;
@@ -520,7 +540,7 @@ assert.doesNotMatch(JSON.stringify(singleChatBackup), /single-key/);
   const fakeIndexedDb = {
     open(name, version) {
       assert.equal(name, 'web-chat-ai-ui-v4');
-      assert.equal(version, 4);
+      assert.equal(version, 5);
       setTimeout(() => request.onblocked?.(), 0);
       return request;
     },
@@ -539,7 +559,7 @@ assert.doesNotMatch(JSON.stringify(singleChatBackup), /single-key/);
   const fakeIndexedDb = {
     open(name, version) {
       assert.equal(name, 'web-chat-ai-ui-v4');
-      assert.equal(version, 4);
+      assert.equal(version, 5);
       request.result = fakeDb;
       setTimeout(() => request.onsuccess?.(), 0);
       return request;

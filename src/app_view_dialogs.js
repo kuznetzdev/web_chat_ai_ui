@@ -70,9 +70,42 @@ function createDialogController({dom, document}) {
   }
 
   function activeBackdrop() {
-    const visible = Array.from(document.querySelectorAll('.dialog-backdrop.visible,.command-backdrop.visible'))
-      .filter(el => el instanceof HTMLElement && isFocusableVisible(el));
+    const visible = Array.from(document.querySelectorAll('.dialog-backdrop.visible,.command-backdrop.visible,.lightbox-backdrop.visible'))
+      .filter((el) => el instanceof HTMLElement && el.isConnected && el.getClientRects().length > 0);
     return visible.at(-1) || null;
+  }
+
+  function lockBackgroundChatScroll() {
+    const chatScroll = document.querySelector('#chatScroll');
+    if (!(chatScroll instanceof HTMLElement)) return;
+    if (!chatScroll._modalScrollLockCount) {
+      chatScroll._modalScrollLockTop = chatScroll.scrollTop;
+      if (!chatScroll._modalScrollLockHandler) {
+        chatScroll._modalScrollLockHandler = () => {
+          if (chatScroll.classList.contains('modal-scroll-locked')) {
+            chatScroll.scrollTop = chatScroll._modalScrollLockTop || 0;
+          }
+        };
+        chatScroll.addEventListener('scroll', chatScroll._modalScrollLockHandler, { passive: true });
+      }
+      chatScroll.classList.add('modal-scroll-locked');
+    }
+    chatScroll._modalScrollLockCount = (chatScroll._modalScrollLockCount || 0) + 1;
+    chatScroll._modalScrollLockTop = chatScroll.scrollTop;
+  }
+
+  function unlockBackgroundChatScroll() {
+    const chatScroll = document.querySelector('#chatScroll');
+    if (!(chatScroll instanceof HTMLElement)) return;
+    chatScroll._modalScrollLockCount = Math.max(0, (chatScroll._modalScrollLockCount || 0) - 1);
+    if (chatScroll._modalScrollLockCount > 0) return;
+    chatScroll.classList.remove('modal-scroll-locked');
+    if (chatScroll._modalScrollLockHandler) {
+      chatScroll.removeEventListener('scroll', chatScroll._modalScrollLockHandler);
+      delete chatScroll._modalScrollLockHandler;
+    }
+    delete chatScroll._modalScrollLockTop;
+    delete chatScroll._modalScrollLockCount;
   }
 
   function openerCandidate(opener) {
@@ -86,7 +119,9 @@ function createDialogController({dom, document}) {
   function showBackdrop(backdrop, { focusTarget = null, opener = document.activeElement } = {}) {
     if (!backdrop) return;
     rememberOpener(backdrop, openerCandidate(opener));
+    const wasVisible = backdrop.classList.contains('visible');
     setVisibility(backdrop, true, { visibleClass: 'visible', syncAriaHidden: true });
+    if (!wasVisible) lockBackgroundChatScroll();
     focusWithin(backdrop, focusTarget);
   }
 
@@ -120,8 +155,14 @@ function createDialogController({dom, document}) {
     const backdrop = activeBackdrop();
     if (!backdrop || !backdrop.contains(event.target)) return;
     const scrollable = nearestScrollableElement(event.target);
-    if (event.type === 'wheel' && canScrollWithWheel(scrollable, event)) return;
-    if (event.type === 'touchmove' && scrollable && !scrollable._scrollContainmentBound) return;
+    // Always block background scroll chaining; manually scroll only unbound inner panels.
+    if (event.type === 'wheel' && scrollable && !scrollable._scrollContainmentBound && canScrollWithWheel(scrollable, event)) {
+      scrollable.scrollTop += Number(event.deltaY || 0);
+      scrollable.scrollLeft += Number(event.deltaX || 0);
+    }
+    if (event.type === 'touchmove' && scrollable && !scrollable._scrollContainmentBound) {
+      return;
+    }
     event.preventDefault();
   }
 
@@ -138,6 +179,7 @@ function createDialogController({dom, document}) {
     const wasVisible = backdrop.classList.contains('visible');
     setVisibility(backdrop, false, { visibleClass: 'visible', syncAriaHidden: true });
     if (!wasVisible) return;
+    unlockBackgroundChatScroll();
     const target = focusReturn.get(backdrop);
     focusReturn.delete(backdrop);
     if (returnFocus) {

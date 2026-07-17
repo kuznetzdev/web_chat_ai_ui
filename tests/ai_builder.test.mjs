@@ -1,4 +1,4 @@
-﻿import assert from 'node:assert/strict';
+import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import vm from 'node:vm';
@@ -24,7 +24,7 @@ runBrowserScript(context, 'src/core.js');
 
 const { constants, core } = context.LocalChatAI;
 
-assert.equal(constants.APP_VERSION, '0.17.23');
+assert.equal(constants.APP_VERSION, '0.17.30');
 assert.match(constants.AGENT_BUILDER_SYSTEM_PROMPT, /<agent-config>/);
 assert.doesNotMatch(constants.AGENT_BUILDER_SYSTEM_PROMPT, /API key.*<agent-config>/i);
 [
