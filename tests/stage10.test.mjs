@@ -1,10 +1,11 @@
-import assert from 'node:assert/strict';
+﻿import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const root = resolve(import.meta.dirname, '..');
 const html = readFileSync(resolve(root, 'local_chat_ui.html'), 'utf8');
-const scriptSources = [...html.matchAll(/<script\s+[^>]*src="([^"]+)"[^>]*>\s*<\/script>/g)].map((match) => match[1]);
+const scriptSources = [...html.matchAll(/<script\s+[^>]*src="([^"]+)"[^>]*>\s*<\/script>/g)]
+  .map((match) => match[1].split(/[?#]/, 1)[0]);
 const scripts = new Map(scriptSources.map((source) => [source, readFileSync(resolve(root, source), 'utf8')]));
 const appScriptSources = scriptSources.filter((source) => source === 'src/app.js' || /^src\/app_[^/]+\.js$/.test(source));
 const appJs = appScriptSources.map((source) => scripts.get(source)).join('\n');
@@ -227,7 +228,7 @@ for (const fn of appFunctions) {
 }
 
 const moduleMarkers = [
-  "APP_VERSION='0.17.30'",
+  "APP_VERSION='0.17.31'",
   'FILE_STORE',
   'DEFAULT_SETTINGS_STAGE11',
   'AGENT_BUILDER_SYSTEM_PROMPT',

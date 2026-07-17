@@ -753,6 +753,89 @@ function Get-WebChatOccupiedPortMessage {
   return "$prefix`n`nЗапустите Stop Web Chat.vbs и затем Web Chat.vbs снова.`n`nЕсли порт занят чужой программой, launcher её не остановит."
 }
 
+function Get-WebChatContentFingerprint {
+  param([Parameter(Mandatory = $true)][string]$PackageVersion)
+
+  $stampFiles = @(
+    (Join-Path $sourceAppRoot 'local_chat_ui.html'),
+    (Join-Path $sourceAppRoot 'server.js'),
+    (Join-Path $sourceAppRoot 'src\styles.css'),
+    (Join-Path $sourceAppRoot 'src\constants.js'),
+    (Join-Path $sourceAppRoot 'src\app_views.js'),
+    (Join-Path $sourceAppRoot 'src\app.js')
+  )
+  $parts = @($PackageVersion)
+  foreach ($stampFile in $stampFiles) {
+    if (Test-Path -LiteralPath $stampFile -PathType Leaf) {
+      $item = Get-Item -LiteralPath $stampFile
+      $parts += [string][int64]([DateTimeOffset]$item.LastWriteTimeUtc).ToUnixTimeMilliseconds()
+    } else {
+      $parts += '0'
+    }
+  }
+  return ($parts -join '-')
+}
+
+function Build-WebChatLaunchUrl {
+  param(
+    [Parameter(Mandatory = $true)][string]$BaseUrl,
+    [Parameter(Mandatory = $true)][string]$PackageVersion
+  )
+
+  $trimmed = [string]$BaseUrl
+  if ([string]::IsNullOrWhiteSpace($trimmed)) {
+    $trimmed = "http://$hostName`:$startPort/"
+  }
+  $trimmed = $trimmed.Trim()
+  $versionQuery = 'v=' + [uri]::EscapeDataString($PackageVersion)
+  $hashIndex = $trimmed.IndexOf('#')
+  $hash = ''
+  if ($hashIndex -ge 0) {
+    $hash = $trimmed.Substring($hashIndex)
+    $trimmed = $trimmed.Substring(0, $hashIndex)
+  }
+  $queryIndex = $trimmed.IndexOf('?')
+  if ($queryIndex -lt 0) {
+    return ($trimmed.TrimEnd('/') + '/?' + $versionQuery + $hash)
+  }
+
+  $pathPart = $trimmed.Substring(0, $queryIndex)
+  $queryPart = $trimmed.Substring($queryIndex + 1)
+  $pairs = @()
+  if (-not [string]::IsNullOrWhiteSpace($queryPart)) {
+    foreach ($pair in $queryPart.Split('&')) {
+      if ([string]::IsNullOrWhiteSpace($pair)) {
+        continue
+      }
+      if ($pair -match '^[Vv]=') {
+        continue
+      }
+      $pairs += $pair
+    }
+  }
+  $pairs += $versionQuery
+  return ($pathPart + '?' + ($pairs -join '&') + $hash)
+}
+
+function Stop-WebChatOwnedProcess {
+  param(
+    [Parameter(Mandatory = $true)][int]$ProcessId,
+    $Metadata
+  )
+
+  try {
+    Stop-Process -Id $ProcessId -ErrorAction Stop
+    try {
+      Wait-Process -Id $ProcessId -Timeout 5 -ErrorAction SilentlyContinue
+    } catch {
+      # Process may already be gone after Stop-Process.
+    }
+  } catch {
+    # Best-effort restart path; caller clears run state either way.
+  }
+  Clear-WebChatRunState
+}
+
 function Open-WebChatUrl {
   param([Parameter(Mandatory = $true)][string]$Url)
 
@@ -840,7 +923,7 @@ function Test-WebChatLegacyProcess {
 function Open-WebChatCanonicalUrlIfAvailable {
   $canonicalUrl = "http://$hostName`:$startPort/"
   if (Test-WebChatCanonicalAppServer -Url $canonicalUrl) {
-    Open-WebChatUrl -Url $canonicalUrl
+    Open-WebChatUrl -Url (Build-WebChatLaunchUrl -BaseUrl $canonicalUrl -PackageVersion $currentPackageVersion)
     return $true
   }
 
@@ -880,6 +963,7 @@ try {
 }
 
 $existingWebChatStatePreserved = $false
+$currentContentFingerprint = Get-WebChatContentFingerprint -PackageVersion $currentPackageVersion
 $existingPid = Read-WebChatPid
 if ($null -ne $existingPid) {
   $existingMetadata = Read-WebChatMetadata
@@ -889,18 +973,26 @@ if ($null -ne $existingPid) {
   }
 
   if ($existingProcessVerified) {
-    $existingWebChatStatePreserved = $true
-    $savedUrl = $null
-    if (Test-Path -LiteralPath $urlFile) {
-      $savedUrl = (Get-Content -LiteralPath $urlFile -Raw -ErrorAction SilentlyContinue).Trim()
-    }
-    if (-not $savedUrl) {
-      $savedUrl = "http://$hostName`:$startPort/"
-    }
+    $existingFingerprint = Get-WebChatMetadataValue -Metadata $existingMetadata -Name 'contentFingerprint'
+    if (
+      [string]::IsNullOrWhiteSpace($existingFingerprint) `
+      -or $existingFingerprint -ne $currentContentFingerprint
+    ) {
+      Stop-WebChatOwnedProcess -ProcessId $existingPid -Metadata $existingMetadata
+    } else {
+      $existingWebChatStatePreserved = $true
+      $savedUrl = $null
+      if (Test-Path -LiteralPath $urlFile) {
+        $savedUrl = (Get-Content -LiteralPath $urlFile -Raw -ErrorAction SilentlyContinue).Trim()
+      }
+      if (-not $savedUrl) {
+        $savedUrl = "http://$hostName`:$startPort/"
+      }
 
-    if (Test-WebChatCanonicalAppServer -Url $savedUrl) {
-      Open-WebChatUrl -Url $savedUrl
-      exit 0
+      if (Test-WebChatCanonicalAppServer -Url $savedUrl) {
+        Open-WebChatUrl -Url (Build-WebChatLaunchUrl -BaseUrl $savedUrl -PackageVersion $currentPackageVersion)
+        exit 0
+      }
     }
   } else {
     Clear-WebChatRunState
@@ -955,6 +1047,7 @@ if ($existingWebChatStatePreserved) {
 $port = $startPort
 
 $url = "http://$hostName`:$port/"
+$launchUrl = Build-WebChatLaunchUrl -BaseUrl $url -PackageVersion $currentPackageVersion
 $oldPort = [System.Environment]::GetEnvironmentVariable('PORT', 'Process')
 $oldProjectRootsFile = [System.Environment]::GetEnvironmentVariable('WEB_CHAT_PROJECT_ROOTS_FILE', 'Process')
 
@@ -985,6 +1078,7 @@ $metadata = [ordered]@{
   url = $url
   port = $port
   packageVersion = $currentPackageVersion
+  contentFingerprint = $currentContentFingerprint
   appRoot = $appRoot
   sourceAppRoot = $sourceAppRoot
   runtimeAppRoot = $runtimeAppRoot
@@ -1002,7 +1096,7 @@ $metadata = [ordered]@{
 $metadata | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $metaFile -Encoding UTF8
 
 $ready = Wait-WebChatServer -Url $url
-Open-WebChatUrl -Url $url
+Open-WebChatUrl -Url $launchUrl
 
 if (-not $ready) {
   Show-WebChatPopup -Message 'Web Chat запущен, но сервер не успел ответить на проверку. Кодовая папка подключается позже кнопкой "Код" в приложении. Если страница не открылась, смотрите логи в .local.' -Seconds 0 -Icon 48

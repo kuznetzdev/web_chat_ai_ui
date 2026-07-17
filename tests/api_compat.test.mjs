@@ -7,7 +7,8 @@ const root = resolve(import.meta.dirname, '..');
 const html = readFileSync(resolve(root, 'local_chat_ui.html'), 'utf8');
 
 function externalScriptSources() {
-  return [...html.matchAll(/<script\s+[^>]*src="([^"]+)"[^>]*>\s*<\/script>/g)].map((match) => match[1]);
+  return [...html.matchAll(/<script\s+[^>]*src="([^"]+)"[^>]*>\s*<\/script>/g)]
+    .map((match) => match[1].split(/[?#]/, 1)[0]);
 }
 
 function loadCore() {

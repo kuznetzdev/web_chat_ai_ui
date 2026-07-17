@@ -220,12 +220,14 @@ assert.doesNotMatch(startPs, /Content\)\.Contains\('src\/app\.js'\)/, 'start scr
 assert.doesNotMatch(startPs, /FolderBrowserDialog|Select-ProjectRoot|ShowDialog\s*\(/, 'start script must not select a project folder at startup');
 assert.doesNotMatch(startPs, /WEB_CHAT_PROJECT_ROOTS(?!_FILE)|SetEnvironmentVariable\('WEB_CHAT_PROJECT_ROOTS'(?!_FILE)/, 'start script must not mutate project root environment at startup');
 requirePattern(startPs, /Start-Process\s+-FilePath\s+\$url/i, 'start script must open saved or new local URL');
-requirePattern(startPs, /\$existingProcessVerified = Test-WebChatProcess -ProcessId \$existingPid -Metadata \$existingMetadata[\s\S]*Test-WebChatLegacyProcess -ProcessId \$existingPid -Metadata \$existingMetadata[\s\S]*if \(\$existingProcessVerified\) \{[\s\S]*if \(Test-WebChatCanonicalAppServer -Url \$savedUrl\) \{[\s\S]*Open-WebChatUrl -Url \$savedUrl/, 'start script must validate metadata, process and saved URL marker before opening saved URL');
+requirePattern(startPs, /\$existingProcessVerified = Test-WebChatProcess -ProcessId \$existingPid -Metadata \$existingMetadata[\s\S]*Test-WebChatLegacyProcess -ProcessId \$existingPid -Metadata \$existingMetadata[\s\S]*if \(\$existingProcessVerified\) \{[\s\S]*contentFingerprint[\s\S]*if \(Test-WebChatCanonicalAppServer -Url \$savedUrl\) \{[\s\S]*Open-WebChatUrl -Url \(Build-WebChatLaunchUrl/, 'start script must validate metadata, process and saved URL marker before opening saved URL');
 assert.doesNotMatch(startPs, /Open-WebChatUrl -Url \$savedUrl\s+Show-WebChatPopup -Message 'Web Chat [^']*'/, 'already-running branch must open URL without success popup');
 assert.doesNotMatch(startPs, /if \(\$ready\) \{[\s\S]*Show-WebChatPopup -Message 'Web Chat [^']*'/, 'successful fresh start must open URL without success popup');
 requirePattern(startPs, /Show-WebChatPopup -Message 'Node\.js/, 'start script must still show popup for Node.js errors');
 requirePattern(startPs, /Resolve-WebChatNodeCommand[\s\S]*runtime\\node\\node\.exe[\s\S]*Get-Command node\.exe/s, 'start script must prefer bundled portable Node.js and keep system Node.js as a developer fallback');
 requirePattern(startPs, /Show-WebChatPopup -Message 'npm/, 'start script must show popup for npm errors');
+requirePattern(startPs, /Get-WebChatContentFingerprint[\s\S]*Build-WebChatLaunchUrl[\s\S]*Stop-WebChatOwnedProcess/s, 'start script must fingerprint sources, build versioned launch URL, and restart on stale content');
+requirePattern(startPs, /contentFingerprint = \$currentContentFingerprint/, 'start metadata must persist contentFingerprint');
 requirePattern(startPs, /Get-WebChatMetadataValue -Metadata \$Metadata -Name 'packageVersion'/, 'start script must read packageVersion through safe metadata helper');
 requirePattern(startPs, /Get-WebChatMetadataValue -Metadata \$Metadata -Name 'appRoot'/, 'start script must read appRoot through safe metadata helper');
 requirePattern(startPs, /Get-WebChatMetadataValue -Metadata \$Metadata -Name 'sourceAppRoot'/, 'start script must read sourceAppRoot through safe metadata helper');
@@ -258,10 +260,11 @@ requirePattern(startPs, /if \(-not \(Test-WebChatDependenciesReady -PackageJson 
 requirePattern(startPs, /sourceAppRoot = \$sourceAppRoot[\s\S]*runtimeAppRoot = \$runtimeAppRoot[\s\S]*usingRuntimeCopy = \$usingRuntimeCopy/s, 'start script must persist source and runtime roots in metadata');
 requirePattern(startPs, /SetEnvironmentVariable\('WEB_CHAT_PROJECT_ROOTS_FILE', \$projectRootsFile, 'Process'\)[\s\S]*SetEnvironmentVariable\('WEB_CHAT_PROJECT_ROOTS_FILE', \$oldProjectRootsFile, 'Process'\)/s, 'start script must keep server project roots metadata under the source .local folder');
 
-const startAlreadyRunningIndex = startPs.indexOf('Open-WebChatUrl -Url $savedUrl');
+const startAlreadyRunningIndex = startPs.indexOf('Open-WebChatUrl -Url (Build-WebChatLaunchUrl -BaseUrl $savedUrl -PackageVersion $currentPackageVersion)');
 const startMetadataReadIndex = startPs.indexOf('$existingMetadata = Read-WebChatMetadata');
 const startProcessGuardIndex = startPs.indexOf('$existingProcessVerified = Test-WebChatProcess -ProcessId $existingPid -Metadata $existingMetadata');
 const startSavedUrlMarkerGuardIndex = startPs.indexOf('if (Test-WebChatCanonicalAppServer -Url $savedUrl)');
+assert.ok(startAlreadyRunningIndex > 0, 'start script must open already-running URL through Build-WebChatLaunchUrl');
 assert.ok(startMetadataReadIndex > 0 && startMetadataReadIndex < startAlreadyRunningIndex, 'start script must read metadata before already-running branch');
 assert.ok(startProcessGuardIndex > 0 && startProcessGuardIndex < startAlreadyRunningIndex, 'start script must validate process before already-running branch');
 assert.ok(startSavedUrlMarkerGuardIndex > startProcessGuardIndex && startSavedUrlMarkerGuardIndex < startAlreadyRunningIndex, 'start script must validate saved URL HEAD marker before opening saved URL');

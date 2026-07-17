@@ -3733,7 +3733,7 @@ body{
 .web-search-quick-toggle.is-disabled{cursor:not-allowed;opacity:.58}
 .web-search-quick-toggle.is-disabled .toggle{filter:grayscale(.35)}
 @media(max-width:760px){.web-search-quick-toggle{width:max-content;max-width:100%;justify-content:space-between}.web-search-quick-toggle .toggle-title{min-width:0;overflow:hidden;text-overflow:ellipsis}}
-.scroll-to-bottom-btn{position:sticky;z-index:4;display:grid;place-items:center;width:42px;height:42px;margin:-54px 1.1rem 12px auto;bottom:12px;border:1px solid var(--border);border-radius:50%;background:var(--surface2);color:var(--primary);box-shadow:var(--shadow-md)}.scroll-to-bottom-btn:hover{background:var(--primary);color:var(--inverse);border-color:var(--primary)}@media(max-width:620px){.scroll-to-bottom-btn{margin-right:.65rem;bottom:8px}}
+.scroll-to-bottom-btn{position:sticky;z-index:4;display:grid;place-items:center;width:42px;height:42px;margin:-54px 1.1rem 12px auto;bottom:12px;border:1px solid var(--border);border-radius:50%;background:var(--surface2);color:var(--primary);box-shadow:var(--shadow-md)}.scroll-to-bottom-btn[hidden],.scroll-to-bottom-btn.hidden{display:none!important}.scroll-to-bottom-btn:hover{background:var(--primary);color:var(--inverse);border-color:var(--primary)}@media(max-width:620px){.scroll-to-bottom-btn{margin-right:.65rem;bottom:8px}}
 
 
 /* Full model ids: wrap, never ellipsis-clip in chat surfaces */

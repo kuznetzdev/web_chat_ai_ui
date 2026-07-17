@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 0.17.31 - Fresh restart cache bust and jump-to-bottom visibility
+
+Дата: 2026-07-17
+
+- Стрелка «вниз»: CSS `display:grid` больше не перекрывает `hidden`; используется `.hidden` + `[hidden]{display:none!important}`.
+- Сервер при отдаче HTML проставляет `?v=<stamp>` на локальные CSS/JS (stamp = version + mtime ключевых файлов); `Cache-Control: no-store` сохранён.
+- Windows launcher: `contentFingerprint` — при изменении исходников свой процесс перезапускается; URL открывается с `?v=<version>`.
+- Тест: `tests/cache_bust_restart.test.mjs`.
+
 ## 0.17.30 - Local Office parsers, views scroll split, strategy DEC
 
 Дата: 2026-07-16

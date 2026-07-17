@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+﻿import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
@@ -8,7 +8,8 @@ const html = readFileSync(resolve(root, 'local_chat_ui.html'), 'utf8');
 const styles = readFileSync(resolve(root, 'src/styles.css'), 'utf8');
 
 // Load external JS files in dependency order
-const jsFiles = [...html.matchAll(/<script\s+[^>]*src="([^"]+)"[^>]*>\s*<\/script>/g)].map((match) => match[1]);
+const jsFiles = [...html.matchAll(/<script\s+[^>]*src="([^"]+)"[^>]*>\s*<\/script>/g)]
+  .map((match) => match[1].split(/[?#]/, 1)[0]);
 const combinedJs = jsFiles.map(f => readFileSync(resolve(root, f), 'utf8')).join('\n');
 const coreScriptOrder = [
   'src/constants.js',
@@ -148,7 +149,7 @@ const requiredSnippets = [
   'response_format',
   'Ctrl+Shift+K — команды',
   'MAX_FILES=15',
-  "APP_VERSION='0.17.30'",
+  "APP_VERSION='0.17.31'",
   'Продуктовый аналитик',
   'Новый чат: код-ревью',
   // Stage 10

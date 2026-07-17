@@ -61,6 +61,67 @@ const NO_CACHE_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
 };
 
+function sanitizeAssetCacheStamp(stamp) {
+  const cleaned = String(stamp || '').replace(/[^0-9A-Za-z._-]/g, '');
+  return cleaned || 'dev';
+}
+
+function isExternalAssetUrl(url) {
+  return /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(String(url || ''));
+}
+
+export function applyAssetCacheBust(html, stamp) {
+  const safeStamp = sanitizeAssetCacheStamp(stamp);
+  const rewrite = (rawUrl) => {
+    const url = String(rawUrl || '');
+    if (!url || isExternalAssetUrl(url)) {
+      return url;
+    }
+    const hashIndex = url.indexOf('#');
+    const withoutHash = hashIndex >= 0 ? url.slice(0, hashIndex) : url;
+    const hash = hashIndex >= 0 ? url.slice(hashIndex) : '';
+    const queryIndex = withoutHash.indexOf('?');
+    const path = queryIndex >= 0 ? withoutHash.slice(0, queryIndex) : withoutHash;
+    const query = queryIndex >= 0 ? withoutHash.slice(queryIndex + 1) : '';
+    const params = new URLSearchParams(query);
+    params.set('v', safeStamp);
+    return `${path}?${params.toString()}${hash}`;
+  };
+
+  return String(html || '')
+    .replace(/(<script\b[^>]*\bsrc=")([^"]+)(")/gi, (_match, prefix, url, suffix) => `${prefix}${rewrite(url)}${suffix}`)
+    .replace(/(<link\b[^>]*\bhref=")([^"]+)(")/gi, (_match, prefix, url, suffix) => `${prefix}${rewrite(url)}${suffix}`);
+}
+
+export async function resolveAssetCacheStamp(root = __dirname) {
+  const resolvedRoot = resolve(root);
+  let version = '0';
+  try {
+    const packageJson = JSON.parse(await readFile(resolve(resolvedRoot, 'package.json'), 'utf8'));
+    version = sanitizeAssetCacheStamp(packageJson?.version) || '0';
+  } catch {
+    version = '0';
+  }
+
+  const stampFiles = [
+    'local_chat_ui.html',
+    'src/styles.css',
+    'src/constants.js',
+    'src/app_views.js',
+    'src/app.js',
+  ];
+  const parts = [version];
+  for (const relativePath of stampFiles) {
+    try {
+      const fileStat = await stat(resolve(resolvedRoot, relativePath));
+      parts.push(String(Math.trunc(fileStat.mtimeMs)));
+    } catch {
+      parts.push('0');
+    }
+  }
+  return parts.join('-');
+}
+
 const BLOCKED_ROOT_FILES = new Set([
   'package.json',
   'package-lock.json',
@@ -1032,7 +1093,31 @@ async function sendStaticFile(req, res, root) {
     return;
   }
 
-  sendHeaders(res, 200, contentType(filePath));
+  const mime = contentType(filePath);
+  const shouldCacheBustHtml = mime.startsWith('text/html');
+
+  if (shouldCacheBustHtml) {
+    let html;
+    try {
+      html = await readFile(realFilePath, 'utf8');
+    } catch (error) {
+      console.error('Failed to read HTML file', error);
+      sendHeaders(res, 500, 'text/plain; charset=utf-8');
+      res.end(req.method === 'HEAD' ? undefined : 'Internal Server Error');
+      return;
+    }
+
+    const stamp = await resolveAssetCacheStamp(root);
+    const body = applyAssetCacheBust(html, stamp);
+    const payload = Buffer.from(body, 'utf8');
+    sendHeaders(res, 200, mime);
+    res.setHeader('Content-Length', String(payload.length));
+    res.setHeader('X-Web-Chat-Asset-Stamp', sanitizeAssetCacheStamp(stamp));
+    res.end(req.method === 'HEAD' ? undefined : payload);
+    return;
+  }
+
+  sendHeaders(res, 200, mime);
   res.setHeader('Content-Length', String(fileStat.size));
 
   if (req.method === 'HEAD') {

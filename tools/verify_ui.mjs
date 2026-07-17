@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+﻿import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import vm from 'node:vm';
 
@@ -15,7 +15,8 @@ function requireText(text, label = text) {
   if (!searchText.includes(text)) fail(`Missing required fragment: ${label}`);
 }
 
-const scriptSources = [...html.matchAll(/<script\s+[^>]*src="([^"]+)"[^>]*>\s*<\/script>/g)].map((match) => match[1]);
+const scriptSources = [...html.matchAll(/<script\s+[^>]*src="([^"]+)"[^>]*>\s*<\/script>/g)]
+  .map((match) => match[1].split(/[?#]/, 1)[0]);
 const expectedScriptSources = [
   'src/constants.js',
   'src/core.js',
@@ -197,7 +198,7 @@ const requiredLifecycleFragments = [
 for (const fragment of requiredLifecycleFragments) requireText(fragment, fragment);
 
 const stage11Fragments = [
-  "APP_VERSION='0.17.30'",
+  "APP_VERSION='0.17.31'",
   'FILE_STORE',
   'DEFAULT_SETTINGS_STAGE11',
   'AGENT_BUILDER_SYSTEM_PROMPT',
