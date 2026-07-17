@@ -743,11 +743,18 @@ function Clear-WebChatRunState {
 }
 
 function Get-WebChatOccupiedPortMessage {
-  param([bool]$ExistingWebChatStatePreserved)
+  param(
+    [bool]$ExistingWebChatStatePreserved,
+    [int]$SuggestedPort = 0
+  )
 
   $prefix = 'Порт 127.0.0.1:4173 занят.'
   if ($ExistingWebChatStatePreserved) {
     $prefix = 'Порт 127.0.0.1:4173 занят ранее запущенным Web Chat.'
+  }
+
+  if ($SuggestedPort -gt 0 -and $SuggestedPort -ne $startPort) {
+    return "$prefix`n`nБудет использован свободный порт $SuggestedPort.`nЧаты IndexedDB привязаны к адресу — на другом порту история будет пустой.`n`nЕсли это ваш старый Web Chat, сначала запустите Stop Web Chat.vbs."
   }
 
   return "$prefix`n`nЗапустите Stop Web Chat.vbs и затем Web Chat.vbs снова.`n`nЕсли порт занят чужой программой, launcher её не остановит."
@@ -868,6 +875,18 @@ function Test-WebChatCanonicalPortAvailable {
   return Test-LocalPortFree -Port $startPort
 }
 
+function Get-FreeLocalPort {
+  param([int]$FromPort = $startPort)
+
+  for ($candidatePort = $FromPort; $candidatePort -le 65535; $candidatePort += 1) {
+    if (Test-LocalPortFree -Port $candidatePort) {
+      return $candidatePort
+    }
+  }
+
+  throw "Не найден свободный локальный порт начиная с $FromPort."
+}
+
 function Test-WebChatCanonicalAppServer {
   param([Parameter(Mandatory = $true)][string]$Url)
 
@@ -983,7 +1002,16 @@ function Test-WebChatPortOwnerProcess {
       return $false
     }
 
-    return Test-WebChatCommandLineServerScript -CommandLine ([string]$cimProcess.CommandLine) -ServerScript $serverScript
+    $commandLine = [string]$cimProcess.CommandLine
+    if (Test-WebChatCommandLineServerScript -CommandLine $commandLine -ServerScript $serverScript) {
+      return $true
+    }
+
+    if (-not (Test-WebChatCommandLineServerScript -CommandLine $commandLine -ServerScript $serverScript -AllowRelativeServerScript)) {
+      return $false
+    }
+
+    return Test-WebChatCanonicalAppServer -Url "http://$hostName`:$startPort/"
   } catch {
     return $false
   }
@@ -1184,6 +1212,9 @@ if (-not (Test-WebChatDependenciesReady -PackageJson $packageJson)) {
   }
 }
 
+$port = $startPort
+$usedAlternatePort = $false
+
 if (-not (Test-WebChatCanonicalPortAvailable)) {
   $canonicalUrl = "http://$hostName`:$startPort/"
   if (Test-WebChatCanonicalAppServer -Url $canonicalUrl) {
@@ -1195,23 +1226,26 @@ if (-not (Test-WebChatCanonicalPortAvailable)) {
 
     if (Stop-WebChatCanonicalPortOwnerIfOwned) {
       # Own stale Web Chat on the canonical port was stopped; continue with a fresh start.
-    } else {
-      Show-WebChatPopup -Message (Get-WebChatOccupiedPortMessage -ExistingWebChatStatePreserved $existingWebChatStatePreserved) -Seconds 0 -Icon 16
-      exit 1
     }
+  } else {
+    [void](Stop-WebChatCanonicalPortOwnerIfOwned)
   }
 
   if (-not (Test-WebChatCanonicalPortAvailable)) {
-    Show-WebChatPopup -Message (Get-WebChatOccupiedPortMessage -ExistingWebChatStatePreserved $existingWebChatStatePreserved) -Seconds 0 -Icon 16
-    exit 1
+    try {
+      $port = Get-FreeLocalPort -FromPort ($startPort + 1)
+      $usedAlternatePort = $true
+      Show-WebChatPopup -Message (Get-WebChatOccupiedPortMessage -ExistingWebChatStatePreserved $existingWebChatStatePreserved -SuggestedPort $port) -Seconds 0 -Icon 48
+    } catch {
+      Show-WebChatPopup -Message (Get-WebChatOccupiedPortMessage -ExistingWebChatStatePreserved $existingWebChatStatePreserved) -Seconds 0 -Icon 16
+      exit 1
+    }
   }
 }
 
 if ($existingWebChatStatePreserved) {
   Clear-WebChatRunState
 }
-
-$port = $startPort
 
 $url = "http://$hostName`:$port/"
 $launchUrl = Build-WebChatLaunchUrl -BaseUrl $url -PackageVersion $currentPackageVersion
@@ -1244,6 +1278,7 @@ $metadata = [ordered]@{
   pid = $serverProcess.Id
   url = $url
   port = $port
+  usedAlternatePort = $usedAlternatePort
   packageVersion = $currentPackageVersion
   contentFingerprint = $currentContentFingerprint
   appRoot = $appRoot

@@ -423,7 +423,24 @@ function Test-WebChatPortOwnerProcess {
       return $false
     }
 
-    return Test-WebChatCommandLineServerScript -CommandLine ([string]$cimProcess.CommandLine) -ServerScript $serverScript
+    $commandLine = [string]$cimProcess.CommandLine
+    if (Test-WebChatCommandLineServerScript -CommandLine $commandLine -ServerScript $serverScript) {
+      return $true
+    }
+
+    # Launcher starts "node server.js" with a relative path; confirm via canonical server marker.
+    if (-not (Test-WebChatCommandLineServerScript -CommandLine $commandLine -ServerScript $serverScript -AllowRelativeServerScript)) {
+      return $false
+    }
+
+    $canonicalUrl = "http://$hostName`:$startPort/"
+    try {
+      $response = Invoke-WebRequest -Uri $canonicalUrl -Method Head -UseBasicParsing -TimeoutSec 1
+      $marker = [string]$response.Headers['X-Web-Chat-Server']
+      return $marker -eq 'web-chat-ai-ui'
+    } catch {
+      return $false
+    }
   } catch {
     return $false
   }
@@ -451,33 +468,35 @@ if ($null -eq $webChatPid) {
   if (-not $savedPidIsStaleOrMissing) {
     $metadata = Read-WebChatMetadata
     if ($null -eq $metadata) {
-      Show-WebChatPopup -Message 'Метаданные запуска Web Chat отсутствуют. Остановка по сохранённому pid отменена, чужие процессы не затронуты.' -Seconds 0 -Icon 48
-      exit 1
-    }
-
-    if (Test-WebChatMetadata -Metadata $metadata) {
+      # Keep pid for port-owner fallback; do not stop an unverified pid blindly.
+      $savedPidIsStaleOrMissing = $true
+    } elseif (Test-WebChatMetadata -Metadata $metadata) {
       $processVerified = Test-WebChatProcess -ProcessId $webChatPid -Metadata $metadata
+      if ($processVerified) {
+        $verifiedStopPid = $webChatPid
+      } else {
+        $savedPidIsStaleOrMissing = $true
+      }
     } elseif (Test-WebChatLegacyMetadata -Metadata $metadata) {
       $processVerified = Test-WebChatLegacyProcess -ProcessId $webChatPid
+      if ($processVerified) {
+        $verifiedStopPid = $webChatPid
+      } else {
+        $savedPidIsStaleOrMissing = $true
+      }
     } else {
       Show-WebChatPopup -Message 'Метаданные запуска Web Chat не совпадают с этой папкой приложения. Остановка отменена, чужие процессы не затронуты.' -Seconds 0 -Icon 48
       exit 1
     }
-
-    if (-not $processVerified) {
-      Remove-Item -LiteralPath $pidFile -Force -ErrorAction SilentlyContinue
-      Show-WebChatPopup -Message 'Сохранённый pid не похож на процесс Web Chat из этой папки. Остановка отменена, чужие процессы не затронуты. Если процесс уже завершён, запустите Stop Web Chat.vbs ещё раз для проверки владельца порта.' -Seconds 0 -Icon 48
-      exit 1
-    }
-
-    $verifiedStopPid = $webChatPid
   }
 }
 
-if ($null -eq $verifiedStopPid -and $savedPidIsStaleOrMissing) {
+if ($null -eq $verifiedStopPid) {
   $portOwnerPid = Get-WebChatCanonicalPortOwnerPid
   if (Test-WebChatPortOwnerProcess -ProcessId $portOwnerPid) {
     $verifiedStopPid = $portOwnerPid
+  } elseif (-not [string]::IsNullOrWhiteSpace([string]$webChatPid) -and (Test-WebChatPortOwnerProcess -ProcessId $webChatPid)) {
+    $verifiedStopPid = [int]$webChatPid
   }
 }
 

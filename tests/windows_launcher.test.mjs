@@ -76,8 +76,8 @@ function assertStopPortOwnerFallbackContract(source) {
 
   requirePattern(source, /Get-WebChatCanonicalPortOwnerPid[\s\S]*Get-NetTCPConnection[\s\S]*-LocalAddress \$hostName[\s\S]*-LocalPort \$startPort[\s\S]*OwningProcess/s, 'stop fallback must resolve the owner of 127.0.0.1:4173 through the TCP listener owner pid');
   requirePattern(source, /Get-WebChatCanonicalPortOwnerPid[\s\S]*\$endpoint = "\$hostName`:\$startPort"[\s\S]*netstat -ano -p tcp[\s\S]*LISTENING/s, 'stop fallback must keep a netstat owner-pid fallback for older Windows hosts');
-  requirePattern(source, /function Test-WebChatPortOwnerProcess[\s\S]*Get-CimInstance[\s\S]*Test-WebChatCommandLineServerScript -CommandLine \(\[string\]\$cimProcess\.CommandLine\) -ServerScript \$serverScript(?!\s+-AllowRelativeServerScript)/s, 'stop fallback must verify the port owner through strict full-path server.js command-line matching');
-  requirePattern(source, /if \(\$null -eq \$verifiedStopPid -and \$savedPidIsStaleOrMissing\) \{[\s\S]*\$portOwnerPid = Get-WebChatCanonicalPortOwnerPid[\s\S]*if \(Test-WebChatPortOwnerProcess -ProcessId \$portOwnerPid\) \{[\s\S]*\$verifiedStopPid = \$portOwnerPid/s, 'stop script must use the 4173 owner fallback only when saved pid is stale or missing');
+  requirePattern(source, /function Test-WebChatPortOwnerProcess[\s\S]*AllowRelativeServerScript[\s\S]*Test-WebChatCanonicalAppServer|function Test-WebChatPortOwnerProcess[\s\S]*X-Web-Chat-Server|function Test-WebChatPortOwnerProcess[\s\S]*webChatServerMarker/s, 'stop fallback must recognize relative node server.js when the canonical Web Chat server header is present');
+  requirePattern(source, /\$verifiedStopPid[\s\S]*Get-WebChatCanonicalPortOwnerPid[\s\S]*Test-WebChatPortOwnerProcess/s, 'stop script must try the 4173 owner fallback when saved pid verification fails or is missing');
   requirePattern(source, /Stop-Process -Id \$verifiedStopPid/, 'stop script must stop only the verified pid selected by metadata or port-owner fallback');
   assert.doesNotMatch(source, /Stop-Process -Id \$portOwnerPid(?!\w)/, 'stop script must not stop a raw port owner before verification');
   assert.doesNotMatch(source, /Stop-Process\s+-Name\s+node/i, 'stop fallback must not stop node processes by name');
@@ -215,9 +215,11 @@ requirePattern(startPs, /Invoke-WebRequest -Uri \$Url -Method Head[\s\S]*\$respo
 requirePattern(startPs, /Open-WebChatCanonicalUrlIfAvailable[\s\S]*Test-WebChatRunningServerIsFresh[\s\S]*exit 0|Test-WebChatRunningServerIsFresh[\s\S]*Open-WebChatCanonicalUrlIfAvailable[\s\S]*exit 0/s, 'start script must reuse an already-running canonical app server only when it is fresh');
 requirePattern(startPs, /Stop-WebChatCanonicalPortOwnerIfOwned[\s\S]*Get-WebChatCanonicalPortOwnerPid[\s\S]*Test-WebChatPortOwnerProcess/s, 'start script must safely stop own stale process on the canonical port');
 requirePattern(startPs, /Test-WebChatMetadataIsCurrentRelease[\s\S]*contentFingerprint[\s\S]*Test-WebChatRunningServerIsFresh/s, 'start script must require current version, fingerprint and asset stamp before reuse');
-requirePattern(startPs, /Get-WebChatOccupiedPortMessage[\s\S]*127\.0\.0\.1:4173[\s\S]*Stop Web Chat\.vbs[\s\S]*Web Chat\.vbs[\s\S]*launcher её не остановит/s, 'start script occupied-port message must tell the user to run Stop Web Chat.vbs and then Web Chat.vbs without promising to stop foreign processes');
-requirePattern(startPs, /if \(-not \(Test-WebChatCanonicalPortAvailable\)\)[\s\S]*Show-WebChatPopup -Message \(Get-WebChatOccupiedPortMessage -ExistingWebChatStatePreserved \$existingWebChatStatePreserved\)/s, 'start script must refuse a non-canonical fallback port with an actionable message');
-assert.doesNotMatch(startPs, /Get-FreeLocalPort|for \(\$port = \$startPort; \$port -le 65535; \$port \+= 1\)/, 'start script must not silently fall back to another port because that creates an empty IndexedDB origin');
+requirePattern(startPs, /Get-WebChatOccupiedPortMessage[\s\S]*127\.0\.0\.1:4173[\s\S]*Stop Web Chat\.vbs[\s\S]*IndexedDB|Get-WebChatOccupiedPortMessage[\s\S]*127\.0\.0\.1:4173[\s\S]*Stop Web Chat\.vbs[\s\S]*launcher её не остановит/s, 'start script occupied-port message must explain Stop Web Chat.vbs and IndexedDB/port fallback');
+requirePattern(startPs, /if \(-not \(Test-WebChatCanonicalPortAvailable\)\)[\s\S]*Get-FreeLocalPort|if \(-not \(Test-WebChatCanonicalPortAvailable\)\)[\s\S]*Show-WebChatPopup -Message \(Get-WebChatOccupiedPortMessage/s, 'start script must handle an occupied canonical port with stop-or-free-port fallback');
+requirePattern(startPs, /Get-FreeLocalPort[\s\S]*for \(\$candidatePort = \$FromPort; \$candidatePort -le 65535; \$candidatePort \+= 1\)/s, 'start script may choose a free port only after own Web Chat stop attempts fail against a foreign occupant');
+requirePattern(startPs, /IndexedDB|пустой|другой порт|свободный порт/i, 'start script must warn that a non-canonical port creates a separate IndexedDB origin');
+requirePattern(startPs, /Stop-WebChatCanonicalPortOwnerIfOwned[\s\S]*Get-FreeLocalPort/s, 'start script must try stopping own Web Chat before falling back to another port');
 assert.doesNotMatch(startPs, /Content\)\.Contains\('src\/app\.js'\)/, 'start script must not trust a process by static HTML markers only');
 assert.doesNotMatch(startPs, /FolderBrowserDialog|Select-ProjectRoot|ShowDialog\s*\(/, 'start script must not select a project folder at startup');
 assert.doesNotMatch(startPs, /WEB_CHAT_PROJECT_ROOTS(?!_FILE)|SetEnvironmentVariable\('WEB_CHAT_PROJECT_ROOTS'(?!_FILE)/, 'start script must not mutate project root environment at startup');
@@ -303,12 +305,13 @@ for (const marker of [
 ]) {
   requireText(stopPs, marker, `stop script marker ${marker}`);
 }
-requirePattern(stopPs, /if \(\$null -eq \$metadata\)[\s\S]*Остановка по сохранённому pid отменена[\s\S]*exit 1/, 'stop script must refuse saved-pid stopping without metadata');
+requirePattern(stopPs, /if \(\$null -eq \$metadata\)[\s\S]*\$savedPidIsStaleOrMissing = \$true/s, 'stop script must fall through to port-owner fallback when metadata is missing');
 requirePattern(stopPs, /if \(Test-WebChatMetadata -Metadata \$metadata\)[\s\S]*Test-WebChatProcess -ProcessId \$webChatPid -Metadata \$metadata/s, 'stop script must use strict metadata and process verification first');
 requirePattern(stopPs, /elseif \(Test-WebChatLegacyMetadata -Metadata \$metadata\)[\s\S]*Test-WebChatLegacyProcess -ProcessId \$webChatPid/s, 'stop script must use legacy metadata fallback only after strict verification fails');
 requirePattern(stopPs, /else \{[\s\S]*Метаданные запуска Web Chat не совпадают[\s\S]*exit 1/s, 'stop script must refuse metadata mismatches');
 requireText(stopPs, 'Test-WebChatLegacyMetadata', 'stop script must support strict legacy metadata fallback');
 requireText(stopPs, 'Test-WebChatLegacyProcess', 'stop script must verify legacy process command line before stopping');
+requirePattern(stopPs, /AllowRelativeServerScript[\s\S]*X-Web-Chat-Server|AllowRelativeServerScript[\s\S]*web-chat-ai-ui/s, 'stop port-owner fallback must confirm relative server.js via Web Chat server header');
 assertStopPortOwnerFallbackContract(stopPs);
 assertServerScriptArgumentContract(stopPs, 'stop script');
 requirePattern(stopPs, /Get-WebChatMetadataValue -Metadata \$Metadata -Name 'appRoot'/, 'stop script must read appRoot through safe metadata helper');

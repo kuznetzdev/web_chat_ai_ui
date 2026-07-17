@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.17.33 - Robust stop of own process and foreign free-port
+
+Дата: 2026-07-17
+
+- Stop узнаёт свой `node server.js` (относительный путь) через header `X-Web-Chat-Server`.
+- При сбое проверки pid Stop всё равно пробует owner порта `:4173`.
+- Start: сначала Stop own stale, иначе свободный порт `4174+` с предупреждением про пустой IndexedDB origin.
+
 ## 0.17.32 - Safe upgrade restart for stale own process
 
 Дата: 2026-07-17
