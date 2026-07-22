@@ -977,6 +977,7 @@ export async function assertStopChatButtonStopsStreamingRequest(page, origin) {
 
   const result = await page.evaluate(`(async () => {
     const app = window.LocalChatAI.app;
+    const originalFetch = window.fetch;
     const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
     const waitUntil = async (fn, timeout = 5000) => {
       const deadline = Date.now() + timeout;
@@ -985,6 +986,40 @@ export async function assertStopChatButtonStopsStreamingRequest(page, origin) {
         await sleep(25);
       }
       throw new Error('Timed out in stop chat assertion');
+    };
+    const encoder = new TextEncoder();
+    const transport = {
+      signal: null,
+      cancelCount: 0,
+      lateChunkAttempted: false,
+      lateChunkEnqueued: false,
+    };
+    let lateChunkTimer = null;
+    window.fetch = async (input, init = {}) => {
+      const url = new URL(typeof input === 'string' ? input : input.url, location.href);
+      if (!url.pathname.endsWith('/chat/completions')) return originalFetch(input, init);
+      transport.signal = init.signal || null;
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(encoder.encode('data: ' + JSON.stringify({ choices: [{ delta: { content: 'transport partial before stop' } }] }) + '\\n\\n'));
+          lateChunkTimer = setTimeout(() => {
+            transport.lateChunkAttempted = true;
+            try {
+              controller.enqueue(encoder.encode('data: ' + JSON.stringify({ choices: [{ delta: { content: ' LATE CHUNK MUST BE IGNORED' } }] }) + '\\n\\n'));
+              transport.lateChunkEnqueued = true;
+            } catch {
+              transport.lateChunkEnqueued = false;
+            }
+          }, 120);
+        },
+        cancel() {
+          transport.cancelCount += 1;
+        },
+      });
+      return new Response(stream, {
+        status: 200,
+        headers: { 'Content-Type': 'text/event-stream; charset=utf-8' },
+      });
     };
     const settings = {
       ...(app.state.chats[0]?.settings || {}),
@@ -1002,49 +1037,63 @@ export async function assertStopChatButtonStopsStreamingRequest(page, origin) {
       temperature: 0.2,
       maxTokens: 0,
     };
-    const chat = await app.createChat({ switchTo: true });
-    chat.title = 'Stop Chat Regression';
-    chat.projectId = 'inbox';
-    chat.settings = settings;
-    chat.messages = [{
-      id: 'stop-chat-user',
-      role: 'user',
-      content: 'stream-stabilize stop-button regression',
-      attachments: [],
-      createdAt: new Date().toISOString(),
-      status: 'complete',
-    }];
-    app.renderAll();
+    try {
+      const chat = await app.createChat({ switchTo: true });
+      chat.title = 'Stop Chat Regression';
+      chat.projectId = 'inbox';
+      chat.settings = settings;
+      chat.messages = [{
+        id: 'stop-chat-user',
+        role: 'user',
+        content: 'transport stop-button regression',
+        attachments: [],
+        createdAt: new Date().toISOString(),
+        status: 'complete',
+      }];
+      app.renderAll();
 
-    const request = app.startAssistantRequest(chat.id, settings);
-    await waitUntil(() => app._activeRequests.has(chat.id));
-    const stopBtn = document.querySelector('#stopBtn');
-    if (!stopBtn) throw new Error('Missing stop button');
-    const visibleBeforeStop = stopBtn.classList.contains('hidden') === false && stopBtn.disabled === false;
-    stopBtn.click();
-    await waitUntil(() => !app._activeRequests.has(chat.id));
-    await request;
-    await sleep(150);
+      const request = app.startAssistantRequest(chat.id, settings);
+      await waitUntil(() => app._activeRequests.has(chat.id));
+      await waitUntil(() => (chat.messages || []).some((message) => message.role === 'assistant' && String(message.content || '').includes('transport partial before stop')));
+      const stopBtn = document.querySelector('#stopBtn');
+      if (!stopBtn) throw new Error('Missing stop button');
+      const visibleBeforeStop = stopBtn.classList.contains('hidden') === false && stopBtn.disabled === false;
+      stopBtn.click();
+      await waitUntil(() => !app._activeRequests.has(chat.id));
+      await request;
+      await sleep(220);
 
-    const assistant = (chat.messages || []).find((message) => message.role === 'assistant') || null;
-    return {
-      visibleBeforeStop,
-      activeRequestsCleared: app._activeRequests.size === 0,
-      stopHiddenAfterStop: stopBtn.classList.contains('hidden') === true,
-      assistantStatus: assistant?.status || '',
-      assistantContent: assistant?.content || '',
-      assistantHasAnswer: String(assistant?.content || '').includes('stream-stabilized-answer'),
-      lastMessageRole: chat.messages.at(-1)?.role || '',
-    };
+      const assistant = (chat.messages || []).find((message) => message.role === 'assistant') || null;
+      return {
+        visibleBeforeStop,
+        fetchSignalAborted: transport.signal?.aborted === true,
+        streamCancelCount: transport.cancelCount,
+        lateChunkAttempted: transport.lateChunkAttempted,
+        lateChunkEnqueued: transport.lateChunkEnqueued,
+        activeRequestsCleared: app._activeRequests.size === 0,
+        stopHiddenAfterStop: stopBtn.classList.contains('hidden') === true,
+        assistantStatus: assistant?.status || '',
+        assistantContent: assistant?.content || '',
+        assistantHasLateChunk: String(assistant?.content || '').includes('LATE CHUNK MUST BE IGNORED'),
+        lastMessageRole: chat.messages.at(-1)?.role || '',
+      };
+    } finally {
+      if (lateChunkTimer !== null) clearTimeout(lateChunkTimer);
+      window.fetch = originalFetch;
+    }
   })()`);
 
   assert.deepEqual(result, {
     visibleBeforeStop: true,
+    fetchSignalAborted: true,
+    streamCancelCount: 1,
+    lateChunkAttempted: true,
+    lateChunkEnqueued: false,
     activeRequestsCleared: true,
     stopHiddenAfterStop: true,
     assistantStatus: 'stopped',
-    assistantContent: '',
-    assistantHasAnswer: false,
+    assistantContent: 'transport partial before stop',
+    assistantHasLateChunk: false,
     lastMessageRole: 'assistant',
   });
 
@@ -3524,11 +3573,11 @@ export async function assertModelPickerSearchAndCompareSelection(page) {
   assert.deepEqual(manualModelState, {
     modelInput: 'manual-catalog-model',
     modelSelect: '',
-    topSelect: 'manual-catalog-model',
+    topSelect: '',
     topInput: 'manual-catalog-model',
     hiddenSelectHasManual: false,
-    topSelectHasManual: true,
-    searchResultsHasManual: true,
+    topSelectHasManual: false,
+    searchResultsHasManual: false,
   });
 
   await page.fill('#topModelSearchInput', 'browser');
@@ -3729,15 +3778,25 @@ export async function assertModelPickerSearchAndCompareSelection(page) {
   await page.waitFor('document.querySelector("#compareBackdrop")?.classList.contains("visible")', 8_000);
   const comparePayload = await page.evaluate(`((beforeCompare) => {
     const requests = window.__browserAcceptance.requests.slice(beforeCompare);
+    const smartTitleSystemPrompt = window.LocalChatAI.app
+      .buildSmartTitlePayload('browser-mock', 'Compare payload check')
+      .messages.find((message) => message.role === 'system')?.content;
+    const smartTitleRequests = requests
+      .filter((request) => request.path === '/chat/completions')
+      .filter((request) => (request.body?.messages || []).some((message) =>
+        message.role === 'system' && message.content === smartTitleSystemPrompt
+      ));
     const compareRequests = requests
       .filter((request) => request.path === '/chat/completions')
       .filter((request) => JSON.stringify(request.body?.messages || []).includes('Compare payload check'))
-      .filter((request) => !JSON.stringify(request.body?.messages || []).includes('РєРѕСЂРѕС‚РєРѕРµ СЂСѓСЃСЃРєРѕРµ РЅР°Р·РІР°РЅРёРµ С‡Р°С‚Р°'));
+      .filter((request) => !smartTitleRequests.includes(request));
     return {
       models: compareRequests.map((request) => request.body.model),
+      smartTitleModels: smartTitleRequests.map((request) => request.body.model),
       visible: document.querySelector('#compareBackdrop')?.classList.contains('visible'),
     };
   })(${beforeCompare})`);
+  assert.deepEqual(comparePayload.smartTitleModels, ['browser-mock']);
   assert.deepEqual(comparePayload.models, ['browser-mock', 'compare-beta']);
   assert.equal(comparePayload.visible, true);
   await page.waitFor('!document.querySelector("#stopBtn") || document.querySelector("#stopBtn").classList.contains("hidden")', 8_000);
@@ -6581,7 +6640,7 @@ export async function assertConnectionSettingsProfileStoryLoop(page, origin) {
 
   const beforeLoad = await page.evaluate('window.__browserAcceptance.requests.length');
   await page.click('#loadModelsBtn');
-  await page.waitFor(`window.__browserAcceptance.requests.slice(${beforeLoad}).some((request) => request.path === '/models') && document.querySelector('#loadModelsBtn')?.textContent.includes('Загрузить')`, 8_000);
+  await page.waitFor(`window.__browserAcceptance.requests.slice(${beforeLoad}).some((request) => request.path === '/models') && document.querySelector('#loadModelsBtn')?.textContent.includes('Обновить')`, 8_000);
 
   const afterLoad = await page.evaluate(`((beforeLoad) => {
     const modelRequests = window.__browserAcceptance.requests.slice(beforeLoad).filter((request) => request.path === '/models');
@@ -6596,7 +6655,7 @@ export async function assertConnectionSettingsProfileStoryLoop(page, origin) {
 
   assert.equal(afterLoad.requestCount >= 1, true);
   assert.equal(afterLoad.authPresent, true);
-  assert.equal(afterLoad.buttonText.includes('Загрузить'), true);
+  assert.equal(afterLoad.buttonText.includes('Обновить'), true);
   assert.equal(Boolean(afterLoad.statusText), true);
   assert.equal(afterLoad.optionCount > 0, true);
 
@@ -13477,8 +13536,12 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
         settingsPanelBox.right <= window.innerWidth + 1 &&
         settingsPanelBox.bottom <= window.innerHeight + 1
       );
-      const settingsTopControlsClickable = ['#closeSettingsBtn', '#checkBtn', '#loadModelsBtn']
-        .every((selector) => visible(selector) && receivesPointer(selector));
+      const settingsTopControlsClickable = [];
+      for (const selector of ['#closeSettingsBtn', '#checkBtn', '#loadModelsBtn']) {
+        document.querySelector(selector)?.scrollIntoView({ block: selector === '#closeSettingsBtn' ? 'nearest' : 'center' });
+        await sleep(80);
+        settingsTopControlsClickable.push(visible(selector) && receivesPointer(selector));
+      }
       document.querySelector('#modelSearchInput')?.scrollIntoView({ block: 'center' });
       await sleep(80);
       const settingsSearchClickable = visible('#modelSearchInput') && receivesPointer('#modelSearchInput');
@@ -13577,7 +13640,7 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
         settingsScrollContainer,
         settingsInternalNoOverflow,
         settingsPanelInViewport,
-        settingsControlsClickable: settingsTopControlsClickable && settingsSearchClickable,
+        settingsControlsClickable: settingsTopControlsClickable.every(Boolean) && settingsSearchClickable,
         settingsClosedState,
         commandFits: fits(commandBox),
         commandLooksInteractive: surfaceLooksInteractive('#commandBackdrop .command-menu'),

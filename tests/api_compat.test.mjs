@@ -271,6 +271,271 @@ assert.equal(cachedCatalog.detailsById['catalog-model'].context_window, 8192);
   }
 }
 
+{
+  const scopedState = appContext.window.LocalChatAI.app.state;
+  const scopedDom = appContext.window.LocalChatAI.app.dom;
+  const originalRenderModelOptions = appContext.renderModelOptions;
+  const originalSyncTopModelSelect = appContext.syncTopModelSelect;
+  const originalSyncModelSelectToInput = appContext.syncModelSelectToInput;
+  const originalSaveSettingsToCurrentChat = appContext.saveSettingsToCurrentChat;
+  const originalUpdateTopMeta = appContext.updateTopMeta;
+  const originalUpdatePayloadIndicator = appContext.updatePayloadIndicator;
+  const originalPersistMeta = appContext.persistMeta;
+  const renderedCatalogs = [];
+  Object.assign(scopedDom, {
+    profileName: { value: '' },
+    profileSaveKeyToggle: { checked: false },
+    baseUrl: { value: '' },
+    apiKey: { value: '' },
+    modelInput: { value: '' },
+    topModelSelect: null,
+  });
+  appContext.renderModelOptions = (models) => renderedCatalogs.push([...models]);
+  appContext.syncTopModelSelect = () => {};
+  appContext.syncModelSelectToInput = () => {};
+  appContext.saveSettingsToCurrentChat = () => {};
+  appContext.updateTopMeta = () => {};
+  appContext.updatePayloadIndicator = () => {};
+  appContext.persistMeta = async () => {};
+  scopedState.profiles = [
+    { id: 'scope-a', name: 'Scope A', baseUrl: 'https://a.example/v1', modelId: 'a-model', apiKey: 'a-key', saveKey: true },
+    { id: 'scope-b', name: 'Scope B', baseUrl: 'https://b.example/v1', modelId: 'b-model', apiKey: 'b-key', saveKey: true },
+  ];
+  Object.assign(scopedState, {
+    currentProfileId: 'scope-a',
+    models: ['a-model'],
+    modelDetails: { 'a-model': { owner: 'scope-a' } },
+    modelCatalog: { providerKey: 'https://a.example/v1|scope-a', models: ['a-model'] },
+    modelAvailability: { providerKey: 'scope-a', checkedAt: '2026-07-22T00:00:00.000Z', checking: true, items: { 'a-model': { status: 'ok' } }, runId: 7 },
+  });
+  appContext.applyProfile('scope-b');
+  assert.deepEqual(JSON.parse(JSON.stringify(scopedState.models)), [], 'profile switch must synchronously clear models from the previous profile');
+  assert.deepEqual(JSON.parse(JSON.stringify(scopedState.modelDetails)), {}, 'profile switch must clear model details from the previous profile');
+  assert.equal(scopedState.modelCatalog, null, 'profile switch must invalidate the previous profile catalog');
+  assert.deepEqual(JSON.parse(JSON.stringify(scopedState.modelAvailability.items)), {}, 'profile switch must clear previous availability');
+  assert.deepEqual(renderedCatalogs.at(-1), [], 'profile switch must synchronously clear model picker DOM');
+  appContext.renderModelOptions = originalRenderModelOptions;
+  appContext.syncTopModelSelect = originalSyncTopModelSelect;
+  appContext.syncModelSelectToInput = originalSyncModelSelectToInput;
+  appContext.saveSettingsToCurrentChat = originalSaveSettingsToCurrentChat;
+  appContext.updateTopMeta = originalUpdateTopMeta;
+  appContext.updatePayloadIndicator = originalUpdatePayloadIndicator;
+  appContext.persistMeta = originalPersistMeta;
+}
+
+{
+  const scopedState = appContext.window.LocalChatAI.app.state;
+  const scopedDom = appContext.window.LocalChatAI.app.dom;
+  const originals = {
+    readSettingsSnapshot: appContext.readSettingsSnapshot,
+    fetch: appContext.fetch,
+    renderModelOptions: appContext.renderModelOptions,
+    checkModelAvailabilityOnce: appContext.checkModelAvailabilityOnce,
+    setConnectionStatus: appContext.setConnectionStatus,
+    setAppStatus: appContext.setAppStatus,
+    setModelSearchStatus: appContext.setModelSearchStatus,
+    toast: appContext.toast,
+  };
+  const renderedCatalogs = [];
+  Object.assign(scopedDom, {
+    checkBtn: { disabled: false, textContent: '' },
+    loadModelsBtn: { disabled: false, textContent: '' },
+    modelSearchLoadBtn: { disabled: false, textContent: '' },
+    modelSearchStatus: { textContent: '', dataset: {} },
+  });
+  appContext.readSettingsSnapshot = () => ({ ...modelTestBaseSettings, baseUrl: 'https://empty.example/v1', apiKey: 'empty-key', modelId: 'empty-model', operationMode: 'chat' });
+  appContext.fetch = async () => ({ ok: true, async text() { return JSON.stringify({ data: [] }); } });
+  appContext.renderModelOptions = (models) => renderedCatalogs.push([...models]);
+  appContext.checkModelAvailabilityOnce = async () => {};
+  appContext.setConnectionStatus = () => {};
+  appContext.setAppStatus = () => {};
+  appContext.setModelSearchStatus = (text) => { scopedDom.modelSearchStatus.textContent = text; };
+  appContext.toast = () => {};
+
+  Object.assign(scopedState, { currentProfileId: 'empty-profile', models: ['old-check-model'], modelDetails: { 'old-check-model': {} } });
+  await appContext.checkConnection();
+  assert.deepEqual(JSON.parse(JSON.stringify(scopedState.models)), [], 'empty check response must clear the old catalog');
+  assert.deepEqual(renderedCatalogs.at(-1), [], 'empty check response must clear model picker DOM');
+
+  Object.assign(scopedState, { models: ['old-load-model'], modelDetails: { 'old-load-model': {} } });
+  renderedCatalogs.length = 0;
+  await appContext.loadModels();
+  assert.deepEqual(JSON.parse(JSON.stringify(scopedState.models)), [], 'empty manual load response must clear the old catalog');
+  assert.deepEqual(renderedCatalogs.at(-1), [], 'empty manual load response must clear model picker DOM');
+  Object.assign(appContext, originals);
+}
+
+{
+  const scopedState = appContext.window.LocalChatAI.app.state;
+  const originalReadSettingsSnapshot = appContext.readSettingsSnapshot;
+  const originalFetch = appContext.fetch;
+  let activeSettings = { ...modelTestBaseSettings, baseUrl: 'https://race-a.example/v1', apiKey: 'race-a-key' };
+  appContext.readSettingsSnapshot = () => activeSettings;
+  const pendingResponses = new Map();
+  appContext.fetch = (url) => new Promise((resolveResponse) => { pendingResponses.set(new URL(url).origin, resolveResponse); });
+  scopedState.currentProfileId = 'race-a';
+  const requestA = appContext.requestModels({ force: true });
+  activeSettings = { ...modelTestBaseSettings, baseUrl: 'https://race-b.example/v1', apiKey: 'race-b-key' };
+  scopedState.currentProfileId = 'race-b';
+  const requestB = appContext.requestModels({ force: true });
+  pendingResponses.get('https://race-b.example')({ ok: true, async text() { return JSON.stringify({ data: [{ id: 'race-b-model' }] }); } });
+  await requestB;
+  pendingResponses.get('https://race-a.example')({ ok: true, async text() { return JSON.stringify({ data: [{ id: 'race-a-model' }] }); } });
+  await requestA;
+  assert.deepEqual(JSON.parse(JSON.stringify(scopedState.models)), ['race-b-model'], 'late response from profile A must not overwrite profile B catalog');
+  assert.equal(scopedState.modelCatalog.providerKey, 'https://race-b.example/v1|race-b');
+  appContext.readSettingsSnapshot = originalReadSettingsSnapshot;
+  appContext.fetch = originalFetch;
+}
+
+{
+  const scopedState = appContext.window.LocalChatAI.app.state;
+  const originalReadSettingsSnapshot = appContext.readSettingsSnapshot;
+  appContext.readSettingsSnapshot = () => ({ ...modelTestBaseSettings, baseUrl: 'https://labels.example/v1', apiKey: 'labels-key', modelId: 'canonical-model' });
+  scopedState.currentProfileId = 'labels-profile';
+  scopedState.modelCheckCache = {};
+  const extracted = appContext.extractModelCatalog({
+    data: [{ id: 'canonical-model', display_name: 'Readable model name', context_window: 32768 }],
+    models: [{ name: 'Readable model name', owned_by: 'provider-alias' }],
+  });
+  assert.deepEqual(JSON.parse(JSON.stringify(extracted.models)), ['canonical-model'], 'one canonical API id must produce one row');
+  assert.equal(extracted.detailsById['canonical-model'].display_name, 'Readable model name', 'name-only alias must not erase explicit display metadata');
+  assert.equal(extracted.detailsById['canonical-model'].owned_by, 'provider-alias', 'metadata from duplicate canonical rows must be merged');
+  scopedState.modelDetails = { 'canonical-model': { id: 'canonical-model', name: 'canonical-model', display_name: 'canonical-model' } };
+  const repeatedLabelHtml = appContext.optionListHtml(['canonical-model'], '', 'test-model');
+  assert.equal(repeatedLabelHtml.includes('model-display-name'), false, 'secondary label must be omitted when it repeats the API id');
+  scopedState.modelDetails = { 'canonical-model': { id: 'canonical-model', display_name: 'Readable model name' } };
+  const readableLabelHtml = appContext.optionListHtml(['canonical-model'], '', 'test-model');
+  assert.match(readableLabelHtml, /model-display-name[^>]*>Readable model name</, 'distinct provider display name may appear once as secondary metadata');
+  const selectedHtml = appContext.optionListHtml(['first-model', 'canonical-model'], 'canonical-model', 'test-model');
+  assert.match(selectedHtml, /data-model-pick="canonical-model"[^>]*aria-selected="true"/, 'aria-selected must identify the actual current model');
+  assert.match(selectedHtml, /data-model-pick="first-model"[^>]*aria-selected="false"/, 'first result must not be aria-selected when another model is current');
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(appContext.filteredModels([], 'manual-unconfirmed-model', ''))),
+    [],
+    'manual current id must stay outside an empty confirmed catalog',
+  );
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(appContext.filteredModels(['catalog-model'], 'manual-unconfirmed-model', ''))),
+    ['catalog-model'],
+    'manual current id must stay outside catalog search and top picker results',
+  );
+  appContext.readSettingsSnapshot = originalReadSettingsSnapshot;
+}
+
+assert.match(readFileSync(resolve(root, 'src/app_views.js'), 'utf8'), /modelSearchInput\.setAttribute\('role','combobox'\).*modelSearchInput\.setAttribute\('aria-controls','modelSearchResults'\).*modelSearchInput\.setAttribute\('aria-expanded','true'\)/, 'visible settings model list must expose combobox semantics');
+assert.doesNotMatch(html, /Загрузить модели|кнопками «Проверить»/, 'model help must use current action labels');
+
+{
+  const scopedDom = appContext.window.LocalChatAI.app.dom;
+  const originalResults = scopedDom.modelSearchResults;
+  const originalInput = scopedDom.modelSearchInput;
+  const attrs = {};
+  const makeButton = (id, active) => ({
+    id,
+    dataset: { modelPick: id },
+    classList: { contains: (name) => name === 'active' && active.value, toggle: (name, enabled) => { if (name === 'active') active.value = enabled; } },
+    scrollIntoView() {},
+  });
+  const firstActive = { value: true };
+  const secondActive = { value: false };
+  const buttons = [makeButton('main-first', firstActive), makeButton('main-second', secondActive)];
+  const container = {
+    querySelectorAll: () => buttons,
+    querySelector: (selector) => selector.includes('.active') ? buttons.find((button) => button.classList.contains('active')) : buttons[0],
+  };
+  scopedDom.modelSearchResults = container;
+  scopedDom.modelSearchInput = { setAttribute: (name, value) => { attrs[name] = value; } };
+  appContext.handleModelPickerKeydown({ key: 'ArrowDown', preventDefault() {} }, container);
+  assert.equal(attrs['aria-activedescendant'], 'main-second', 'main picker ArrowDown must update aria-activedescendant');
+  appContext.handleModelPickerKeydown({ key: 'ArrowUp', preventDefault() {} }, container);
+  assert.equal(attrs['aria-activedescendant'], 'main-first', 'main picker ArrowUp must update aria-activedescendant');
+  scopedDom.modelSearchResults = originalResults;
+  scopedDom.modelSearchInput = originalInput;
+}
+
+{
+  const scopedState = appContext.window.LocalChatAI.app.state;
+  const scopedDom = appContext.window.LocalChatAI.app.dom;
+  const originals = {
+    readSettingsSnapshot: appContext.readSettingsSnapshot,
+    fetch: appContext.fetch,
+    renderModelOptions: appContext.renderModelOptions,
+    checkModelAvailabilityOnce: appContext.checkModelAvailabilityOnce,
+    setConnectionStatus: appContext.setConnectionStatus,
+    setAppStatus: appContext.setAppStatus,
+    toast: appContext.toast,
+  };
+  let activeSettings = { ...modelTestBaseSettings, baseUrl: 'https://button-a.example/v1', apiKey: 'button-a', modelId: 'a-model' };
+  const pending = new Map();
+  Object.assign(scopedDom, {
+    loadModelsBtn: { disabled: false, textContent: '' },
+    checkBtn: { disabled: false, textContent: '' },
+    modelInput: { value: 'a-model' },
+  });
+  appContext.readSettingsSnapshot = () => activeSettings;
+  appContext.fetch = (url) => new Promise((resolveResponse) => { pending.set(new URL(url).origin, resolveResponse); });
+  appContext.renderModelOptions = () => {};
+  appContext.checkModelAvailabilityOnce = async () => {};
+  appContext.setConnectionStatus = () => {};
+  appContext.setAppStatus = () => {};
+  appContext.toast = () => {};
+  scopedState.currentProfileId = 'button-a';
+  const requestA = appContext.loadModels();
+  activeSettings = { ...modelTestBaseSettings, baseUrl: 'https://button-b.example/v1', apiKey: 'button-b', modelId: 'b-model' };
+  scopedState.currentProfileId = 'button-b';
+  appContext.invalidateModelCatalogForConnectionChange();
+  const unlockedOnScopeChange = scopedDom.loadModelsBtn.disabled === false;
+  const requestB = appContext.loadModels();
+  pending.get('https://button-a.example')({ ok: true, async text() { return JSON.stringify({ data: [{ id: 'a-model' }] }); } });
+  await requestA;
+  const newerRequestStillLocked = scopedDom.loadModelsBtn.disabled === true;
+  pending.get('https://button-b.example')({ ok: true, async text() { return JSON.stringify({ data: [{ id: 'b-model' }] }); } });
+  await requestB;
+  assert.equal(unlockedOnScopeChange, true, 'scope change must immediately unlock catalog controls');
+  assert.equal(newerRequestStillLocked, true, 'older finally must not unlock a newer catalog request');
+  assert.equal(scopedDom.loadModelsBtn.disabled, false, 'current request must restore its own control');
+  Object.assign(appContext, originals);
+}
+
+{
+  const scopedState = appContext.window.LocalChatAI.app.state;
+  const scopedDom = appContext.window.LocalChatAI.app.dom;
+  const originals = {
+    readSettingsSnapshot: appContext.readSettingsSnapshot,
+    fetch: appContext.fetch,
+    renderModelOptions: appContext.renderModelOptions,
+    setConnectionStatus: appContext.setConnectionStatus,
+    setAppStatus: appContext.setAppStatus,
+    updateModelAvailabilityStatusText: appContext.updateModelAvailabilityStatusText,
+    toast: appContext.toast,
+  };
+  const settings = { ...modelTestBaseSettings, baseUrl: 'https://availability-abort.example/v1', apiKey: 'abort-key', modelId: 'abort-model', operationMode: 'chat' };
+  let availabilitySignal = null;
+  let resolveAvailability = null;
+  Object.assign(scopedDom, { checkBtn: { disabled: false, textContent: '' }, loadModelsBtn: { disabled: false, textContent: '' }, modelInput: { value: 'abort-model' } });
+  scopedState.currentProfileId = 'availability-abort';
+  appContext.readSettingsSnapshot = () => settings;
+  appContext.renderModelOptions = () => {};
+  appContext.setConnectionStatus = () => {};
+  appContext.setAppStatus = () => {};
+  appContext.updateModelAvailabilityStatusText = () => {};
+  appContext.toast = () => {};
+  appContext.fetch = async (url, init = {}) => {
+    if (new URL(url).pathname.endsWith('/models')) return { ok: true, async text() { return JSON.stringify({ data: [{ id: 'abort-model' }] }); } };
+    availabilitySignal = init.signal;
+    return new Promise((resolveResponse) => { resolveAvailability = resolveResponse; });
+  };
+  const checkPromise = appContext.checkConnection();
+  for (let i = 0; i < 20 && !availabilitySignal; i += 1) await new Promise((resolveWait) => setTimeout(resolveWait, 0));
+  appContext.invalidateModelCatalogForConnectionChange();
+  const abortedWithScope = Boolean(availabilitySignal?.aborted);
+  resolveAvailability?.({ ok: true, async text() { return JSON.stringify({ choices: [{ message: { content: 'ok' } }] }); } });
+  await checkPromise;
+  assert.equal(abortedWithScope, true, 'scope change must abort availability request owned by the same action');
+  Object.assign(appContext, originals);
+}
+
 catalogFetchCount = 0;
 let catalogApiKey = 'bad-catalog-key';
 appContext.window.LocalChatAI.app.state.modelCatalog = null;
