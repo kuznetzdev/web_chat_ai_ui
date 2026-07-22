@@ -14652,7 +14652,7 @@ export async function assertAssistantInsightsPanelLocalOnly(page, origin) {
     assert.equal(result.autoRequestCount, 1, `insights auto-update should use one explicit chat request at ${viewport.width}`);
     assert.match(result.nextValuableText, /Следующий вывод/);
     assert.match(result.nextValuableText, /Метрика: 12 проверок/);
-    assert.doesNotMatch(result.nextValuableText, /Главный вывод/);
+    assert.match(result.nextValuableText, /Главный вывод/, 'new hierarchy must retain the visible main-conclusion heading');
     assert.match(result.nextValuableOverview, /актуальный ответ/);
     assert.match(result.nextRelatedFiles, /next-valued-source\.md/);
     assert.match(result.recommendations, /Проверить браузерный тест/);

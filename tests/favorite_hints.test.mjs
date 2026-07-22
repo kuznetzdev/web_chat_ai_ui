@@ -151,7 +151,7 @@ const context = {
   downloadText: () => {},
   safeFilename: (value) => String(value || 'chat'),
   nowIso: () => '2026-05-21T00:00:00.000Z',
-  APP_VERSION: '0.17.33',
+  APP_VERSION: '0.17.34',
   sanitizeSettingsForStorage: (value) => value || {},
   readSettingsSnapshot: () => ({}),
   clone: (value) => JSON.parse(JSON.stringify(value)),
