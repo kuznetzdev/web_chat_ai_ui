@@ -487,6 +487,8 @@ export async function assertCurrentStreamComposerDraftAndBlockCopy(page, origin)
     const fenceButtons = openFence.querySelectorAll('[data-copy-stream-block]').length;
     const fenceTailCopy = Boolean(fenceTail?.querySelector('[data-copy-stream-block]'));
     const fenceCodeCopies = openFence.querySelectorAll('.code-block [data-copy-stream-block]').length;
+    const fenceRendered = Boolean(openFence.querySelector('.code-block[data-code-state="streaming"]'));
+    const fenceHasRawMarker = openFence.textContent.includes(fenceMarker + 'js');
     openFence.remove();
 
     const chatScroll = document.querySelector('#chatScroll');
@@ -548,6 +550,8 @@ export async function assertCurrentStreamComposerDraftAndBlockCopy(page, origin)
       fenceButtons,
       fenceTailCopy,
       fenceCodeCopies,
+      fenceRendered,
+      fenceHasRawMarker,
       stickyDelta,
       stickyPosition,
       stickyTop,
@@ -566,6 +570,8 @@ export async function assertCurrentStreamComposerDraftAndBlockCopy(page, origin)
     fenceButtons: 0,
     fenceTailCopy: false,
     fenceCodeCopies: 0,
+    fenceRendered: true,
+    fenceHasRawMarker: false,
     touchTargetOk: true,
   });
   assert.ok(stickyDelta >= 0 && stickyDelta <= 4, `sticky code bar must stay pinned while scrolling, got delta=${stickyDelta}`);
@@ -1585,6 +1591,71 @@ export async function assertPartialStreamFailureKeepsSourceManifest(page, origin
         prompt: 'partial-stream-source-manifest',
         mode: 'error',
       });
+      const codePrompt = 'stream-code-selection-regression';
+      window.fetch = async (input, init = {}) => {
+        const rawUrl = typeof input === 'string' ? input : input?.url;
+        const url = new URL(rawUrl, location.origin);
+        const body = init?.body ? JSON.parse(String(init.body)) : {};
+        const lastUser = [...(body.messages || [])].reverse().find((message) => message.role === 'user');
+        if (url.pathname === '/chat/completions' && body.stream === true && String(lastUser?.content || '').includes(codePrompt)) {
+          return new Response(new ReadableStream({
+            start(controller) {
+              const write = (content) => controller.enqueue(encoder.encode('data: ' + JSON.stringify({ choices: [{ delta: { content } }] }) + '\\n\\n'));
+              const fence = String.fromCharCode(96).repeat(3);
+              write(fence + 'js\\nconst selectedValue = "abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuvwxyz";');
+              setTimeout(() => write('\\nconst finalFragment = true;\\n'), 180);
+              setTimeout(() => controller.error(new Error('stream dropped after code update')), 380);
+            },
+          }), { status: 200, headers: { 'Content-Type': 'text/event-stream; charset=utf-8' } });
+        }
+        return originalFetch(input, init);
+      };
+      const codeSettings = {
+        ...(app.state.chats[0]?.settings || {}), baseUrl: location.origin, apiKey: 'stream-code-key', modelId: 'browser-mock',
+        operationMode: 'chat', stream: true, compareMode: false, filesOnly: false, citeFiles: false, thinkingMode: false,
+        autoCompact: false, systemPromptEnabled: false, systemPrompt: '', temperature: 0.2, maxTokens: 0,
+      };
+      const codeChat = await app.createChat({ switchTo: true });
+      codeChat.settings = codeSettings;
+      codeChat.messages = [{ id: 'stream-code-user', role: 'user', content: codePrompt, attachments: [], createdAt: new Date().toISOString(), status: 'complete' }];
+      app.applySettings(codeSettings, { keepApiKey: true });
+      app.renderAll();
+      const codeRequest = app.startAssistantRequest(codeChat.id, codeSettings);
+      const deadline = Date.now() + 3000;
+      while (Date.now() < deadline && !document.querySelector('.msg-assistant:last-of-type .code-block')) await new Promise((resolve) => setTimeout(resolve, 10));
+      const codeBlock = Array.from(document.querySelectorAll('.msg-assistant .code-block')).at(-1);
+      const codePre = codeBlock?.querySelector('pre');
+      const codeNode = codeBlock?.querySelector('code');
+      if (!codeBlock || !codePre || !codeNode) throw new Error('Streaming code fixture did not render');
+      if (codeNode.textContent.includes('finalFragment')) throw new Error('Second stream fragment rendered before selection setup');
+      codePre.style.maxWidth = '80px';
+      codePre.scrollLeft = 24;
+      const selectedText = 'const';
+      const textNode = codeNode.querySelector('.tok-kw')?.firstChild || codeNode.firstChild;
+      const selection = document.getSelection();
+      const range = document.createRange();
+      range.setStart(textNode, 0);
+      range.setEnd(textNode, selectedText.length);
+      selection.removeAllRanges();
+      selection.addRange(range);
+      const identity = codeBlock;
+      const updateDeadline = Date.now() + 3000;
+      while (Date.now() < updateDeadline && !codeNode.textContent.includes('finalFragment')) await new Promise((resolve) => setTimeout(resolve, 10));
+      const updatedBlock = Array.from(document.querySelectorAll('.msg-assistant .code-block')).at(-1);
+      const streamSnapshot = {
+        sameIdentity: updatedBlock === identity,
+        scrollLeftPreserved: (updatedBlock?.querySelector('pre')?.scrollLeft || 0) > 0,
+        selection: document.getSelection()?.toString() || '',
+      };
+      await codeRequest;
+      const terminalBlock = Array.from(document.querySelectorAll('.msg-assistant .code-block')).at(-1);
+      const terminalAssistant = [...codeChat.messages].reverse().find((message) => message.role === 'assistant');
+      const codeRegression = {
+        ...streamSnapshot,
+        status: terminalAssistant?.status || '',
+        codeState: terminalBlock?.dataset.codeState || '',
+        rawFence: terminalBlock?.parentElement?.textContent.includes(String.fromCharCode(96).repeat(3) + 'js') || false,
+      };
       const originalSetTimeout = window.setTimeout;
       window.setTimeout = (handler, timeout, ...args) => originalSetTimeout(handler, Number(timeout) >= 500000 ? 30 : timeout, ...args);
       try {
@@ -1592,7 +1663,7 @@ export async function assertPartialStreamFailureKeepsSourceManifest(page, origin
           prompt: 'partial-stream-total-timeout-source-manifest',
           mode: 'timeout',
         });
-        return { dropped, timedOut };
+        return { dropped, timedOut, codeRegression };
       } finally {
         window.setTimeout = originalSetTimeout;
       }
@@ -1611,6 +1682,14 @@ export async function assertPartialStreamFailureKeepsSourceManifest(page, origin
     assert.match(item.panelText, /\[F1\]/);
     assert.equal(item.errorMessages, 0);
   }
+  assert.deepEqual(result.codeRegression, {
+    sameIdentity: true,
+    scrollLeftPreserved: true,
+    selection: 'const',
+    status: 'incomplete',
+    codeState: 'incomplete',
+    rawFence: false,
+  });
 }
 
 export async function assertComposerIsCleanByDefault(page) {
@@ -14678,6 +14757,45 @@ export async function assertAssistantInsightsPanelLocalOnly(page, origin) {
     assert.equal(result.closed, true, `insights Esc close failed at ${viewport.width}`);
     assert.equal(result.focusReturned, true, `insights focus return failed at ${viewport.width}`);
   }
+
+  const streamPhase = await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    const base = { id: 'stream-phase-fixture', role: 'assistant', modelId: 'browser-mock', content: '', createdAt: new Date().toISOString() };
+    const sending = app.createMessageNode({ ...base, status: 'streaming', streamPhase: 'sending' });
+    const generating = app.createMessageNode({ ...base, status: 'streaming', streamPhase: 'generating' });
+    const complete = app.createMessageNode({ ...base, status: 'complete' });
+    return {
+      sending: sending.querySelector('[data-stream-phase-text]')?.textContent || '',
+      generating: generating.querySelector('[data-stream-phase-text]')?.textContent || '',
+      streamLive: sending.querySelector('[data-message-content]')?.getAttribute('aria-live') || '',
+      completePhaseCount: complete.querySelectorAll('[data-stream-phase]').length,
+      builderVisible: !document.querySelector('#builderTyping')?.classList.contains('hidden'),
+    };
+  })()`);
+  assert.equal(streamPhase.sending, 'Отправляю запрос', 'stream phase must announce request dispatch before the first token');
+  assert.equal(streamPhase.generating, 'Генерирую ответ', 'stream phase must change after the first token');
+  assert.equal(streamPhase.streamLive, 'off', 'stream content must not be a live region');
+  assert.equal(streamPhase.completePhaseCount, 0, 'stream phase must be absent after finish or abort');
+  await page.connection.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }, page.sessionId);
+  const reducedMotion = await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    const node = app.createMessageNode({ id: 'stream-phase-motion', role: 'assistant', modelId: 'browser-mock', content: '', createdAt: new Date().toISOString(), status: 'streaming', streamPhase: 'sending' });
+    document.body.appendChild(node);
+    const mark = node.querySelector('.stream-phase-mark');
+    const builder = document.querySelector('#builderTyping');
+    const builderMark = builder?.querySelector('.builder-status-mark');
+    const builderProbe = builderMark?.cloneNode(true);
+    if (builderProbe) document.body.appendChild(builderProbe);
+    const result = { streamVisible: Boolean(mark?.getClientRects().length), builderVisible: Boolean(builderProbe?.getClientRects().length), streamAnimation: mark ? getComputedStyle(mark).animationName : '', builderAnimation: builderProbe ? getComputedStyle(builderProbe).animationName : '' };
+    node.remove();
+    builderProbe?.remove();
+    return result;
+  })()`);
+  await page.connection.send('Emulation.setEmulatedMedia', { features: [] }, page.sessionId);
+  assert.equal(reducedMotion.streamVisible, true, 'stream phase marker must remain visible with reduced motion');
+  assert.equal(reducedMotion.builderVisible, true, 'builder status marker must remain visible with reduced motion');
+  assert.equal(reducedMotion.streamAnimation, 'none', 'stream phase animation must stop with reduced motion');
+  assert.equal(reducedMotion.builderAnimation, 'none', 'builder animation must stop with reduced motion');
 
   await page.setViewport({ width: 1366, height: 768, mobile: false });
   await page.navigate(`${origin}/`);

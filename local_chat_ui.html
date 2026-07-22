@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="src/styles.css?v=0.17.34">
+  <link rel="stylesheet" href="src/styles.css?v=0.17.35">
 </head>
 <body>
 <div class="app" id="app">
@@ -504,9 +504,9 @@
       <button class="icon-btn" id="builderCloseBtn" type="button" aria-label="Закрыть" style="font-size:1.2rem;width:32px;height:32px">×</button>
     </div>
     <div class="builder-messages" id="builderMessages" role="log" aria-live="polite" tabindex="-1"></div>
-    <div class="builder-typing hidden" id="builderTyping">
-      <span class="typing-dot"></span><span class="typing-dot"></span><span class="typing-dot"></span>
-      <span style="font-size:.78rem;color:var(--muted);margin-left:.3rem">Думает…</span>
+    <div class="builder-typing hidden" id="builderTyping" role="status" aria-live="polite" aria-atomic="true">
+      <span class="builder-status-mark" aria-hidden="true"></span>
+      <span class="builder-status-text">Готовлю настройки агента…</span>
     </div>
     <div class="builder-compose">
       <textarea class="input" id="builderInput" rows="2" placeholder="Напишите ответ… (Enter — отправить, Shift+Enter — перенос строки)" aria-label="Сообщение конструктору агента"></textarea>
@@ -521,30 +521,30 @@
 </div>
 
 <div id="chatMenuDropdown" class="chat-menu-dropdown hidden" role="menu" aria-label="Действия с чатом" aria-hidden="true"></div>
-<script src="src/constants.js?v=0.17.34"></script>
-<script src="src/core.js?v=0.17.34"></script>
-<script src="src/db.js?v=0.17.34"></script>
-<script src="src/markdown.js?v=0.17.34"></script>
-<script src="src/file_parsers.js?v=0.17.34"></script>
-<script src="src/retrieval.js?v=0.17.34"></script>
-<script src="src/semantic_index.js?v=0.17.34"></script>
-<script src="src/provider_adapter.js?v=0.17.34"></script>
-<script src="src/app_settings.js?v=0.17.34"></script>
-<script src="src/app_project_sources.js?v=0.17.34"></script>
-<script src="src/app_web_sources.js?v=0.17.34"></script>
-<script src="src/app_state.js?v=0.17.34"></script>
-<script src="src/app_files.js?v=0.17.34"></script>
-<script src="src/app_compaction.js?v=0.17.34"></script>
-<script src="src/app_semantic_sources.js?v=0.17.34"></script>
-<script src="src/app_source_manifest.js?v=0.17.34"></script>
-<script src="src/app_requests.js?v=0.17.34"></script>
-<script src="src/app_view_markdown_preview.js?v=0.17.34"></script>
-<script src="src/app_view_dialogs.js?v=0.17.34"></script>
-<script src="src/app_insights.js?v=0.17.34"></script>
-<script src="src/app_view_export_import.js?v=0.17.34"></script>
-<script src="src/app_view_stream_blocks.js?v=0.17.34"></script>
-<script src="src/app_view_scroll.js?v=0.17.34"></script>
-<script src="src/app_views.js?v=0.17.34"></script>
-<script src="src/app.js?v=0.17.34"></script>
+<script src="src/constants.js?v=0.17.35"></script>
+<script src="src/core.js?v=0.17.35"></script>
+<script src="src/db.js?v=0.17.35"></script>
+<script src="src/markdown.js?v=0.17.35"></script>
+<script src="src/file_parsers.js?v=0.17.35"></script>
+<script src="src/retrieval.js?v=0.17.35"></script>
+<script src="src/semantic_index.js?v=0.17.35"></script>
+<script src="src/provider_adapter.js?v=0.17.35"></script>
+<script src="src/app_settings.js?v=0.17.35"></script>
+<script src="src/app_project_sources.js?v=0.17.35"></script>
+<script src="src/app_web_sources.js?v=0.17.35"></script>
+<script src="src/app_state.js?v=0.17.35"></script>
+<script src="src/app_files.js?v=0.17.35"></script>
+<script src="src/app_compaction.js?v=0.17.35"></script>
+<script src="src/app_semantic_sources.js?v=0.17.35"></script>
+<script src="src/app_source_manifest.js?v=0.17.35"></script>
+<script src="src/app_requests.js?v=0.17.35"></script>
+<script src="src/app_view_markdown_preview.js?v=0.17.35"></script>
+<script src="src/app_view_dialogs.js?v=0.17.35"></script>
+<script src="src/app_insights.js?v=0.17.35"></script>
+<script src="src/app_view_export_import.js?v=0.17.35"></script>
+<script src="src/app_view_stream_blocks.js?v=0.17.35"></script>
+<script src="src/app_view_scroll.js?v=0.17.35"></script>
+<script src="src/app_views.js?v=0.17.35"></script>
+<script src="src/app.js?v=0.17.35"></script>
 </body>
 </html>

@@ -91,9 +91,9 @@ const md = loadMarkdown();
   assert.doesNotMatch(table, /<table>/, 'unfinished table must not render as table while streaming');
 
   const fence = md.renderStreamingMarkdown('До блока\n\n```js\nconst x = 1;');
-  assert.match(fence, /data-stream-plain-tail/, 'unfinished fence tail must be marked as plain streaming tail');
-  assert.match(fence, /```js/, 'unfinished fence marker must stay visible');
-  assert.doesNotMatch(fence, /class="code-block"/, 'unfinished fence must not render as code block while streaming');
+  assert.match(fence, /class="code-block"/, 'unfinished fence must render as a code block while streaming');
+  assert.match(fence, /data-code-state="streaming"/, 'unfinished fence must expose its streaming state');
+  assert.doesNotMatch(fence, /data-stream-plain-tail|```js/, 'unfinished fence must not fall back to a raw plain tail');
 }
 
 {
@@ -120,6 +120,47 @@ const md = loadMarkdown();
   const html = md.renderStreamingMarkdown('```txt\n"**"\n```\n\nReady');
   assert.match(html, /class="code-block"/, 'closed fenced code block must render normally while streaming');
   assert.doesNotMatch(html, /data-stream-plain-tail/, 'closed fenced code block markers must not create a streaming plain tail');
+}
+
+{
+  const source = [
+    'Before',
+    '',
+    '```python',
+    'print("partial")',
+    '```',
+    '',
+    'After the next fence is also open',
+    '~~~',
+    'const answer = 42;',
+  ].join('\n');
+  const html = md.renderStreamingMarkdown(source);
+  assert.equal((html.match(/class="code-block"/g) || []).length, 2, 'multiple fenced blocks must render without waiting for message completion');
+  assert.match(html, /data-code-state="streaming"/, 'open fenced code must expose its streaming state');
+  assert.match(html, /data-code-state="complete"/, 'closed code before the active fence must remain complete');
+  assert.match(html, /data-code-lang="python"/, 'fenced language must be retained');
+  assert.match(html, /data-code-lang="code"/, 'empty fence language must use the neutral code label');
+  assert.doesNotMatch(html, /data-stream-plain-tail/, 'open fenced code must not fall back to raw plain tail');
+  assert.doesNotMatch(html, /```python|~~~/, 'fence syntax must not be displayed as raw text');
+  assert.equal(source.includes('```python'), true, 'rendering must not mutate original source');
+}
+
+{
+  const html = md.renderMarkdown('~~~js\nconst embedded = "```";\n~~~');
+  assert.match(html, /data-code-state="complete"/, 'completed tilde fences must use the same renderer');
+  assert.match(html, /embedded = [\s\S]*&quot;```&quot;/, 'embedded backticks must remain code content');
+}
+
+{
+  const source = '```\nreceived fragment\n';
+  const complete = md.renderMarkdown(source);
+  const stopped = md.renderMarkdown(source, { codeState: 'stopped' });
+  const incomplete = md.renderMarkdown(source, { codeState: 'incomplete' });
+  assert.match(complete, /data-code-state="incomplete"/, 'an unclosed final fence must be labeled incomplete rather than complete');
+  assert.match(stopped, /data-code-state="stopped"/, 'stopped responses must retain code UI');
+  assert.match(incomplete, /data-code-state="incomplete"/, 'incomplete responses must retain code UI');
+  assert.match(stopped, /received fragment/, 'copyable code source must remain the received fragment');
+  assert.doesNotMatch(stopped, /<p>```/, 'stopped code must not regress to a raw fence');
 }
 
 {

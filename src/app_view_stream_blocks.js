@@ -22,9 +22,10 @@
     return (text.match(/^```/gm)||[]).length%2===0;
   }
 
-  function clearExisting(root){
-    root.querySelectorAll('[data-copy-stream-block]').forEach((button)=>button.remove());
+  function clearExisting(root,keep){
     root.querySelectorAll('[data-stream-block-stable]').forEach((node)=>{
+      if(keep.has(node))return;
+      node.querySelectorAll(':scope > [data-copy-stream-block],:scope > .code-bar [data-copy-stream-block]').forEach((button)=>button.remove());
       node.classList.remove('stream-copy-block');
       node.removeAttribute('data-stream-block-stable');
     });
@@ -104,8 +105,11 @@
 
   function attachButton(nodes,index){
     const node=nodes[0];
+    if(node.matches?.('.code-block'))return;
     const text=textForGroup(nodes);
     if(!text)return;
+    const existing=node.querySelector(':scope > [data-copy-stream-block]');
+    if(existing){buttonText.set(existing,text);return}
     const button=document.createElement('button');
     button.type='button';
     button.className='stream-block-copy';
@@ -138,8 +142,10 @@
 
   function enhance(root,raw){
     if(!root)return;
-    clearExisting(root);
-    stableGroups(root,raw).forEach(attachButton);
+    const groups=stableGroups(root,raw).filter((nodes)=>!nodes[0]?.matches?.('.code-block'));
+    const stable=new Set(groups.map((nodes)=>nodes[0]));
+    clearExisting(root,stable);
+    groups.forEach(attachButton);
   }
 
   function copyTextForButton(button){

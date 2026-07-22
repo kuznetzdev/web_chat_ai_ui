@@ -172,41 +172,70 @@ function highlightCode(code, lang = '') {
   return out;
 }
 
-function extractFencedBlocks(raw) {
+function fenceOpening(line) {
+  const match = String(line || '').match(/^([`~]{3,})([^\r\n]*)$/);
+  if (!match || new Set(match[1]).size !== 1) return null;
+  return { marker: match[1][0], length: match[1].length, info: match[2] || '' };
+}
+
+function isFenceClosing(line, opening) {
+  if (!opening) return false;
+  const match = String(line || '').match(/^([`~]{3,})[ \t]*$/);
+  return Boolean(match && match[1][0] === opening.marker && match[1].length >= opening.length);
+}
+
+function scanFencedBlocks(raw) {
+  const source = String(raw || '');
+  const lines = source.split('\n');
   const blocks = [];
-  const lines = String(raw || '').split('\n');
-  const out = [];
+  let offset = 0;
   let i = 0;
   while (i < lines.length) {
-    const open = lines[i].match(/^```([^`]*)$/);
-    if (!open) {
-      out.push(lines[i]);
+    const opening = fenceOpening(lines[i].replace(/\r$/, ''));
+    if (!opening) {
+      offset += lines[i].length + (i < lines.length - 1 ? 1 : 0);
       i += 1;
       continue;
     }
-    const lang = String(open[1] || '').trim() || 'code';
+    const start = offset;
     const body = [];
-    const openIndex = i;
     i += 1;
+    offset += lines[i - 1].length + (i < lines.length ? 1 : 0);
     let closed = false;
     while (i < lines.length) {
-      if (/^```\s*$/.test(lines[i])) {
-        closed = true;
+      if (isFenceClosing(lines[i].replace(/\r$/, ''), opening)) {
+        offset += lines[i].length + (i < lines.length - 1 ? 1 : 0);
         i += 1;
+        closed = true;
         break;
       }
-      body.push(lines[i]);
+      body.push(lines[i].replace(/\r$/, ''));
+      offset += lines[i].length + (i < lines.length - 1 ? 1 : 0);
       i += 1;
     }
-    if (!closed) {
-      out.push(lines[openIndex]);
-      i = openIndex + 1;
-      continue;
-    }
-    const id = blocks.push({ lang, code: body.join('\n') }) - 1;
-    out.push(`\u0000CB${id}\u0000`);
+    blocks.push({
+      start,
+      end: offset,
+      lang: String(opening.info).trim() || 'code',
+      code: body.join('\n'),
+      closed,
+    });
   }
-  return { text: out.join('\n'), blocks };
+  return blocks;
+}
+
+function extractFencedBlocks(raw) {
+  const source = String(raw || '');
+  const blocks = scanFencedBlocks(source);
+  if (!blocks.length) return { text: source, blocks: [] };
+  const out = [];
+  let cursor = 0;
+  blocks.forEach((block, index) => {
+    out.push(source.slice(cursor, block.start), `\u0000CB${index}\u0000`);
+    cursor = block.end;
+  });
+  out.push(source.slice(cursor));
+  return { text: out.join(''), blocks };
 }
 
 function renderTable(rows) {
@@ -232,8 +261,14 @@ function renderTable(rows) {
   return t;
 }
 
+function codeStateLabel(state) {
+  return ({ streaming: 'Генерация', stopped: 'Остановлено', incomplete: 'Неполный ответ', error: 'Ошибка', complete: 'Готово' })[state] || 'Готово';
+}
+
 function renderCodeBlock(block, opts) {
-  const fileM = opts.allowFileArtifacts ? block.lang.match(/^file\s+name="([^"]+)"(?:\s+type="([^"]*)")?/i) : null;
+  const requestedState = ['streaming', 'stopped', 'incomplete', 'error', 'complete'].includes(opts.codeState) ? opts.codeState : (block.closed ? 'complete' : 'incomplete');
+  const state = !block.closed && requestedState === 'complete' ? 'incomplete' : (block.closed && requestedState === 'streaming' ? 'complete' : requestedState);
+  const fileM = block.closed && opts.allowFileArtifacts ? block.lang.match(/^file\s+name="([^"]+)"(?:\s+type="([^"]*)")?/i) : null;
   if (fileM) {
     const fname = fileM[1];
     const ftype = fileM[2] || 'text/plain';
@@ -244,7 +279,7 @@ function renderCodeBlock(block, opts) {
     const szStr = sz < 1024 ? `${sz}B` : sz < 1048576 ? `${(sz / 1024).toFixed(1)}KB` : `${(sz / 1048576).toFixed(1)}MB`;
     return `<div class="ai-file-card"><div class="ai-file-head"><span class="ai-file-icon" aria-hidden="true">□</span><div class="ai-file-info"><div class="ai-file-name">${mdEscapeHtml(fname)}</div><div class="ai-file-meta">${mdEscapeHtml(ftype)} · ${szStr}</div></div><button class="btn btn-secondary btn-sm" type="button" data-download-file="${fid}">Скачать</button></div>${preview ? `<pre class="ai-file-preview">${mdEscapeHtml(preview)}${block.code.length > 300 ? '…' : ''}</pre>` : ''}</div>`;
   }
-  return `<div class="code-block" data-code-lang="${mdEscapeHtml(block.lang)}"><div class="code-bar"><span>${mdEscapeHtml(block.lang)}</span><button class="code-copy" type="button" data-copy-code>Копировать</button></div><pre><code>${highlightCode(block.code, block.lang)}</code></pre></div>`;
+  return `<div class="code-block" data-code-lang="${mdEscapeHtml(block.lang)}" data-code-state="${state}"><div class="code-bar"><span class="code-language">${mdEscapeHtml(block.lang)}</span><span class="code-status" aria-label="Статус блока кода: ${codeStateLabel(state)}">${codeStateLabel(state)}</span><button class="code-copy" type="button" data-copy-code>Копировать</button></div><pre><code>${highlightCode(block.code, block.lang)}</code></pre></div>`;
 }
 
 function isEscapedAt(text, index) {
@@ -262,9 +297,7 @@ function maskStreamingStableCode(text) {
     }
   };
 
-  for (const match of source.matchAll(/^```[^\n\r]*(?:\r?\n[\s\S]*?)^```[ \t]*(?=\r?$)/gm)) {
-    maskRange(match.index, match.index + match[0].length);
-  }
+  scanFencedBlocks(source).forEach((block) => maskRange(block.start, block.end));
   for (const match of source.matchAll(/`[^`\n\r]+`/g)) {
     if (!isEscapedAt(source, match.index)) maskRange(match.index, match.index + match[0].length);
   }
@@ -313,11 +346,6 @@ function lineSpans(text) {
   return spans;
 }
 
-function findUnclosedFenceStart(text) {
-  const hits = [...text.matchAll(/^```[^\n\r]*(?:\r?\n|$)/gm)];
-  return hits.length % 2 === 1 ? hits.at(-1).index : -1;
-}
-
 function findStreamingTableTailStart(text) {
   const spans = lineSpans(text);
   let i = spans.length - 1;
@@ -359,7 +387,6 @@ function findUnfinishedLinkStart(text) {
 function findStreamingTailStart(raw) {
   const text = maskStreamingStableCode(raw);
   const starts = [
-    findUnclosedFenceStart(text),
     findStreamingTableTailStart(text),
     lastUnclosedTokenStart(text, '**'),
     lastUnclosedTokenStart(text, '~~'),
@@ -376,7 +403,7 @@ function renderPlainStreamingTail(text) {
 }
 
 function renderMarkdown(raw, options = {}) {
-  const opts = { allowFileArtifacts: false, ...(options || {}) };
+  const opts = { allowFileArtifacts: false, codeState: 'complete', ...(options || {}) };
   const { blocks, text } = extractFencedBlocks(raw);
   const lines = text.split(/\r?\n/);
   const out = [];
@@ -481,11 +508,12 @@ function renderMarkdown(raw, options = {}) {
 
 function renderStreamingMarkdown(raw, options = {}) {
   const text = String(raw || '');
+  const opts = { ...(options || {}), codeState: 'streaming' };
   const tailStart = findStreamingTailStart(text);
-  if (tailStart < 0) return renderMarkdown(text, options);
+  if (tailStart < 0) return renderMarkdown(text, opts);
   const stable = text.slice(0, tailStart);
   const tail = text.slice(tailStart);
-  const stableHtml = stable.trim() ? renderMarkdown(stable, options) : '';
+  const stableHtml = stable.trim() ? renderMarkdown(stable, opts) : '';
   const tailHtml = renderPlainStreamingTail(tail);
   return [stableHtml, tailHtml].filter(Boolean).join('\n');
 }
