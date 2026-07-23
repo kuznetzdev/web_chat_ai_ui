@@ -3304,6 +3304,11 @@ export async function assertMobileSidebarAriaState(page) {
 }
 
 export async function assertModelPickerSearchAndCompareSelection(page) {
+  await page.evaluate(`(async () => {
+    const app = window.LocalChatAI.app;
+    await app.createChat({ switchTo: true });
+    app.renderAll();
+  })()`);
   await page.click('#openSettingsBtn');
   await page.waitFor('document.querySelector("#settingsPanel")?.classList.contains("open")');
   const modelRequestBaseline = await page.evaluate(`(() => ({
@@ -5755,7 +5760,7 @@ export async function assertContextInspectorPayloadBudgetDiagnostics(page) {
 
 export async function assertContextInspectorPayloadContract(page) {
   await closeTransientUi(page);
-  await page.evaluate(`(async () => {
+  const setup = await page.evaluate(`(async () => {
     const app = window.LocalChatAI.app;
     const chat = await app.createChat({ switchTo: true });
     const setValue = (selector, value) => {
@@ -5773,7 +5778,6 @@ export async function assertContextInspectorPayloadContract(page) {
         element.dispatchEvent(new Event('change', { bubbles: true }));
       }
     };
-    app.state.modelDetails = { ...(app.state.modelDetails || {}), 'ui016-budget-model': { contextWindow: 8192 } };
     app.state.projectMemories.inbox = {
       ...(app.state.projectMemories.inbox || {}),
       raw: 'UI016_PROJECT_MEMORY_INCLUDED',
@@ -5882,8 +5886,19 @@ export async function assertContextInspectorPayloadContract(page) {
     setChecked('#compareToggle', false);
     document.querySelector('input[name="operationMode"][value="chat"]')?.click();
     document.querySelector('#messageInput').value = '';
+    app.state.modelDetails = {
+      ...(app.state.modelDetails || {}),
+      'ui016-budget-model': { contextWindow: 8192 },
+    };
+    const activeModelId = document.querySelector('#modelInput')?.value || '';
+    const activeModelContextWindow = app.state.modelDetails?.[activeModelId]?.contextWindow ?? null;
     app.renderAll();
+    return { activeModelId, activeModelContextWindow };
   })()`);
+  assert.deepEqual(setup, {
+    activeModelId: 'ui016-budget-model',
+    activeModelContextWindow: 8192,
+  });
 
   const indicator = await page.evaluate(`(() => ({
     text: document.querySelector('#payloadIndicator')?.textContent || '',
@@ -14337,45 +14352,43 @@ export async function assertJumpToLatestMessage(page) {
   assert.match(initial.accessible, /вниз/i, 'jump-to-latest button needs an accessible label');
   assert.match(initial.title, /вниз/i, 'jump-to-latest button needs a title');
   assert.equal(initial.doesNotCoverComposer, true, 'jump-to-latest button covers composer');
-  const beforeAnimation = await page.evaluate(`(() => {
-    const scroll = document.querySelector('#chatScroll');
-    return { top: scroll?.scrollTop || 0, maxTop: Math.max(0, (scroll?.scrollHeight || 0) - (scroll?.clientHeight || 0)) };
-  })()`);
-  assert.ok(beforeAnimation.maxTop > beforeAnimation.top, 'jump-to-latest requires scrollable chat content');
-  await page.click('#scrollToBottomBtn');
-  const duringAnimation = await page.evaluate(`(async () => {
+  const animation = await page.evaluate(`(async () => {
     const scroll = document.querySelector('#chatScroll');
     const button = document.querySelector('#scrollToBottomBtn');
-    const startTop = ${beforeAnimation.top};
-    const deadline = Date.now() + 500;
-    while (Date.now() < deadline) {
-      const top = scroll?.scrollTop || 0;
-      if (top > startTop) {
-        return {
-          top,
-          maxTop: Math.max(0, (scroll?.scrollHeight || 0) - (scroll?.clientHeight || 0)),
-          hidden: Boolean(button?.hidden),
-        };
-      }
-      await new Promise((resolve) => requestAnimationFrame(resolve));
-    }
-    return {
-      top: scroll?.scrollTop || 0,
-      maxTop: Math.max(0, (scroll?.scrollHeight || 0) - (scroll?.clientHeight || 0)),
-      hidden: Boolean(button?.hidden),
-    };
+    const startTop = scroll?.scrollTop || 0;
+    const startMaxTop = Math.max(0, (scroll?.scrollHeight || 0) - (scroll?.clientHeight || 0));
+    const samples = [];
+    const observation = new Promise((resolve) => {
+      const deadline = performance.now() + 1000;
+      const sampleFrame = () => {
+        const top = scroll?.scrollTop || 0;
+        const maxTop = Math.max(0, (scroll?.scrollHeight || 0) - (scroll?.clientHeight || 0));
+        const hidden = Boolean(button?.hidden);
+        samples.push({ top, maxTop, hidden });
+        if (maxTop - top <= 1 || performance.now() >= deadline) {
+          resolve({
+            startTop,
+            startMaxTop,
+            samples,
+            final: { top, maxTop, hidden },
+          });
+          return;
+        }
+        requestAnimationFrame(sampleFrame);
+      };
+      requestAnimationFrame(sampleFrame);
+    });
+    button?.click();
+    return observation;
   })()`);
-  assert.ok(duringAnimation.top > beforeAnimation.top, 'jump-to-latest must begin moving before completion');
-  assert.ok(duringAnimation.top < duringAnimation.maxTop, 'jump-to-latest must animate instead of jumping immediately');
-  assert.equal(duringAnimation.hidden, false, 'jump-to-latest button must stay visible until the end is reached');
-  await page.waitFor(`(() => { const scroll = document.querySelector('#chatScroll'); return scroll && scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight <= 1; })()`);
-  const after = await page.evaluate(`(() => {
-    const scroll = document.querySelector('#chatScroll');
-    const button = document.querySelector('#scrollToBottomBtn');
-    return { hidden: Boolean(button?.hidden), atBottom: Boolean(scroll && scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight <= 1) };
-  })()`);
-  assert.equal(after.atBottom, true, 'jump-to-latest button must scroll chat to the end');
-  assert.equal(after.hidden, true, 'jump-to-latest button must hide at the bottom');
+  assert.ok(animation.startMaxTop > animation.startTop, 'jump-to-latest requires scrollable chat content');
+  const intermediateSample = animation.samples.find((sample) => (
+    sample.top > animation.startTop && sample.top < sample.maxTop
+  ));
+  assert.ok(intermediateSample, 'jump-to-latest must animate through an intermediate scroll position');
+  assert.equal(intermediateSample.hidden, false, 'jump-to-latest button must stay visible during animation');
+  assert.ok(animation.final.maxTop - animation.final.top <= 1, 'jump-to-latest button must scroll chat to the end');
+  assert.equal(animation.final.hidden, true, 'jump-to-latest button must hide at the bottom');
   await page.evaluate(`(() => {
     const originalMatchMedia = window.matchMedia;
     window.matchMedia = (query) => query === '(prefers-reduced-motion: reduce)' ? { matches: true } : originalMatchMedia(query);

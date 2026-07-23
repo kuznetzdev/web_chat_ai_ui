@@ -8,12 +8,55 @@ const ENDPOINT_PATHS=Object.freeze({chat:'/chat/completions',images:'/images/gen
 function buildEndpointUrl(baseUrl,operation){const base=normalizeBaseUrl(baseUrl);const path=ENDPOINT_PATHS[operation]||ENDPOINT_PATHS.chat;if(!base)return path;return base+path}
 function headersFor(s){const h={'Content-Type':'application/json'};if(s.apiKey)h.Authorization=`Bearer ${s.apiKey}`;return h}
 function requestTimeouts(){return typeof REQUEST_TIMEOUTS!=='undefined'?REQUEST_TIMEOUTS:{models:15000,modelCheck:20000,embeddings:120000,chat:600000,image:600000,streamIdle:90000}}
-async function readResponseTextSafe(r){try{return await r.text()}catch{return''}}
+const responseRequestLifecycles=new WeakMap();
+function logRequestCleanupError(ctx,error){console.warn(`${ctx}: не удалось завершить сетевой запрос.`,error)}
+function createRequestLifecycle(upstream,timeoutMs,ctx){
+  const controller=new AbortController();
+  let timedOut=false,finished=false;
+  const abortController=reason=>{if(controller.signal.aborted)return;try{controller.abort(reason)}catch(error){logRequestCleanupError(ctx||'request abort',error)}};
+  const abortFromUpstream=()=>abortController(upstream?.reason);
+  if(upstream){if(upstream.aborted)abortFromUpstream();else upstream.addEventListener('abort',abortFromUpstream,{once:true})}
+  const timer=setTimeout(()=>{timedOut=true;abortController(timeoutApiError(ctx,timeoutMs))},timeoutMs);
+  const finish=()=>{if(finished)return;finished=true;clearTimeout(timer);if(upstream)upstream.removeEventListener('abort',abortFromUpstream)};
+  const error=fallback=>{if(timedOut)return timeoutApiError(ctx,timeoutMs);const reason=controller.signal.reason;if(reason?.kind)return reason;if(fallback?.kind)return fallback;return fallback||new DOMException('Aborted','AbortError')};
+  return{controller,signal:controller.signal,finish,error,get timedOut(){return timedOut}};
+}
+function responseRequestLifecycle(response){return responseRequestLifecycles.get(response)||null}
+function finishResponseRequest(response){const lifecycle=responseRequestLifecycle(response);if(lifecycle){lifecycle.finish();responseRequestLifecycles.delete(response)}}
+function bindResponseReader(response,reader,ctx){
+  const lifecycle=responseRequestLifecycle(response);
+  let cancelRequested=false,cancelPromise=Promise.resolve();
+  const cancel=reason=>{if(cancelRequested)return cancelPromise;cancelRequested=true;cancelPromise=Promise.resolve().then(()=>reader.cancel(reason)).catch(error=>logRequestCleanupError(`${ctx} reader.cancel`,error));return cancelPromise};
+  const abortReader=()=>{void cancel(lifecycle?.signal.reason)};
+  if(lifecycle?.signal.aborted)abortReader();else lifecycle?.signal.addEventListener('abort',abortReader,{once:true});
+  return{
+    signal:lifecycle?.signal||null,
+    get timedOut(){return Boolean(lifecycle?.timedOut)},
+    error:fallback=>lifecycle?.error(fallback)||fallback,
+    async close({cancelBody=false}={}){if(cancelBody)await cancel();lifecycle?.signal.removeEventListener('abort',abortReader);try{reader.releaseLock()}catch(error){logRequestCleanupError(`${ctx} reader.releaseLock`,error)}finishResponseRequest(response)}
+  };
+}
+async function readResponseTextSafe(response){
+  if(!response.body){try{return await response.text()}finally{finishResponseRequest(response)}}
+  const reader=response.body.getReader(),binding=bindResponseReader(response,reader,'response body');
+  const decoder=new TextDecoder('utf-8');
+  let text='',reachedEof=false;
+  try{
+    while(true){const part=await reader.read();if(binding.signal?.aborted)throw binding.error();if(part.done){reachedEof=true;break}text+=decoder.decode(part.value,{stream:true})}
+    return text+decoder.decode();
+  }catch(error){if(binding.signal?.aborted)throw binding.error(error);return''}
+  finally{await binding.close({cancelBody:!reachedEof})}
+}
+async function discardResponseBody(response,ctx){
+  if(!response.body){finishResponseRequest(response);return}
+  const reader=response.body.getReader(),binding=bindResponseReader(response,reader,ctx);
+  await binding.close({cancelBody:true});
+}
 function httpKind(status,body){const b=String(body||'').toLowerCase();if(status===401||status===403)return'auth';if(status===404)return'not_found';if(status===429)return'rate_limit';if(status>=500)return'server';if(b.includes('response_format')&&b.includes('unsupported'))return'unsupported_response_format';if(b.includes('stream')&&b.includes('unsupported'))return'unsupported_stream';if(status===400&&(b.includes('thinking')||b.includes('extra inputs are not permitted')||b.includes('unknown field')||b.includes('additional properties')))return'thinking_unsupported';return'http'}
 function apiError(o){const e=new Error(o.message||'Unknown API error');Object.assign(e,o);return e}
 function timeoutApiError(ctx,timeoutMs,detail=''){return apiError({kind:'timeout',timeoutMs,message:`${ctx?ctx+': ':''}таймаут запроса${timeoutMs?` ${Math.round(timeoutMs/1000)} с`:''}${detail?`. ${detail}`:'.'}`})}
 function normalizeThrown(err,ctx=''){if(!err)return apiError({kind:'unknown',message:'Неизвестная ошибка.'});if(err.kind)return err;if(err.name==='TimeoutError'||String(err.message||'').toLowerCase().includes('timed out'))return timeoutApiError(ctx,err.timeoutMs||0,'Время ожидания истекло');if(err.name==='AbortError')return apiError({kind:'abort',message:'Запрос остановлен пользователем.',cause:err});const msg=String(err.message||err||'Unknown error');const low=msg.toLowerCase();if(err instanceof TypeError||low.includes('failed to fetch')||low.includes('networkerror')||low.includes('load failed')){if(isProjectApiPath(ctx))return apiError({kind:'project_api_unavailable',message:projectApiUnavailableMessage(ctx,msg),cause:err});return apiError({kind:'network',message:`${ctx?ctx+': ':''}сетевой запрос не выполнен. Вероятная причина: CORS, недоступный endpoint, блокировка браузером или file://-режим.`,cause:err,hint:'Проверьте Base URL. Сервер должен отдавать CORS-заголовки. Альтернатива: локальный reverse proxy или запуск через статический сервер.'})}return apiError({kind:'unknown',message:msg,cause:err})}
-async function fetchWithTimeout(url,options={},timeoutMs,ctx){const ctrl=new AbortController();const upstream=options.signal;let timedOut=false;const abortFromUpstream=()=>{try{ctrl.abort(upstream?.reason)}catch{ctrl.abort()}};if(upstream){if(upstream.aborted)abortFromUpstream();else upstream.addEventListener('abort',abortFromUpstream,{once:true})}const timer=setTimeout(()=>{timedOut=true;try{ctrl.abort()}catch{}},timeoutMs);try{return await fetch(url,{...options,signal:ctrl.signal})}catch(e){if(timedOut)throw timeoutApiError(ctx,timeoutMs);throw e}finally{clearTimeout(timer);if(upstream)upstream.removeEventListener('abort',abortFromUpstream)}}
+async function fetchWithTimeout(url,options={},timeoutMs,ctx){const lifecycle=createRequestLifecycle(options.signal,timeoutMs,ctx);try{const response=await fetch(url,{...options,signal:lifecycle.signal});responseRequestLifecycles.set(response,lifecycle);return response}catch(error){lifecycle.finish();throw lifecycle.signal.aborted?lifecycle.error(error):error}}
 async function readWithIdleTimeout(reader,timeoutMs,signalOrController){const controller=signalOrController&&typeof signalOrController.abort==='function'?signalOrController:null;const signal=controller?.signal||signalOrController;let timer=null,abortListener=null,timedOut=false;try{return await new Promise((resolve,reject)=>{timer=setTimeout(()=>{timedOut=true;const err=timeoutApiError('stream',timeoutMs,'Нет данных между чанками');if(controller&&!controller.signal.aborted){try{controller.abort(err)}catch{try{controller.abort()}catch{}}}reject(err)},timeoutMs);abortListener=()=>{if(timedOut)return;reject(new DOMException('Aborted','AbortError'))};if(signal){if(signal.aborted){abortListener();return}signal.addEventListener('abort',abortListener,{once:true})}reader.read().then(resolve,reject)})}finally{clearTimeout(timer);if(signal&&abortListener)signal.removeEventListener('abort',abortListener)}}
 async function ensureOk(r,ctx){if(r.ok)return;const raw=await readResponseTextSafe(r);let detail=raw.slice(0,900);try{const j=JSON.parse(raw);detail=j?.error?.message||j?.message||JSON.stringify(j).slice(0,900)}catch{}const kind=httpKind(r.status,detail);const hints={auth:'Проверьте API key и права доступа.',not_found:'Проверьте Base URL: нужен API root, например https://host/v1.',rate_limit:'Провайдер ограничил частоту запросов.',server:'Ошибка провайдера.',unsupported_stream:'Endpoint не поддерживает stream=true.',unsupported_response_format:'Endpoint не поддерживает response_format.',thinking_unsupported:'Модель не поддерживает режим размышлений.'};throw apiError({kind,status:r.status,body:detail,message:`${ctx}: HTTP ${r.status}. ${detail||'Пустое тело ошибки.'}`,hint:hints[kind]||''})}
 async function parseJsonStrict(r,ctx){const raw=await readResponseTextSafe(r);if(!raw.trim())throw apiError({kind:'empty_response',message:`${ctx}: сервер вернул пустой ответ.`});try{return JSON.parse(raw)}catch(e){throw apiError({kind:'invalid_json',message:`${ctx}: ответ не является валидным JSON.`,body:raw.slice(0,900),cause:e})}}
@@ -38,7 +81,7 @@ function validModelCatalog(settings=readSettingsSnapshot()){const catalog=normal
 const requestModelsWithoutActionSignal=requestModels;
 requestModels=async function(options={}){const signal=options?.signal||null;if(!signal)return requestModelsWithoutActionSignal(options);const abort=()=>abortModelCatalogRequest();if(signal.aborted)throw apiError({kind:'abort',message:'Запрос каталога отменён.'});signal.addEventListener('abort',abort,{once:true});try{return await requestModelsWithoutActionSignal(options)}finally{signal.removeEventListener('abort',abort)}};
 async function requestModels({force=false}={}){const s=readSettingsSnapshot();if(!s.baseUrl)throw apiError({kind:'config',message:'Base URL пустой.'});const scope=modelCatalogScope(s);const cached=force?null:validModelCatalog(s);if(cached&&modelCatalogScopeMatches(scope)){state.models=cached.models;state.modelDetails=cached.detailsById;setModelCatalogUi('success',`Актуальный сохранённый список: ${cached.models.length}.`,s);return{ok:true,models:cached.models,detailsById:cached.detailsById,cached:true,scopeKey:scope.key}}abortModelCatalogRequest();const requestId=++modelCatalogRequestEpoch;const controller=new AbortController();modelCatalogRequestController=controller;const endpoint=buildEndpointUrl(s.baseUrl,'models');try{const r=await fetchWithTimeout(endpoint,{headers:headersFor(s),signal:controller.signal},requestTimeouts().models,'/models');await ensureOk(r,'/models');const data=await parseJsonStrict(r,'/models');const extracted=extractModelCatalog(data);if(requestId!==modelCatalogRequestEpoch||!modelCatalogScopeMatches(scope))return{ok:false,stale:true,models:[],detailsById:{},cached:false,scopeKey:scope.key};const fetchedAt=nowIso();const expiresAt=new Date(Date.now()+(typeof MODEL_CATALOG_TTL_MS!=='undefined'?MODEL_CATALOG_TTL_MS:300000)).toISOString();const catalog={providerKey:scope.providerKey,authFingerprint:scope.authFingerprint,fetchedAt,expiresAt,models:extracted.models,detailsById:extracted.detailsById};state.modelCatalog=normalizeModelCatalog(catalog);state.models=state.modelCatalog.models;state.modelDetails=state.modelCatalog.detailsById;setModelCatalogUi('success',state.models.length?`Список обновлён: ${state.models.length} моделей.`:'Профиль подключён, но сервер вернул пустой список.',s);if(typeof persistMeta==='function')persistMeta().catch(console.warn);return{ok:true,models:state.modelCatalog.models,detailsById:state.modelCatalog.detailsById,cached:false,scopeKey:scope.key}}catch(e){if(requestId!==modelCatalogRequestEpoch||!modelCatalogScopeMatches(scope))return{ok:false,stale:true,models:[],detailsById:{},cached:false,scopeKey:scope.key};throw normalizeThrown(e,'/models')}finally{if(modelCatalogRequestController===controller)modelCatalogRequestController=null}}
-async function requestModelAvailability(modelId,settings=readSettingsSnapshot(),operation=settings.operationMode||'chat',{signal=null}={}){const op=normalizeOperationMode(operation);const s={...settings,operationMode:op,modelId:String(modelId||'').trim()};if(!s.baseUrl)throw apiError({kind:'config',message:'Base URL пустой.'});if(!s.modelId)throw apiError({kind:'config',message:'Model ID пустой.'});const adapter=providerAdapter?.();const caps=adapter?.inferModelCapabilities?adapter.inferModelCapabilities({baseUrl:s.baseUrl,modelId:s.modelId}):null;const support=adapter?.operationSupport?adapter.operationSupport(op,caps,getUnsupportedOperations?.(s)||[]):{supported:true,confidence:'low',reason:'assumed_compatible'};if(op==='image'){return{ok:support.supported,status:support.supported?'warn':'failed',modelId:s.modelId,operation:op,reason:support.reason,message:support.supported?'Автопроверка image не запускает платную генерацию. Совместимость неизвестна.':'Достоверная несовместимость image-модели.'}}if(!support.supported&&support.confidence==='high')throw apiError({kind:'operation_unsupported',message:operationUnsupportedText?.(op,support)||'Операция не поддерживается моделью.',reason:support.reason});if(op==='embeddings'){const endpoint=buildEndpointUrl(s.baseUrl,'embeddings');const payload=adapter?.buildEmbeddingPayload?adapter.buildEmbeddingPayload({modelId:s.modelId,input:'[model availability check] ok'}):{model:s.modelId,input:'[model availability check] ok'};try{const r=await fetchWithTimeout(endpoint,{method:'POST',headers:headersFor(s),body:JSON.stringify(payload),signal},requestTimeouts().modelCheck,`/embeddings ${s.modelId}`);await ensureOk(r,`/embeddings ${s.modelId}`);return{ok:true,status:'ok',modelId:s.modelId,operation:op}}catch(e){throw normalizeThrown(e,`/embeddings ${s.modelId}`)}}const endpoint=buildEndpointUrl(s.baseUrl,'chat');const payload={model:s.modelId,messages:[{role:'user',content:'[model availability check] Ответь одним словом: ok'}],temperature:0,max_tokens:1,stream:false};try{const r=await fetchWithTimeout(endpoint,{method:'POST',headers:headersFor(s),body:JSON.stringify(payload),signal},requestTimeouts().modelCheck,`/chat/completions ${s.modelId}`);await ensureOk(r,`/chat/completions ${s.modelId}`);return{ok:true,status:'ok',modelId:s.modelId,operation:op}}catch(e){throw normalizeThrown(e,`/chat/completions ${s.modelId}`)}}
+async function requestModelAvailability(modelId,settings=readSettingsSnapshot(),operation=settings.operationMode||'chat',{signal=null}={}){const op=normalizeOperationMode(operation);const s={...settings,operationMode:op,modelId:String(modelId||'').trim()};if(!s.baseUrl)throw apiError({kind:'config',message:'Base URL пустой.'});if(!s.modelId)throw apiError({kind:'config',message:'Model ID пустой.'});const adapter=providerAdapter?.();const caps=adapter?.inferModelCapabilities?adapter.inferModelCapabilities({baseUrl:s.baseUrl,modelId:s.modelId}):null;const support=adapter?.operationSupport?adapter.operationSupport(op,caps,getUnsupportedOperations?.(s)||[]):{supported:true,confidence:'low',reason:'assumed_compatible'};if(op==='image'){return{ok:support.supported,status:support.supported?'warn':'failed',modelId:s.modelId,operation:op,reason:support.reason,message:support.supported?'Автопроверка image не запускает платную генерацию. Совместимость неизвестна.':'Достоверная несовместимость image-модели.'}}if(!support.supported&&support.confidence==='high')throw apiError({kind:'operation_unsupported',message:operationUnsupportedText?.(op,support)||'Операция не поддерживается моделью.',reason:support.reason});if(op==='embeddings'){const endpoint=buildEndpointUrl(s.baseUrl,'embeddings');const payload=adapter?.buildEmbeddingPayload?adapter.buildEmbeddingPayload({modelId:s.modelId,input:'[model availability check] ok'}):{model:s.modelId,input:'[model availability check] ok'};try{const r=await fetchWithTimeout(endpoint,{method:'POST',headers:headersFor(s),body:JSON.stringify(payload),signal},requestTimeouts().modelCheck,`/embeddings ${s.modelId}`);await ensureOk(r,`/embeddings ${s.modelId}`);await discardResponseBody(r,`/embeddings ${s.modelId}`);return{ok:true,status:'ok',modelId:s.modelId,operation:op}}catch(e){throw normalizeThrown(e,`/embeddings ${s.modelId}`)}}const endpoint=buildEndpointUrl(s.baseUrl,'chat');const payload={model:s.modelId,messages:[{role:'user',content:'[model availability check] Ответь одним словом: ok'}],temperature:0,max_tokens:1,stream:false};try{const r=await fetchWithTimeout(endpoint,{method:'POST',headers:headersFor(s),body:JSON.stringify(payload),signal},requestTimeouts().modelCheck,`/chat/completions ${s.modelId}`);await ensureOk(r,`/chat/completions ${s.modelId}`);await discardResponseBody(r,`/chat/completions ${s.modelId}`);return{ok:true,status:'ok',modelId:s.modelId,operation:op}}catch(e){throw normalizeThrown(e,`/chat/completions ${s.modelId}`)}}
 function normalizeContentParts(c){if(typeof c==='string')return c;if(Array.isArray(c))return c.map(p=>typeof p==='string'?p:(p?.text||p?.content||p?.value||'')).join('');if(c&&typeof c==='object')return c.text||c.content||c.value||'';return''}
 function extractNonStreamContent(raw){const choices=raw?.choices;if(!Array.isArray(choices)||!choices.length)throw apiError({kind:'missing_choices',message:'Ответ не содержит choices.'});const f=choices[0];const content=f?.message?.content??f?.delta?.content??f?.text??f?.content;const rawText=normalizeContentParts(content);if(!rawText.trim())throw apiError({kind:'empty_response',message:'Ответ модели пустой или не содержит текст.'});const apiThinking=normalizeContentParts(f?.message?.reasoning_content??f?.message?.thinking??'');const{content:text,thinking:tagThinking}=stripThinkTags(rawText);return{text,thinking:apiThinking||(tagThinking||''),usage:raw.usage||null}}
 function extractStreamDelta(j){const c=j?.choices?.[0];if(!c)return{text:'',thinking:''};const thinking=normalizeContentParts(c.delta?.reasoning_content??c.delta?.thinking??'');const text=normalizeContentParts(c.delta?.content??'')||normalizeContentParts(c.text??c.message?.content??c.content??'');return{text,thinking}}
@@ -65,11 +108,9 @@ async function runStreamRequest(chat,s,onPartial){
   const endpoint=buildEndpointUrl(s.baseUrl,'chat');
   assertCurrent();
   const r=await fetchWithTimeout(endpoint,{method:'POST',headers:headersFor(s),body:JSON.stringify(payload),signal:ctrl.signal},requestTimeouts().chat,'/chat/completions stream');
-  assertCurrent();
-  await ensureOk(r,'/chat/completions stream');
-  if(!r.body)throw apiError({kind:'streaming_unsupported',message:'Потоковый ответ недоступен: response.body отсутствует.'});
-  const reader=r.body.getReader(),dec=new TextDecoder('utf-8');
-  let buffer='',full='',fullThinking='',seen=false,invalid=0,done=false,lastUsage=null;
+  let reader=null,readerBinding=null;
+  const dec=new TextDecoder('utf-8');
+  let buffer='',full='',fullThinking='',seen=false,invalid=0,done=false,lastUsage=null,reachedEof=false;
   const finishStream=()=>{
     const{content,thinking}=stripThinkTags(full);
     if(thinking){full=content;fullThinking=fullThinking?fullThinking+'\n\n'+thinking:thinking}
@@ -93,13 +134,18 @@ async function runStreamRequest(chat,s,onPartial){
     }catch{invalid++}
     return null;
   };
-  let totalTimedOut=false;
-  const totalTimer=setTimeout(()=>{totalTimedOut=true;try{ctrl.abort()}catch{}},requestTimeouts().chat);
   try{
+    assertCurrent();
+    await ensureOk(r,'/chat/completions stream');
+    assertCurrent();
+    if(!r.body)throw apiError({kind:'streaming_unsupported',message:'Потоковый ответ недоступен: response.body отсутствует.'});
+    reader=r.body.getReader();
+    readerBinding=bindResponseReader(r,reader,'/chat/completions stream');
     while(true){
       assertCurrent();
       const x=await readWithIdleTimeout(reader,requestTimeouts().streamIdle,ctrl);
-      if(x.done)break;
+      if(readerBinding.signal?.aborted)throw readerBinding.error();
+      if(x.done){reachedEof=true;break}
       buffer+=dec.decode(x.value,{stream:true});
       const lines=buffer.split(/\r?\n/);
       buffer=lines.pop()||'';
@@ -116,7 +162,8 @@ async function runStreamRequest(chat,s,onPartial){
     if(!seen)throw apiError({kind:'streaming_unsupported',message:'Сервер не вернул SSE data-события.'});
     if(!full.trim()&&invalid>0)throw apiError({kind:'invalid_stream',message:'Поток содержит невалидные SSE JSON-события.'});
     return finishStream();
-  }catch(e){if(totalTimedOut){const err=timeoutApiError('/chat/completions stream',requestTimeouts().chat);err.sourceManifest=sourceManifest;throw err}if(e&&typeof e==='object'&&!Array.isArray(e.sourceManifest))e.sourceManifest=sourceManifest;throw e}finally{clearTimeout(totalTimer);try{reader.releaseLock()}catch{}}
+  }catch(e){const lifecycle=responseRequestLifecycle(r);const failure=readerBinding?.signal?.aborted?readerBinding.error(e):(lifecycle?.signal.aborted?lifecycle.error(e):e);if(failure&&typeof failure==='object'&&!Array.isArray(failure.sourceManifest))failure.sourceManifest=sourceManifest;throw failure}
+  finally{if(readerBinding)await readerBinding.close({cancelBody:!reachedEof});else if(responseRequestLifecycle(r))await discardResponseBody(r,'/chat/completions stream')}
 }
 
 function formatImageGenerationMessage(result){const images=result.images||[];if(!images.length)return'Изображения не найдены в ответе провайдера.';const lines=['### Результат генерации изображений','',images.map((img,i)=>`![Generated image ${i+1}](${img.src})`).join(' ')];const revised=images.map((img,i)=>img.revisedPrompt?`${i+1}. ${img.revisedPrompt}`:'').filter(Boolean);if(revised.length)lines.push('','Уточнённые запросы:',...revised);return lines.join('\n')}
