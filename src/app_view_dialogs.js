@@ -17,7 +17,7 @@ function setVisibility(target, visible, {
 }
 
 function createDialogController({dom, document}) {
-  const focusableSelector = 'button:not([disabled]),[href],input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+  const focusableSelector = 'button:not([disabled]),summary,input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[href],[tabindex]:not([tabindex="-1"])';
   const focusReturn = new WeakMap();
   let lastOpener = null;
   let lastOpenerAt = 0;
@@ -29,7 +29,8 @@ function createDialogController({dom, document}) {
 
 
   function isFocusableVisible(el) {
-    return el instanceof HTMLElement && el.isConnected && !el.closest('[inert]') && el.getClientRects().length > 0;
+    const closedDetails = el instanceof HTMLElement ? el.closest('details:not([open])') : null;
+    return el instanceof HTMLElement && el.isConnected && !el.closest('[inert]') && el.getClientRects().length > 0 && (!closedDetails || el.matches('details > summary'));
   }
 
   function rememberPotentialOpener(event) {

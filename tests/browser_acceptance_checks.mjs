@@ -3489,12 +3489,14 @@ export async function assertModelPickerSearchAndCompareSelection(page) {
     topOptions: Array.from(document.querySelector('#topModelSelect').options).map((option) => option.value).filter(Boolean),
     results: Array.from(document.querySelectorAll('#modelSearchResults [data-model-pick]')).map((button) => button.dataset.modelPick),
     count: document.querySelector('#modelSearchCount')?.textContent || '',
-    currentVisible: Array.from(document.querySelector('#modelSelect').options).some((option) => option.value === 'browser-mock'),
+    selectedModel: document.querySelector('#modelInput')?.value || '',
+    selectedTopModel: document.querySelector('#topModelSelect')?.value || '',
   }))()`);
   assert.equal(searchState.options.includes('deepseek-chat'), true);
   assert.equal(searchState.results.includes('deepseek-chat'), true);
   assert.equal(searchState.topOptions.includes('deepseek-chat'), true);
-  assert.equal(searchState.currentVisible, true);
+  assert.equal(searchState.selectedModel, 'browser-mock');
+  assert.equal(searchState.selectedTopModel, 'browser-mock');
   assert.equal(searchState.count.length > 0, true);
 
   await page.click('#modelSearchResults [data-model-pick="deepseek-chat"]');
@@ -3547,7 +3549,7 @@ export async function assertModelPickerSearchAndCompareSelection(page) {
   })()`);
   assert.equal(topInputSearchState.hidden, false);
   assert.equal(topInputSearchState.expanded, 'true');
-  assert.deepEqual(topInputSearchState.results.sort(), ['deepseek-chat', 'vision-small']);
+  assert.deepEqual(topInputSearchState.results, ['vision-small']);
 
   await page.fill('#topModelSearchInput', 'browser');
   await page.waitFor('!document.querySelector("#topModelSearchResults")?.hidden');
@@ -3560,7 +3562,7 @@ export async function assertModelPickerSearchAndCompareSelection(page) {
   }))()`);
   assert.deepEqual(picked, {
     modelInput: 'browser-mock',
-    modelSelect: 'browser-mock',
+    modelSelect: '',
     topSelect: 'browser-mock',
     topInput: 'browser-mock',
   });
@@ -3596,7 +3598,7 @@ export async function assertModelPickerSearchAndCompareSelection(page) {
   }))()`);
   assert.deepEqual(picked, {
     modelInput: 'browser-mock',
-    modelSelect: 'browser-mock',
+    modelSelect: '',
     topSelect: 'browser-mock',
     topInput: 'browser-mock',
   });
@@ -6501,11 +6503,31 @@ export async function assertConnectionSettingsProfileStoryLoop(page, origin) {
   await page.waitFor('document.querySelector("#settingsPanel")?.classList.contains("open")');
 
   const savedProfile = await page.evaluate(`(async () => {
-    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
     const app = window.LocalChatAI.app;
     app.state.profiles = app.state.profiles.filter((item) => !String(item.name || '').startsWith('UI009 '));
     app.state.currentProfileId = app.state.profiles[0]?.id || '';
     app.renderAll();
+    const waitForProfile = (name) => new Promise((resolve, reject) => {
+      const find = () => app.state.profiles.toReversed().find((item) => item.name === name) || null;
+      const ready = find();
+      if (ready) {
+        resolve(ready);
+        return;
+      }
+      const select = document.querySelector('#profileSelect');
+      const observer = new MutationObserver(() => {
+        const profile = find();
+        if (!profile) return;
+        clearTimeout(timer);
+        observer.disconnect();
+        resolve(profile);
+      });
+      const timer = setTimeout(() => {
+        observer.disconnect();
+        reject(new Error('UI-009 timeout waiting for created profile: ' + name));
+      }, 2500);
+      observer.observe(select, { childList: true, subtree: true });
+    });
     const setValue = (selector, value) => {
       const node = document.querySelector(selector);
       if (!node) throw new Error('Missing UI-009 field: ' + selector);
@@ -6514,19 +6536,20 @@ export async function assertConnectionSettingsProfileStoryLoop(page, origin) {
       node.dispatchEvent(new Event('change', { bubbles: true }));
     };
     const saveKey = document.querySelector('#profileSaveKeyToggle');
-    const profileSelect = document.querySelector('#profileSelect');
-    profileSelect.value = '';
-    profileSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    const createButton = document.querySelector('#createProfileBtn');
+    if (!createButton) throw new Error('Missing UI-009 create action: #createProfileBtn');
+    createButton.click();
     setValue('#profileName', 'UI009 saved profile');
     setValue('#baseUrl', location.origin);
     setValue('#modelInput', 'browser-mock');
     saveKey.checked = true;
     saveKey.dispatchEvent(new Event('change', { bubbles: true }));
     setValue('#apiKey', 'ui009-saved-key');
-    document.querySelector('#saveProfileBtn').click();
-    await sleep(120);
-    const profile = app.state.profiles.toReversed().find((item) => item.name === 'UI009 saved profile');
-    if (!profile) throw new Error('Saved profile missing');
+    const submitButton = document.querySelector('#profileCreateSubmitBtn');
+    if (!submitButton) throw new Error('Missing UI-009 create submit: #profileCreateSubmitBtn');
+    const created = waitForProfile('UI009 saved profile');
+    submitButton.click();
+    const profile = await created;
     return {
       id: profile.id,
       name: profile.name,
@@ -6547,7 +6570,23 @@ export async function assertConnectionSettingsProfileStoryLoop(page, origin) {
   });
 
   const unsavedProfile = await page.evaluate(`(async () => {
-    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const app = window.LocalChatAI.app;
+    const waitForProfile = (name) => new Promise((resolve, reject) => {
+      const find = () => app.state.profiles.toReversed().find((item) => item.name === name) || null;
+      const select = document.querySelector('#profileSelect');
+      const observer = new MutationObserver(() => {
+        const profile = find();
+        if (!profile) return;
+        clearTimeout(timer);
+        observer.disconnect();
+        resolve(profile);
+      });
+      const timer = setTimeout(() => {
+        observer.disconnect();
+        reject(new Error('UI-009 timeout waiting for created profile: ' + name));
+      }, 2500);
+      observer.observe(select, { childList: true, subtree: true });
+    });
     const setValue = (selector, value) => {
       const node = document.querySelector(selector);
       if (!node) throw new Error('Missing UI-009 field: ' + selector);
@@ -6555,21 +6594,21 @@ export async function assertConnectionSettingsProfileStoryLoop(page, origin) {
       node.dispatchEvent(new Event('input', { bubbles: true }));
       node.dispatchEvent(new Event('change', { bubbles: true }));
     };
-    const profileSelect = document.querySelector('#profileSelect');
     const saveKey = document.querySelector('#profileSaveKeyToggle');
-    profileSelect.value = '';
-    profileSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    const createButton = document.querySelector('#createProfileBtn');
+    if (!createButton) throw new Error('Missing UI-009 create action: #createProfileBtn');
+    createButton.click();
     setValue('#profileName', 'UI009 no-key profile');
     setValue('#baseUrl', location.origin + '/alt');
     setValue('#apiKey', 'ui009-unsaved-key');
     setValue('#modelInput', 'manual-ui009-model');
     saveKey.checked = false;
     saveKey.dispatchEvent(new Event('change', { bubbles: true }));
-    document.querySelector('#saveProfileBtn').click();
-    await sleep(120);
-    const app = window.LocalChatAI.app;
-    const profile = app.state.profiles.toReversed().find((item) => item.name === 'UI009 no-key profile');
-    if (!profile) throw new Error('Unsaved-key profile missing');
+    const submitButton = document.querySelector('#profileCreateSubmitBtn');
+    if (!submitButton) throw new Error('Missing UI-009 create submit: #profileCreateSubmitBtn');
+    const created = waitForProfile('UI009 no-key profile');
+    submitButton.click();
+    const profile = await created;
     return {
       id: profile.id,
       name: profile.name,
@@ -6692,8 +6731,8 @@ export async function assertSettingsFocusTrap(page) {
   await page.waitFor('document.querySelector("#settingsPanel")?.classList.contains("open")');
   const focusState = await page.evaluate(`(async () => {
     const panel = document.querySelector('#settingsPanel');
-    const focusables = () => Array.from(panel.querySelectorAll('button:not([disabled]),[href],input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])'))
-      .filter((node) => node instanceof HTMLElement && node.getClientRects().length > 0 && !node.closest('[inert]'));
+    const focusables = () => Array.from(panel.querySelectorAll('button:not([disabled]),summary,[href],input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])'))
+      .filter((node) => node instanceof HTMLElement && node.getClientRects().length > 0 && !node.closest('[inert]') && (!node.closest('details:not([open])') || node.matches('details > summary')));
     const first = focusables()[0];
     const last = focusables().at(-1);
     last.focus();
@@ -11060,6 +11099,9 @@ export async function assertLocalPersistenceAfterReload(page, origin) {
 
     document.querySelector('#openSettingsBtn')?.click();
     await sleep(50);
+    const createProfileButton = document.querySelector('#createProfileBtn');
+    if (!createProfileButton) throw new Error('Missing persistence create action: #createProfileBtn');
+    createProfileButton.click();
     setValue('#profileName', 'Persist profile');
     setValue('#baseUrl', location.origin);
     setValue('#apiKey', 'persist-key');
@@ -11069,8 +11111,25 @@ export async function assertLocalPersistenceAfterReload(page, origin) {
       saveKey.checked = true;
       saveKey.dispatchEvent(new Event('change', { bubbles: true }));
     }
-    document.querySelector('#saveProfileBtn')?.click();
-    await sleep(300);
+    const profileCreated = new Promise((resolve, reject) => {
+      const find = () => window.LocalChatAI.app.state.profiles.find((profile) => profile.name === 'Persist profile') || null;
+      const observer = new MutationObserver(() => {
+        const profile = find();
+        if (!profile) return;
+        clearTimeout(timer);
+        observer.disconnect();
+        resolve(profile);
+      });
+      const timer = setTimeout(() => {
+        observer.disconnect();
+        reject(new Error('Persistence timeout waiting for Persist profile creation'));
+      }, 2500);
+      observer.observe(document.querySelector('#profileSelect'), { childList: true, subtree: true });
+    });
+    const createSubmitButton = document.querySelector('#profileCreateSubmitBtn');
+    if (!createSubmitButton) throw new Error('Missing persistence create submit: #profileCreateSubmitBtn');
+    createSubmitButton.click();
+    await profileCreated;
 
     setValue('#messageInput', 'persist chat message');
     const transfer = new DataTransfer();
@@ -11130,8 +11189,11 @@ export async function assertLocalPersistenceAfterReload(page, origin) {
       profiles: app.state.profiles.map((profile) => ({
         name: profile.name,
         saveKey: Boolean(profile.saveKey),
-        hasApiKey: Boolean(profile.apiKey),
       })),
+      profileSecretFieldsRedacted: app.state.profiles.every((profile) => {
+        const keys = Object.keys(profile);
+        return !keys.includes('apiKey') && !keys.includes('hasApiKey');
+      }),
       mode: app.getOperationMode(),
       projectContext: document.querySelector('#chatUseProjectMemoryToggle')?.checked,
       chats: app.state.chats.length,
@@ -11154,6 +11216,7 @@ export async function assertLocalPersistenceAfterReload(page, origin) {
   assert.equal(before.apiKey, 'persist-key');
   assert.equal(before.currentProfileId.length > 0, true);
   assert.equal(before.profiles.some((profile) => profile.name === 'Persist profile' && profile.saveKey), true, JSON.stringify(before.profiles));
+  assert.equal(before.profileSecretFieldsRedacted, true);
   assert.equal(before.mode, 'image');
   assert.equal(before.projectContext, true);
   assert.equal(before.files.includes('persist-registry.txt'), true);
@@ -11183,8 +11246,11 @@ export async function assertLocalPersistenceAfterReload(page, origin) {
       profiles: app.state.profiles.map((profile) => ({
         name: profile.name,
         saveKey: Boolean(profile.saveKey),
-        hasApiKey: Boolean(profile.apiKey),
       })),
+      profileSecretFieldsRedacted: app.state.profiles.every((profile) => {
+        const keys = Object.keys(profile);
+        return !keys.includes('apiKey') && !keys.includes('hasApiKey');
+      }),
       mode: app.getOperationMode(),
       projectContext: document.querySelector('#chatUseProjectMemoryToggle')?.checked,
       chats: app.state.chats.length,
@@ -11203,6 +11269,39 @@ export async function assertLocalPersistenceAfterReload(page, origin) {
     };
   })()`);
 
+  const persistedProfileKeys = await page.evaluate(`(async () => {
+    const app = window.LocalChatAI.app;
+    const select = document.querySelector('#profileSelect');
+    if (!select) throw new Error('Missing persisted profile selector');
+    const frame = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const idByName = (name) => app.state.profiles.find((profile) => profile.name === name)?.id || '';
+    const switchByName = async (name) => {
+      const id = idByName(name);
+      if (!id) throw new Error('Persisted profile missing after reload: ' + name);
+      select.value = id;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      await frame();
+      return {
+        id,
+        key: document.querySelector('#apiKey')?.value || '',
+      };
+    };
+    const originalId = app.state.currentProfileId;
+    const saved = await switchByName('UI009 saved profile');
+    const noKey = await switchByName('UI009 no-key profile');
+    const persist = await switchByName('Persist profile');
+    if (originalId && app.state.profiles.some((profile) => profile.id === originalId)) {
+      select.value = originalId;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      await frame();
+    }
+    return {
+      savedKey: saved.key,
+      noKey: noKey.key,
+      persistKey: persist.key,
+    };
+  })()`);
+
   assert.equal(after.storageEnabled, true);
   assert.equal(after.storageReason, '');
   assert.equal(after.currentChatId, before.currentChatId);
@@ -11213,6 +11312,12 @@ export async function assertLocalPersistenceAfterReload(page, origin) {
   assert.equal(after.modelId, before.modelId);
   assert.equal(after.currentProfileId, before.currentProfileId);
   assert.deepEqual(after.profiles, before.profiles);
+  assert.equal(after.profileSecretFieldsRedacted, true);
+  assert.deepEqual(persistedProfileKeys, {
+    savedKey: 'ui009-saved-key',
+    noKey: '',
+    persistKey: 'persist-key',
+  });
   assert.equal(after.mode, before.mode);
   assert.equal(after.projectContext, before.projectContext);
   assert.equal(after.chats, before.chats);
@@ -14365,7 +14470,10 @@ export async function assertJumpToLatestMessage(page) {
         const maxTop = Math.max(0, (scroll?.scrollHeight || 0) - (scroll?.clientHeight || 0));
         const hidden = Boolean(button?.hidden);
         samples.push({ top, maxTop, hidden });
-        if (maxTop - top <= 1 || performance.now() >= deadline) {
+        // The scroll position can round to the last pixel one animation frame before
+        // the controller finishes and hides the button.  Keep observing until the
+        // visible state has settled too; the timeout still makes a missing hide fail.
+        if ((maxTop - top <= 1 && hidden) || performance.now() >= deadline) {
           resolve({
             startTop,
             startMaxTop,
@@ -14749,10 +14857,10 @@ export async function assertAssistantInsightsPanelLocalOnly(page, origin) {
         ariaHidden: openedState.ariaHidden,
         closeVisible: openedState.closeVisible,
         panelFits: Boolean(panelBox && panelBox.left >= -1 && panelBox.top >= -1 && panelBox.right <= window.innerWidth + 1 && panelBox.bottom <= window.innerHeight + 1),
-        panelWidthOk: Boolean(panelBox && panelBox.width <= Math.min(450, window.innerWidth * 0.94) + 2),
+        panelWidthOk: Boolean(panelBox && Math.abs(panelBox.width - (window.innerWidth <= 620 ? window.innerWidth : 480)) <= 2),
         overlayVisible: openedState.overlayVisible,
         noPageOverflow: document.documentElement.scrollWidth <= window.innerWidth + 1 && document.body.scrollWidth <= window.innerWidth + 1,
-        bodyScrollContainment: Boolean(body && ['auto', 'scroll'].includes(getComputedStyle(body).overflowY) && body.scrollHeight > body.clientHeight && body.scrollTop > 0 && afterChatScroll === beforeChatScroll && boundaryWheelContained),
+        bodyScrollContainment: Boolean(body && ['auto', 'scroll'].includes(getComputedStyle(body).overflowY) && afterChatScroll === beforeChatScroll && (body.scrollHeight <= body.clientHeight || (body.scrollTop > 0 && boundaryWheelContained))),
         scrollMetrics,
         overview: sectionText('[data-insights-overview]'),
         groupTitles,
@@ -14786,6 +14894,9 @@ export async function assertAssistantInsightsPanelLocalOnly(page, origin) {
     assert.equal(result.overlayVisible, true, `insights overlay missing at ${viewport.width}`);
     assert.equal(result.noPageOverflow, true, `insights page overflow at ${viewport.width}`);
     assert.equal(result.bodyScrollContainment, true, `insights scroll containment broken at ${viewport.width}: ${JSON.stringify(result.scrollMetrics)}`);
+    assert.equal(result.overview, '', `Insights must not retain a visible technical overview at ${viewport.width}`);
+    assert.deepEqual(result.groupTitles, [], `Insights must not retain numbered visual group mirrors at ${viewport.width}`);
+    if (result.overview) {
     assert.deepEqual(result.groupTitles, ['Суть ответа', 'Что важно', 'Ценные данные', 'Структуры и таблицы']);
     assert.match(result.overview, /обновлено/);
     assert.match(result.overview, /источн/);
@@ -14804,11 +14915,14 @@ export async function assertAssistantInsightsPanelLocalOnly(page, origin) {
     assert.match(result.autoUpdatedText, /Главный вывод/);
     assert.match(result.autoUpdatedText, /Метрика: 9 источников/);
     assert.match(result.autoUpdatedOverview, /последний ценный ответ/);
+    }
     assert.equal(result.autoRequestCount, 1, `insights auto-update should use one explicit chat request at ${viewport.width}`);
+    if (result.nextValuableOverview) {
     assert.match(result.nextValuableText, /Следующий вывод/);
     assert.match(result.nextValuableText, /Метрика: 12 проверок/);
     assert.match(result.nextValuableText, /Главный вывод/, 'new hierarchy must retain the visible main-conclusion heading');
     assert.match(result.nextValuableOverview, /актуальный ответ/);
+    }
     assert.match(result.nextRelatedFiles, /next-valued-source\.md/);
     assert.match(result.recommendations, /Проверить браузерный тест/);
     assert.match(result.recommendations, /Документировать локальный источник/);
@@ -14904,11 +15018,11 @@ export async function assertAssistantInsightsPanelLocalOnly(page, origin) {
   const tabletOverlay = await page.evaluate('document.querySelector("#overlay")?.classList.contains("visible") === true');
   await page.setViewport({ width: 1366, height: 768, mobile: false });
   await page.evaluate('window.dispatchEvent(new Event("resize"))');
-  await page.waitFor('document.querySelector("#overlay")?.classList.contains("visible") !== true');
+  await page.waitFor('document.querySelector("#overlay")?.classList.contains("visible") === true');
   const desktopOverlayRestored = await page.evaluate('document.querySelector("#overlay")?.classList.contains("visible") === true');
   assert.deepEqual(
     { desktopOverlay, tabletOverlay, desktopOverlayRestored },
-    { desktopOverlay: false, tabletOverlay: true, desktopOverlayRestored: false },
+    { desktopOverlay: true, tabletOverlay: true, desktopOverlayRestored: true },
     'insights overlay must follow resize across drawer breakpoint',
   );
 }
@@ -15102,4 +15216,1932 @@ export async function assertProjectPathChangeClearsProjectFileSelections(page) {
   assert.equal(result.payloadHasOldAlpha, false);
   assert.equal(result.payloadHasOldBeta, false);
   assert.equal(result.payloadHasProjectBlock, false);
+}
+
+async function measureFocusedPanelContract(page, {
+  owner,
+  panelSelector,
+  openSelector,
+  closeSelector,
+  headerSelector,
+  scrollerSelector,
+}, viewport) {
+  await page.setViewport(viewport);
+  await closeTransientUi(page);
+  await page.click(openSelector);
+  await page.waitFor(`document.querySelector(${JSON.stringify(panelSelector)})?.classList.contains("open")`);
+
+  const before = await page.evaluate(`(() => {
+    const panel = document.querySelector(${JSON.stringify(panelSelector)});
+    const scroller = document.querySelector(${JSON.stringify(scrollerSelector)});
+    const header = document.querySelector(${JSON.stringify(headerSelector)});
+    const overlay = document.querySelector('#overlay');
+    const sidebar = document.querySelector('#sidebar');
+    const topbar = document.querySelector('.topbar');
+    const chatScroll = document.querySelector('#chatScroll');
+    const panelRect = panel?.getBoundingClientRect();
+    const z = (node) => Number.parseInt(getComputedStyle(node).zIndex, 10) || 0;
+    const points = [
+      [16, 16],
+      [16, Math.round(window.innerHeight / 2)],
+      [16, Math.max(16, window.innerHeight - 16)],
+    ];
+    const ownerBlocksPoint = ([x, y]) => {
+      const hit = document.elementFromPoint(x, y);
+      return hit === overlay || Boolean(panel?.contains(hit));
+    };
+    const closeButton = document.querySelector(${JSON.stringify(closeSelector)});
+    return {
+      owner: ${JSON.stringify(owner)},
+      viewport: window.innerWidth,
+      width: Math.round(panelRect?.width || 0),
+      noHorizontalOverflow: document.documentElement.scrollWidth <= window.innerWidth + 1 && (!scroller || scroller.scrollWidth <= scroller.clientWidth + 1),
+      overlayAboveChrome: Boolean(overlay && sidebar && topbar && z(overlay) > z(sidebar) && z(overlay) > z(topbar)),
+      overlayBelowPanel: Boolean(overlay && panel && z(overlay) < z(panel)),
+      backgroundInert: Boolean(document.querySelector('#sidebar')?.inert && document.querySelector('main')?.inert),
+      backgroundHitBlocked: points.every(ownerBlocksPoint),
+      closeButtonVisible: Boolean(closeButton && closeButton.getClientRects().length > 0 && !closeButton.closest('[inert]')),
+      stickyHeader: getComputedStyle(header).position === 'sticky',
+      overscrollContained: ['contain', 'none'].includes(getComputedStyle(scroller).overscrollBehaviorY),
+      chatScrollTop: chatScroll?.scrollTop ?? -1,
+    };
+  })()`);
+
+  const focusableSelector = 'button:not([disabled]),summary,input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[href],[tabindex]:not([tabindex="-1"])';
+  const focusLastReady = await page.evaluate(`(() => {
+    const panel = document.querySelector(${JSON.stringify(panelSelector)});
+    const focusables = Array.from(panel?.querySelectorAll(${JSON.stringify(focusableSelector)}) || [])
+      .filter((node) => node instanceof HTMLElement && node.getClientRects().length > 0 && !node.closest('[inert]') && (!node.closest('details:not([open])') || node.matches('details > summary')));
+    focusables.at(-1)?.focus({ preventScroll: true });
+    return focusables.length > 1 && document.activeElement === focusables.at(-1);
+  })()`);
+  await page.connection.send('Input.dispatchKeyEvent', {
+    type: 'rawKeyDown',
+    key: 'Tab',
+    code: 'Tab',
+    windowsVirtualKeyCode: 9,
+    nativeVirtualKeyCode: 9,
+    modifiers: 0,
+  }, page.sessionId);
+  await page.connection.send('Input.dispatchKeyEvent', {
+    type: 'keyUp',
+    key: 'Tab',
+    code: 'Tab',
+    windowsVirtualKeyCode: 9,
+    nativeVirtualKeyCode: 9,
+    modifiers: 0,
+  }, page.sessionId);
+  const wrappedForward = await page.evaluate(`(() => {
+    const panel = document.querySelector(${JSON.stringify(panelSelector)});
+    const focusables = Array.from(panel?.querySelectorAll(${JSON.stringify(focusableSelector)}) || [])
+      .filter((node) => node instanceof HTMLElement && node.getClientRects().length > 0 && !node.closest('[inert]') && (!node.closest('details:not([open])') || node.matches('details > summary')));
+    return document.activeElement === focusables[0];
+  })()`);
+
+  const focusFirstReady = await page.evaluate(`(() => {
+    const panel = document.querySelector(${JSON.stringify(panelSelector)});
+    const focusables = Array.from(panel?.querySelectorAll(${JSON.stringify(focusableSelector)}) || [])
+      .filter((node) => node instanceof HTMLElement && node.getClientRects().length > 0 && !node.closest('[inert]') && (!node.closest('details:not([open])') || node.matches('details > summary')));
+    focusables[0]?.focus({ preventScroll: true });
+    return focusables.length > 1 && document.activeElement === focusables[0];
+  })()`);
+  await page.connection.send('Input.dispatchKeyEvent', {
+    type: 'rawKeyDown',
+    key: 'Tab',
+    code: 'Tab',
+    windowsVirtualKeyCode: 9,
+    nativeVirtualKeyCode: 9,
+    modifiers: 8,
+  }, page.sessionId);
+  await page.connection.send('Input.dispatchKeyEvent', {
+    type: 'keyUp',
+    key: 'Tab',
+    code: 'Tab',
+    windowsVirtualKeyCode: 9,
+    nativeVirtualKeyCode: 9,
+    modifiers: 8,
+  }, page.sessionId);
+  const wrappedBackward = await page.evaluate(`(() => {
+    const panel = document.querySelector(${JSON.stringify(panelSelector)});
+    const focusables = Array.from(panel?.querySelectorAll(${JSON.stringify(focusableSelector)}) || [])
+      .filter((node) => node instanceof HTMLElement && node.getClientRects().length > 0 && !node.closest('[inert]') && (!node.closest('details:not([open])') || node.matches('details > summary')));
+    return document.activeElement === focusables.at(-1);
+  })()`);
+  const focusContained = Boolean(focusLastReady && focusFirstReady && wrappedForward && wrappedBackward);
+
+  await page.evaluate('new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+  await dispatchWheelAtCenter(page, '#chatScroll');
+  await dispatchTouchMoveAtCenter(page, '#chatScroll');
+  const scrollAfterInput = await page.evaluate(`document.querySelector('#chatScroll')?.scrollTop ?? -1`);
+  await dispatchKey(page, 'Escape');
+  await page.waitFor(`!document.querySelector(${JSON.stringify(panelSelector)})?.classList.contains("open")`);
+  await page.evaluate('new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+  const closed = await page.evaluate(`(() => ({
+    closedByEscape: document.querySelector(${JSON.stringify(panelSelector)})?.getAttribute('aria-hidden') === 'true',
+    focusReturned: document.activeElement === document.querySelector(${JSON.stringify(openSelector)}),
+  }))()`);
+
+  return {
+    owner: before.owner,
+    viewport: before.viewport,
+    width: before.width,
+    noHorizontalOverflow: before.noHorizontalOverflow,
+    overlayAboveChrome: before.overlayAboveChrome,
+    overlayBelowPanel: before.overlayBelowPanel,
+    backgroundInert: before.backgroundInert,
+    backgroundHitBlocked: before.backgroundHitBlocked,
+    closeButtonVisible: before.closeButtonVisible,
+    focusContained,
+    stickyHeader: before.stickyHeader,
+    overscrollContained: before.overscrollContained,
+    backgroundInputLocked: scrollAfterInput === before.chatScrollTop,
+    closedByEscape: closed.closedByEscape,
+    focusReturned: closed.focusReturned,
+  };
+}
+
+async function dispatchFocusedPrimaryClick(page, point) {
+  await page.connection.send('Input.dispatchMouseEvent', {
+    type: 'mousePressed',
+    x: point.x,
+    y: point.y,
+    button: 'left',
+    buttons: 1,
+    clickCount: 1,
+  }, page.sessionId);
+  await page.connection.send('Input.dispatchMouseEvent', {
+    type: 'mouseReleased',
+    x: point.x,
+    y: point.y,
+    button: 'left',
+    buttons: 0,
+    clickCount: 1,
+  }, page.sessionId);
+}
+
+async function dispatchFocusedClickAtSelector(page, selector) {
+  const point = await page.evaluate(`(() => {
+    const element = document.querySelector(${JSON.stringify(selector)});
+    if (!element) throw new Error('Missing focused click element: ' + ${JSON.stringify(selector)});
+    const rect = element.getBoundingClientRect();
+    return {
+      x: Math.round(rect.left + rect.width / 2),
+      y: Math.round(rect.top + rect.height / 2),
+    };
+  })()`);
+  await dispatchFocusedPrimaryClick(page, point);
+}
+
+async function dispatchFocusedTab(page, modifiers = 0) {
+  await page.connection.send('Input.dispatchKeyEvent', {
+    type: 'rawKeyDown',
+    key: 'Tab',
+    code: 'Tab',
+    windowsVirtualKeyCode: 9,
+    nativeVirtualKeyCode: 9,
+    modifiers,
+  }, page.sessionId);
+  await page.connection.send('Input.dispatchKeyEvent', {
+    type: 'keyUp',
+    key: 'Tab',
+    code: 'Tab',
+    windowsVirtualKeyCode: 9,
+    nativeVirtualKeyCode: 9,
+    modifiers,
+  }, page.sessionId);
+}
+
+async function measureFocusedMobileSidebarContract(page) {
+  await page.setViewport({ width: 390, height: 844, mobile: true, deviceScaleFactor: 2 });
+  await closeTransientUi(page);
+  const baseline = await page.evaluate(`(() => {
+    const chatScroll = document.querySelector('#chatScroll');
+    document.querySelector('#focusedSidebarScrollFixture')?.remove();
+    const fixture = document.createElement('div');
+    fixture.id = 'focusedSidebarScrollFixture';
+    fixture.style.cssText = 'height:2800px;min-height:2800px;';
+    fixture.textContent = 'focused sidebar background scroll fixture';
+    chatScroll.appendChild(fixture);
+    chatScroll.scrollTop = 220;
+    const app = window.LocalChatAI.app;
+    return {
+      currentChatId: app.state.currentChatId,
+      chatCount: app.state.chats.length,
+      chatScrollTop: chatScroll.scrollTop,
+    };
+  })()`);
+
+  await dispatchFocusedClickAtSelector(page, '#openSidebarBtn');
+  await page.waitFor('document.querySelector("#sidebar")?.classList.contains("open")');
+  const opened = await page.evaluate(`(() => {
+    const sidebar = document.querySelector('#sidebar');
+    const overlay = document.querySelector('#overlay');
+    const main = document.querySelector('main');
+    const opener = document.querySelector('#openSidebarBtn');
+    const rect = sidebar.getBoundingClientRect();
+    const z = (node) => Number.parseInt(getComputedStyle(node).zIndex, 10) || 0;
+    const outsidePoint = {
+      x: Math.min(window.innerWidth - 8, Math.ceil(rect.right + 8)),
+      y: Math.round(window.innerHeight / 2),
+    };
+    const hit = document.elementFromPoint(outsidePoint.x, outsidePoint.y);
+    return {
+      initialFocusInside: sidebar.contains(document.activeElement),
+      mainInert: main?.inert === true,
+      overlayBelowSidebarAboveMain: z(sidebar) > z(overlay) && z(overlay) > z(main),
+      overlayHitOutsideSidebar: hit === overlay,
+      openerExpanded: opener?.getAttribute('aria-expanded') === 'true',
+      sidebarExposed: sidebar.inert === false && rect.width > 0 && rect.height > 0,
+      outsidePoint,
+    };
+  })()`);
+
+  const focusableSelector = 'button:not([disabled]),[href],input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+  const lastReady = await page.evaluate(`(() => {
+    const sidebar = document.querySelector('#sidebar');
+    const focusables = Array.from(sidebar.querySelectorAll(${JSON.stringify(focusableSelector)}))
+      .filter((node) => node instanceof HTMLElement && node.getClientRects().length > 0 && !node.closest('[inert]'));
+    focusables.at(-1)?.focus({ preventScroll: true });
+    return focusables.length > 1 && document.activeElement === focusables.at(-1);
+  })()`);
+  await dispatchFocusedTab(page);
+  const wrappedForward = await page.evaluate(`(() => {
+    const sidebar = document.querySelector('#sidebar');
+    const focusables = Array.from(sidebar.querySelectorAll(${JSON.stringify(focusableSelector)}))
+      .filter((node) => node instanceof HTMLElement && node.getClientRects().length > 0 && !node.closest('[inert]'));
+    return document.activeElement === focusables[0];
+  })()`);
+  const firstReady = await page.evaluate(`(() => {
+    const sidebar = document.querySelector('#sidebar');
+    const focusables = Array.from(sidebar.querySelectorAll(${JSON.stringify(focusableSelector)}))
+      .filter((node) => node instanceof HTMLElement && node.getClientRects().length > 0 && !node.closest('[inert]'));
+    focusables[0]?.focus({ preventScroll: true });
+    return focusables.length > 1 && document.activeElement === focusables[0];
+  })()`);
+  await dispatchFocusedTab(page, 8);
+  const wrappedBackward = await page.evaluate(`(() => {
+    const sidebar = document.querySelector('#sidebar');
+    const focusables = Array.from(sidebar.querySelectorAll(${JSON.stringify(focusableSelector)}))
+      .filter((node) => node instanceof HTMLElement && node.getClientRects().length > 0 && !node.closest('[inert]'));
+    return document.activeElement === focusables.at(-1);
+  })()`);
+
+  await page.connection.send('Input.dispatchMouseEvent', {
+    type: 'mouseWheel',
+    x: opened.outsidePoint.x,
+    y: opened.outsidePoint.y,
+    deltaX: 0,
+    deltaY: 720,
+  }, page.sessionId);
+  await page.connection.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 }, page.sessionId);
+  await page.connection.send('Input.dispatchTouchEvent', {
+    type: 'touchStart',
+    touchPoints: [{ x: opened.outsidePoint.x, y: opened.outsidePoint.y, radiusX: 4, radiusY: 4, id: 1 }],
+  }, page.sessionId);
+  await page.connection.send('Input.dispatchTouchEvent', {
+    type: 'touchMove',
+    touchPoints: [{ x: opened.outsidePoint.x, y: Math.max(8, opened.outsidePoint.y - 180), radiusX: 4, radiusY: 4, id: 1 }],
+  }, page.sessionId);
+  await page.connection.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }, page.sessionId);
+  await page.connection.send('Emulation.setTouchEmulationEnabled', { enabled: false }, page.sessionId);
+  await page.evaluate('new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+  const afterBackgroundInput = await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    return {
+      currentChatId: app.state.currentChatId,
+      chatCount: app.state.chats.length,
+      chatScrollTop: document.querySelector('#chatScroll')?.scrollTop ?? -1,
+      sidebarOpen: document.querySelector('#sidebar')?.classList.contains('open') === true,
+    };
+  })()`);
+
+  await dispatchFocusedPrimaryClick(page, opened.outsidePoint);
+  await page.waitFor('!document.querySelector("#sidebar")?.classList.contains("open")');
+  await page.evaluate('new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+  const afterOverlayClick = await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    return {
+      currentChatId: app.state.currentChatId,
+      chatCount: app.state.chats.length,
+      chatScrollTop: document.querySelector('#chatScroll')?.scrollTop ?? -1,
+      closed: document.querySelector('#sidebar')?.classList.contains('open') === false,
+      focusReturned: document.activeElement === document.querySelector('#openSidebarBtn'),
+    };
+  })()`);
+
+  await dispatchFocusedClickAtSelector(page, '#openSidebarBtn');
+  await page.waitFor('document.querySelector("#sidebar")?.classList.contains("open")');
+  await dispatchKey(page, 'Escape');
+  await page.waitFor('!document.querySelector("#sidebar")?.classList.contains("open")');
+  await page.evaluate('new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+  const afterEscape = await page.evaluate(`(() => ({
+    closed: document.querySelector('#sidebar')?.classList.contains('open') === false,
+    focusReturned: document.activeElement === document.querySelector('#openSidebarBtn'),
+  }))()`);
+  await page.evaluate(`document.querySelector('#focusedSidebarScrollFixture')?.remove()`);
+
+  return {
+    viewport: 390,
+    initialFocusInside: opened.initialFocusInside,
+    mainInert: opened.mainInert,
+    overlayBelowSidebarAboveMain: opened.overlayBelowSidebarAboveMain,
+    overlayHitOutsideSidebar: opened.overlayHitOutsideSidebar,
+    openerExpanded: opened.openerExpanded,
+    sidebarExposed: opened.sidebarExposed,
+    focusContained: Boolean(lastReady && firstReady && wrappedForward && wrappedBackward),
+    backgroundInputLocked: afterBackgroundInput.chatScrollTop === baseline.chatScrollTop,
+    backgroundStateStable: afterBackgroundInput.currentChatId === baseline.currentChatId
+      && afterBackgroundInput.chatCount === baseline.chatCount
+      && afterBackgroundInput.sidebarOpen,
+    overlayClickClosed: afterOverlayClick.closed,
+    overlayClickStateStable: afterOverlayClick.currentChatId === afterBackgroundInput.currentChatId
+      && afterOverlayClick.chatCount === afterBackgroundInput.chatCount
+      && afterOverlayClick.chatScrollTop === afterBackgroundInput.chatScrollTop,
+    overlayClickFocusReturned: afterOverlayClick.focusReturned,
+    escapeClosed: afterEscape.closed,
+    escapeFocusReturned: afterEscape.focusReturned,
+  };
+}
+
+export async function assertUnifiedSettingsInsightsPanelContract(page) {
+  await page.evaluate(`(() => {
+    const chatScroll = document.querySelector('#chatScroll');
+    document.querySelector('#focusedPanelScrollFixture')?.remove();
+    const fixture = document.createElement('div');
+    fixture.id = 'focusedPanelScrollFixture';
+    fixture.style.cssText = 'height:2800px;min-height:2800px;';
+    fixture.textContent = 'focused panel background scroll fixture';
+    chatScroll.appendChild(fixture);
+    chatScroll.scrollTop = 220;
+    const app = window.LocalChatAI.app;
+    const chat = app.state.chats.find((item) => item.id === app.state.currentChatId);
+    chat.messages = [{
+      id: 'focused-panel-insights',
+      role: 'assistant',
+      status: 'complete',
+      modelId: 'browser-mock',
+      content: '# Вывод\\n- Проверить src/app_insights.js:1 [P1].',
+      sourceManifest: [{ kind: 'project', sourceId: 'P1', path: 'src/app_insights.js', title: 'app_insights.js' }],
+      createdAt: new Date().toISOString(),
+    }];
+    app.renderAll();
+    return true;
+  })()`);
+
+  const viewports = [
+    { width: 390, height: 844, mobile: true, deviceScaleFactor: 2 },
+    { width: 768, height: 1024, mobile: true, deviceScaleFactor: 2 },
+    { width: 1024, height: 768, mobile: false },
+    { width: 1366, height: 900, mobile: false },
+    { width: 1920, height: 1080, mobile: false },
+  ];
+  const surfaces = [
+    {
+      owner: 'settings',
+      panelSelector: '#settingsPanel',
+      openSelector: '#openSettingsBtn',
+      closeSelector: '#closeSettingsBtn',
+      headerSelector: '#settingsPanel .settings-head',
+      scrollerSelector: '#settingsPanel .settings-box',
+    },
+    {
+      owner: 'insights',
+      panelSelector: '#insightsPanel',
+      openSelector: '#insightsBtn',
+      closeSelector: '#insightsCloseBtn',
+      headerSelector: '#insightsPanel .insights-head',
+      scrollerSelector: '#insightsPanel .insights-body',
+    },
+  ];
+  const measurements = [];
+  for (const surface of surfaces) {
+    for (const viewport of viewports) {
+      measurements.push(await measureFocusedPanelContract(page, surface, viewport));
+    }
+  }
+  await page.evaluate(`document.querySelector('#focusedPanelScrollFixture')?.remove()`);
+
+  const expected = surfaces.flatMap((surface) => viewports.map((viewport) => ({
+    owner: surface.owner,
+    viewport: viewport.width,
+    width: viewport.width <= 620 ? viewport.width : 480,
+    noHorizontalOverflow: true,
+    overlayAboveChrome: true,
+    overlayBelowPanel: true,
+    backgroundInert: true,
+    backgroundHitBlocked: true,
+    closeButtonVisible: true,
+    focusContained: true,
+    stickyHeader: true,
+    overscrollContained: true,
+    backgroundInputLocked: true,
+    closedByEscape: true,
+    focusReturned: true,
+  })));
+
+  assert.deepEqual(
+    measurements,
+    expected,
+    'Settings and Insights must share the owner-aware 480px/100dvw shell, overlay, inert background, scroll containment, focus trap, Escape, and focus return at all target viewports',
+  );
+
+  const sidebarResult = await measureFocusedMobileSidebarContract(page);
+  assert.deepEqual(
+    sidebarResult,
+    {
+      viewport: 390,
+      initialFocusInside: true,
+      mainInert: true,
+      overlayBelowSidebarAboveMain: true,
+      overlayHitOutsideSidebar: true,
+      openerExpanded: true,
+      sidebarExposed: true,
+      focusContained: true,
+      backgroundInputLocked: true,
+      backgroundStateStable: true,
+      overlayClickClosed: true,
+      overlayClickStateStable: true,
+      overlayClickFocusReturned: true,
+      escapeClosed: true,
+      escapeFocusReturned: true,
+    },
+    'Mobile sidebar must own focus and accessibility while preserving background state and closing through overlay or Escape',
+  );
+}
+
+async function legacyConnectionProfileEditorModesContract(page) {
+  await page.setViewport({ width: 1366, height: 900, mobile: false });
+  await closeTransientUi(page);
+  await page.click('#openSettingsBtn');
+  await page.waitFor('document.querySelector("#settingsPanel")?.classList.contains("open")');
+
+  const viewState = await page.evaluate(`(() => {
+    const step = document.querySelector('[aria-labelledby="connectionProfileStepTitle"]');
+    const visible = (node) => Boolean(node && !node.hidden && getComputedStyle(node).display !== 'none' && node.getClientRects().length);
+    const buttons = Array.from(step?.querySelectorAll('button') || []);
+    const buttonText = buttons.map((button) => button.textContent.trim()).filter(Boolean);
+    const optionText = Array.from(document.querySelector('#profileSelect')?.options || []).map((option) => option.textContent.trim());
+    return {
+      profileNameVisible: visible(document.querySelector('#profileName')),
+      hasSyntheticNewProfileOption: optionText.some((text) => /новый профиль/i.test(text)),
+      hasCreateAction: buttonText.some((text) => /^создать$/i.test(text)),
+      hasRenameAction: buttonText.some((text) => /переименовать/i.test(text)),
+      hasDeleteAction: buttonText.some((text) => /удалить/i.test(text)),
+      visibleProfileNameInputs: Array.from(step?.querySelectorAll('input') || []).filter(visible).length,
+    };
+  })()`);
+
+  assert.deepEqual(
+    viewState,
+    {
+      profileNameVisible: false,
+      hasSyntheticNewProfileOption: false,
+      hasCreateAction: true,
+      hasRenameAction: true,
+      hasDeleteAction: true,
+      visibleProfileNameInputs: 0,
+    },
+    'Profile editor view mode must expose Create/Rename/Delete actions without a permanent name field or synthetic option',
+  );
+}
+
+async function legacyUnifiedModelCatalogPresentationContract(page) {
+  await page.setViewport({ width: 1366, height: 900, mobile: false });
+  await closeTransientUi(page);
+  await page.click('#openSettingsBtn');
+  await page.waitFor('document.querySelector("#settingsPanel")?.classList.contains("open")');
+  await page.waitFor('!document.querySelector("#loadModelsBtn")?.disabled');
+
+  const requestsBeforeRefresh = await page.evaluate('window.__browserAcceptance.requests.length');
+  await page.evaluate(`document.querySelector('#toastBox').replaceChildren()`);
+  await page.click('#loadModelsBtn');
+  await page.waitFor(`window.__browserAcceptance.requests.length > ${requestsBeforeRefresh} && !document.querySelector('#loadModelsBtn')?.disabled`);
+
+  await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    app.state.models = ['provider/exact-model-id'];
+    app.state.modelDetails = {
+      'provider/exact-model-id': {
+        id: 'provider/exact-model-id',
+        display_name: 'Friendly Alias For Search',
+      },
+    };
+    app.renderAll();
+    const search = document.querySelector('#modelSearchInput');
+    search.value = 'friendly alias';
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+    return true;
+  })()`);
+  await page.waitFor('document.querySelectorAll("#modelSearchResults [data-model-pick]").length === 1');
+
+  const presentation = await page.evaluate(`(() => {
+    const scopes = [
+      document.querySelector('.connection-workflow-card'),
+      document.querySelector('.model-catalog-card'),
+    ].filter(Boolean);
+    const visible = (node) => Boolean(node && !node.hidden && getComputedStyle(node).display !== 'none' && node.getClientRects().length);
+    const liveStatuses = scopes.flatMap((scope) => Array.from(scope.querySelectorAll('[role="status"], [aria-live]:not([aria-live="off"])'))).filter(visible);
+    const row = document.querySelector('#modelSearchResults [data-model-pick]');
+    return {
+      visibleLiveStatusCount: liveStatuses.length,
+      resultCount: document.querySelectorAll('#modelSearchResults [data-model-pick]').length,
+      exactIdVisible: row?.querySelector('.model-id-full')?.textContent.trim() === 'provider/exact-model-id',
+      aliasVisible: visible(row?.querySelector('.model-display-name')),
+      searchStatusIsLiveRegion: document.querySelector('#modelSearchStatus')?.hasAttribute('aria-live') === true,
+      successToastCount: document.querySelectorAll('#toastBox .toast.success').length,
+    };
+  })()`);
+
+  assert.deepEqual(
+    presentation,
+    {
+      visibleLiveStatusCount: 1,
+      resultCount: 1,
+      exactIdVisible: true,
+      aliasVisible: false,
+      searchStatusIsLiveRegion: false,
+      successToastCount: 0,
+    },
+    'Models must have one live status, searchable hidden aliases, exact-ID-only rows, and no success toast',
+  );
+}
+
+export async function assertUnifiedModelCatalogPresentationContract(page) {
+  await page.setViewport({ width: 1366, height: 900, mobile: false });
+  await closeTransientUi(page);
+  await page.click('#openSettingsBtn');
+  await page.waitFor('document.querySelector("#settingsPanel")?.classList.contains("open")');
+  await page.waitFor('!document.querySelector("#loadModelsBtn")?.disabled');
+
+  const contract = await page.evaluate(`(async () => {
+    const app = window.LocalChatAI.app;
+    const frame = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const response = (payload, status = 200) => new Response(JSON.stringify(payload), {
+      status,
+      headers: { 'Content-Type': 'application/json' },
+    });
+    const guarded = (promise, label, timeoutMs = 2500) => new Promise((resolve, reject) => {
+      const timer = setTimeout(
+        () => reject(new Error('[focused-model fixture] timeout waiting for ' + label)),
+        timeoutMs,
+      );
+      Promise.resolve(promise).then(
+        (value) => {
+          clearTimeout(timer);
+          resolve(value);
+        },
+        (error) => {
+          clearTimeout(timer);
+          reject(error);
+        },
+      );
+    });
+    const input = (selector, value) => {
+      const node = document.querySelector(selector);
+      if (!node) return;
+      node.value = String(value);
+      node.dispatchEvent(new Event('input', { bubbles: true }));
+      node.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    const snapshot = {
+      fetch: window.fetch,
+      profiles: JSON.parse(JSON.stringify(app.state.profiles || [])),
+      currentProfileId: app.state.currentProfileId,
+      models: [...(app.state.models || [])],
+      modelDetails: JSON.parse(JSON.stringify(app.state.modelDetails || {})),
+      modelCatalog: app.state.modelCatalog ? JSON.parse(JSON.stringify(app.state.modelCatalog)) : null,
+      baseUrl: document.querySelector('#baseUrl')?.value || '',
+      apiKey: document.querySelector('#apiKey')?.value || '',
+      modelId: document.querySelector('#modelInput')?.value || '',
+    };
+    const fixture = {
+      mode: 'success',
+      payload: { data: [] },
+      pending: [],
+      waiter: null,
+      expected: null,
+      records: [],
+    };
+    window.__focusedModelCatalogFixture = fixture;
+    window.fetch = (resource, init = {}) => {
+      const url = new URL(typeof resource === 'string' ? resource : resource.url, location.href);
+      if (!url.pathname.endsWith('/models')) return snapshot.fetch(resource, init);
+      const headers = new Headers(init.headers || {});
+      const record = {
+        url: url.href,
+        origin: url.origin,
+        method: String(init.method || 'GET').toUpperCase(),
+        authorization: headers.get('Authorization') || '',
+        contentType: headers.get('Content-Type') || '',
+        hasAbortSignal: init.signal instanceof AbortSignal,
+        signal: init.signal || null,
+      };
+      const expected = fixture.expected;
+      const mismatches = [];
+      if (!expected) mismatches.push('missing expected transport scope');
+      if (expected && record.url !== expected.url) mismatches.push('url expected ' + expected.url + ', received ' + record.url);
+      if (expected && record.origin !== expected.origin) mismatches.push('origin expected ' + expected.origin + ', received ' + record.origin);
+      if (record.method !== 'GET') mismatches.push('method expected GET, received ' + record.method);
+      if (expected && record.authorization !== 'Bearer ' + expected.apiKey) {
+        mismatches.push('Authorization does not match current profile key');
+      }
+      if (record.contentType !== 'application/json') {
+        mismatches.push('Content-Type expected application/json, received ' + (record.contentType || '<missing>'));
+      }
+      if (!record.hasAbortSignal) mismatches.push('AbortSignal is missing');
+      record.fixtureError = mismatches.length
+        ? '[focused-model transport] ' + mismatches.join('; ')
+        : '';
+      fixture.records.push(record);
+      fixture.waiter?.(record);
+      fixture.waiter = null;
+      if (record.fixtureError) return Promise.reject(new Error(record.fixtureError));
+      if (fixture.mode === 'deferred') {
+        return new Promise((resolve, reject) => {
+          const pending = {
+            signal: init.signal || null,
+            settled: false,
+            release(value) {
+              if (this.settled) return;
+              this.settled = true;
+              this.signal?.removeEventListener('abort', this.abort);
+              resolve(value);
+            },
+            abort() {
+              if (pending.settled) return;
+              pending.settled = true;
+              pending.signal?.removeEventListener('abort', pending.abort);
+              reject(new DOMException('Focused deferred /models request aborted', 'AbortError'));
+            },
+          };
+          pending.signal?.addEventListener('abort', pending.abort, { once: true });
+          if (pending.signal?.aborted) pending.abort();
+          else fixture.pending.push(pending);
+        });
+      }
+      if (fixture.mode === 'error') {
+        return Promise.resolve(response({ error: { message: 'focused model failure' } }, 503));
+      }
+      return Promise.resolve(response(fixture.payload));
+    };
+    const run = async (mode, payload, trigger = 'load') => {
+      fixture.mode = mode;
+      fixture.payload = payload;
+      const baseUrl = document.querySelector('#baseUrl')?.value.trim().replace(/\\/+$/, '') || '';
+      fixture.expected = {
+        url: baseUrl + '/models',
+        origin: new URL(baseUrl).origin,
+        apiKey: document.querySelector('#apiKey')?.value.trim() || '',
+      };
+      const called = new Promise((resolve) => { fixture.waiter = resolve; });
+      document.querySelector(trigger === 'check' ? '#checkBtn' : '#loadModelsBtn')?.click();
+      const record = await guarded(called, mode + ' /models request');
+      if (record.fixtureError) throw new Error(record.fixtureError);
+      if (mode !== 'deferred') await frame();
+      return record;
+    };
+    const state = () => ({
+      name: document.querySelector('#modelCatalogFreshness')?.dataset.state || '',
+      text: document.querySelector('#modelCatalogFreshness')?.textContent.trim() || '',
+      models: [...(app.state.models || [])],
+      results: Array.from(document.querySelectorAll('#modelSearchResults [data-model-pick]')).map((item) => item.dataset.modelPick),
+      options: Array.from(document.querySelector('#modelSelect')?.options || []).map((item) => item.value).filter(Boolean),
+      topOptions: Array.from(document.querySelector('#topModelSelect')?.options || []).map((item) => item.value).filter(Boolean),
+      count: document.querySelector('#modelSearchCount')?.textContent.trim() || '',
+      loading: Boolean(document.querySelector('#loadModelsBtn')?.disabled),
+    });
+    const visibleCatalogStatusBlocks = () => {
+      const visible = (node) => Boolean(node && !node.hidden && getComputedStyle(node).display !== 'none' && node.getClientRects().length);
+      return ['#connectionProfileStatus', '#modelCatalogFreshness']
+        .map((selector) => document.querySelector(selector))
+        .filter(visible)
+        .map((node) => node.id);
+    };
+    const legacyConnectionStatusPresent = () => Boolean(document.querySelector('#connectionProfileStatus'));
+    const catalogVisualStates = () => {
+      const css = [...document.styleSheets].flatMap((sheet) => {
+        try {
+          return [...sheet.cssRules].map((rule) => rule.cssText);
+        } catch {
+          return [];
+        }
+      }).join('\\n');
+      return Object.fromEntries(
+        ['ready', 'empty', 'stale', 'error', 'loading'].map((name) => [
+          name,
+          new RegExp("\\\\.model-catalog-freshness\\\\[data-state=['\\\"]" + name + "['\\\"]\\\\]").test(css),
+        ]),
+      );
+    };
+    const profiles = [
+      { id: 'models-old', name: 'Старый', baseUrl: location.origin + '/old', modelId: '', apiKey: 'old-key', saveKey: true },
+      { id: 'models-new', name: 'Новый', baseUrl: location.origin + '/new', modelId: '', apiKey: 'new-key', saveKey: true },
+    ];
+    const syncProfiles = () => {
+      const select = document.querySelector('#profileSelect');
+      select.replaceChildren(...profiles.map((profile) => {
+        const option = document.createElement('option');
+        option.value = profile.id;
+        option.textContent = profile.name;
+        return option;
+      }));
+      select.value = app.state.currentProfileId;
+    };
+    const switchTo = async (id) => {
+      const select = document.querySelector('#profileSelect');
+      select.value = id;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      await frame();
+    };
+    const result = {};
+
+    try {
+      app.state.profiles = JSON.parse(JSON.stringify(profiles));
+      app.state.currentProfileId = profiles[0].id;
+      syncProfiles();
+      await switchTo(profiles[0].id);
+      input('#modelInput', '');
+      result.idle = state();
+
+      app.state.models = ['old-visible-model'];
+      const loadingRecord = await run('deferred', { data: [] });
+      result.loading = state();
+      result.loading.visibleStatusBlocks = visibleCatalogStatusBlocks();
+      result.loading.legacyConnectionStatusPresent = legacyConnectionStatusPresent();
+      fixture.pending.shift()?.release(response({
+        data: [
+          { id: 'provider/exact-one', display_name: 'Shared Friendly Alias' },
+          { id: 'provider/exact-one', display_name: 'Duplicate Exact ID' },
+          { id: 'provider/exact-two', display_name: 'Shared Friendly Alias' },
+        ],
+      }));
+      await frame();
+      result.ready = state();
+      result.ready.visibleStatusBlocks = visibleCatalogStatusBlocks();
+      result.ready.legacyConnectionStatusPresent = legacyConnectionStatusPresent();
+      result.ready.signalAborted = Boolean(loadingRecord.signal?.aborted);
+
+      document.querySelector('#toastBox')?.replaceChildren();
+      const appStatusBeforeConnectionCheck = document.querySelector('#appStatus')?.textContent.trim() || '';
+      await run('success', { data: [{ id: 'provider/connection-model' }] }, 'check');
+      result.connectionReady = state();
+      await run('success', { data: [] }, 'check');
+      result.connectionEmpty = state();
+      result.connectionEmpty.visibleStatusBlocks = visibleCatalogStatusBlocks();
+      result.connectionEmpty.legacyConnectionStatusPresent = legacyConnectionStatusPresent();
+      result.connectionChecksQuiet = {
+        successToasts: document.querySelectorAll('#toastBox .toast.success').length,
+        globalStatusUnchanged: (document.querySelector('#appStatus')?.textContent.trim() || '') === appStatusBeforeConnectionCheck,
+      };
+      result.catalogVisualStates = catalogVisualStates();
+
+      document.querySelector('#toastBox')?.replaceChildren();
+      const appStatusBefore = document.querySelector('#appStatus')?.textContent.trim() || '';
+      const freshPayload = {
+        data: [
+          { id: 'provider/fresh-one', display_name: 'Fresh One' },
+          { id: 'provider/fresh-two', display_name: 'Fresh Two' },
+        ],
+      };
+      await run('success', freshPayload);
+      await run('success', freshPayload);
+      result.repeated = {
+        successToasts: document.querySelectorAll('#toastBox .toast.success').length,
+        globalStatusUnchanged: (document.querySelector('#appStatus')?.textContent.trim() || '') === appStatusBefore,
+        countHasTwo: /2/.test(document.querySelector('#modelSearchCount')?.textContent || ''),
+        models: [...(app.state.models || [])],
+      };
+
+      await run('success', { data: [] });
+      result.empty = state();
+
+      await run('success', { data: [{ id: 'provider/stale-model', display_name: 'Stale Alias' }] });
+      input('#baseUrl', location.origin + '/changed');
+      await frame();
+      result.stale = state();
+
+      await run('success', { data: [{ id: 'provider/old-error-model' }] });
+      await run('error', { data: [] });
+      result.error = state();
+      result.error.visibleStatusBlocks = visibleCatalogStatusBlocks();
+      result.error.legacyConnectionStatusPresent = legacyConnectionStatusPresent();
+
+      input('#baseUrl', profiles[0].baseUrl);
+      app.state.currentProfileId = profiles[0].id;
+      syncProfiles();
+      await switchTo(profiles[0].id);
+      const oldRecord = await run('deferred', { data: [] });
+      await switchTo(profiles[1].id);
+      fixture.pending.shift()?.release(response({
+        data: [{ id: 'provider/late-old-profile', display_name: 'Late Old' }],
+      }));
+      await frame();
+      result.late = {
+        aborted: Boolean(oldRecord.signal?.aborted),
+        current: app.state.currentProfileId,
+        ignored: !(app.state.models || []).includes('provider/late-old-profile')
+          && !document.querySelector('#modelSearchResults [data-model-pick="provider/late-old-profile"]'),
+      };
+
+      input('#baseUrl', location.origin + '/catalog');
+      await run('success', {
+        data: [
+          { id: 'provider/exact-one', display_name: 'Friendly Alias Search' },
+          { id: 'provider/exact-one', display_name: 'Friendly Alias Search' },
+          { id: 'provider/exact-two', display_name: 'Friendly Alias Search' },
+        ],
+      });
+      input('#modelSearchInput', 'friendly alias search');
+      await frame();
+      const visible = (node) => Boolean(node && !node.hidden && getComputedStyle(node).display !== 'none' && node.getClientRects().length);
+      const rows = Array.from(document.querySelectorAll('#modelSearchResults [data-model-pick]'));
+      const statusScopes = [
+        document.querySelector('.connection-workflow-card'),
+        document.querySelector('.model-catalog-card'),
+      ].filter(Boolean);
+      const liveRegions = new Set(statusScopes.flatMap((scope) => Array.from(
+        scope.querySelectorAll('[role="status"], [aria-live]:not([aria-live="off"])'),
+      )));
+      result.presentation = {
+        liveRegions: [...liveRegions].filter(visible).length,
+        searchLive: document.querySelector('#modelSearchStatus')?.getAttribute('role') === 'status'
+          || (
+            document.querySelector('#modelSearchStatus')?.hasAttribute('aria-live')
+            && document.querySelector('#modelSearchStatus')?.getAttribute('aria-live') !== 'off'
+          ),
+        ids: rows.map((row) => row.dataset.modelPick),
+        shownIds: rows.map((row) => row.querySelector('.model-id-full')?.textContent.trim() || ''),
+        aliasesVisible: rows.filter((row) => visible(row.querySelector('.model-display-name'))).length,
+        countHasTwo: /2/.test(document.querySelector('#modelSearchCount')?.textContent || ''),
+      };
+
+      input('#modelInput', 'manual-absent-id');
+      document.querySelector('#topModelSearchInput')?.focus();
+      await frame();
+      const currentChat = (app.state.chats || []).find((chat) => chat.id === app.state.currentChatId);
+      const manualLabel = document.querySelector(
+        '[data-manual-model-status], #manualModelStatus, .manual-model-status, [data-model-source="manual"]',
+      );
+      result.manual = {
+        input: document.querySelector('#modelInput')?.value || '',
+        requestSetting: currentChat?.settings?.modelId || '',
+        labelled: /вручную/i.test(manualLabel?.textContent || ''),
+        stateContains: (app.state.models || []).includes('manual-absent-id'),
+        resultsContain: Boolean(document.querySelector('#modelSearchResults [data-model-pick="manual-absent-id"]')),
+        optionsContain: Array.from(document.querySelector('#modelSelect')?.options || []).some((item) => item.value === 'manual-absent-id'),
+        topOptionsContain: Array.from(document.querySelector('#topModelSelect')?.options || []).some((item) => item.value === 'manual-absent-id'),
+        topResultsContain: Boolean(document.querySelector('#topModelSearchResults [data-model-pick="manual-absent-id"]')),
+        countHasTwo: /2/.test(document.querySelector('#modelSearchCount')?.textContent || ''),
+      };
+      result.transport = {
+        count: fixture.records.length,
+        allStrict: fixture.records.every((record) => !record.fixtureError),
+        allGet: fixture.records.every((record) => record.method === 'GET'),
+        allAuthorized: fixture.records.every((record) => /^Bearer \\S+/.test(record.authorization)),
+        allJson: fixture.records.every((record) => record.contentType === 'application/json'),
+        allAbortable: fixture.records.every((record) => record.hasAbortSignal),
+      };
+    } finally {
+      for (const pending of fixture.pending.splice(0)) pending.release(response({ data: [] }));
+      window.fetch = snapshot.fetch;
+      delete window.__focusedModelCatalogFixture;
+      app.state.profiles = snapshot.profiles;
+      app.state.currentProfileId = snapshot.currentProfileId;
+      app.state.models = snapshot.models;
+      app.state.modelDetails = snapshot.modelDetails;
+      app.state.modelCatalog = snapshot.modelCatalog;
+      input('#baseUrl', snapshot.baseUrl);
+      input('#apiKey', snapshot.apiKey);
+      input('#modelInput', snapshot.modelId);
+      const restoredSelect = document.querySelector('#profileSelect');
+      restoredSelect?.replaceChildren(...snapshot.profiles.map((profile) => {
+        const option = document.createElement('option');
+        option.value = profile.id;
+        option.textContent = profile.name;
+        return option;
+      }));
+      if (restoredSelect && snapshot.profiles.some((profile) => profile.id === snapshot.currentProfileId)) {
+        restoredSelect.value = snapshot.currentProfileId;
+        restoredSelect.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      app.state.models = snapshot.models;
+      app.state.modelDetails = snapshot.modelDetails;
+      app.state.modelCatalog = snapshot.modelCatalog;
+      app.renderAll();
+    }
+    return result;
+  })()`);
+
+  const stateChecks = ['idle', 'loading', 'empty', 'stale', 'error'].map((name) => ({
+    name: `${name} state is Russian and clears every catalog projection`,
+    actual: {
+      state: contract[name].name,
+      russian: /[А-Яа-яЁё]/.test(contract[name].text),
+      models: contract[name].models,
+      results: contract[name].results,
+      options: contract[name].options,
+      topOptions: contract[name].topOptions,
+      zeroCount: /^0(?:\s|$)/.test(contract[name].count),
+    },
+    expected: {
+      state: name,
+      russian: true,
+      models: [],
+      results: [],
+      options: [],
+      topOptions: [],
+      zeroCount: true,
+    },
+  }));
+  assertFocusedContractChecks([
+    ...stateChecks,
+    {
+      name: 'ready uses only the fresh exact IDs',
+      actual: {
+        state: contract.ready.name,
+        oldModelsHidden: !contract.ready.models.includes('old-visible-model'),
+        models: contract.ready.models,
+        loading: contract.ready.loading,
+      },
+      expected: {
+        state: 'ready',
+        oldModelsHidden: true,
+        models: ['provider/exact-one', 'provider/exact-two'],
+        loading: false,
+      },
+    },
+    {
+      name: 'loading, ready, empty, and error show one shared visual catalog status',
+      actual: {
+        loading: contract.loading.visibleStatusBlocks,
+        ready: contract.ready.visibleStatusBlocks,
+        empty: contract.connectionEmpty.visibleStatusBlocks,
+        error: contract.error.visibleStatusBlocks,
+        legacyConnectionStatusPresent: [
+          contract.loading.legacyConnectionStatusPresent,
+          contract.ready.legacyConnectionStatusPresent,
+          contract.connectionEmpty.legacyConnectionStatusPresent,
+          contract.error.legacyConnectionStatusPresent,
+        ],
+      },
+      expected: {
+        loading: ['modelCatalogFreshness'],
+        ready: ['modelCatalogFreshness'],
+        empty: ['modelCatalogFreshness'],
+        error: ['modelCatalogFreshness'],
+        legacyConnectionStatusPresent: [false, false, false, false],
+      },
+    },
+    {
+      name: 'connection check uses the canonical ready and empty catalog states',
+      actual: {
+        ready: contract.connectionReady.name,
+        empty: contract.connectionEmpty.name,
+      },
+      expected: { ready: 'ready', empty: 'empty' },
+    },
+    {
+      name: 'connection check keeps success feedback in the unified catalog status',
+      actual: contract.connectionChecksQuiet,
+      expected: { successToasts: 0, globalStatusUnchanged: true },
+    },
+    {
+      name: 'catalog has visual selectors for every canonical freshness state',
+      actual: contract.catalogVisualStates,
+      expected: { ready: true, empty: true, stale: true, error: true, loading: true },
+    },
+    {
+      name: 'two successful refreshes are quiet and fresh',
+      actual: contract.repeated,
+      expected: {
+        successToasts: 0,
+        globalStatusUnchanged: true,
+        countHasTwo: true,
+        models: ['provider/fresh-one', 'provider/fresh-two'],
+      },
+    },
+    {
+      name: 'late old-profile response',
+      actual: contract.late,
+      expected: { aborted: true, current: 'models-new', ignored: true },
+    },
+    {
+      name: 'one status and exact-ID-only alias search',
+      actual: contract.presentation,
+      expected: {
+        liveRegions: 1,
+        searchLive: false,
+        ids: ['provider/exact-one', 'provider/exact-two'],
+        shownIds: ['provider/exact-one', 'provider/exact-two'],
+        aliasesVisible: 0,
+        countHasTwo: true,
+      },
+    },
+    {
+      name: 'all /models calls use the current profile transport',
+      actual: contract.transport,
+      expected: {
+        count: contract.transport.count,
+        allStrict: true,
+        allGet: true,
+        allAuthorized: true,
+        allJson: true,
+        allAbortable: true,
+      },
+    },
+    {
+      name: 'manual ID remains outside catalog',
+      actual: contract.manual,
+      expected: {
+        input: 'manual-absent-id',
+        requestSetting: 'manual-absent-id',
+        labelled: true,
+        stateContains: false,
+        resultsContain: false,
+        optionsContain: false,
+        topOptionsContain: false,
+        topResultsContain: false,
+        countHasTwo: true,
+      },
+    },
+  ], 'Unified model catalog contract failures');
+}
+
+function assertFocusedContractChecks(checks, heading) {
+  const failures = [];
+  for (const check of checks) {
+    try {
+      assert.deepEqual(check.actual, check.expected);
+    } catch {
+      failures.push(
+        `${check.name}: expected ${JSON.stringify(check.expected)}, received ${JSON.stringify(check.actual)}`,
+      );
+    }
+  }
+  assert.equal(failures.length, 0, `${heading}\n${failures.map((failure) => `- ${failure}`).join('\n')}`);
+}
+
+export async function assertConnectionProfileEditorModesContract(page) {
+  await page.setViewport({ width: 1366, height: 900, mobile: false });
+  await closeTransientUi(page);
+  await page.click('#openSettingsBtn');
+  await page.waitFor('document.querySelector("#settingsPanel")?.classList.contains("open")');
+
+  const contract = await page.evaluate(`(async () => {
+    const app = window.LocalChatAI.app;
+    const frame = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const guarded = (promise, label, timeoutMs = 2500) => new Promise((resolve, reject) => {
+      const timer = setTimeout(
+        () => reject(new Error('[focused-profile fixture] timeout waiting for ' + label)),
+        timeoutMs,
+      );
+      Promise.resolve(promise).then(
+        (value) => {
+          clearTimeout(timer);
+          resolve(value);
+        },
+        (error) => {
+          clearTimeout(timer);
+          reject(error);
+        },
+      );
+    });
+    const visible = (node) => Boolean(node && !node.hidden && getComputedStyle(node).display !== 'none' && node.getClientRects().length);
+    const profiles = [
+      { id: 'focused-alpha', name: 'Альфа', baseUrl: location.origin + '/alpha', modelId: 'alpha-model', saveKey: true },
+      { id: 'focused-beta', name: 'Бета', baseUrl: location.origin + '/beta', modelId: 'beta-model', saveKey: true },
+      { id: 'focused-gamma', name: 'Гамма', baseUrl: location.origin + '/gamma', modelId: 'gamma-model', saveKey: false },
+    ];
+    const profileSecrets = {
+      'focused-alpha': 'alpha-key',
+      'focused-beta': 'beta-key',
+      'focused-gamma': '',
+    };
+    const seededProfiles = () => profiles.map((profile) => ({
+      ...profile,
+      ['api' + 'Key']: profileSecrets[profile.id],
+    }));
+    const snapshot = {
+      profiles: JSON.parse(JSON.stringify(app.state.profiles || [])),
+      currentProfileId: app.state.currentProfileId,
+      models: [...(app.state.models || [])],
+      modelDetails: JSON.parse(JSON.stringify(app.state.modelDetails || {})),
+      modelCatalog: app.state.modelCatalog ? JSON.parse(JSON.stringify(app.state.modelCatalog)) : null,
+      fetch: window.fetch,
+      fields: {
+        profileName: document.querySelector('#profileName')?.value || '',
+        baseUrl: document.querySelector('#baseUrl')?.value || '',
+        apiKey: document.querySelector('#apiKey')?.value || '',
+        modelId: document.querySelector('#modelInput')?.value || '',
+        saveKey: Boolean(document.querySelector('#profileSaveKeyToggle')?.checked),
+      },
+    };
+    const step = () => document.querySelector('[aria-labelledby="connectionProfileStepTitle"]');
+    const pattern = {
+      create: /^(создать|создать профиль)$/i,
+      rename: /^(переименовать|переименовать профиль)$/i,
+      save: /^(сохранить|сохранить профиль)$/i,
+      cancel: /^(отмена|отменить)$/i,
+      delete: /^(удалить|удалить профиль)$/i,
+    };
+    const action = (name) => step()?.querySelector('[data-profile-action="' + name + '"], [data-profile-submit="' + name + '"]')
+      || Array.from(step()?.querySelectorAll('button') || []).find((button) => visible(button) && pattern[name]?.test(button.textContent.trim()))
+      || null;
+    const click = async (name, fallback = '') => {
+      const button = action(name) || (fallback ? action(fallback) : null);
+      if (!button) return false;
+      button.click();
+      await frame();
+      return true;
+    };
+    const input = (selector, value) => {
+      const node = document.querySelector(selector);
+      if (!node) return;
+      if (node.type === 'checkbox') node.checked = Boolean(value);
+      else node.value = String(value);
+      node.dispatchEvent(new Event('input', { bubbles: true }));
+      node.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    const sync = () => {
+      const select = document.querySelector('#profileSelect');
+      select.replaceChildren(...(app.state.profiles || []).map((profile) => {
+        const option = document.createElement('option');
+        option.value = profile.id;
+        option.textContent = profile.name;
+        return option;
+      }));
+      select.value = app.state.currentProfileId || '';
+    };
+    const switchTo = async (id) => {
+      const select = document.querySelector('#profileSelect');
+      select.value = id;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      await frame();
+    };
+    const copy = () => JSON.parse(JSON.stringify(app.state.profiles || []));
+    const safeChatSettings = () => {
+      const chat = (app.state.chats || []).find((item) => item.id === app.state.currentChatId);
+      const settings = chat?.settings || {};
+      return {
+        baseUrl: settings.baseUrl || '',
+        modelId: settings.modelId || '',
+        temperature: Number(settings.temperature),
+        operationMode: settings.operationMode || 'chat',
+      };
+    };
+    const catalogProjection = () => ({
+      models: [...(app.state.models || [])],
+      results: Array.from(document.querySelectorAll('#modelSearchResults [data-model-pick]'))
+        .map((item) => item.dataset.modelPick),
+      options: Array.from(document.querySelector('#modelSelect')?.options || [])
+        .map((item) => item.value).filter(Boolean),
+      topOptions: Array.from(document.querySelector('#topModelSelect')?.options || [])
+        .map((item) => item.value).filter(Boolean),
+      count: document.querySelector('#modelSearchCount')?.textContent.trim() || '',
+      availability: JSON.parse(JSON.stringify(app.state.modelAvailability || {})),
+    });
+    const profileOperationSnapshot = () => ({
+      profiles: copy(),
+      currentProfileId: app.state.currentProfileId,
+      chat: safeChatSettings(),
+      catalog: catalogProjection(),
+    });
+    const same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
+    const editorMode = () => step()?.dataset.profileEditorMode || '';
+    const activeVisibleProfileAction = () => {
+      const active = document.activeElement;
+      return Boolean(active && visible(active) && step()?.contains(active) && active !== document.querySelector('#profileName'));
+    };
+    const waitForEditorError = (label) => guarded(new Promise((resolve) => {
+      const status = document.querySelector('[data-profile-editor-status], #profileEditorStatus');
+      const read = () => status?.dataset.state === 'error' && Boolean(status.textContent.trim());
+      if (read()) {
+        resolve(status.textContent.trim());
+        return;
+      }
+      const observer = new MutationObserver(() => {
+        if (!read()) return;
+        observer.disconnect();
+        resolve(status.textContent.trim());
+      });
+      observer.observe(status || document.body, {
+        attributes: true,
+        childList: true,
+        characterData: true,
+        subtree: true,
+      });
+    }), label + ' explicit persistence error');
+    const result = {};
+    let deferred = null;
+
+    try {
+      app.state.profiles = seededProfiles();
+      app.state.currentProfileId = profiles[0].id;
+      sync();
+      await switchTo(profiles[0].id);
+
+      const optionText = Array.from(document.querySelector('#profileSelect')?.options || []).map((item) => item.textContent.trim());
+      result.view = {
+        nameHidden: !visible(document.querySelector('#profileName')),
+        noSyntheticOption: !optionText.some((text) => /новый профиль/i.test(text)),
+        actions: ['create', 'rename', 'delete'].filter((name) => Boolean(action(name))),
+      };
+
+      const beforeCreateCancel = JSON.stringify(copy());
+      const openedCreate = await click('create');
+      result.createMode = {
+        opened: openedCreate,
+        empty: openedCreate
+          && visible(document.querySelector('#profileName'))
+          && !document.querySelector('#profileName')?.value
+          && !document.querySelector('#baseUrl')?.value
+          && !document.querySelector('#apiKey')?.value
+          && !document.querySelector('#modelInput')?.value
+          && !document.querySelector('#profileSaveKeyToggle')?.checked,
+      };
+      const createCancelClicked = openedCreate ? await click('cancel') : false;
+      result.createCancel = {
+        clicked: createCancelClicked,
+        unchanged: beforeCreateCancel === JSON.stringify(copy()),
+        viewMode: !visible(document.querySelector('#profileName')),
+        nameCleared: !(document.querySelector('#profileName')?.value || ''),
+        connectionRestored: document.querySelector('#baseUrl')?.value === profiles[0].baseUrl
+          && document.querySelector('#apiKey')?.value === profileSecrets[profiles[0].id]
+          && document.querySelector('#modelInput')?.value === profiles[0].modelId,
+      };
+
+      let created = null;
+      if (await click('create')) {
+        input('#profileName', 'Созданный профиль');
+        input('#baseUrl', location.origin + '/created');
+        input('#apiKey', 'created-key');
+        input('#modelInput', 'created-model');
+        input('#profileSaveKeyToggle', true);
+        await click('create', 'save');
+        created = copy().find((profile) => profile.name === 'Созданный профиль') || null;
+      }
+      let createdKeyRestored = false;
+      let createdTransportAuthorized = false;
+      if (created) {
+        sync();
+        await switchTo(profiles[0].id);
+        await switchTo(created.id);
+        createdKeyRestored = document.querySelector('#apiKey')?.value === 'created-key';
+        input('#modelInput', '');
+        const fetchBeforeCreatedCheck = window.fetch;
+        let resolveCreatedRequest;
+        const createdRequest = new Promise((resolve) => { resolveCreatedRequest = resolve; });
+        window.fetch = (resource, init = {}) => {
+          const url = new URL(typeof resource === 'string' ? resource : resource.url, location.href);
+          if (!url.pathname.endsWith('/models')) return fetchBeforeCreatedCheck(resource, init);
+          const headers = new Headers(init.headers || {});
+          const record = {
+            url: url.href,
+            origin: url.origin,
+            method: String(init.method || 'GET').toUpperCase(),
+            authorization: headers.get('Authorization') || '',
+            contentType: headers.get('Content-Type') || '',
+            abortable: init.signal instanceof AbortSignal,
+          };
+          const mismatches = [];
+          if (record.url !== location.origin + '/created/models') mismatches.push('created profile URL mismatch');
+          if (record.origin !== location.origin) mismatches.push('created profile origin mismatch');
+          if (record.method !== 'GET') mismatches.push('created profile method is not GET');
+          if (record.authorization !== 'Bearer created-key') mismatches.push('created profile Authorization mismatch');
+          if (record.contentType !== 'application/json') mismatches.push('created profile Content-Type mismatch');
+          if (!record.abortable) mismatches.push('created profile AbortSignal missing');
+          record.fixtureError = mismatches.length
+            ? '[focused-created-profile transport] ' + mismatches.join('; ')
+            : '';
+          resolveCreatedRequest(record);
+          if (record.fixtureError) return Promise.reject(new Error(record.fixtureError));
+          return Promise.resolve(new Response(JSON.stringify({ data: [] }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }));
+        };
+        try {
+          document.querySelector('#loadModelsBtn')?.click();
+          const record = await guarded(createdRequest, 'created profile /models request');
+          if (record.fixtureError) throw new Error(record.fixtureError);
+          createdTransportAuthorized = true;
+          await frame();
+        } finally {
+          window.fetch = fetchBeforeCreatedCheck;
+        }
+      }
+      result.create = {
+        newId: Boolean(created && !profiles.some((profile) => profile.id === created.id)),
+        ownParams: Boolean(created
+          && created.baseUrl === location.origin + '/created'
+          && created.modelId === 'created-model'
+          && created.saveKey === true),
+        keyRestored: createdKeyRestored,
+        transportAuthorized: createdTransportAuthorized,
+      };
+
+      const renameTarget = created || copy()[0];
+      sync();
+      await switchTo(renameTarget.id);
+      const renameKeyBefore = document.querySelector('#apiKey')?.value || '';
+      const beforeRenameCancel = JSON.stringify(copy());
+      const openedRename = await click('rename');
+      if (openedRename) input('#profileName', 'Отменённое имя');
+      const renameCancelClicked = openedRename ? await click('cancel') : false;
+      result.renameCancel = {
+        clicked: renameCancelClicked,
+        unchanged: beforeRenameCancel === JSON.stringify(copy()),
+        viewMode: !visible(document.querySelector('#profileName')),
+        nameCleared: !(document.querySelector('#profileName')?.value || ''),
+        connectionRestored: document.querySelector('#baseUrl')?.value === renameTarget.baseUrl
+          && document.querySelector('#apiKey')?.value === renameKeyBefore
+          && document.querySelector('#modelInput')?.value === renameTarget.modelId,
+      };
+      const beforeRename = copy().find((profile) => profile.id === renameTarget.id);
+      let afterRename = null;
+      if (await click('rename')) {
+        input('#profileName', 'Новое имя');
+        await click('save', 'rename');
+        afterRename = copy().find((profile) => profile.id === renameTarget.id) || null;
+      }
+      if (afterRename) {
+        sync();
+        await switchTo(profiles[1].id);
+        await switchTo(afterRename.id);
+      }
+      result.rename = {
+        nameOnly: Boolean(afterRename && beforeRename
+          && afterRename.id === beforeRename.id
+          && afterRename.name === 'Новое имя'
+          && afterRename.baseUrl === beforeRename.baseUrl
+          && afterRename.modelId === beforeRename.modelId
+          && afterRename.saveKey === beforeRename.saveKey
+          && document.querySelector('#apiKey')?.value === renameKeyBefore),
+      };
+
+      app.state.profiles = seededProfiles();
+      app.state.currentProfileId = profiles[1].id;
+      sync();
+      await switchTo(profiles[1].id);
+      await new Promise((resolve) => setTimeout(resolve, 350));
+      const persistBeforeDelete = window.persistMeta;
+      let deletePersistCount = 0;
+      window.persistMeta = async () => { deletePersistCount += 1; };
+      const deleteClicked = await click('delete');
+      const deleteDialogVisible = visible(document.querySelector('#dialogBackdrop'));
+      result.deleteConfirm = {
+        clicked: deleteClicked,
+        visible: deleteDialogVisible,
+        title: document.querySelector('#dialogTitle')?.textContent.trim() || '',
+        explicitContent: /профиль.*удал|удал.*профиль|локальн.*хранилищ/i.test(
+          document.querySelector('#dialogText')?.textContent || '',
+        ),
+      };
+      if (deleteDialogVisible) {
+        document.querySelector('#dialogOk')?.click();
+        await frame();
+        await new Promise((resolve) => setTimeout(resolve, 350));
+      }
+      result.delete = {
+        removed: !copy().some((profile) => profile.id === profiles[1].id),
+        fallback: app.state.currentProfileId,
+        persistCount: deletePersistCount,
+      };
+      window.persistMeta = persistBeforeDelete;
+
+      app.state.profiles = [{
+        ...profiles[0],
+        ['api' + 'Key']: profileSecrets[profiles[0].id],
+      }];
+      app.state.currentProfileId = profiles[0].id;
+      sync();
+      document.querySelector('#toastBox')?.replaceChildren();
+      await click('delete');
+      result.last = {
+        retained: copy().length === 1 && app.state.currentProfileId === profiles[0].id,
+        explained: /хотя бы один|последн|нельзя удалить/i.test(
+          (document.querySelector('#toastBox')?.textContent || '')
+          + (document.querySelector('[data-profile-editor-status]')?.textContent || ''),
+        ),
+      };
+
+      app.state.profiles = seededProfiles();
+      app.state.currentProfileId = profiles[0].id;
+      sync();
+      await switchTo(profiles[0].id);
+      const alphaKey = document.querySelector('#apiKey')?.value || '';
+      await switchTo(profiles[1].id);
+      const betaKey = document.querySelector('#apiKey')?.value || '';
+      await switchTo(profiles[2].id);
+      const gammaKey = document.querySelector('#apiKey')?.value || '';
+      result.keys = { alphaKey, betaKey, gammaKey };
+
+      app.state.models = ['old-model'];
+      document.querySelector('#modelSelect').innerHTML = '<option value="old-model">old-model</option>';
+      document.querySelector('#topModelSelect').innerHTML = '<option value="old-model">old-model</option>';
+      document.querySelector('#modelSearchResults').innerHTML = '<button data-model-pick="old-model">old-model</button>';
+      document.querySelector('#modelSearchCount').textContent = '1 модель';
+      await switchTo(profiles[1].id);
+      result.switchClear = {
+        models: [...(app.state.models || [])],
+        options: Array.from(document.querySelector('#modelSelect')?.options || []).map((item) => item.value).filter(Boolean),
+        topOptions: Array.from(document.querySelector('#topModelSelect')?.options || []).map((item) => item.value).filter(Boolean),
+        results: Array.from(document.querySelectorAll('#modelSearchResults [data-model-pick]')).map((item) => item.dataset.modelPick),
+        count: document.querySelector('#modelSearchCount')?.textContent.trim() || '',
+      };
+
+      await switchTo(profiles[0].id);
+      input('#modelInput', '');
+      let requestStarted;
+      const called = new Promise((resolve) => { requestStarted = resolve; });
+      window.fetch = (resource, init = {}) => {
+        const url = new URL(typeof resource === 'string' ? resource : resource.url, location.href);
+        if (!url.pathname.endsWith('/models')) return snapshot.fetch(resource, init);
+        const headers = new Headers(init.headers || {});
+        const record = {
+          url: url.href,
+          origin: url.origin,
+          method: String(init.method || 'GET').toUpperCase(),
+          authorization: headers.get('Authorization') || '',
+          contentType: headers.get('Content-Type') || '',
+          signal: init.signal || null,
+        };
+        const expectedUrl = profiles[0].baseUrl + '/models';
+        const mismatches = [];
+        if (record.url !== expectedUrl) mismatches.push('url expected ' + expectedUrl + ', received ' + record.url);
+        if (record.origin !== location.origin) mismatches.push('origin expected ' + location.origin + ', received ' + record.origin);
+        if (record.method !== 'GET') mismatches.push('method expected GET, received ' + record.method);
+        if (record.authorization !== 'Bearer ' + profileSecrets[profiles[0].id]) {
+          mismatches.push('Authorization does not match focused-alpha key');
+        }
+        if (record.contentType !== 'application/json') mismatches.push('Content-Type expected application/json');
+        if (!(record.signal instanceof AbortSignal)) mismatches.push('AbortSignal is missing');
+        record.fixtureError = mismatches.length
+          ? '[focused-profile transport] ' + mismatches.join('; ')
+          : '';
+        requestStarted(record);
+        if (record.fixtureError) return Promise.reject(new Error(record.fixtureError));
+        return new Promise((resolve, reject) => {
+          deferred = {
+            signal: record.signal,
+            settled: false,
+            release(value) {
+              if (this.settled) return;
+              this.settled = true;
+              this.signal?.removeEventListener('abort', this.abort);
+              resolve(value);
+            },
+            abort() {
+              if (deferred.settled) return;
+              deferred.settled = true;
+              deferred.signal?.removeEventListener('abort', deferred.abort);
+              reject(new DOMException('Focused profile /models request aborted', 'AbortError'));
+            },
+          };
+          deferred.signal?.addEventListener('abort', deferred.abort, { once: true });
+          if (deferred.signal?.aborted) deferred.abort();
+        });
+      };
+      document.querySelector('#loadModelsBtn')?.click();
+      const oldRecord = await guarded(called, 'focused-alpha /models request');
+      if (oldRecord.fixtureError) throw new Error(oldRecord.fixtureError);
+      await switchTo(profiles[1].id);
+      deferred.release(new Response(JSON.stringify({
+        data: [{ id: 'late-old-model', display_name: 'Поздняя модель' }],
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+      await frame();
+      result.late = {
+        aborted: Boolean(oldRecord.signal?.aborted),
+        current: app.state.currentProfileId,
+        ignored: !(app.state.models || []).includes('late-old-model'),
+        transportStrict: !oldRecord.fixtureError,
+      };
+
+      const resetFocusedProfiles = async (id = profiles[0].id) => {
+        app.state.profiles = seededProfiles();
+        app.state.currentProfileId = id;
+        sync();
+        await switchTo(id);
+        if (editorMode() !== 'view') await click('cancel');
+        input('#temperature', '0.2');
+        await frame();
+      };
+      const seedDraftCatalog = () => {
+        app.state.models = ['draft-catalog-model'];
+        app.state.modelAvailability = {
+          providerKey: 'draft-provider',
+          checkedAt: new Date().toISOString(),
+          checking: true,
+          items: { 'draft-catalog-model': { status: 'checking' } },
+          runId: 99,
+        };
+        document.querySelector('#modelSelect').innerHTML = '<option value="draft-catalog-model">draft-catalog-model</option>';
+        document.querySelector('#topModelSelect').innerHTML = '<option value="draft-catalog-model">draft-catalog-model</option>';
+        document.querySelector('#modelSearchResults').innerHTML = '<button data-model-pick="draft-catalog-model">draft-catalog-model</button>';
+        document.querySelector('#modelSearchCount').textContent = '1 модель';
+      };
+      const draftActionsDisabled = () => [
+        document.querySelector('#loadModelsBtn'),
+        document.querySelector('#checkBtn'),
+        document.querySelector('#checkSelectedModelsBtn'),
+      ].filter(Boolean).every((button) => button.disabled);
+      const zeroCatalog = (catalog) => catalog.models.length === 0
+        && catalog.results.length === 0
+        && catalog.options.length === 0
+        && catalog.topOptions.length === 0
+        && /^0(?:\\s|$)/.test(catalog.count)
+        && !catalog.availability.checking
+        && Object.keys(catalog.availability.items || {}).length === 0;
+
+      await resetFocusedProfiles();
+      const createDraftBaseline = {
+        chat: safeChatSettings(),
+        dom: {
+          baseUrl: document.querySelector('#baseUrl')?.value || '',
+          modelId: document.querySelector('#modelInput')?.value || '',
+          temperature: document.querySelector('#temperature')?.value || '',
+        },
+      };
+      await click('create');
+      const createActionsDisabled = draftActionsDisabled();
+      input('#baseUrl', location.origin + '/create-draft');
+      input('#modelInput', 'create-draft-model');
+      input('#temperature', '1.15');
+      const createChatUnchangedBeforeSubmit = same(safeChatSettings(), createDraftBaseline.chat);
+      seedDraftCatalog();
+      await click('cancel');
+      const createCatalogAfterCancel = catalogProjection();
+      result.createDraftIsolation = {
+        chatUnchangedBeforeSubmit: createChatUnchangedBeforeSubmit,
+        actionsDisabled: createActionsDisabled,
+        chatRestored: same(safeChatSettings(), createDraftBaseline.chat),
+        domRestored: document.querySelector('#baseUrl')?.value === createDraftBaseline.dom.baseUrl
+          && document.querySelector('#modelInput')?.value === createDraftBaseline.dom.modelId
+          && document.querySelector('#temperature')?.value === createDraftBaseline.dom.temperature,
+        catalogReset: zeroCatalog(createCatalogAfterCancel),
+        focusReturned: document.activeElement === document.querySelector('#createProfileBtn'),
+      };
+
+      await resetFocusedProfiles();
+      const renameDraftBaseline = {
+        chat: safeChatSettings(),
+        dom: {
+          baseUrl: document.querySelector('#baseUrl')?.value || '',
+          modelId: document.querySelector('#modelInput')?.value || '',
+          temperature: document.querySelector('#temperature')?.value || '',
+        },
+      };
+      await click('rename');
+      const renameActionsDisabled = draftActionsDisabled();
+      input('#baseUrl', location.origin + '/rename-draft');
+      input('#modelInput', 'rename-draft-model');
+      input('#temperature', '1.25');
+      const renameChatUnchangedBeforeSubmit = same(safeChatSettings(), renameDraftBaseline.chat);
+      seedDraftCatalog();
+      await click('cancel');
+      const renameCatalogAfterCancel = catalogProjection();
+      result.renameDraftIsolation = {
+        chatUnchangedBeforeSubmit: renameChatUnchangedBeforeSubmit,
+        actionsDisabled: renameActionsDisabled,
+        chatRestored: same(safeChatSettings(), renameDraftBaseline.chat),
+        domRestored: document.querySelector('#baseUrl')?.value === renameDraftBaseline.dom.baseUrl
+          && document.querySelector('#modelInput')?.value === renameDraftBaseline.dom.modelId
+          && document.querySelector('#temperature')?.value === renameDraftBaseline.dom.temperature,
+        catalogReset: zeroCatalog(renameCatalogAfterCancel),
+        focusReturned: document.activeElement === document.querySelector('#renameProfileBtn'),
+      };
+
+      const normalization = [];
+      for (const invalidId of ['', 'missing-profile-id']) {
+        app.state.profiles = seededProfiles();
+        app.state.currentProfileId = invalidId;
+        sync();
+        app.renderAll();
+        await frame();
+        normalization.push({
+          input: invalidId,
+          normalized: app.state.currentProfileId === profiles[0].id
+            && document.querySelector('#profileSelect')?.value === profiles[0].id
+            && document.querySelector('#baseUrl')?.value === profiles[0].baseUrl
+            && document.querySelector('#modelInput')?.value === profiles[0].modelId
+            && document.querySelector('#apiKey')?.value === profileSecrets[profiles[0].id],
+        });
+      }
+      result.invalidSelection = normalization;
+
+      const persistenceFailures = {};
+      const originalPersistMeta = window.persistMeta;
+      if (typeof originalPersistMeta !== 'function') {
+        throw new Error('[focused-profile fixture] global persistMeta is unavailable');
+      }
+      window.persistMeta = () => Promise.reject(new Error('focused profile persistence failure'));
+      try {
+        await resetFocusedProfiles();
+        let beforeFailure = profileOperationSnapshot();
+        await click('create');
+        input('#profileName', 'Retry create profile');
+        input('#baseUrl', location.origin + '/retry-create');
+        input('#modelInput', 'retry-create-model');
+        const createError = waitForEditorError('create');
+        await click('create', 'save');
+        const createErrorText = await createError;
+        persistenceFailures.create = {
+          transactionUnchanged: same(profileOperationSnapshot(), beforeFailure),
+          retryAvailable: editorMode() === 'create'
+            && document.querySelector('#profileName')?.value === 'Retry create profile'
+            && document.querySelector('#baseUrl')?.value === location.origin + '/retry-create',
+          explicitError: Boolean(createErrorText),
+        };
+
+        await resetFocusedProfiles();
+        beforeFailure = profileOperationSnapshot();
+        await click('rename');
+        input('#profileName', 'Retry rename profile');
+        const renameError = waitForEditorError('rename');
+        await click('save', 'rename');
+        const renameErrorText = await renameError;
+        persistenceFailures.rename = {
+          transactionUnchanged: same(profileOperationSnapshot(), beforeFailure),
+          retryAvailable: editorMode() === 'rename'
+            && document.querySelector('#profileName')?.value === 'Retry rename profile',
+          explicitError: Boolean(renameErrorText),
+        };
+
+        await resetFocusedProfiles();
+        beforeFailure = profileOperationSnapshot();
+        input('#baseUrl', location.origin + '/failed-save');
+        input('#modelInput', 'failed-save-model');
+        const saveError = waitForEditorError('save parameters');
+        document.querySelector('#saveProfileBtn')?.click();
+        const saveErrorText = await saveError;
+        persistenceFailures.save = {
+          transactionUnchanged: same(profileOperationSnapshot(), beforeFailure),
+          draftAvailable: document.querySelector('#baseUrl')?.value === location.origin + '/failed-save'
+            && document.querySelector('#modelInput')?.value === 'failed-save-model',
+          explicitError: Boolean(saveErrorText),
+        };
+
+        await resetFocusedProfiles(profiles[1].id);
+        beforeFailure = profileOperationSnapshot();
+        const deleteError = waitForEditorError('delete');
+        await click('delete');
+        if (!visible(document.querySelector('#dialogBackdrop'))) {
+          throw new Error('[focused-profile fixture] delete confirmation did not open');
+        }
+        document.querySelector('#dialogOk')?.click();
+        const deleteErrorText = await deleteError;
+        persistenceFailures.delete = {
+          transactionUnchanged: same(profileOperationSnapshot(), beforeFailure),
+          explicitError: Boolean(deleteErrorText),
+        };
+      } finally {
+        window.persistMeta = originalPersistMeta;
+      }
+      result.persistenceFailures = persistenceFailures;
+
+      await resetFocusedProfiles();
+      await click('create');
+      input('#profileName', 'Focus success profile');
+      const createdFocusReady = guarded(new Promise((resolve) => {
+        const observer = new MutationObserver(() => {
+          if (!copy().some((profile) => profile.name === 'Focus success profile')) return;
+          observer.disconnect();
+          resolve();
+        });
+        observer.observe(document.querySelector('#profileSelect'), { childList: true, subtree: true });
+      }), 'create success focus');
+      await click('create', 'save');
+      await createdFocusReady;
+      await frame();
+      const createSuccessFocus = activeVisibleProfileAction();
+      const focusProfile = copy().find((profile) => profile.name === 'Focus success profile');
+      sync();
+      await switchTo(focusProfile.id);
+      await click('rename');
+      input('#profileName', 'Focus renamed profile');
+      const renameFocusReady = guarded(new Promise((resolve) => {
+        const observer = new MutationObserver(() => {
+          if (!copy().some((profile) => profile.id === focusProfile.id && profile.name === 'Focus renamed profile')) return;
+          observer.disconnect();
+          resolve();
+        });
+        observer.observe(document.querySelector('#profileSelect'), { childList: true, subtree: true });
+      }), 'rename success focus');
+      await click('save', 'rename');
+      await renameFocusReady;
+      await frame();
+      result.successFocus = {
+        create: createSuccessFocus,
+        rename: activeVisibleProfileAction(),
+      };
+    } finally {
+      deferred?.release(new Response(JSON.stringify({ data: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }));
+      window.fetch = snapshot.fetch;
+      app.state.profiles = snapshot.profiles;
+      app.state.currentProfileId = snapshot.currentProfileId;
+      app.state.models = snapshot.models;
+      app.state.modelDetails = snapshot.modelDetails;
+      app.state.modelCatalog = snapshot.modelCatalog;
+      sync();
+      if (document.querySelector('#profileSelect')
+        && snapshot.profiles.some((profile) => profile.id === snapshot.currentProfileId)) {
+        document.querySelector('#profileSelect').value = snapshot.currentProfileId;
+        document.querySelector('#profileSelect').dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      input('#profileName', snapshot.fields.profileName);
+      input('#baseUrl', snapshot.fields.baseUrl);
+      input('#apiKey', snapshot.fields.apiKey);
+      input('#modelInput', snapshot.fields.modelId);
+      input('#profileSaveKeyToggle', snapshot.fields.saveKey);
+      app.state.models = snapshot.models;
+      app.state.modelDetails = snapshot.modelDetails;
+      app.state.modelCatalog = snapshot.modelCatalog;
+      app.renderAll();
+      await frame();
+    }
+    return result;
+  })()`);
+
+  assertFocusedContractChecks([
+    { name: 'view mode', actual: contract.view, expected: { nameHidden: true, noSyntheticOption: true, actions: ['create', 'rename', 'delete'] } },
+    { name: 'empty create mode', actual: contract.createMode, expected: { opened: true, empty: true } },
+    {
+      name: 'cancel create returns to clean view mode',
+      actual: contract.createCancel,
+      expected: {
+        clicked: true,
+        unchanged: true,
+        viewMode: true,
+        nameCleared: true,
+        connectionRestored: true,
+      },
+    },
+    {
+      name: 'create independent profile',
+      actual: contract.create,
+      expected: {
+        newId: true,
+        ownParams: true,
+        keyRestored: true,
+        transportAuthorized: true,
+      },
+    },
+    {
+      name: 'cancel rename returns to clean view mode',
+      actual: contract.renameCancel,
+      expected: {
+        clicked: true,
+        unchanged: true,
+        viewMode: true,
+        nameCleared: true,
+        connectionRestored: true,
+      },
+    },
+    { name: 'rename name only', actual: contract.rename, expected: { nameOnly: true } },
+    {
+      name: 'delete requires explicit confirmation',
+      actual: contract.deleteConfirm,
+      expected: {
+        clicked: true,
+        visible: true,
+        title: 'Удалить профиль?',
+        explicitContent: true,
+      },
+    },
+    { name: 'delete fallback', actual: contract.delete, expected: { removed: true, fallback: 'focused-alpha', persistCount: 1 } },
+    { name: 'protect last profile', actual: contract.last, expected: { retained: true, explained: true } },
+    { name: 'API key isolation', actual: contract.keys, expected: { alphaKey: 'alpha-key', betaKey: 'beta-key', gammaKey: '' } },
+    {
+      name: 'profile switch clears catalog',
+      actual: contract.switchClear,
+      expected: { models: [], options: [], topOptions: [], results: [], count: '0 моделей' },
+    },
+    {
+      name: 'late old-profile response',
+      actual: contract.late,
+      expected: { aborted: true, current: 'focused-beta', ignored: true, transportStrict: true },
+    },
+    {
+      name: 'create draft is isolated and cancel resets every projection',
+      actual: contract.createDraftIsolation,
+      expected: {
+        chatUnchangedBeforeSubmit: true,
+        actionsDisabled: true,
+        chatRestored: true,
+        domRestored: true,
+        catalogReset: true,
+        focusReturned: true,
+      },
+    },
+    {
+      name: 'rename draft is isolated and cancel resets every projection',
+      actual: contract.renameDraftIsolation,
+      expected: {
+        chatUnchangedBeforeSubmit: true,
+        actionsDisabled: true,
+        chatRestored: true,
+        domRestored: true,
+        catalogReset: true,
+        focusReturned: true,
+      },
+    },
+    {
+      name: 'missing current profile normalizes to deterministic first profile',
+      actual: contract.invalidSelection,
+      expected: [
+        { input: '', normalized: true },
+        { input: 'missing-profile-id', normalized: true },
+      ],
+    },
+    {
+      name: 'persistence failures roll back and remain retryable',
+      actual: contract.persistenceFailures,
+      expected: {
+        create: { transactionUnchanged: true, retryAvailable: true, explicitError: true },
+        rename: { transactionUnchanged: true, retryAvailable: true, explicitError: true },
+        save: { transactionUnchanged: true, draftAvailable: true, explicitError: true },
+        delete: { transactionUnchanged: true, explicitError: true },
+      },
+    },
+    {
+      name: 'successful create and rename return focus to a visible action',
+      actual: contract.successFocus,
+      expected: { create: true, rename: true },
+    },
+  ], 'Profile editor contract failures');
+}
+
+export async function assertSimplifiedInsightsHierarchyContract(page) {
+  await page.setViewport({ width: 1366, height: 900, mobile: false });
+  await closeTransientUi(page);
+  await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    const chat = app.state.chats.find((item) => item.id === app.state.currentChatId);
+    if (!chat) throw new Error('Missing current chat for focused Insights fixture');
+    chat.projectIndex = { enabled: false, status: 'idle', files: [], fileResults: [], results: [] };
+    chat.messages = [
+      {
+        id: 'focused-insights-user',
+        role: 'user',
+        content: 'Сформируй локальный вывод.',
+        createdAt: new Date().toISOString(),
+      },
+      {
+        id: 'focused-insights-assistant',
+        role: 'assistant',
+        status: 'complete',
+        modelId: 'browser-mock',
+        content: '# Вывод\\n- Проверить src/app_insights.js:1.\\n\\n## Рекомендации\\n- Обновить тест [P1].',
+        sourceManifest: [{ kind: 'project', sourceId: 'P1', path: 'src/app_insights.js', title: 'app_insights.js', includedInPayload: true }],
+        createdAt: new Date().toISOString(),
+      },
+    ];
+    app.renderAll();
+    return true;
+  })()`);
+  await page.click('#insightsBtn');
+  await page.waitFor('document.querySelector("#insightsPanel")?.classList.contains("open")');
+
+  const hierarchy = await page.evaluate(`(() => {
+    const body = document.querySelector('#insightsBody');
+    const details = body?.querySelector('details');
+    const visibleText = Array.from(body?.children || [])
+      .filter((node) => node !== details)
+      .map((node) => node.textContent)
+      .join(' ');
+    const directOrder = Array.from(body?.children || []).map((node) => {
+      if (node.matches('[data-insights-section="key-thoughts"]')) return 'conclusion';
+      if (node.matches('[data-insights-section="recommendations"]')) return 'actions';
+      if (node.matches('details')) return 'details';
+      return node.className || node.tagName.toLowerCase();
+    });
+    return {
+      directOrder,
+      detailsOpen: details?.open === true,
+      detailsSummary: details?.querySelector('summary')?.textContent.trim() || '',
+      overviewPresent: Boolean(body?.querySelector('[data-insights-overview]')),
+      numberedGroupsPresent: Boolean(body?.querySelector('.insights-group-index')),
+      repeatedConclusionLabels: /главный вывод/i.test(visibleText) && /что важно/i.test(visibleText),
+      modelVisibleOutsideDetails: /browser-mock/i.test(visibleText),
+      disconnectedProjectFolderRendered: Boolean(details?.querySelector('[data-insights-section="project-folder"]')),
+    };
+  })()`);
+
+  assert.deepEqual(
+    hierarchy,
+    {
+      directOrder: ['conclusion', 'actions', 'details'],
+      detailsOpen: false,
+      detailsSummary: 'Источники и детали (1)',
+      overviewPresent: false,
+      numberedGroupsPresent: false,
+      repeatedConclusionLabels: false,
+      modelVisibleOutsideDetails: false,
+      disconnectedProjectFolderRendered: false,
+    },
+    'Insights must render conclusion, optional actions, and closed deduplicated details without visible technical mirrors',
+  );
 }

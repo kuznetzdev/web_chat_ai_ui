@@ -3250,6 +3250,12 @@ const backupWithPersonas = appContext.window.LocalChatAI.db.buildBackupPayload(
   },
   { apiKey: 'secret', modelId: 'gpt-4o-mini' },
 );
+assert.equal(appContext.window.LocalChatAI.db.replaceWorkspaceAtomically, undefined, 'workspace replacement is an internal destructive operation, not public facade API');
+assert.deepEqual(
+  Object.keys(appContext.window.LocalChatAI.db).sort(),
+  ['WORKSPACE_SCHEMA_VERSION', 'DB_SCHEMA_VERSION', 'storageHealth', 'openDb', 'buildBackupPayload', 'normalizeImportPayload', 'normalizeWorkspaceBackup', 'redactWorkspaceSecrets', 'redactWorkspacePortableData'].sort(),
+  'the public IndexedDB facade must stay a minimal read/export contract',
+);
 assert.equal(backupWithPersonas.personas.length, 1);
 assert.equal(backupWithPersonas.activePersonaId, 'persona_1');
 assert.equal(backupWithPersonas.globalSystemPrompt, 'Global prompt');

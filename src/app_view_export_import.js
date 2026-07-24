@@ -1,5 +1,23 @@
 'use strict';
 
+const WORKSPACE_BACKUP_COLLECTIONS = ['chats', 'projects', 'profiles', 'promptProfiles', 'agents', 'personas', 'files'];
+
+function validateWorkspaceBackupEnvelope(raw) {
+  const payload = raw?.payload || raw;
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('Файл не содержит резервную копию рабочего пространства.');
+  if (!Number.isInteger(payload.schemaVersion) || payload.schemaVersion < 1) throw new Error('Не указана поддерживаемая версия резервной копии.');
+  if (!Number.isInteger(payload.dbSchemaVersion) || payload.dbSchemaVersion < 1) throw new Error('Не указана версия хранилища резервной копии.');
+  if (typeof payload.version !== 'string' || !payload.version.trim()) throw new Error('Не указана версия приложения резервной копии.');
+  if (typeof payload.exportedAt !== 'string' || !payload.exportedAt.trim()) throw new Error('Не указано время создания резервной копии.');
+  for (const key of WORKSPACE_BACKUP_COLLECTIONS) {
+    if (!Array.isArray(payload[key])) throw new Error(`Некорректная коллекция резервной копии: ${key}.`);
+  }
+  if (!payload.settings || typeof payload.settings !== 'object' || Array.isArray(payload.settings)) throw new Error('Некорректные настройки резервной копии.');
+  if (!payload.projectMemories || typeof payload.projectMemories !== 'object' || Array.isArray(payload.projectMemories)) throw new Error('Некорректная память проектов в резервной копии.');
+  if (!payload.compactionSettings || typeof payload.compactionSettings !== 'object' || Array.isArray(payload.compactionSettings)) throw new Error('Некорректные настройки сжатия в резервной копии.');
+  return payload;
+}
+
 function createExportImportController(deps) {
   const {
     getCurrentChat,
@@ -25,6 +43,10 @@ function createExportImportController(deps) {
     projectName,
     bytesToHuman,
     confirmDialog,
+    getWorkspace,
+    buildWorkspaceBackup,
+    normalizeWorkspaceBackup,
+    replaceWorkspaceAtomically,
   } = deps;
 
   function portableExportData(value, { includeImageData = false } = {}) {
@@ -236,6 +258,42 @@ function createExportImportController(deps) {
     toast('Markdown экспорт готов', 'success');
   }
 
+  async function exportWorkspace() {
+    if (typeof getWorkspace !== 'function' || typeof buildWorkspaceBackup !== 'function') {
+      throw new Error('Полный экспорт рабочего пространства недоступен.');
+    }
+    const backup = buildWorkspaceBackup(getWorkspace());
+    const date = String(nowIso()).slice(0, 10);
+    downloadText(`web-chat-ai-workspace-${date}.json`, JSON.stringify(backup, null, 2), 'application/json;charset=utf-8');
+    toast('Резервная копия рабочего пространства готова', 'success');
+    return backup;
+  }
+
+  async function importWorkspace(file) {
+    try {
+    if (!file) return null;
+    if (typeof normalizeWorkspaceBackup !== 'function' || typeof replaceWorkspaceAtomically !== 'function') {
+      throw new Error('Восстановление рабочего пространства недоступно.');
+    }
+    const raw = JSON.parse(await file.text());
+    const backup = normalizeWorkspaceBackup(validateWorkspaceBackupEnvelope(raw));
+    if (typeof confirmDialog === 'function') {
+      const confirmed = await confirmDialog(
+        'Восстановить рабочее пространство?',
+        'Текущие чаты, проекты, агенты и файлы в этом браузере будут заменены резервной копией.',
+        'Восстановить',
+      );
+      if (!confirmed) return null;
+    }
+    await replaceWorkspaceAtomically(backup);
+    toast('Рабочее пространство восстановлено', 'success');
+    return backup;
+    } catch (error) {
+      toast(`Восстановление не выполнено: ${error?.message || error}`, 'error', 7000);
+      throw error;
+    }
+  }
+
   return {
     exportCurrentChat,
     chatHasExportableImageData,
@@ -245,6 +303,8 @@ function createExportImportController(deps) {
     importJsonChat,
     chatToMarkdown,
     exportCurrentChatMarkdown,
+    exportWorkspace,
+    importWorkspace,
   };
 }
 

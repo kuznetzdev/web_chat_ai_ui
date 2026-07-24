@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="src/styles.css?v=0.17.37-model-catalog">
+  <link rel="stylesheet" href="src/styles.css?v=0.18.0-panel-owner-profile-editor-r1">
 </head>
 <body>
 <div class="app" id="app">
@@ -52,6 +52,8 @@
       <button class="btn btn-ghost btn-sm" id="exportMdBtn" type="button">MD</button>
       <button class="btn btn-ghost btn-sm" id="exportJsonBtn" type="button">JSON</button>
       <button class="btn btn-ghost btn-sm" id="importJsonBtn" type="button">Импорт</button>
+      <button class="btn btn-ghost btn-sm" id="exportWorkspaceBtn" type="button">Бэкап</button>
+      <button class="btn btn-ghost btn-sm" id="importWorkspaceBtn" type="button">Восстановить</button>
       <button class="btn btn-danger btn-sm" id="clearChatBtn" type="button">Очистить</button>
     </div>
   </aside>
@@ -60,23 +62,28 @@
     <div class="settings-head"><div><div class="settings-title">Настройки</div><div class="settings-subtitle">Подключение, модель, файлы и контекст</div></div><button class="icon-btn" id="closeSettingsBtn" type="button" aria-label="Закрыть настройки"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
     <section class="settings-box">
       <div class="card connection-workflow-card"><div class="card-title"><span>Подключение</span><span id="storageBadge">DB</span></div><p class="mini-help">Два шага: выберите профиль, затем проверьте его адрес и ключ.</p><div class="fields connection-workflow">
-        <section class="connection-step" aria-labelledby="connectionProfileStepTitle"><div class="connection-step-head"><span class="connection-step-index" aria-hidden="true">1</span><div><strong id="connectionProfileStepTitle">Профиль подключения</strong><small>Хранит адрес, выбранную модель и, по желанию, ключ.</small></div></div>
-          <div class="field"><label for="profileSelect">Профиль</label><select class="select" id="profileSelect"></select></div>
-          <div class="field"><label for="profileName">Название профиля</label><input class="input" id="profileName" placeholder="MWS / OpenRouter / Local"></div>
-          <div class="grid-2"><button class="btn btn-secondary btn-sm" id="saveProfileBtn" type="button">Сохранить профиль</button><button class="btn btn-danger btn-sm" id="deleteProfileBtn" type="button">Удалить</button></div>
+        <section class="connection-step" aria-labelledby="connectionProfileStepTitle" data-profile-editor-mode="view"><div class="connection-step-head"><span class="connection-step-index" aria-hidden="true">1</span><div><strong id="connectionProfileStepTitle">Профиль подключения</strong><small>Хранит адрес, выбранную модель и, по желанию, ключ.</small></div></div>
+          <div class="profile-selector-row">
+            <div class="field"><label for="profileSelect">Профиль</label><select class="select" id="profileSelect"></select></div>
+            <button class="btn btn-secondary btn-sm" id="createProfileBtn" type="button">Создать</button>
+            <details class="profile-actions-menu" id="profileActionsMenu"><summary class="btn btn-secondary btn-sm" aria-label="Действия с текущим профилем">Действия</summary><div class="profile-actions-menu-list"><button class="btn btn-ghost btn-sm" id="renameProfileBtn" type="button" data-profile-action="rename">Переименовать</button><button class="btn btn-danger btn-sm" id="deleteProfileBtn" type="button" data-profile-action="delete">Удалить</button></div></details>
+          </div>
+          <div class="field" id="profileNameField" hidden><label for="profileName">Название профиля</label><input class="input" id="profileName" placeholder="MWS / OpenRouter / Local" maxlength="64" autocomplete="off"></div>
+          <div class="profile-editor-actions" id="profileEditorActions" hidden><button class="btn btn-secondary btn-sm" id="profileEditorCancelBtn" type="button" data-profile-action="cancel">Отмена</button><button class="btn btn-primary btn-sm" id="profileCreateSubmitBtn" type="button" data-profile-submit="save">Создать</button></div>
+          <div class="profile-editor-status" id="profileEditorStatus" data-profile-editor-status></div>
         </section>
         <section class="connection-step" aria-labelledby="connectionAccessStepTitle"><div class="connection-step-head"><span class="connection-step-index" aria-hidden="true">2</span><div><strong id="connectionAccessStepTitle">Доступ к API</strong><small>Проверка получает `/models` и делает короткий запрос выбранной модели.</small></div></div>
           <div class="field"><label for="baseUrl">Base URL</label><input class="input" id="baseUrl" type="url" placeholder="https://api.example.com/v1"></div>
           <div class="field"><label for="apiKey">API key</label><input class="input" id="apiKey" type="password" placeholder="Bearer token" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
           <div class="toggle-row"><div class="toggle-copy"><span class="toggle-title">Сохранять ключ в профиле</span><span class="toggle-desc">Только в IndexedDB этого браузера.</span></div><label class="toggle"><input id="profileSaveKeyToggle" type="checkbox"><span></span></label></div>
+          <button class="btn btn-secondary btn-sm" id="saveProfileBtn" type="button" data-profile-connection-save>Сохранить параметры</button>
           <button class="btn btn-secondary btn-sm connection-check-btn" id="checkBtn" type="button">Проверить подключение и модель</button>
-          <div class="connection-profile-status" id="connectionProfileStatus" data-state="unknown" role="status" aria-live="polite"><span class="connection-status-beacon" aria-hidden="true"></span><span>Подключение ещё не проверено</span></div>
-          <div class="status-pill connection-compat-status" role="status"><span class="dot" id="connDot"></span><span id="connText">Не проверено</span></div>
+          <div class="status-pill connection-compat-status"><span class="dot" id="connDot"></span><span id="connText">Не проверено</span></div>
         </section>
       </div></div>
       <div class="card model-catalog-card"><div class="card-title"><span>Модели</span><span class="card-note">только текущий профиль</span></div><p class="mini-help">Обновление полностью заменяет старый каталог. В запрос всегда уходит точный API ID.</p><div class="fields">
         <div class="model-catalog-toolbar"><button class="btn btn-secondary btn-sm" id="loadModelsBtn" type="button">Обновить список моделей</button><button class="hidden" id="modelSearchLoadBtn" type="button" hidden tabindex="-1" aria-hidden="true">Обновить модели</button><div class="model-catalog-freshness" id="modelCatalogFreshness" data-state="idle" role="status" aria-live="polite"><span class="catalog-status-beacon" aria-hidden="true"></span><span>Список ещё не обновлялся</span></div></div>
-        <div class="field"><label for="modelSearchInput">Поиск модели</label><div class="model-status-layout"><div class="model-search-column"><div class="model-search-row"><input class="input" id="modelSearchInput" type="search" placeholder="API ID или понятное название" autocomplete="off" spellcheck="false" aria-controls="modelSearchResults"><span class="model-search-count" id="modelSearchCount" aria-live="polite">0 моделей</span></div><div class="model-search-status" id="modelSearchStatus" aria-live="polite">Обновите список или введите Model ID вручную.</div><div class="model-search-results" id="modelSearchResults" role="listbox" aria-label="Актуальные модели профиля"></div></div><div class="model-availability-panel" aria-label="Статусы моделей"><div class="model-availability-summary" id="modelAvailabilitySummary" data-model-availability-summary aria-live="polite">Доступность: 0 доступно, 0 недоступно, 0 не проверялось.</div><div class="model-availability-last" id="modelAvailabilityLastChecked">Последняя проверка: нет данных</div><label class="model-availability-filter-label" for="modelAvailabilityFilter">Статус</label><select class="select mini-select" id="modelAvailabilityFilter"><option value="all">Все</option><option value="ok">Доступные</option><option value="failed">Недоступные</option><option value="unknown">Не проверялись</option><option value="warn-timeout">Предупреждение/таймаут</option></select><button class="btn btn-secondary btn-sm" id="checkSelectedModelsBtn" type="button" data-check-models="">Проверить выбранные</button></div></div></div>
+        <div class="field"><label for="modelSearchInput">Поиск модели</label><div class="model-status-layout"><div class="model-search-column"><div class="model-search-row"><input class="input" id="modelSearchInput" type="search" placeholder="API ID или понятное название" autocomplete="off" spellcheck="false" aria-controls="modelSearchResults"><span class="model-search-count" id="modelSearchCount">0 моделей</span></div><div class="model-search-status" id="modelSearchStatus">Обновите список или введите Model ID вручную.</div><div class="model-search-results" id="modelSearchResults" role="listbox" aria-label="Актуальные модели профиля"></div></div><div class="model-availability-panel" aria-label="Статусы моделей"><div class="model-availability-summary" id="modelAvailabilitySummary" data-model-availability-summary>Доступность: 0 доступно, 0 недоступно, 0 не проверялось.</div><div class="model-availability-last" id="modelAvailabilityLastChecked">Последняя проверка: нет данных</div><label class="model-availability-filter-label" for="modelAvailabilityFilter">Статус</label><select class="select mini-select" id="modelAvailabilityFilter"><option value="all">Все</option><option value="ok">Доступные</option><option value="failed">Недоступные</option><option value="unknown">Не проверялись</option><option value="warn-timeout">Предупреждение/таймаут</option></select><button class="btn btn-secondary btn-sm" id="checkSelectedModelsBtn" type="button" data-check-models="">Проверить выбранные</button></div></div></div>
         <div class="field hidden"><label for="modelSelect">Model select</label><select class="select model-select-compat" id="modelSelect" aria-hidden="true" tabindex="-1"><option value="">— загрузите или введите вручную —</option></select></div>
         <div class="field"><label for="modelInput">Model ID</label><input class="input" id="modelInput" placeholder="gpt-4o-mini"></div>
         <div class="toggle-row"><div class="toggle-copy"><span class="toggle-title">Сравнить модели</span><span class="toggle-desc">Отправит один запрос в несколько моделей без потокового режима.</span></div><label class="toggle"><input id="compareToggle" type="checkbox"><span></span></label></div>
@@ -327,6 +334,7 @@
 </div>
 <div class="overlay" id="overlay" aria-hidden="true"></div>
 <input class="hidden" id="importJsonInput" type="file" accept="application/json,.json">
+<input class="hidden" id="importWorkspaceInput" type="file" accept="application/json,.json">
 <div class="toast-box" id="toastBox" aria-live="polite"></div>
 
 <div class="dialog-backdrop" id="agentDialogBackdrop" aria-hidden="true">
@@ -527,30 +535,30 @@
 </div>
 
 <div id="chatMenuDropdown" class="chat-menu-dropdown hidden" role="menu" aria-label="Действия с чатом" aria-hidden="true"></div>
-<script src="src/constants.js?v=0.17.37"></script>
-<script src="src/core.js?v=0.17.37-model-catalog"></script>
-<script src="src/db.js?v=0.17.37"></script>
-<script src="src/markdown.js?v=0.17.37"></script>
-<script src="src/file_parsers.js?v=0.17.37"></script>
-<script src="src/retrieval.js?v=0.17.37"></script>
-<script src="src/semantic_index.js?v=0.17.37"></script>
-<script src="src/provider_adapter.js?v=0.17.37"></script>
-<script src="src/app_settings.js?v=0.17.37"></script>
-<script src="src/app_project_sources.js?v=0.17.37"></script>
-<script src="src/app_web_sources.js?v=0.17.37"></script>
-<script src="src/app_state.js?v=0.17.37-model-catalog"></script>
-<script src="src/app_files.js?v=0.17.37"></script>
-<script src="src/app_compaction.js?v=0.17.37"></script>
-<script src="src/app_semantic_sources.js?v=0.17.37"></script>
-<script src="src/app_source_manifest.js?v=0.17.37"></script>
-<script src="src/app_requests.js?v=0.17.37-model-catalog-r3"></script>
-<script src="src/app_view_markdown_preview.js?v=0.17.37"></script>
-<script src="src/app_view_dialogs.js?v=0.17.37"></script>
-<script src="src/app_insights.js?v=0.17.37"></script>
-<script src="src/app_view_export_import.js?v=0.17.37"></script>
-<script src="src/app_view_stream_blocks.js?v=0.17.37"></script>
-<script src="src/app_view_scroll.js?v=0.17.37"></script>
-<script src="src/app_views.js?v=0.17.37-model-catalog-r3"></script>
-<script src="src/app.js?v=0.17.37"></script>
+<script src="src/constants.js?v=0.18.0"></script>
+<script src="src/core.js?v=0.18.0-model-catalog"></script>
+<script src="src/db.js?v=0.18.0"></script>
+<script src="src/markdown.js?v=0.18.0"></script>
+<script src="src/file_parsers.js?v=0.18.0"></script>
+<script src="src/retrieval.js?v=0.18.0"></script>
+<script src="src/semantic_index.js?v=0.18.0"></script>
+<script src="src/provider_adapter.js?v=0.18.0"></script>
+<script src="src/app_settings.js?v=0.18.0"></script>
+<script src="src/app_project_sources.js?v=0.18.0"></script>
+<script src="src/app_web_sources.js?v=0.18.0"></script>
+<script src="src/app_state.js?v=0.18.0-profile-editor-r1"></script>
+<script src="src/app_files.js?v=0.18.0"></script>
+<script src="src/app_compaction.js?v=0.18.0"></script>
+<script src="src/app_semantic_sources.js?v=0.18.0"></script>
+<script src="src/app_source_manifest.js?v=0.18.0"></script>
+<script src="src/app_requests.js?v=0.18.0-model-catalog-r3"></script>
+<script src="src/app_view_markdown_preview.js?v=0.18.0"></script>
+<script src="src/app_view_dialogs.js?v=0.18.0"></script>
+<script src="src/app_insights.js?v=0.18.0-panel-owner-r1"></script>
+<script src="src/app_view_export_import.js?v=0.18.0"></script>
+<script src="src/app_view_stream_blocks.js?v=0.18.0"></script>
+<script src="src/app_view_scroll.js?v=0.18.0"></script>
+<script src="src/app_views.js?v=0.18.0-panel-owner-profile-editor-r1"></script>
+<script src="src/app.js?v=0.18.0"></script>
 </body>
 </html>

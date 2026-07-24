@@ -151,7 +151,7 @@ const context = {
   downloadText: () => {},
   safeFilename: (value) => String(value || 'chat'),
   nowIso: () => '2026-05-21T00:00:00.000Z',
-  APP_VERSION: '0.17.37',
+  APP_VERSION: '0.18.0',
   sanitizeSettingsForStorage: (value) => value || {},
   readSettingsSnapshot: () => ({}),
   requestModelAvailability: async (_modelId, _settings, _operation, _options = {}) => ({ status: 'ok' }),

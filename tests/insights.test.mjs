@@ -57,4 +57,51 @@ const insights = loadInsights();
   assert.equal(insights.latestAssistantInsightsSnapshot(generic).valuable, false, 'generic slogan must not become a useful snapshot');
 }
 
-console.log(JSON.stringify({ ok: true, checks: ['insight markdown safety', 'valuable snapshot scoring', 'related sources only'] }, null, 2));
+{
+  const chat = {
+    messages: [{
+      role: 'assistant',
+      status: 'complete',
+      content: '## Вывод\nЗадержка ответа составляет 120 мс по источнику [P1].\n\n## Детали\n- Время обработки составляет 120 мс по источнику [P1].',
+      sourceManifest: [{ kind: 'project', sourceId: 'P1', path: 'src/app_insights.js' }],
+    }],
+  };
+  const texts = insights.latestAssistantInsightsSnapshot(chat).keyThoughtGroups
+    .flatMap((group) => group.items)
+    .map((item) => String(item.text || '').replace(/\s+/g, ' ').trim().toLocaleLowerCase());
+  assert.equal(
+    texts.filter((text) => text.includes('120 мс') && text.includes('[p1]')).length,
+    2,
+    'semantically similar but textually different insight statements must not be fuzzy-merged',
+  );
+}
+
+{
+  const duplicateText = 'Метрика задержки 120 мс подтверждена источником [P1].';
+  const chat = {
+    messages: [{
+      role: 'assistant',
+      status: 'complete',
+      content: `## Вывод\n**${duplicateText}**\n\n## Детали\n- метрика   задержки 120 мс подтверждена источником [P1].`,
+      sourceManifest: [{ kind: 'project', sourceId: 'P1', path: 'src/app_insights.js' }],
+    }],
+  };
+  const snapshot = insights.latestAssistantInsightsSnapshot(chat);
+  const fixtureGroupKeys = Array.from(snapshot.keyThoughtGroups, (group) => group.key);
+  assert.equal(
+    fixtureGroupKeys.length >= 2 && fixtureGroupKeys.includes('summary') && fixtureGroupKeys.includes('data'),
+    true,
+    'dedup fixture must exercise at least two insight groups',
+  );
+  const normalizedDuplicates = snapshot.keyThoughtGroups
+    .flatMap((group) => group.items)
+    .map((item) => String(item.text || '').replace(/\s+/g, ' ').trim().toLocaleLowerCase())
+    .filter((text) => text === duplicateText.toLocaleLowerCase());
+  assert.equal(
+    normalizedDuplicates.length,
+    1,
+    'exact-normalized insight text must be deduplicated across summary, important, data, and structure groups',
+  );
+}
+
+console.log(JSON.stringify({ ok: true, checks: ['insight markdown safety', 'valuable snapshot scoring', 'related sources only', 'cross-group exact-normalized deduplication'] }, null, 2));
