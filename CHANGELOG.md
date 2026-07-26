@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Локальные копии данных (2026-07-26)
+
+- **Сервер:** API `/api/workspace-backup` (POST — сохранить снимок, GET — список) и `/api/workspace-backup/read` (POST — прочитать снимок). Запись только в `.local/backups/`, loopback + same-origin + `X-Web-Chat-Token`, ретенция 10 файлов, отказ при секретах в payload. Тест: `tests/workspace_backup_disk.test.mjs`.
+- **Клиент:** карточка «Локальные копии данных» в настройках — автосохранение после persist (debounce 5 с, не чаще 2 мин), ручное сохранение, список и восстановление с подтверждением. Ключи API в копии не попадают. Тест: `tests/workspace_snapshot_client.test.mjs`.
+- **Настройки (UX):** понятнее названия секций; JSON/схема, семантический поиск и автосжатие вынесены в свёрнутые блоки `<details class="settings-advanced">`.
+- **Документация агентов:** `AGENTS.md` требует читать `docs/vault/11_CODE_MAP.md` в начале сессии (vault локально, не в git).
+- **Проверки:** `npm test` включает `test:workspace_backup_disk` и `test:workspace_snapshot_client`; полный `npm test` проходил на момент коммита.
+- **Известный долг:** `tests/browser_settings_models_insights_red.test.mjs` может нестабильно падать на `backgroundInputLocked` при параллельной нагрузке браузерных suite — не связано напрямую с backup API; требует отдельной стабилизации.
+
 ## 0.17.33 - Robust stop of own process and foreign free-port
 
 Дата: 2026-07-17

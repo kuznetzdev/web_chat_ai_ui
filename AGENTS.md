@@ -11,11 +11,12 @@
 ## Рабочий порядок
 
 1. Перед чтением файлов, запуском команд и правками выводить короткий план на русском языке.
-2. В начале каждой сессии читать `docs/vault/00_PROJECT_OVERVIEW.md`, `docs/vault/BACKLOG.md`, `docs/vault/CHANGELOG.md` и последнюю запись из `docs/vault/SESSIONS/`.
-3. Если `docs/vault/` отсутствует или пуст, создать базовую структуру: `ADR/`, `ERRORS/`, `SESSIONS/`, `DECISIONS/`, `00_PROJECT_OVERVIEW.md`, `BACKLOG.md`, `CHANGELOG.md`.
-4. Исследовать контекст до правок, затем применять связанные изменения пакетно.
-5. Не откатывать чужие изменения и не использовать `git reset` / `git checkout` для очистки рабочей области.
-6. После изменений обновлять vault: сессию, changelog, backlog, ADR или errors по факту работы.
+2. В начале каждой сессии читать `docs/vault/00_PROJECT_OVERVIEW.md`, `docs/vault/11_CODE_MAP.md`, `docs/vault/BACKLOG.md`, `docs/vault/CHANGELOG.md` и последнюю запись из `docs/vault/SESSIONS/`.
+3. `docs/vault/11_CODE_MAP.md` - карта кода: модули, порядок скриптов, эндпоинты, зоны `app_views.js`, персистентность, дизайн-токены, breakpoints и жесткие тестовые контракты. Использовать вместо повторного исследования кода; при изменении структуры кода обновлять в той же сессии.
+4. Если `docs/vault/` отсутствует или пуст, создать базовую структуру: `ADR/`, `ERRORS/`, `SESSIONS/`, `DECISIONS/`, `00_PROJECT_OVERVIEW.md`, `BACKLOG.md`, `CHANGELOG.md`, `11_CODE_MAP.md`.
+5. Исследовать контекст до правок, затем применять связанные изменения пакетно.
+6. Не откатывать чужие изменения и не использовать `git reset` / `git checkout` для очистки рабочей области.
+7. После изменений обновлять vault: сессию, changelog, backlog, карту кода, ADR или errors по факту работы.
 
 ## Обязательные навыки
 
