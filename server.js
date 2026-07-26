@@ -1,9 +1,9 @@
 import { execFile } from 'node:child_process';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, realpath, stat, unlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { basename, dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path';
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   buildProjectRoots,
@@ -143,6 +143,22 @@ const BLOCKED_STATIC_FILE_EXTENSIONS = new Set(['.key', '.pem', '.p12', '.pfx', 
 
 const MAX_JSON_BODY_BYTES = 64 * 1024;
 const MAX_WEB_SEARCH_BODY_BYTES = 16 * 1024;
+const DEFAULT_WORKSPACE_BACKUP_DIR = '.local/backups';
+const MAX_WORKSPACE_BACKUP_BODY_BYTES = 24 * 1024 * 1024;
+const WORKSPACE_BACKUP_RETENTION = 10;
+const WORKSPACE_BACKUP_NAME_PATTERN = /^workspace-\d{8}-\d{6}-[0-9a-z]{4,}\.json$/;
+const WORKSPACE_BACKUP_SECRET_KEYS = new Set([
+  'apikey',
+  'api_key',
+  'secret',
+  'password',
+  'token',
+  'authorization',
+  'accesstoken',
+  'access_token',
+  'refreshtoken',
+  'refresh_token',
+]);
 const WEB_SEARCH_MAX_QUERY_CHARS = 4000;
 const WEB_SEARCH_MAX_RESULTS = 8;
 const WEB_SEARCH_TIMEOUT_MS = 8000;
@@ -715,6 +731,274 @@ async function handleProjectApi(req, res, projectRootStore) {
   }
 }
 
+let workspaceBackupSequence = 0;
+
+function nextWorkspaceBackupName(now = new Date()) {
+  const pad = (value, size = 2) => String(value).padStart(size, '0');
+  const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+  workspaceBackupSequence = (workspaceBackupSequence + 1) % 1296;
+  const ordered = `${pad(now.getMilliseconds(), 3)}${workspaceBackupSequence.toString(36).padStart(2, '0')}`;
+  return `workspace-${stamp}-${ordered}.json`;
+}
+
+function findWorkspaceBackupSecret(value, keyPath = []) {
+  if (Array.isArray(value)) {
+    for (let index = 0; index < value.length; index += 1) {
+      const found = findWorkspaceBackupSecret(value[index], [...keyPath, String(index)]);
+      if (found) {
+        return found;
+      }
+    }
+    return null;
+  }
+
+  if (!value || typeof value !== 'object') {
+    return null;
+  }
+
+  for (const [key, child] of Object.entries(value)) {
+    const normalizedKey = key.toLowerCase();
+    if (WORKSPACE_BACKUP_SECRET_KEYS.has(normalizedKey) && typeof child === 'string' && child.trim()) {
+      return [...keyPath, key].join('.');
+    }
+    if (normalizedKey === 'savekey' && child === true) {
+      return [...keyPath, key].join('.');
+    }
+    const found = findWorkspaceBackupSecret(child, [...keyPath, key]);
+    if (found) {
+      return found;
+    }
+  }
+
+  return null;
+}
+
+function isPlainObject(value) {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function assertUsableWorkspaceBackup(backup) {
+  if (!isPlainObject(backup)) {
+    throw new ProjectFileError(400, 'invalid_backup', 'backup must be a JSON object');
+  }
+  if (!Array.isArray(backup.chats)) {
+    throw new ProjectFileError(400, 'invalid_backup', 'backup.chats must be an array');
+  }
+  if (!isPlainObject(backup.settings)) {
+    throw new ProjectFileError(400, 'invalid_backup', 'backup.settings must be an object');
+  }
+  if (!Array.isArray(backup.profiles)) {
+    throw new ProjectFileError(400, 'invalid_backup', 'backup.profiles must be an array');
+  }
+
+  const secretPath = findWorkspaceBackupSecret(backup);
+  if (secretPath) {
+    throw new ProjectFileError(400, 'secret_in_backup', `backup must not carry secrets: ${secretPath}`);
+  }
+}
+
+export function createWorkspaceBackupStore({ dir, retention = WORKSPACE_BACKUP_RETENTION } = {}) {
+  const backupDir = resolve(dir);
+  const limit = Math.max(1, Math.floor(Number(retention) || WORKSPACE_BACKUP_RETENTION));
+
+  async function listNames() {
+    let entries;
+    try {
+      entries = await readdir(backupDir);
+    } catch (error) {
+      if (error && error.code === 'ENOENT') {
+        return [];
+      }
+      throw error;
+    }
+
+    return entries.filter((name) => WORKSPACE_BACKUP_NAME_PATTERN.test(name)).sort().reverse();
+  }
+
+  async function applyRetention() {
+    const names = await listNames();
+    for (const staleName of names.slice(limit)) {
+      try {
+        await unlink(join(backupDir, staleName));
+      } catch (error) {
+        if (!error || error.code !== 'ENOENT') {
+          console.warn('Failed to remove stale workspace snapshot', staleName, error);
+        }
+      }
+    }
+  }
+
+  return {
+    retention: limit,
+    async save(backup) {
+      assertUsableWorkspaceBackup(backup);
+      const name = nextWorkspaceBackupName();
+      const body = JSON.stringify(backup);
+      await mkdir(backupDir, { recursive: true });
+      const target = join(backupDir, name);
+      if (!isPathInside(backupDir, target)) {
+        throw new ProjectFileError(400, 'bad_backup_name', 'snapshot path escaped the backup directory');
+      }
+      await writeFile(target, body, 'utf8');
+      await applyRetention();
+      const info = await stat(target);
+      return { name, savedAt: info.mtime.toISOString(), bytes: info.size };
+    },
+    async list() {
+      const names = await listNames();
+      const items = [];
+      for (const name of names) {
+        try {
+          const info = await stat(join(backupDir, name));
+          items.push({ name, savedAt: info.mtime.toISOString(), bytes: info.size });
+        } catch (error) {
+          if (!error || error.code !== 'ENOENT') {
+            throw error;
+          }
+        }
+      }
+      return items;
+    },
+    async read(rawName) {
+      const name = String(rawName || '');
+      if (!WORKSPACE_BACKUP_NAME_PATTERN.test(name)) {
+        throw new ProjectFileError(400, 'bad_backup_name', 'snapshot name has an unexpected shape');
+      }
+
+      const target = join(backupDir, name);
+      if (!isPathInside(backupDir, target)) {
+        throw new ProjectFileError(400, 'bad_backup_name', 'snapshot path escaped the backup directory');
+      }
+
+      let raw;
+      let info;
+      try {
+        info = await stat(target);
+        raw = await readFile(target, 'utf8');
+      } catch (error) {
+        if (error && error.code === 'ENOENT') {
+          throw new ProjectFileError(404, 'backup_not_found', 'snapshot was not found');
+        }
+        throw error;
+      }
+
+      try {
+        return { name, savedAt: info.mtime.toISOString(), bytes: info.size, backup: JSON.parse(raw) };
+      } catch {
+        throw new ProjectFileError(422, 'backup_unreadable', 'snapshot is not valid JSON');
+      }
+    },
+  };
+}
+
+function validateWorkspaceBackupReadRequest(req, token) {
+  if (!isLoopbackHostHeader(req.headers.host)) {
+    return {
+      status: 403,
+      code: 'same_origin_required',
+      message: 'Host must match this Web Chat server',
+    };
+  }
+
+  if (req.headers.origin !== undefined && !isAllowedSameOrigin(req)) {
+    return {
+      status: 403,
+      code: 'same_origin_required',
+      message: 'Origin must match this Web Chat server',
+    };
+  }
+
+  if (!hasValidProjectRootToken(req, token)) {
+    return {
+      status: 403,
+      code: 'bad_token',
+      message: `${WEB_CHAT_TOKEN_HEADER} is missing or invalid`,
+    };
+  }
+
+  return null;
+}
+
+async function handleWorkspaceBackupApi(req, res, backupStore, token) {
+  const rawTarget = req.url ?? '/';
+  const routePath = rawTarget.split(/[?#]/, 1)[0] || '/';
+
+  try {
+    if (routePath === '/api/workspace-backup' && (req.method === 'GET' || req.method === 'HEAD')) {
+      const guardError = validateWorkspaceBackupReadRequest(req, token);
+      if (guardError) {
+        sendJson(res, guardError.status, { ok: false, error: { code: guardError.code, message: guardError.message } }, req.method);
+        return;
+      }
+
+      const backups = await backupStore.list();
+      sendJson(res, 200, { ok: true, backups, retention: backupStore.retention }, req.method);
+      return;
+    }
+
+    if (routePath === '/api/workspace-backup' && req.method === 'POST') {
+      const guardError = validateProjectPostRequest(req, token);
+      if (guardError) {
+        sendJson(res, guardError.status, { ok: false, error: { code: guardError.code, message: guardError.message } }, req.method);
+        return;
+      }
+
+      const body = await readJsonBody(req, { maxBytes: MAX_WORKSPACE_BACKUP_BODY_BYTES });
+      if (!isPlainObject(body)) {
+        throw new ProjectFileError(400, 'invalid_json', 'request body must be a JSON object');
+      }
+
+      const saved = await backupStore.save(body.backup);
+      sendJson(res, 200, { ok: true, ...saved, retention: backupStore.retention }, req.method);
+      return;
+    }
+
+    if (routePath === '/api/workspace-backup/read' && req.method === 'POST') {
+      const guardError = validateProjectPostRequest(req, token);
+      if (guardError) {
+        sendJson(res, guardError.status, { ok: false, error: { code: guardError.code, message: guardError.message } }, req.method);
+        return;
+      }
+
+      const body = await readJsonBody(req, { maxBytes: MAX_JSON_BODY_BYTES });
+      if (!isPlainObject(body)) {
+        throw new ProjectFileError(400, 'invalid_json', 'request body must be a JSON object');
+      }
+
+      const snapshot = await backupStore.read(body.name);
+      sendJson(res, 200, { ok: true, ...snapshot }, req.method);
+      return;
+    }
+
+    if (routePath === '/api/workspace-backup') {
+      sendMethodNotAllowed(res, 'GET, HEAD, POST', req.method);
+      return;
+    }
+
+    if (routePath === '/api/workspace-backup/read') {
+      sendMethodNotAllowed(res, 'POST', req.method);
+      return;
+    }
+
+    sendJson(res, 404, { ok: false, error: { code: 'not_found', message: 'API route was not found' } }, req.method);
+  } catch (error) {
+    if (error instanceof ProjectFileError) {
+      if (error.code === 'payload_too_large') {
+        // Тело не дочитано, поэтому соединение нельзя переиспользовать.
+        res.setHeader('Connection', 'close');
+      }
+      sendJson(res, error.status, { ok: false, error: { code: error.code, message: error.message } }, req.method);
+      if (error.code === 'payload_too_large') {
+        req.destroy();
+      }
+      return;
+    }
+
+    console.error('Workspace backup API failed', error);
+    sendJson(res, 500, { ok: false, error: { code: 'internal_error', message: 'Internal Server Error' } }, req.method);
+  }
+}
+
 function decodeHtmlEntities(value) {
   return String(value || '')
     .replace(/&amp;/g, '&')
@@ -1150,9 +1434,25 @@ export function createStaticServer(root = __dirname, options = {}) {
         : resolve(resolvedRoot, DEFAULT_PROJECT_ROOTS_FILE)),
   });
 
+  const workspaceBackupStore = options.workspaceBackupStore ?? createWorkspaceBackupStore({
+    dir: options.workspaceBackupDir
+      ?? (process.env.WEB_CHAT_WORKSPACE_BACKUP_DIR
+        ? resolve(process.cwd(), process.env.WEB_CHAT_WORKSPACE_BACKUP_DIR)
+        : resolve(resolvedRoot, DEFAULT_WORKSPACE_BACKUP_DIR)),
+    retention: options.workspaceBackupRetention,
+  });
+
   return createServer((req, res) => {
     const rawTarget = req.url ?? '/';
     const rawPath = rawTarget.split(/[?#]/, 1)[0] || '/';
+    if (rawPath === '/api/workspace-backup' || rawPath === '/api/workspace-backup/read') {
+      if (!isLoopbackRequest(req)) {
+        sendJson(res, 403, { ok: false, error: { code: 'loopback_required', message: 'Workspace backup API is available only from loopback.' } }, req.method);
+        return;
+      }
+      void handleWorkspaceBackupApi(req, res, workspaceBackupStore, projectRootStore.token);
+      return;
+    }
     if (rawPath.startsWith('/api/project-')) {
       if (!isLoopbackRequest(req)) {
         sendJson(res, 403, { ok: false, error: { code: 'loopback_required', message: 'Project API is available only from loopback.' } }, req.method);
