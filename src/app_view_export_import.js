@@ -47,6 +47,7 @@ function createExportImportController(deps) {
     buildWorkspaceBackup,
     normalizeWorkspaceBackup,
     replaceWorkspaceAtomically,
+    onSnapshotChange,
   } = deps;
 
   function portableExportData(value, { includeImageData = false } = {}) {
@@ -294,6 +295,185 @@ function createExportImportController(deps) {
     }
   }
 
+  const SNAPSHOT_ROUTE = '/api/workspace-backup';
+  const SNAPSHOT_READ_ROUTE = '/api/workspace-backup/read';
+  const SNAPSHOT_DEBOUNCE_MS = 5000;
+  const SNAPSHOT_MIN_INTERVAL_MS = 120000;
+  const snapshotRuntime = {
+    timer: null,
+    inFlight: false,
+    lastSavedAtMs: 0,
+    lastSavedName: '',
+    lastError: '',
+    available: null,
+    autoEnabled: true,
+    backups: [],
+    retention: 0,
+  };
+
+  function notifySnapshotChange() {
+    if (typeof onSnapshotChange === 'function') {
+      try {
+        onSnapshotChange(snapshotRuntime);
+      } catch (error) {
+        console.warn('Snapshot UI update failed', error);
+      }
+    }
+  }
+
+  function snapshotTransportAvailable() {
+    if (typeof fetch !== 'function') return false;
+    return !(typeof location !== 'undefined' && location.protocol === 'file:');
+  }
+
+  async function snapshotRequest(path, { method = 'GET', body = null } = {}) {
+    if (!snapshotTransportAvailable()) {
+      throw new Error('Локальные копии недоступны: страница открыта не через локальный сервер.');
+    }
+    if (typeof ensureProjectRootsToken === 'function') {
+      await ensureProjectRootsToken();
+    }
+    const headers = {
+      'Content-Type': 'application/json',
+      ...(typeof projectApiAuthHeaders === 'function' ? projectApiAuthHeaders() : {}),
+    };
+    const init = { method, headers };
+    if (body !== null && body !== undefined) init.body = JSON.stringify(body);
+    const response = await fetch(path, init);
+    const raw = await response.text();
+    let data = {};
+    try {
+      data = raw ? JSON.parse(raw) : {};
+    } catch {
+      throw new Error(`Сервер копий вернул не JSON (HTTP ${response.status}).`);
+    }
+    if (!response.ok || data.ok !== true) {
+      throw new Error(data?.error?.message || `Сервер копий ответил HTTP ${response.status}.`);
+    }
+    return data;
+  }
+
+  function buildSnapshotPayload() {
+    if (typeof getWorkspace !== 'function' || typeof buildWorkspaceBackup !== 'function') {
+      throw new Error('Сборка резервной копии недоступна.');
+    }
+    return buildWorkspaceBackup(getWorkspace());
+  }
+
+  async function saveWorkspaceSnapshotToDisk({ silent = false } = {}) {
+    if (snapshotRuntime.inFlight) return null;
+    snapshotRuntime.inFlight = true;
+    try {
+      const backup = buildSnapshotPayload();
+      const data = await snapshotRequest(SNAPSHOT_ROUTE, { method: 'POST', body: { backup } });
+      snapshotRuntime.lastSavedAtMs = Date.now();
+      snapshotRuntime.lastSavedName = String(data.name || '');
+      snapshotRuntime.retention = Number(data.retention) || snapshotRuntime.retention;
+      snapshotRuntime.lastError = '';
+      snapshotRuntime.available = true;
+      if (!silent) toast('Локальная копия сохранена', 'success');
+      notifySnapshotChange();
+      return data;
+    } catch (error) {
+      snapshotRuntime.lastError = String(error?.message || error);
+      snapshotRuntime.available = false;
+      if (!silent) toast(`Копия не сохранена: ${snapshotRuntime.lastError}`, 'error', 7000);
+      notifySnapshotChange();
+      if (!silent) throw error;
+      return null;
+    } finally {
+      snapshotRuntime.inFlight = false;
+    }
+  }
+
+  async function listWorkspaceSnapshots({ silent = true } = {}) {
+    try {
+      const data = await snapshotRequest(SNAPSHOT_ROUTE);
+      snapshotRuntime.backups = Array.isArray(data.backups) ? data.backups : [];
+      snapshotRuntime.retention = Number(data.retention) || 0;
+      snapshotRuntime.available = true;
+      snapshotRuntime.lastError = '';
+      notifySnapshotChange();
+      return snapshotRuntime.backups;
+    } catch (error) {
+      snapshotRuntime.backups = [];
+      snapshotRuntime.available = false;
+      snapshotRuntime.lastError = String(error?.message || error);
+      if (!silent) toast(`Список копий недоступен: ${snapshotRuntime.lastError}`, 'error', 7000);
+      notifySnapshotChange();
+      return [];
+    }
+  }
+
+  async function restoreWorkspaceSnapshot(name) {
+    const requested = String(name || '').trim();
+    if (!requested) {
+      toast('Выберите копию для восстановления.', 'warn');
+      return null;
+    }
+    if (typeof normalizeWorkspaceBackup !== 'function' || typeof replaceWorkspaceAtomically !== 'function') {
+      throw new Error('Восстановление рабочего пространства недоступно.');
+    }
+    try {
+      const data = await snapshotRequest(SNAPSHOT_READ_ROUTE, { method: 'POST', body: { name: requested } });
+      const backup = normalizeWorkspaceBackup(validateWorkspaceBackupEnvelope(data.backup));
+      if (typeof confirmDialog === 'function') {
+        const confirmed = await confirmDialog(
+          'Восстановить рабочее пространство из локальной копии?',
+          `Копия ${requested}. Текущие чаты, проекты, агенты и файлы в этом браузере будут заменены. Ключи API нужно будет ввести заново.`,
+          'Восстановить',
+        );
+        if (!confirmed) return null;
+      }
+      await replaceWorkspaceAtomically(backup);
+      toast('Рабочее пространство восстановлено из локальной копии', 'success');
+      return backup;
+    } catch (error) {
+      snapshotRuntime.lastError = String(error?.message || error);
+      toast(`Восстановление не выполнено: ${snapshotRuntime.lastError}`, 'error', 7000);
+      notifySnapshotChange();
+      throw error;
+    }
+  }
+
+  function setAutoWorkspaceSnapshotEnabled(enabled) {
+    snapshotRuntime.autoEnabled = Boolean(enabled);
+    if (!snapshotRuntime.autoEnabled && snapshotRuntime.timer) {
+      clearTimeout(snapshotRuntime.timer);
+      snapshotRuntime.timer = null;
+    }
+    notifySnapshotChange();
+  }
+
+  function scheduleAutoWorkspaceSnapshot() {
+    if (!snapshotRuntime.autoEnabled) return;
+    if (!snapshotTransportAvailable()) return;
+    if (snapshotRuntime.available === false && snapshotRuntime.lastError) return;
+    if (state?.storage && state.storage.enabled === false) return;
+    if (snapshotRuntime.timer) return;
+    const sinceLast = Date.now() - snapshotRuntime.lastSavedAtMs;
+    const wait = sinceLast >= SNAPSHOT_MIN_INTERVAL_MS
+      ? SNAPSHOT_DEBOUNCE_MS
+      : Math.max(SNAPSHOT_DEBOUNCE_MS, SNAPSHOT_MIN_INTERVAL_MS - sinceLast);
+    snapshotRuntime.timer = setTimeout(() => {
+      snapshotRuntime.timer = null;
+      void saveWorkspaceSnapshotToDisk({ silent: true });
+    }, wait);
+  }
+
+  function workspaceSnapshotRuntime() {
+    return {
+      available: snapshotRuntime.available,
+      autoEnabled: snapshotRuntime.autoEnabled,
+      inFlight: snapshotRuntime.inFlight,
+      lastSavedAtMs: snapshotRuntime.lastSavedAtMs,
+      lastSavedName: snapshotRuntime.lastSavedName,
+      lastError: snapshotRuntime.lastError,
+      retention: snapshotRuntime.retention,
+      backups: snapshotRuntime.backups.slice(),
+    };
+  }
+
   return {
     exportCurrentChat,
     chatHasExportableImageData,
@@ -305,6 +485,12 @@ function createExportImportController(deps) {
     exportCurrentChatMarkdown,
     exportWorkspace,
     importWorkspace,
+    saveWorkspaceSnapshotToDisk,
+    listWorkspaceSnapshots,
+    restoreWorkspaceSnapshot,
+    scheduleAutoWorkspaceSnapshot,
+    setAutoWorkspaceSnapshotEnabled,
+    workspaceSnapshotRuntime,
   };
 }
 
