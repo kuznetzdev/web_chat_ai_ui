@@ -4556,13 +4556,24 @@ body{
 .message.msg-user .bubble{
   padding:.76rem .96rem;
   border-radius:14px 14px 4px 14px;
+  background:color-mix(in srgb,var(--user-bg) 84%,var(--primary-soft));
+  border-color:color-mix(in srgb,var(--primary) 46%,var(--border));
+  box-shadow:none;
+}
+.message.msg-user .role{
+  color:color-mix(in srgb,var(--primary) 82%,var(--text));
+  font-weight:850;
+}
+.message.msg-user .time{
+  color:color-mix(in srgb,var(--primary) 64%,var(--muted));
+  font-weight:700;
 }
 .message.msg-assistant .bubble{
-  padding:.5rem 0 .72rem;
-  border:0;
-  border-radius:0;
-  background:transparent;
-  background-image:none;
+  padding:.72rem .9rem .82rem;
+  border:1px solid color-mix(in srgb,var(--border) 82%,var(--primary));
+  border-left-width:2px;
+  border-radius:0 12px 12px 0;
+  background:color-mix(in srgb,var(--surface2) 90%,transparent);
   box-shadow:none;
 }
 .message.msg-assistant.is-favorite .bubble{
@@ -4648,7 +4659,7 @@ body{
     max-width:100%;
   }
   .message.msg-assistant .bubble{
-    padding:.42rem 0 .62rem;
+    padding:.66rem .74rem .72rem;
   }
   .message.msg-assistant.is-streaming .bubble{
     padding:.64rem .7rem .72rem;

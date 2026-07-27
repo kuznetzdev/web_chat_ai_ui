@@ -32,7 +32,7 @@ const controller = window.LocalChatAI.viewExportImport.createExportImportControl
     ...structuredClone(source),
     schemaVersion: 4,
     dbSchemaVersion: 5,
-    version: '0.18.1',
+    version: '0.19.0',
     exportedAt: '2026-07-24T08:00:00.000Z',
     settings: { baseUrl: 'https://api.example/v1', modelId: 'model', apiKeyConfigured: false },
     promptProfiles: [],

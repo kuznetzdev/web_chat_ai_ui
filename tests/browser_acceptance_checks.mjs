@@ -13525,6 +13525,7 @@ export async function assertComposerMessageVisualStateContract(page, origin) {
     { width: 760, height: 900, mobile: false },
     { width: 1366, height: 900, mobile: false },
   ];
+  const themes = ['light', 'dark'];
 
   await page.connection.send('Emulation.setEmulatedMedia', {
     features: [{ name: 'prefers-reduced-motion', value: 'reduce' }],
@@ -13537,6 +13538,8 @@ export async function assertComposerMessageVisualStateContract(page, origin) {
       await page.waitFor('window.LocalChatAI?.app && document.querySelector("#messageInput")', 10_000);
       await page.waitFor('Boolean(document.querySelector("link[href*=styles]")?.sheet)', 10_000);
       await page.waitFor('Boolean(window.LocalChatAI.app.state.currentChatId)', 10_000);
+      for (const theme of themes) {
+        await page.evaluate(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}`);
 
       const contract = await page.evaluate(`(async () => {
         const frame = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -13631,11 +13634,19 @@ export async function assertComposerMessageVisualStateContract(page, origin) {
           const parts = match[1].split(/[,\\s/]+/).filter(Boolean).map(Number);
           return parts.length > 3 && Number.isFinite(parts[3]) ? parts[3] : 1;
         };
+        const hasVisibleFill = (value) => {
+          const normalized = String(value || '').replace(/\\s+/g, '').toLowerCase();
+          return Boolean(normalized && normalized !== 'transparent' && normalized !== 'rgba(0,0,0,0)');
+        };
         const messageList = document.querySelector('#messageList');
         const userBubble = rect('[data-message-id="visual-user"] .bubble');
         const assistantBubble = rect('[data-message-id="visual-assistant"] .bubble');
         const userStyle = style('[data-message-id="visual-user"] .bubble');
         const assistantStyle = style('[data-message-id="visual-assistant"] .bubble');
+        const userRoleStyle = style('[data-message-id="visual-user"] .role');
+        const assistantRoleStyle = style('[data-message-id="visual-assistant"] .role');
+        const userTimeStyle = style('[data-message-id="visual-user"] .time');
+        const assistantTimeStyle = style('[data-message-id="visual-assistant"] .time');
         const assistantBorders = assistantStyle
           ? [assistantStyle.borderTopWidth, assistantStyle.borderRightWidth, assistantStyle.borderBottomWidth, assistantStyle.borderLeftWidth].map(parseFloat)
           : [];
@@ -13713,11 +13724,21 @@ export async function assertComposerMessageVisualStateContract(page, origin) {
           desktopAssistantLeads:
             window.innerWidth <= 760 ||
             Boolean(userBubble && assistantBubble && assistantBubble.width >= userBubble.width + 80),
-          assistantCalm:
-            rgbaAlpha(assistantStyle?.backgroundColor) === 0 &&
+          assistantBounded:
+            hasVisibleFill(assistantStyle?.backgroundColor) &&
             assistantBorders.length === 4 &&
-            assistantBorders.every((width) => width === 0) &&
+            assistantBorders[0] === 1 &&
+            assistantBorders[1] === 1 &&
+            assistantBorders[2] === 1 &&
+            assistantBorders[3] === 2 &&
             assistantStyle?.boxShadow === 'none',
+          userDistinct:
+            hasVisibleFill(userStyle?.backgroundColor) &&
+            userStyle?.backgroundColor !== assistantStyle?.backgroundColor &&
+            userStyle?.borderColor !== assistantStyle?.borderColor &&
+            userStyle?.borderBottomRightRadius !== userStyle?.borderTopRightRadius &&
+            userRoleStyle?.color !== assistantRoleStyle?.color &&
+            userTimeStyle?.color !== assistantTimeStyle?.color,
           streamState:
             Boolean(streamingNode?.classList.contains('is-streaming')) &&
             visible('[data-message-id="visual-stream"] .stream-phase') &&
@@ -13758,11 +13779,13 @@ export async function assertComposerMessageVisualStateContract(page, origin) {
       assert.equal(contract.mobileFullWidth, true, `mobile message bubbles do not use the readable width at ${viewport.width}x${viewport.height}`);
       assert.equal(contract.mobileUserBubbleFullWidthRule, true, `mobile user bubble does not declare full width at ${viewport.width}x${viewport.height}`);
       assert.equal(contract.desktopAssistantLeads, true, `assistant hierarchy is too narrow at ${viewport.width}x${viewport.height}`);
-      assert.equal(contract.assistantCalm, true, `assistant surface remains card-like at ${viewport.width}x${viewport.height}`);
+      assert.equal(contract.assistantBounded, true, `assistant response lacks a calm bounded surface at ${viewport.width}x${viewport.height} (${theme})`);
+      assert.equal(contract.userDistinct, true, `user message does not remain visually distinct at ${viewport.width}x${viewport.height} (${theme})`);
       assert.equal(contract.streamState, true, `active stream state is unclear at ${viewport.width}x${viewport.height}`);
       assert.equal(contract.stoppedState, true, `stopped state is not readable at ${viewport.width}x${viewport.height}`);
       assert.equal(contract.errorRecovery, true, `error recovery is not readable at ${viewport.width}x${viewport.height}`);
       assert.equal(contract.reducedMotionStaticMeaning, true, `reduced motion loses static state meaning at ${viewport.width}x${viewport.height}`);
+      }
     }
   } finally {
     await page.connection.send('Emulation.setEmulatedMedia', { features: [] }, page.sessionId);
@@ -14062,9 +14085,15 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
       if (window.innerWidth <= 860) {
         document.querySelector('#openSidebarBtn')?.click();
         await waitForClass('#sidebar', 'open', true);
-        await sleep(280);
       }
+      const sidebarReady = window.innerWidth > 860 || await waitForFit('#sidebar', 900);
       const sidebarBox = rect('#sidebar');
+      const sidebarNode = document.querySelector('#sidebar');
+      const sidebarDiagnostics = {
+        box: sidebarBox,
+        transform: sidebarNode ? getComputedStyle(sidebarNode).transform : null,
+        ready: sidebarReady,
+      };
       const sidebarOpen = window.innerWidth > 860 || document.querySelector('#sidebar')?.classList.contains('open');
       const sidebarScrollOk = document.querySelector('.sidebar-scroll')?.scrollHeight >= document.querySelector('.sidebar-scroll')?.clientHeight;
       const sidebarControlsClickable = ['#newChatBtn', '#chatSearch', '#projectFilter', '#favoriteFilterBtn']
@@ -14311,7 +14340,8 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
         quickPromptsStraight,
         noPageOverflow: document.documentElement.scrollWidth <= window.innerWidth + 1 && document.body.scrollWidth <= window.innerWidth + 1,
         sidebarOpen,
-        sidebarFits: fits(sidebarBox),
+        sidebarFits: sidebarReady && fits(sidebarBox),
+        sidebarDiagnostics,
         sidebarLooksInteractive: surfaceLooksInteractive('#sidebar'),
         sidebarScrollOk,
         sidebarControlsClickable,
@@ -14362,7 +14392,7 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
     assert.equal(panelState.chatInnerCentered, true, `chat work area is visually shifted at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.quickPromptsStraight, true, `quick prompts are visually shifted at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.sidebarOpen, true, `sidebar not open/available at ${viewport.width}x${viewport.height}`);
-    assert.equal(panelState.sidebarFits, true, `sidebar overflow at ${viewport.width}x${viewport.height}`);
+    assert.equal(panelState.sidebarFits, true, `sidebar overflow at ${viewport.width}x${viewport.height}: ${JSON.stringify(panelState.sidebarDiagnostics)}`);
     assert.equal(panelState.sidebarLooksInteractive, true, `sidebar surface weak at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.sidebarScrollOk, true, `sidebar scroll weak at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.sidebarControlsClickable, true, `sidebar controls blocked at ${viewport.width}x${viewport.height}`);
