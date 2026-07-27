@@ -409,6 +409,7 @@ function renderMarkdown(raw, options = {}) {
   const out = [];
   let para = [];
   let list = null;
+  let orderedListContinuation = null;
   let tableAcc = [];
 
   const flushPara = () => {
@@ -419,7 +420,7 @@ function renderMarkdown(raw, options = {}) {
   };
   const closeList = () => {
     if (!list) return;
-    out.push(`</${list}>`);
+    out.push(`</${list.type}>`);
     list = null;
   };
   const flushTable = () => {
@@ -440,12 +441,14 @@ function renderMarkdown(raw, options = {}) {
     if (cb) {
       flushTable();
       flushPara();
+      orderedListContinuation = null;
       closeList();
       out.push(tr);
       continue;
     }
     if (looksLikeTableLine(line)) {
       flushPara();
+      orderedListContinuation = null;
       closeList();
       tableAcc.push(line);
       continue;
@@ -453,11 +456,13 @@ function renderMarkdown(raw, options = {}) {
     flushTable();
     if (!tr) {
       flushPara();
+      orderedListContinuation = null;
       closeList();
       continue;
     }
     if (/^[-*_]{3,}$/.test(tr)) {
       flushPara();
+      orderedListContinuation = null;
       closeList();
       out.push('<hr>');
       continue;
@@ -465,36 +470,45 @@ function renderMarkdown(raw, options = {}) {
     let m;
     if ((m = line.match(/^(#{1,6})\s+(.+)$/))) {
       flushPara();
+      orderedListContinuation = null;
       closeList();
       out.push(`<h${m[1].length}>${renderInlineMarkdown(m[2])}</h${m[1].length}>`);
       continue;
     }
     if ((m = line.match(/^>\s?(.*)$/))) {
       flushPara();
+      orderedListContinuation = null;
       closeList();
       out.push(`<blockquote>${renderInlineMarkdown(m[1])}</blockquote>`);
       continue;
     }
     if ((m = line.match(/^\s*[-*+]\s+(.+)$/))) {
       flushPara();
-      if (list !== 'ul') {
+      if (!list || list.type !== 'ul') {
+        orderedListContinuation = list?.type === 'ol' && list.start === 1 ? list.next : null;
         closeList();
         out.push('<ul>');
-        list = 'ul';
+        list = { type: 'ul' };
       }
       out.push(`<li>${renderInlineMarkdown(m[1])}</li>`);
       continue;
     }
-    if ((m = line.match(/^\s*\d+[.)]\s+(.+)$/))) {
+    if ((m = line.match(/^\s*(\d+)[.)]\s+(.+)$/))) {
       flushPara();
-      if (list !== 'ol') {
+      const requestedStart = Number(m[1]);
+      const continuationStart = list?.type === 'ul' && requestedStart === 1 ? orderedListContinuation : null;
+      orderedListContinuation = null;
+      if (!list || list.type !== 'ol') {
         closeList();
-        out.push('<ol>');
-        list = 'ol';
+        const start = continuationStart || requestedStart;
+        out.push(start === 1 ? '<ol>' : `<ol start="${start}">`);
+        list = { type: 'ol', start, next: start };
       }
-      out.push(`<li>${renderInlineMarkdown(m[1])}</li>`);
+      out.push(`<li>${renderInlineMarkdown(m[2])}</li>`);
+      list.next += 1;
       continue;
     }
+    orderedListContinuation = null;
     closeList();
     para.push(renderInlineMarkdown(line));
   }

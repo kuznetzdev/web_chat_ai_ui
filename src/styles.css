@@ -4703,3 +4703,53 @@ body{
     min-height:44px;
   }
 }
+
+/* Reading-canvas refinement: keep the work area calm while making chrome and roles legible. */
+:root,[data-theme="light"]{
+  --chat-canvas:#f4f7fb;
+  --chrome-surface:#fbfcff;
+  --chrome-edge:#dce4ee;
+  --assistant-surface:#ffffff;
+  --assistant-edge:#d7e0eb;
+  --composer-surface:#ffffff;
+}
+[data-theme="dark"]{
+  --chat-canvas:#0d141e;
+  --chrome-surface:#141d28;
+  --chrome-edge:#2b394c;
+  --assistant-surface:#18222f;
+  --assistant-edge:#314158;
+  --composer-surface:#192431;
+}
+.main,
+.chat-scroll{
+  background:var(--chat-canvas);
+}
+.sidebar,
+.sidebar-head,
+.sidebar-actions,
+.sidebar-foot,
+.topbar{
+  background:var(--chrome-surface);
+}
+.sidebar{
+  border-right-color:var(--chrome-edge);
+}
+.topbar{
+  border-bottom-color:var(--chrome-edge);
+  backdrop-filter:none;
+}
+.message.msg-assistant .bubble{
+  background:var(--assistant-surface);
+  border-color:var(--assistant-edge);
+  border-left-width:2px;
+  box-shadow:none;
+}
+.message.msg-user .bubble{
+  background:color-mix(in srgb,var(--user-bg) 88%,var(--primary-soft));
+  border-color:color-mix(in srgb,var(--primary) 52%,var(--border));
+}
+.composer-box,
+.composer-box:focus-within{
+  background:var(--composer-surface);
+}

@@ -22,6 +22,26 @@ function loadMarkdown() {
 const md = loadMarkdown();
 
 {
+  const html = md.renderMarkdown([
+    '1. Bugs and errors',
+    '- Check exceptions',
+    '- Check resource handling',
+    '1. Risks',
+  ].join('\n'));
+  assert.match(html, /<ol>\s*<li>Bugs and errors<\/li>\s*<\/ol>\s*<ul>[\s\S]*<\/ul>\s*<ol start="2">\s*<li>Risks<\/li>/, 'a repeated raw 1. after only an intervening unordered list must continue the ordered list');
+}
+
+{
+  const explicitStart = md.renderMarkdown('3. Third\n4. Fourth');
+  assert.match(explicitStart, /<ol start="3">\s*<li>Third<\/li>\s*<li>Fourth<\/li>\s*<\/ol>/, 'an explicit ordered-list start must be preserved');
+
+  for (const separator of ['Paragraph', '# Heading', '> Quote', '---', '| A | B |\n| --- | --- |\n| 1 | 2 |', '```txt\ncode\n```']) {
+    const html = md.renderMarkdown(`1. First\n${separator}\n1. Separate`);
+    assert.doesNotMatch(html, /<ol start="2">/, `ordered-list continuation must reset after ${separator}`);
+  }
+}
+
+{
   const html = md.renderMarkdown('Кавычки: &quot; &#34; &#x22;. Амперсанд: &amp;.');
   assert.match(html, /Кавычки: &quot; &#34; &#x22;\. Амперсанд: &amp;\./, 'ordinary text must preserve entity references for browser decoding');
   assert.doesNotMatch(html, /&amp;(quot|#34|#x22|amp);/i, 'ordinary entities must not be double-escaped');

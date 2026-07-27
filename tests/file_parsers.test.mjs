@@ -182,7 +182,7 @@ runBrowserScript(context, 'src/constants.js');
 runBrowserScript(context, 'src/file_parsers.js');
 
 const { constants, fileParsers } = context.LocalChatAI;
-assert.equal(constants.APP_VERSION, '0.19.0');
+assert.equal(constants.APP_VERSION, '0.19.1');
 assert.equal(typeof fileParsers.parseFileToText, 'function');
 
 assert.equal(fileParsers.extensionOf('Dockerfile'), '.dockerfile');
