@@ -45,6 +45,17 @@ check(
   /id="localSnapshotStatus"[^>]*aria-live="polite"/.test(html),
   'snapshot status must be announced to assistive tech',
 );
+check(
+  'topbar exposes persistent storage safety status',
+  /id="storageSafetyStatus"[^>]*role="status"[^>]*aria-live="polite"/.test(html),
+  'topbar must expose #storageSafetyStatus as a polite live status',
+);
+check(
+  'snapshot card warns before origin or site-data changes',
+  html.includes('Перед очисткой данных сайта или сменой адреса сначала создайте и скачайте копию.')
+    && html.includes('Ключи API в копию не входят.'),
+  'snapshot card must warn about a copy before clearing site data or changing origin',
+);
 
 // Контроллер использует существующий безопасный сборщик копии и серверный маршрут.
 check('controller route', exportImport.includes("'/api/workspace-backup'"), 'controller must call the backup route');
@@ -141,6 +152,13 @@ check(
   'snapshot dom ids are collected',
   /'localSnapshotBadge','localSnapshotStatus','autoSnapshotToggle','saveLocalSnapshotBtn','refreshLocalSnapshotsBtn','localSnapshotSelect','restoreLocalSnapshotBtn'/.test(views),
   'collectDom must map the snapshot controls',
+);
+check(
+  'storage safety status explains memory-only and origin change',
+  views.includes('storageSafetyStatus')
+    && views.includes('только в памяти до перезагрузки')
+    && views.includes('previousOrigin'),
+  'storage status must explain memory-only mode and the previous origin',
 );
 
 // Снимок никогда не отправляет ключи: клиент не собирает payload вручную.

@@ -20,6 +20,7 @@ $depsCheckScriptFile = Join-Path $runtimeLocalDir 'web-chat-deps-check.mjs'
 $depsCheckStdoutLog = Join-Path $localDir 'web-chat-deps-check.log'
 $depsCheckStderrLog = Join-Path $localDir 'web-chat-deps-check.error.log'
 $projectRootsFile = Join-Path $localDir 'web-chat-roots.json'
+$originStateFile = Join-Path $localDir 'web-chat-origin.json'
 $serverScript = Join-Path $appRoot 'server.js'
 $packageJsonFile = Join-Path $appRoot 'package.json'
 $packageLockFile = Join-Path $appRoot 'package-lock.json'
@@ -1251,10 +1252,14 @@ $url = "http://$hostName`:$port/"
 $launchUrl = Build-WebChatLaunchUrl -BaseUrl $url -PackageVersion $currentPackageVersion
 $oldPort = [System.Environment]::GetEnvironmentVariable('PORT', 'Process')
 $oldProjectRootsFile = [System.Environment]::GetEnvironmentVariable('WEB_CHAT_PROJECT_ROOTS_FILE', 'Process')
+$oldRuntimeOrigin = [System.Environment]::GetEnvironmentVariable('WEB_CHAT_RUNTIME_ORIGIN', 'Process')
+$oldRuntimeOriginFile = [System.Environment]::GetEnvironmentVariable('WEB_CHAT_RUNTIME_ORIGIN_FILE', 'Process')
 
 try {
   [System.Environment]::SetEnvironmentVariable('PORT', [string]$port, 'Process')
   [System.Environment]::SetEnvironmentVariable('WEB_CHAT_PROJECT_ROOTS_FILE', $projectRootsFile, 'Process')
+  [System.Environment]::SetEnvironmentVariable('WEB_CHAT_RUNTIME_ORIGIN', $url, 'Process')
+  [System.Environment]::SetEnvironmentVariable('WEB_CHAT_RUNTIME_ORIGIN_FILE', $originStateFile, 'Process')
   $serverProcess = Start-Process `
     -FilePath $nodeCommand.Source `
     -ArgumentList @('server.js') `
@@ -1269,6 +1274,8 @@ try {
 } finally {
   [System.Environment]::SetEnvironmentVariable('PORT', $oldPort, 'Process')
   [System.Environment]::SetEnvironmentVariable('WEB_CHAT_PROJECT_ROOTS_FILE', $oldProjectRootsFile, 'Process')
+  [System.Environment]::SetEnvironmentVariable('WEB_CHAT_RUNTIME_ORIGIN', $oldRuntimeOrigin, 'Process')
+  [System.Environment]::SetEnvironmentVariable('WEB_CHAT_RUNTIME_ORIGIN_FILE', $oldRuntimeOriginFile, 'Process')
 }
 
 Set-Content -LiteralPath $pidFile -Value ([string]$serverProcess.Id) -Encoding ASCII

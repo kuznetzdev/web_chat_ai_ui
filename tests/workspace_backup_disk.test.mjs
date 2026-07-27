@@ -24,7 +24,7 @@ function cleanBackupPayload(extra = {}) {
   return {
     schemaVersion: 4,
     dbSchemaVersion: 5,
-    appVersion: '0.18.0',
+    appVersion: '0.18.1',
     exportedAt: '2026-07-26T12:00:00.000Z',
     settings: { apiKey: '', apiKeyConfigured: false, model: 'test-model' },
     chats: [{ id: 'c1', title: 'Первый чат', messages: [{ role: 'user', content: 'привет' }] }],

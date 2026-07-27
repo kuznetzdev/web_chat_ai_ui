@@ -635,6 +635,23 @@ function mockApiInitScript() {
       return jsonResponse({ ok: true, token: 'mock-root-token', roots: [{ id: 'R1', path: 'C:/mock/project', label: 'Mock Project' }] });
     }
 
+    if (url.pathname === '/api/runtime-origin') {
+      const headers = new Headers(init.headers || {});
+      requests.push({
+        path: url.pathname,
+        method: init.method || 'GET',
+        token: headers.get('X-Web-Chat-Token') || '',
+        responseStatus: 503,
+      });
+      return jsonResponse({
+        ok: false,
+        error: {
+          code: 'runtime_origin_unavailable',
+          message: 'Runtime origin status is unavailable in browser acceptance tests.',
+        },
+      }, 503);
+    }
+
     if (url.pathname === '/api/project-roots/select') {
       const headers = new Headers(init.headers || {});
       requests.push({
@@ -907,6 +924,37 @@ export async function waitForAppReady(page) {
   await page.waitFor('Boolean(window.LocalChatAI.app.state.currentChatId) && document.querySelector("#appStatus")?.textContent.trim().length > 0', 10_000);
 }
 
+export async function assertRuntimeOriginFailureDoesNotBlockStartup(page) {
+  await page.waitFor(
+    'window.__browserAcceptance?.requests?.some((request) => request.path === "/api/runtime-origin" && request.responseStatus === 503)',
+    5_000,
+  );
+  const result = await page.evaluate(`(() => {
+    const app = window.LocalChatAI?.app;
+    const requests = window.__browserAcceptance?.requests || [];
+    const runtimeRequests = requests.filter((request) => request.path === '/api/runtime-origin');
+    return {
+      currentChatId: String(app?.state?.currentChatId || ''),
+      appStatus: document.querySelector('#appStatus')?.textContent?.trim() || '',
+      allRequests: requests,
+      runtimeRequests,
+      hasPublicLoader: Object.prototype.hasOwnProperty.call(app || {}, 'loadRuntimeOriginStatus'),
+      hasPublicStatus: Object.prototype.hasOwnProperty.call(app || {}, 'runtimeOriginStatus'),
+    };
+  })()`);
+
+  assert.ok(result.currentChatId, 'runtime-origin failure must not block storage/chat startup');
+  assert.equal(result.appStatus, 'Готово', 'runtime-origin failure must not block ready app status');
+  assert.deepEqual(result.runtimeRequests, [{
+    path: '/api/runtime-origin',
+    method: 'GET',
+    token: 'mock-root-token',
+    responseStatus: 503,
+  }], `browser startup must exercise the unavailable runtime-origin API with the local session token; requests=${JSON.stringify(result.allRequests)}`);
+  assert.equal(result.hasPublicLoader, false, 'runtime-origin loader must stay outside window.LocalChatAI.app');
+  assert.equal(result.hasPublicStatus, false, 'runtime-origin status must stay outside window.LocalChatAI.app');
+}
+
 export async function closeTransientUi(page) {
   await page.evaluate(`(() => {
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
@@ -958,6 +1006,7 @@ export async function runBrowserAcceptanceSuite(suiteName, runChecks) {
   try {
     const page = await browser.newPage();
     await openApp(page, origin, { width: 1366, height: 900, mobile: false });
+    await assertRuntimeOriginFailureDoesNotBlockStartup(page);
     await configureMockConnection(page, origin);
     const checks = await runChecks({ page, origin, executablePath });
     page.assertNoBrowserErrors();

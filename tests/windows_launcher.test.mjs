@@ -182,6 +182,9 @@ for (const marker of [
   'npm-cli.js',
   'NODE_NO_WARNINGS',
   'WEB_CHAT_PROJECT_ROOTS_FILE',
+  'WEB_CHAT_RUNTIME_ORIGIN',
+  'WEB_CHAT_RUNTIME_ORIGIN_FILE',
+  'web-chat-origin.json',
   'ENOTEMPTY',
   'npm install --no-audit --no-fund',
   'Get-WebChatMetadataValue',
@@ -210,6 +213,9 @@ for (const marker of [
   requireText(startPs, marker, `start script marker ${marker}`);
 }
 requirePattern(startPs, /SetEnvironmentVariable\('PORT'/, 'start script must set PORT in child environment');
+requirePattern(startPs, /\$originStateFile\s*=\s*Join-Path \$localDir 'web-chat-origin\.json'/, 'start script must keep the runtime origin marker beside launcher state in source .local');
+requirePattern(startPs, /SetEnvironmentVariable\('WEB_CHAT_RUNTIME_ORIGIN', \$url, 'Process'\)/, 'start script must pass the trusted current origin to the server');
+requirePattern(startPs, /SetEnvironmentVariable\('WEB_CHAT_RUNTIME_ORIGIN_FILE', \$originStateFile, 'Process'\)/, 'start script must pass the fixed origin marker path to the server');
 requirePattern(startPs, /\$port = \$startPort/, 'start script must keep the browser origin pinned to the canonical port');
 requirePattern(startPs, /Invoke-WebRequest -Uri \$Url -Method Head[\s\S]*\$response\.Headers\[\$webChatServerHeader\][\s\S]*\$webChatServerMarker/s, 'start script must trust only the canonical server header marker');
 requirePattern(startPs, /Open-WebChatCanonicalUrlIfAvailable[\s\S]*Test-WebChatRunningServerIsFresh[\s\S]*exit 0|Test-WebChatRunningServerIsFresh[\s\S]*Open-WebChatCanonicalUrlIfAvailable[\s\S]*exit 0/s, 'start script must reuse an already-running canonical app server only when it is fresh');
@@ -263,6 +269,8 @@ requirePattern(startPs, /\$sourceAppRoot\.StartsWith\('\\\\'\)/, 'start script m
 requirePattern(startPs, /if \(-not \(Test-WebChatDependenciesReady -PackageJson \$packageJson\)\)[\s\S]*Clear-WebChatRuntimeNodeModulesForFreshInstall[\s\S]*Install-WebChatDependencies/s, 'start script must repair local runtime dependencies before server startup when needed');
 requirePattern(startPs, /sourceAppRoot = \$sourceAppRoot[\s\S]*runtimeAppRoot = \$runtimeAppRoot[\s\S]*usingRuntimeCopy = \$usingRuntimeCopy/s, 'start script must persist source and runtime roots in metadata');
 requirePattern(startPs, /SetEnvironmentVariable\('WEB_CHAT_PROJECT_ROOTS_FILE', \$projectRootsFile, 'Process'\)[\s\S]*SetEnvironmentVariable\('WEB_CHAT_PROJECT_ROOTS_FILE', \$oldProjectRootsFile, 'Process'\)/s, 'start script must keep server project roots metadata under the source .local folder');
+requirePattern(startPs, /SetEnvironmentVariable\('WEB_CHAT_RUNTIME_ORIGIN', \$url, 'Process'\)[\s\S]*SetEnvironmentVariable\('WEB_CHAT_RUNTIME_ORIGIN', \$oldRuntimeOrigin, 'Process'\)/s, 'start script must restore the inherited runtime origin after child startup');
+requirePattern(startPs, /SetEnvironmentVariable\('WEB_CHAT_RUNTIME_ORIGIN_FILE', \$originStateFile, 'Process'\)[\s\S]*SetEnvironmentVariable\('WEB_CHAT_RUNTIME_ORIGIN_FILE', \$oldRuntimeOriginFile, 'Process'\)/s, 'start script must restore the inherited origin marker path after child startup');
 
 const startAlreadyRunningIndex = startPs.indexOf('Open-WebChatUrl -Url (Build-WebChatLaunchUrl -BaseUrl $savedUrl -PackageVersion $currentPackageVersion)');
 const startMetadataReadIndex = startPs.indexOf('$existingMetadata = Read-WebChatMetadata');

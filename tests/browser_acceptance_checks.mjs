@@ -3054,18 +3054,101 @@ export async function assertMobileTopbarCompact(page) {
       sublineHidden: Boolean(subline && getComputedStyle(subline).display === 'none'),
       actionsNoOverflow: Boolean(actions && actions.scrollWidth <= actions.clientWidth + 1),
       payloadVisible: Boolean(document.querySelector('#payloadIndicator')?.getBoundingClientRect().height > 0),
+      safetyRiskVisible: Boolean(
+        document.querySelector('#storageSafetyStatus')?.dataset.mobileSafety
+        && getComputedStyle(document.querySelector('#storageSafetyStatus')).display !== 'none'
+      ),
       payloadText: document.querySelector('#payloadIndicator')?.textContent || '',
       payloadLabel: document.querySelector('#payloadIndicator')?.getAttribute('aria-label') || '',
     };
   })()`);
   assert.equal(state.noPageOverflow, true);
-  assert.equal(state.heightOk, true);
+  assert.equal(state.heightOk, true, `mobile topbar exceeds height budget: ${JSON.stringify(state)}`);
   assert.equal(state.modelVisible, true);
   assert.equal(state.sublineHidden, true);
   assert.equal(state.actionsNoOverflow, true);
-  assert.equal(state.payloadVisible, true);
+  assert.equal(state.payloadVisible || state.safetyRiskVisible, true, `mobile topbar requires payload or safety signal: ${JSON.stringify(state)}`);
   assert.match(state.payloadText, /[0-9]/);
   assert.match(state.payloadLabel, /ток|KB|КБ|bytes|B/i);
+
+  const riskSignal = await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    const status = document.querySelector('#storageSafetyStatus');
+    const topbar = document.querySelector('.topbar');
+    const storage = app.state.storage;
+    const snapshot = {
+      enabled: storage.enabled,
+      lastError: storage.lastError,
+      failedReason: storage.failedReason,
+      runtime: { ...runtimeOriginStatus },
+    };
+    const inspect = () => {
+      const style = getComputedStyle(status);
+      const rect = status.getBoundingClientRect();
+      return {
+        mobileSafety: status.dataset.mobileSafety || '',
+        visible: style.display !== 'none' && rect.width > 0 && rect.height > 0,
+        ariaLabel: status.getAttribute('aria-label') || '',
+        topbarHeight: topbar?.getBoundingClientRect().height || 0,
+        noPageOverflow: document.documentElement.scrollWidth <= window.innerWidth + 1,
+      };
+    };
+    storage.enabled = false;
+    storage.lastError = '';
+    storage.failedReason = 'mobile test';
+    app.renderAll();
+    const memoryOnly = inspect();
+
+    storage.enabled = true;
+    storage.lastError = 'mobile storage test';
+    app.renderAll();
+    const storageError = inspect();
+
+    storage.lastError = '';
+    runtimeOriginStatus = {
+      status: 'changed',
+      currentOrigin: location.origin,
+      previousOrigin: 'http://127.0.0.1:4173',
+      changed: true,
+    };
+    app.renderAll();
+    const originChanged = inspect();
+
+    storage.enabled = true;
+    storage.lastError = '';
+    storage.failedReason = '';
+    runtimeOriginStatus = {
+      status: 'same',
+      currentOrigin: location.origin,
+      previousOrigin: '',
+      changed: false,
+    };
+    app.renderAll();
+    const healthy = inspect();
+    storage.enabled = snapshot.enabled;
+    storage.lastError = snapshot.lastError;
+    storage.failedReason = snapshot.failedReason;
+    runtimeOriginStatus = snapshot.runtime;
+    app.renderAll();
+    return { memoryOnly, storageError, originChanged, healthy };
+  })()`);
+  for (const [name, signal] of Object.entries({
+    memoryOnly: riskSignal.memoryOnly,
+    storageError: riskSignal.storageError,
+    originChanged: riskSignal.originChanged,
+  })) {
+    assert.equal(signal.visible, true, `mobile ${name} safety signal must stay visible`);
+    assert.equal(signal.topbarHeight <= 154, true, `mobile ${name} safety signal must preserve compact topbar`);
+    assert.equal(signal.noPageOverflow, true, `mobile ${name} safety signal must not overflow the page`);
+    assert.match(signal.ariaLabel, /копи|данн|хранилищ|адрес/i, `mobile ${name} safety signal needs recovery guidance`);
+  }
+  assert.deepEqual(riskSignal.healthy, {
+    mobileSafety: '',
+    visible: false,
+    ariaLabel: '',
+    topbarHeight: riskSignal.healthy.topbarHeight,
+    noPageOverflow: true,
+  });
   await page.setViewport({ width: 1366, height: 900, mobile: false });
 }
 
@@ -3078,6 +3161,7 @@ export async function assertTopbarStatusIsCompact(page) {
   const result = await page.evaluate(`(() => {
     const status = document.querySelector('.top-actions .status-pill');
     const statusText = document.querySelector('#appStatus');
+    const storageSafetyStatus = document.querySelector('#storageSafetyStatus');
     const theme = document.querySelector('#themeBtn');
     const actions = document.querySelector('.top-actions');
     const statusRect = status?.getBoundingClientRect();
@@ -3090,6 +3174,11 @@ export async function assertTopbarStatusIsCompact(page) {
       ariaLabel: status?.getAttribute('aria-label') || '',
       textTitle: statusText?.getAttribute('title') || '',
       dotClass: document.querySelector('#appDot')?.className || '',
+      storageSafetyStatusVisible: Boolean(
+        storageSafetyStatus
+        && storageSafetyStatus.getBoundingClientRect().height > 0
+        && getComputedStyle(storageSafetyStatus).display !== 'none'
+      ),
       themeVisible: Boolean(themeRect && themeRect.width >= 32 && themeRect.height >= 32),
       statusBeforeTheme: Boolean(statusRect && themeRect && statusRect.right <= themeRect.left + 1),
       actionsNoOverflow: Boolean(actionsRect && actions.scrollWidth <= actions.clientWidth + 1),
@@ -3100,6 +3189,7 @@ export async function assertTopbarStatusIsCompact(page) {
   assert.equal(result.ariaLabel, result.text);
   assert.equal(result.textTitle, result.text);
   assert.match(result.dotClass, /streaming|sending/);
+  assert.equal(result.storageSafetyStatusVisible, true);
   assert.equal(result.themeVisible, true);
   assert.equal(result.statusBeforeTheme, true);
   assert.equal(result.actionsNoOverflow, true);
@@ -13428,6 +13518,464 @@ export async function assertResponsiveInteractiveLayout(page, origin) {
   }
 }
 
+export async function assertComposerMessageVisualStateContract(page, origin) {
+  const viewports = [
+    { width: 360, height: 800, mobile: true, deviceScaleFactor: 2 },
+    { width: 390, height: 844, mobile: true, deviceScaleFactor: 2 },
+    { width: 760, height: 900, mobile: false },
+    { width: 1366, height: 900, mobile: false },
+  ];
+
+  await page.connection.send('Emulation.setEmulatedMedia', {
+    features: [{ name: 'prefers-reduced-motion', value: 'reduce' }],
+  }, page.sessionId);
+
+  try {
+    for (const viewport of viewports) {
+      await page.setViewport(viewport);
+      await page.navigate(`${origin}/`);
+      await page.waitFor('window.LocalChatAI?.app && document.querySelector("#messageInput")', 10_000);
+      await page.waitFor('Boolean(document.querySelector("link[href*=styles]")?.sheet)', 10_000);
+      await page.waitFor('Boolean(window.LocalChatAI.app.state.currentChatId)', 10_000);
+
+      const contract = await page.evaluate(`(async () => {
+        const frame = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const app = window.LocalChatAI.app;
+        const chat = app.state.chats.find((item) => item.id === app.state.currentChatId);
+        if (!chat) throw new Error('Missing current chat for composer/message visual contract');
+        const snapshot = {
+          messages: chat.messages,
+          composerClass: document.querySelector('#composer')?.className || '',
+          sendClass: document.querySelector('#sendBtn')?.className || '',
+          stopClass: document.querySelector('#stopBtn')?.className || '',
+        };
+        const createdAt = new Date().toISOString();
+        chat.messages = [
+          {
+            id: 'visual-user',
+            role: 'user',
+            content: 'A focused request with a long_unbroken_identifier_that_must_never_force_horizontal_page_overflow_at_any_supported_viewport.',
+            createdAt,
+          },
+          {
+            id: 'visual-assistant',
+            role: 'assistant',
+            status: 'complete',
+            modelId: 'browser-mock',
+            content: 'A readable assistant response with enough text to expose measure, spacing, and hierarchy.\\n\\nA second paragraph keeps the content representative.',
+            createdAt,
+          },
+          {
+            id: 'visual-stream',
+            role: 'assistant',
+            status: 'streaming',
+            streamPhase: 'generating',
+            modelId: 'browser-mock',
+            content: 'Streaming response remains readable while content arrives',
+            createdAt,
+          },
+          {
+            id: 'visual-stopped',
+            role: 'assistant',
+            status: 'stopped',
+            modelId: 'browser-mock',
+            content: 'A partial response remains available after Stop.',
+            createdAt,
+          },
+          {
+            id: 'visual-error',
+            role: 'error',
+            title: 'Request failed',
+            content: 'The service did not return a response.',
+            hint: 'Check the connection and retry.',
+            createdAt,
+          },
+        ];
+        app.renderAll();
+        await frame();
+
+        const composer = document.querySelector('#composer');
+        const composerBox = document.querySelector('#composerBox');
+        const input = document.querySelector('#messageInput');
+        const send = document.querySelector('#sendBtn');
+        const stop = document.querySelector('#stopBtn');
+        composer?.classList.add('is-streaming');
+        send?.classList.add('hidden');
+        stop?.classList.remove('hidden');
+        input?.blur();
+        await frame();
+
+        const boxBeforeFocus = composerBox ? getComputedStyle(composerBox) : null;
+        const defaultBorder = boxBeforeFocus?.borderColor || '';
+        const defaultShadow = boxBeforeFocus?.boxShadow || '';
+        input?.focus();
+        await frame();
+        const boxFocused = composerBox ? getComputedStyle(composerBox) : null;
+        const focusedBorder = boxFocused?.borderColor || '';
+        const focusedShadow = boxFocused?.boxShadow || '';
+
+        const rect = (selector) => document.querySelector(selector)?.getBoundingClientRect() || null;
+        const style = (selector, pseudo) => {
+          const node = document.querySelector(selector);
+          return node ? getComputedStyle(node, pseudo) : null;
+        };
+        const visible = (selector) => {
+          const node = document.querySelector(selector);
+          const box = node?.getBoundingClientRect();
+          const computed = node ? getComputedStyle(node) : null;
+          return Boolean(node && box && computed && box.width > 0 && box.height > 0 && computed.display !== 'none' && computed.visibility !== 'hidden');
+        };
+        const rgbaAlpha = (value) => {
+          const match = String(value || '').match(/rgba?\\(([^)]+)\\)/);
+          if (!match) return 1;
+          const parts = match[1].split(/[,\\s/]+/).filter(Boolean).map(Number);
+          return parts.length > 3 && Number.isFinite(parts[3]) ? parts[3] : 1;
+        };
+        const messageList = document.querySelector('#messageList');
+        const userBubble = rect('[data-message-id="visual-user"] .bubble');
+        const assistantBubble = rect('[data-message-id="visual-assistant"] .bubble');
+        const userStyle = style('[data-message-id="visual-user"] .bubble');
+        const assistantStyle = style('[data-message-id="visual-assistant"] .bubble');
+        const assistantBorders = assistantStyle
+          ? [assistantStyle.borderTopWidth, assistantStyle.borderRightWidth, assistantStyle.borderBottomWidth, assistantStyle.borderLeftWidth].map(parseFloat)
+          : [];
+        const streamingNode = document.querySelector('[data-message-id="visual-stream"]');
+        const streamingActions = style('[data-message-id="visual-stream"] .msg-actions');
+        const streamPhase = rect('[data-message-id="visual-stream"] .stream-phase');
+        const streamMark = style('[data-message-id="visual-stream"] .stream-phase-mark');
+        const streamCursor = style('[data-message-id="visual-stream"] .stream-cursor', '::after');
+        const stoppedTag = rect('[data-message-id="visual-stopped"] .tag-stopped');
+        const errorBubble = rect('[data-message-id="visual-error"] .bubble');
+        const errorStyle = style('[data-message-id="visual-error"] .bubble');
+        const retryButton = rect('[data-message-id="visual-error"] [data-retry-error]');
+        const composerRect = composer?.getBoundingClientRect() || null;
+        const composerBoxRect = composerBox?.getBoundingClientRect() || null;
+        const readable = (box, computed) => {
+          const fontSize = parseFloat(computed?.fontSize || '0');
+          const lineHeight = parseFloat(computed?.lineHeight || '0');
+          return Boolean(box && computed && fontSize >= 13 && lineHeight >= fontSize * 1.45);
+        };
+        const mobileFullWidth = window.innerWidth > 760 || Boolean(
+          messageList &&
+          userBubble &&
+          assistantBubble &&
+          Math.abs(userBubble.width - messageList.clientWidth) <= 2 &&
+          Math.abs(assistantBubble.width - messageList.clientWidth) <= 2
+        );
+        const hasMobileUserBubbleFullWidthRule = (rules, withinMobileMedia = false) => Array.from(rules || []).some((rule) => {
+          if (
+            withinMobileMedia &&
+            rule instanceof CSSStyleRule &&
+            rule.selectorText === '.message.msg-user .bubble' &&
+            rule.style.width === '100%' &&
+            rule.style.maxWidth === '100%'
+          ) return true;
+          if (!rule.cssRules) return false;
+          const isMobileMedia = rule instanceof CSSMediaRule && /max-width:\\s*760px/.test(rule.conditionText);
+          return hasMobileUserBubbleFullWidthRule(rule.cssRules, withinMobileMedia || isMobileMedia);
+        });
+        const mobileUserBubbleFullWidthRule = Array.from(document.styleSheets)
+          .filter((sheet) => !sheet.href || sheet.href.startsWith(location.origin))
+          .some((sheet) => hasMobileUserBubbleFullWidthRule(sheet.cssRules));
+
+        const result = {
+          width: window.innerWidth,
+          noHorizontalOverflow:
+            document.documentElement.scrollWidth <= window.innerWidth + 1 &&
+            document.body.scrollWidth <= window.innerWidth + 1 &&
+            Boolean(messageList && messageList.scrollWidth <= messageList.clientWidth + 1) &&
+            Boolean(composer && composer.scrollWidth <= composer.clientWidth + 1),
+          composerHeight: composerRect?.height || 0,
+          composerBoxHeight: composerBoxRect?.height || 0,
+          composerDense: Boolean(
+            composerRect &&
+            composerBoxRect &&
+            (window.innerWidth > 760 || (composerRect.height <= 245 && composerBoxRect.height <= 84))
+          ),
+          composerFocusVisible:
+            focusedBorder !== defaultBorder &&
+            focusedShadow !== 'none' &&
+            focusedShadow !== defaultShadow,
+          composerFocusStyles: {
+            activeId: document.activeElement?.id || '',
+            defaultBorder,
+            focusedBorder,
+            defaultShadow,
+            focusedShadow,
+          },
+          readableBubbles:
+            readable(userBubble, userStyle) &&
+            readable(assistantBubble, assistantStyle) &&
+            Boolean(userBubble && (window.innerWidth <= 760 || userBubble.width <= 702)) &&
+            Boolean(assistantBubble && (window.innerWidth <= 760 || assistantBubble.width <= 822)),
+          mobileFullWidth,
+          mobileUserBubbleFullWidthRule,
+          desktopAssistantLeads:
+            window.innerWidth <= 760 ||
+            Boolean(userBubble && assistantBubble && assistantBubble.width >= userBubble.width + 80),
+          assistantCalm:
+            rgbaAlpha(assistantStyle?.backgroundColor) === 0 &&
+            assistantBorders.length === 4 &&
+            assistantBorders.every((width) => width === 0) &&
+            assistantStyle?.boxShadow === 'none',
+          streamState:
+            Boolean(streamingNode?.classList.contains('is-streaming')) &&
+            visible('[data-message-id="visual-stream"] .stream-phase') &&
+            visible('[data-message-id="visual-stream"] .stream-cursor') &&
+            streamPhase?.height >= 28 &&
+            streamingActions?.pointerEvents === 'none' &&
+            visible('#stopBtn') &&
+            !visible('#sendBtn'),
+          stoppedState:
+            visible('[data-message-id="visual-stopped"] .tag-stopped') &&
+            stoppedTag?.height >= 28,
+          errorRecovery:
+            Boolean(errorBubble && retryButton && retryButton.height >= 36) &&
+            rgbaAlpha(errorStyle?.backgroundColor) > 0 &&
+            visible('[data-message-id="visual-error"] [data-retry-error]'),
+          reducedMotionStaticMeaning:
+            matchMedia('(prefers-reduced-motion: reduce)').matches &&
+            streamMark?.animationName === 'none' &&
+            streamCursor?.animationName === 'none' &&
+            String(streamCursor?.content || '').includes('|') &&
+            String(document.querySelector('[data-message-id="visual-stream"] .stream-phase')?.textContent || '').trim().length > 0 &&
+            String(document.querySelector('[data-message-id="visual-stopped"] .tag-stopped')?.textContent || '').trim().length > 0 &&
+            visible('[data-message-id="visual-error"] [data-retry-error]'),
+        };
+
+        chat.messages = snapshot.messages;
+        if (composer) composer.className = snapshot.composerClass;
+        if (send) send.className = snapshot.sendClass;
+        if (stop) stop.className = snapshot.stopClass;
+        app.renderAll();
+        return result;
+      })()`);
+
+      assert.equal(contract.noHorizontalOverflow, true, `composer/message overflow at ${viewport.width}x${viewport.height}`);
+      assert.equal(contract.composerDense, true, `composer exceeds density limit at ${viewport.width}x${viewport.height}: ${contract.composerHeight}/${contract.composerBoxHeight}`);
+      assert.equal(contract.composerFocusVisible, true, `composer focus-within is not visually distinct at ${viewport.width}x${viewport.height}: ${JSON.stringify(contract.composerFocusStyles)}`);
+      assert.equal(contract.readableBubbles, true, `message measure or line-height is unreadable at ${viewport.width}x${viewport.height}`);
+      assert.equal(contract.mobileFullWidth, true, `mobile message bubbles do not use the readable width at ${viewport.width}x${viewport.height}`);
+      assert.equal(contract.mobileUserBubbleFullWidthRule, true, `mobile user bubble does not declare full width at ${viewport.width}x${viewport.height}`);
+      assert.equal(contract.desktopAssistantLeads, true, `assistant hierarchy is too narrow at ${viewport.width}x${viewport.height}`);
+      assert.equal(contract.assistantCalm, true, `assistant surface remains card-like at ${viewport.width}x${viewport.height}`);
+      assert.equal(contract.streamState, true, `active stream state is unclear at ${viewport.width}x${viewport.height}`);
+      assert.equal(contract.stoppedState, true, `stopped state is not readable at ${viewport.width}x${viewport.height}`);
+      assert.equal(contract.errorRecovery, true, `error recovery is not readable at ${viewport.width}x${viewport.height}`);
+      assert.equal(contract.reducedMotionStaticMeaning, true, `reduced motion loses static state meaning at ${viewport.width}x${viewport.height}`);
+    }
+  } finally {
+    await page.connection.send('Emulation.setEmulatedMedia', { features: [] }, page.sessionId);
+  }
+}
+
+async function waitForCurrentChatReadiness(page, contractName) {
+  try {
+    await page.waitFor(`(() => {
+      const app = window.LocalChatAI?.app;
+      if (!app?.state?.currentChatId || !Array.isArray(app.state.chats)) return false;
+      return app.state.chats.some((chat) => chat.id === app.state.currentChatId);
+    })()`, 10_000);
+  } catch (error) {
+    const readiness = await page.evaluate(`(() => {
+      const app = window.LocalChatAI?.app;
+      const currentChatId = app?.state?.currentChatId ?? null;
+      const chatIds = Array.isArray(app?.state?.chats)
+        ? app.state.chats.map((chat) => chat.id)
+        : null;
+      return { currentChatId, chatIds };
+    })()`);
+    const chatIds = Array.isArray(readiness.chatIds)
+      ? readiness.chatIds.join(',')
+      : 'unavailable';
+    throw new Error(
+      contractName + ' readiness timed out: currentChatId='
+      + String(readiness.currentChatId) + '; chatIds=' + chatIds
+      + '; cause=' + (error instanceof Error ? error.message : String(error)),
+    );
+  }
+}
+
+export async function assertMobileTouchTargetsAndMessageActions(page, origin) {
+  const viewports = [
+    { width: 390, height: 844, mobile: true, deviceScaleFactor: 2 },
+    { width: 760, height: 900, mobile: true, deviceScaleFactor: 2 },
+  ];
+
+  await page.connection.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 }, page.sessionId);
+  try {
+    for (const viewport of viewports) {
+      await page.setViewport(viewport);
+      await page.navigate(`${origin}/`);
+      await page.waitFor('window.LocalChatAI?.app && document.querySelector("#messageInput")', 10_000);
+      await page.waitFor('Boolean(document.querySelector("link[href*=styles]")?.sheet)', 10_000);
+      await waitForCurrentChatReadiness(page, 'Mobile touch contract');
+
+      const state = await page.evaluate(`(() => {
+        const app = window.LocalChatAI.app;
+        const chat = app.state.chats.find((item) => item.id === app.state.currentChatId);
+        if (!chat) {
+          const chatIds = Array.isArray(app.state.chats)
+            ? app.state.chats.map((item) => item.id).join(',')
+            : 'unavailable';
+          throw new Error('Missing chat for mobile touch contract: currentChatId='
+            + String(app.state.currentChatId) + '; chatIds=' + chatIds);
+        }
+        const createdAt = new Date().toISOString();
+        chat.messages = [{
+          id: 'mobile-touch-user',
+          role: 'user',
+          status: 'complete',
+          content: 'Проверка доступности действий обычного сообщения пользователя.',
+          createdAt,
+        }, {
+          id: 'mobile-touch-assistant',
+          role: 'assistant',
+          status: 'complete',
+          content: 'Ответ после пользовательского сообщения сохраняет его обычным, не последним.',
+          createdAt,
+        }];
+        app.renderAll();
+
+        const visible = (node) => {
+          if (!(node instanceof HTMLElement)) return false;
+          const box = node.getBoundingClientRect();
+          const style = getComputedStyle(node);
+          return box.width > 0 && box.height > 0 && style.display !== 'none' && style.visibility !== 'hidden';
+        };
+        const touchTarget = (selector) => {
+          const node = document.querySelector(selector);
+          const box = node?.getBoundingClientRect();
+          const pseudo = node ? getComputedStyle(node, '::before') : null;
+          const pseudoWidth = Number.parseFloat(pseudo?.width || '0');
+          const pseudoHeight = Number.parseFloat(pseudo?.height || '0');
+          const pointX = box ? Math.min(window.innerWidth - 1, Math.max(0, box.left + Math.min(4, box.width / 2))) : 0;
+          const pointY = box ? Math.min(window.innerHeight - 1, Math.max(0, box.top + Math.min(4, box.height / 2))) : 0;
+          const hit = document.elementFromPoint(pointX, pointY);
+          return {
+            present: Boolean(node && box),
+            expanded: pseudoWidth >= 44 && pseudoHeight >= 44,
+            tappable: Boolean(node && hit && (hit === node || node.contains(hit))),
+          };
+        };
+
+        const topSelectors = ['#themeBtn', '#openSettingsBtn', '#commandMenuBtn']
+          .filter((selector) => document.querySelector(selector) && visible(document.querySelector(selector)));
+        const composerSelectors = ['#attachBtn', '#previewToggleBtn', '#sendBtn'];
+        const actions = Array.from(document.querySelectorAll('[data-message-id="mobile-touch-user"] .msg-actions .msg-btn'));
+        const favorite = document.querySelector('[data-message-id="mobile-touch-user"] [data-favorite-message="mobile-touch-user"]');
+        const favoriteRect = favorite?.getBoundingClientRect();
+
+        return {
+          top: topSelectors.map(touchTarget),
+          composer: composerSelectors.map(touchTarget),
+          actionsVisible: actions.length > 0 && actions.every(visible),
+          actionsTappable: actions.length > 0 && actions.every((node) => {
+            const box = node.getBoundingClientRect();
+            const hit = document.elementFromPoint(box.left + Math.min(4, box.width / 2), box.top + Math.min(4, box.height / 2));
+            return hit === node || node.contains(hit);
+          }),
+          actionTargets: actions.map((node) => {
+            const box = node.getBoundingClientRect();
+            return { width: box.width, height: box.height };
+          }),
+          userActionsStyle: {
+            opacity: getComputedStyle(document.querySelector('[data-message-id="mobile-touch-user"] .msg-actions')).opacity,
+            display: getComputedStyle(document.querySelector('[data-message-id="mobile-touch-user"] .msg-actions')).display,
+            pointerEvents: getComputedStyle(document.querySelector('[data-message-id="mobile-touch-user"] .msg-actions')).pointerEvents,
+          },
+          favoritePoint: favoriteRect ? {
+            x: favoriteRect.left + favoriteRect.width / 2,
+            y: favoriteRect.top + favoriteRect.height / 2,
+          } : null,
+        };
+      })()`);
+
+      assert.equal(state.top.length > 0 && state.top.every((target) => target.present && target.expanded && target.tappable), true, `topbar controls must expose 44px touch targets at ${viewport.width}x${viewport.height}: ${JSON.stringify(state.top)}`);
+      assert.equal(state.composer.every((target) => target.present && target.expanded && target.tappable), true, `composer controls must expose 44px touch targets at ${viewport.width}x${viewport.height}: ${JSON.stringify(state.composer)}`);
+      assert.equal(state.actionsVisible, true, `ordinary message actions must remain discoverable on touch at ${viewport.width}x${viewport.height}`);
+      assert.equal(state.actionsTappable, true, `ordinary message actions must remain tappable on touch at ${viewport.width}x${viewport.height}`);
+      assert.equal(state.actionTargets.every((target) => target.height >= 44), true, `message actions must reach 44px height on touch at ${viewport.width}x${viewport.height}: ${JSON.stringify(state.actionTargets)}`);
+      assert.deepEqual(state.userActionsStyle, {
+        opacity: '1',
+        display: 'flex',
+        pointerEvents: 'auto',
+      }, `ordinary user actions must be visible and interactive on touch at ${viewport.width}x${viewport.height}`);
+      assert.ok(state.favoritePoint, `ordinary user favorite action must have a touch point at ${viewport.width}x${viewport.height}`);
+      await page.connection.send('Input.dispatchTouchEvent', {
+        type: 'touchStart',
+        touchPoints: [{ x: state.favoritePoint.x, y: state.favoritePoint.y, radiusX: 4, radiusY: 4, id: 1 }],
+      }, page.sessionId);
+      await page.connection.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }, page.sessionId);
+      await page.waitFor(
+        'window.LocalChatAI.app.state.chats.find((item) => item.id === window.LocalChatAI.app.state.currentChatId)?.messages.some((item) => item.id === "mobile-touch-user" && item.favorite === true)',
+        5_000,
+      );
+    }
+  } finally {
+    await page.connection.send('Emulation.setTouchEmulationEnabled', { enabled: false }, page.sessionId);
+  }
+}
+
+export async function assertMobileTouchVisualThemes(page, origin) {
+  const viewports = [
+    { width: 390, height: 844, mobile: true, deviceScaleFactor: 2 },
+    { width: 760, height: 900, mobile: true, deviceScaleFactor: 2 },
+  ];
+  const themes = ['light', 'dark'];
+
+  await page.connection.send('Emulation.setEmulatedMedia', {
+    features: [{ name: 'prefers-reduced-motion', value: 'reduce' }],
+  }, page.sessionId);
+  try {
+    for (const viewport of viewports) {
+      for (const theme of themes) {
+        await page.setViewport(viewport);
+        await page.navigate(`${origin}/`);
+        await page.waitFor('window.LocalChatAI?.app && document.querySelector("#composerBox")', 10_000);
+        await page.waitFor('Boolean(document.querySelector("link[href*=styles]")?.sheet)', 10_000);
+        await waitForCurrentChatReadiness(page, 'Mobile visual theme contract');
+
+        const state = await page.evaluate(`(() => {
+          const app = window.LocalChatAI.app;
+          const chat = app.state.chats.find((item) => item.id === app.state.currentChatId);
+          if (!chat) throw new Error('Missing chat for mobile visual theme contract');
+          document.documentElement.dataset.theme = ${JSON.stringify(theme)};
+          chat.messages = [{
+            id: 'mobile-theme-stream',
+            role: 'assistant',
+            status: 'streaming',
+            content: 'Проверка состояния генерации.',
+            createdAt: new Date().toISOString(),
+          }];
+          app.renderAll();
+          const composer = document.querySelector('#composer');
+          const composerBox = document.querySelector('#composerBox');
+          const cursor = document.querySelector('[data-message-id="mobile-theme-stream"] .stream-cursor');
+          const composerRect = composer?.getBoundingClientRect();
+          const composerBoxRect = composerBox?.getBoundingClientRect();
+          const composerStyle = composerBox ? getComputedStyle(composerBox) : null;
+          const cursorStyle = cursor ? getComputedStyle(cursor, '::after') : null;
+          return {
+            noOverflow: document.documentElement.scrollWidth <= window.innerWidth + 1 && document.body.scrollWidth <= window.innerWidth + 1,
+            composerHeight: composerRect?.height || 0,
+            composerBoxHeight: composerBoxRect?.height || 0,
+            opaqueComposer: Boolean(composerStyle && composerStyle.backgroundColor !== 'rgba(0, 0, 0, 0)' && composerStyle.backgroundColor !== 'transparent'),
+            cursorStatic: cursorStyle?.animationName === 'none',
+          };
+        })()`);
+
+        assert.equal(state.noOverflow, true, `mobile ${theme} theme must not overflow at ${viewport.width}x${viewport.height}`);
+        assert.equal(state.composerHeight <= 245 && state.composerBoxHeight <= 84, true, `mobile ${theme} composer density regressed at ${viewport.width}x${viewport.height}: ${state.composerHeight}/${state.composerBoxHeight}`);
+        assert.equal(state.opaqueComposer, true, `mobile ${theme} composer surface must remain legible at ${viewport.width}x${viewport.height}`);
+        assert.equal(state.cursorStatic, true, `reduced motion must keep a static streaming indicator in ${theme} at ${viewport.width}x${viewport.height}`);
+      }
+    }
+  } finally {
+    await page.connection.send('Emulation.setEmulatedMedia', { features: [] }, page.sessionId);
+  }
+}
+
 export async function assertInteractivePanelsResponsivePolish(page, origin) {
   const viewports = [
     { width: 390, height: 844, mobile: true, deviceScaleFactor: 2 },
@@ -13576,13 +14124,31 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
       });
       const chatInnerCentered = Boolean(mainBox && chatInnerBox && Math.abs(((chatInnerBox.left + chatInnerBox.right) / 2) - ((mainBox.left + mainBox.right) / 2)) <= 8);
       const originalTheme = document.documentElement.getAttribute('data-theme') || '';
-      const themeSurfaceLuminance = async (theme) => {
-        document.documentElement.setAttribute('data-theme', theme);
-        await sleep(260);
-        return relativeLuminance(parseRgb(getComputedStyle(document.querySelector('#composerBox')).backgroundColor));
+      const expectedComposerBackgrounds = {
+        light: [248, 250, 252],
+        dark: [16, 23, 34],
       };
-      const lightThemeLuminance = await themeSurfaceLuminance('light');
-      const darkThemeLuminance = await themeSurfaceLuminance('dark');
+      const waitForThemeSurface = async (theme, timeout = 1_200) => {
+        const expected = expectedComposerBackgrounds[theme];
+        const composerBox = document.querySelector('#composerBox');
+        document.documentElement.setAttribute('data-theme', theme);
+        const started = performance.now();
+        let backgroundColor = '';
+        let rgb = null;
+        while (performance.now() - started < timeout) {
+          backgroundColor = composerBox ? getComputedStyle(composerBox).backgroundColor : '';
+          rgb = parseRgb(backgroundColor);
+          if (rgb && rgb.every((channel, index) => channel === expected[index])) {
+            return { theme, expected, backgroundColor, rgb, luminance: relativeLuminance(rgb), converged: true };
+          }
+          await sleep(25);
+        }
+        backgroundColor = composerBox ? getComputedStyle(composerBox).backgroundColor : '';
+        rgb = parseRgb(backgroundColor);
+        return { theme, expected, backgroundColor, rgb, luminance: relativeLuminance(rgb), converged: false };
+      };
+      const lightThemeSurface = await waitForThemeSurface('light');
+      const darkThemeSurface = await waitForThemeSurface('dark');
       if (originalTheme) {
         document.documentElement.setAttribute('data-theme', originalTheme);
       } else {
@@ -13749,7 +14315,8 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
         sidebarLooksInteractive: surfaceLooksInteractive('#sidebar'),
         sidebarScrollOk,
         sidebarControlsClickable,
-        themeContrastStates: lightThemeLuminance !== null && darkThemeLuminance !== null && lightThemeLuminance > 0.55 && darkThemeLuminance < 0.25,
+        themeContrastStates: lightThemeSurface.converged && darkThemeSurface.converged && lightThemeSurface.luminance !== null && darkThemeSurface.luminance !== null && lightThemeSurface.luminance > 0.55 && darkThemeSurface.luminance < 0.25,
+        themeSurfaces: { light: lightThemeSurface, dark: darkThemeSurface },
         settingsFits: fits(settingsBox),
         settingsOpened,
         settingsLooksInteractive: surfaceLooksInteractive('#settingsPanel'),
@@ -13799,7 +14366,7 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
     assert.equal(panelState.sidebarLooksInteractive, true, `sidebar surface weak at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.sidebarScrollOk, true, `sidebar scroll weak at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.sidebarControlsClickable, true, `sidebar controls blocked at ${viewport.width}x${viewport.height}`);
-    assert.equal(panelState.themeContrastStates, true, `light and dark themes should keep distinct readable surfaces at ${viewport.width}x${viewport.height}`);
+    assert.equal(panelState.themeContrastStates, true, `light and dark themes should keep distinct readable surfaces at ${viewport.width}x${viewport.height}: ${JSON.stringify(panelState.themeSurfaces)}`);
     assert.equal(panelState.settingsOpened, true, `settings panel did not open at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.settingsFits, true, `settings panel overflow at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.settingsLooksInteractive, true, `settings surface weak at ${viewport.width}x${viewport.height}`);
@@ -13836,6 +14403,7 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
     assert.equal(panelState.composerModeTabsVisible, true, `composer mode tabs missing at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.composerNoHorizontalScroll, true, `composer horizontal overflow at ${viewport.width}x${viewport.height}`);
   }
+  await assertComposerMessageVisualStateContract(page, origin);
 }
 
 export async function assertChatSelectionToolbarResponsive(page, origin) {

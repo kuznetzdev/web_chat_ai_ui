@@ -1,13 +1,19 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 
-import { contentType, createProjectRootStore, createStaticServer, safeResolve } from '../server.js';
+import {
+  contentType,
+  createProjectRootStore,
+  createRuntimeOriginStore,
+  createStaticServer,
+  safeResolve,
+} from '../server.js';
 import { MAX_VISITED_ENTRIES, sliceTextByLineRange } from '../src/project_files.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -342,6 +348,252 @@ try {
   tempStaticServer.listen(0, '127.0.0.1');
   await once(tempStaticServer, 'listening');
   const tempStaticPort = tempStaticServer.address().port;
+
+  const runtimeOriginStateFile = join(tempRoot, '.local', 'web-chat-origin.json');
+  const runtimeOriginOutsideLocal = join(tempRoot, 'outside-origin.json');
+  assert.throws(
+    () => createStaticServer(tempRoot, {
+      runtimeOrigin: 'https://example.test:4173/',
+      runtimeOriginStateFile,
+    }),
+    /loopback/i,
+    'runtime origin marker must refuse non-loopback origins',
+  );
+  assert.throws(
+    () => createStaticServer(tempRoot, {
+      runtimeOrigin: 'http://127.0.0.1:4173/',
+      runtimeOriginStateFile: runtimeOriginOutsideLocal,
+    }),
+    /\.local/i,
+    'runtime origin marker must refuse state files outside a .local directory',
+  );
+
+  await withListeningServer(createStaticServer(tempRoot, {
+    runtimeOrigin: 'http://127.0.0.1:4173/launcher',
+    runtimeOriginStateFile,
+  }), async (firstOriginPort) => {
+    const origin = `http://127.0.0.1:${firstOriginPort}`;
+    const rootsResponse = await fetch(`${origin}/api/project-roots`);
+    const rootsPayload = await rootsResponse.json();
+    const response = await fetch(`${origin}/api/runtime-origin`, {
+      headers: {
+        Origin: origin,
+        'X-Web-Chat-Token': rootsPayload.token,
+      },
+    });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), {
+      ok: true,
+      currentOrigin: 'http://127.0.0.1:4173',
+      previousOrigin: '',
+      changed: false,
+    }, 'first trusted launch must establish the marker without a false warning');
+  });
+
+  assert.deepEqual(
+    Object.keys(JSON.parse(await readFile(runtimeOriginStateFile, 'utf8'))),
+    ['origin'],
+    'runtime origin marker must persist only the normalized origin',
+  );
+
+  const changedOriginServer = createStaticServer(tempRoot, {
+    runtimeOrigin: 'http://127.0.0.1:4174/',
+    runtimeOriginStateFile,
+  });
+  await withListeningServer(changedOriginServer, async (changedOriginPort) => {
+    const origin = `http://127.0.0.1:${changedOriginPort}`;
+    const rootsResponse = await fetch(`${origin}/api/project-roots`);
+    const rootsPayload = await rootsResponse.json();
+    const token = rootsPayload.token;
+    const okResponse = await fetch(`${origin}/api/runtime-origin`, {
+      headers: {
+        Origin: origin,
+        'X-Web-Chat-Token': token,
+      },
+    });
+    assert.equal(okResponse.status, 200);
+    assert.deepEqual(await okResponse.json(), {
+      ok: true,
+      currentOrigin: 'http://127.0.0.1:4174',
+      previousOrigin: 'http://127.0.0.1:4173',
+      changed: true,
+    }, 'server must expose only the previous differing normalized origin');
+
+    const headResponse = await fetch(`${origin}/api/runtime-origin`, {
+      method: 'HEAD',
+      headers: {
+        Origin: origin,
+        'X-Web-Chat-Token': token,
+      },
+    });
+    assert.equal(headResponse.status, 200);
+    assert.equal(await headResponse.text(), '', 'runtime origin HEAD must not include a response body');
+
+    const foreignOriginResponse = await fetch(`${origin}/api/runtime-origin`, {
+      headers: {
+        Origin: 'http://example.test',
+        'X-Web-Chat-Token': token,
+      },
+    });
+    assert.equal(foreignOriginResponse.status, 403);
+    assert.equal((await foreignOriginResponse.json()).error.code, 'same_origin_required');
+
+    const badTokenResponse = await fetch(`${origin}/api/runtime-origin`, {
+      headers: {
+        Origin: origin,
+        'X-Web-Chat-Token': 'wrong-token',
+      },
+    });
+    assert.equal(badTokenResponse.status, 403);
+    assert.equal((await badTokenResponse.json()).error.code, 'bad_token');
+
+    const writeAttemptResponse = await fetch(`${origin}/api/runtime-origin`, {
+      method: 'POST',
+      headers: projectPostHeaders(origin, token),
+      body: JSON.stringify({
+        path: runtimeOriginOutsideLocal,
+        chats: [{ id: 'must-not-be-written' }],
+        apiKey: 'must-not-be-written',
+      }),
+    });
+    assert.equal(writeAttemptResponse.status, 405, 'runtime origin endpoint must stay read-only');
+    await assert.rejects(
+      readFile(runtimeOriginOutsideLocal, 'utf8'),
+      (error) => error?.code === 'ENOENT',
+      'client payload must not create an arbitrary marker file',
+    );
+
+    const remoteResponse = await requestServerDirectly(changedOriginServer, {
+      url: '/api/runtime-origin',
+      headers: {
+        host: `127.0.0.1:${changedOriginPort}`,
+        origin,
+        'x-web-chat-token': token,
+      },
+      remoteAddress: '203.0.113.25',
+    });
+    assert.equal(remoteResponse.status, 403);
+    assert.equal(JSON.parse(remoteResponse.body).error.code, 'loopback_required');
+  });
+
+  await writeFile(runtimeOriginStateFile, '{broken marker', 'utf8');
+  await withListeningServer(createStaticServer(tempRoot, {
+    runtimeOrigin: 'http://localhost:4175/runtime',
+    runtimeOriginStateFile,
+  }), async (recoveryPort) => {
+    const origin = `http://127.0.0.1:${recoveryPort}`;
+    const rootsResponse = await fetch(`${origin}/api/project-roots`);
+    const { token } = await rootsResponse.json();
+    const response = await fetch(`${origin}/api/runtime-origin`, {
+      headers: {
+        Origin: origin,
+        'X-Web-Chat-Token': token,
+      },
+    });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), {
+      ok: true,
+      currentOrigin: 'http://localhost:4175',
+      previousOrigin: '',
+      changed: false,
+    }, 'a damaged marker must be replaced without exposing untrusted content');
+  });
+  assert.deepEqual(
+    JSON.parse(await readFile(runtimeOriginStateFile, 'utf8')),
+    { origin: 'http://localhost:4175' },
+    'a damaged marker must be replaced by the minimal normalized payload',
+  );
+
+  const atomicCleanupDir = join(tempRoot, 'atomic-cleanup', '.local');
+  const atomicCleanupFile = join(atomicCleanupDir, 'web-chat-origin.json');
+  let writtenTempFile = '';
+  const forcedRenameError = Object.assign(new Error('forced atomic rename failure'), { code: 'EACCES' });
+  const failingStore = createRuntimeOriginStore({
+    currentOrigin: 'http://127.0.0.1:4176/',
+    localFile: atomicCleanupFile,
+    fileOps: {
+      mkdir,
+      readFile,
+      async writeFile(path, data, options) {
+        writtenTempFile = path;
+        return writeFile(path, data, options);
+      },
+      async rename() {
+        throw forcedRenameError;
+      },
+      unlink,
+    },
+  });
+  await failingStore.ready;
+  await assert.rejects(
+    failingStore.getStatus(),
+    (error) => error?.code === 'runtime_origin_unavailable' && error?.cause === forcedRenameError,
+    'origin store must preserve an explicit safe failure after observing initialization rejection',
+  );
+  assert.ok(writtenTempFile, 'atomic marker write must use a temporary file before rename');
+  assert.equal(
+    (await readdir(atomicCleanupDir)).some((name) => name.endsWith('.tmp')),
+    false,
+    'failed atomic marker writes must clean their temporary file',
+  );
+
+  const lifecycleCleanupDir = join(tempRoot, 'lifecycle-cleanup', '.local');
+  const lifecycleCleanupFile = join(lifecycleCleanupDir, 'web-chat-origin.json');
+  const lifecycleRenameError = Object.assign(new Error('forced lifecycle rename failure'), { code: 'EACCES' });
+  const lifecycleUnhandledRejections = [];
+  let reportLifecycleRenameAttempt;
+  const lifecycleRenameAttempted = new Promise((resolveAttempt) => {
+    reportLifecycleRenameAttempt = resolveAttempt;
+  });
+  const onLifecycleUnhandledRejection = (reason) => {
+    lifecycleUnhandledRejections.push(reason);
+  };
+  process.on('unhandledRejection', onLifecycleUnhandledRejection);
+  try {
+    const lifecycleServer = createStaticServer(tempRoot, {
+      runtimeOrigin: 'http://127.0.0.1:4177/',
+      runtimeOriginStateFile: lifecycleCleanupFile,
+      runtimeOriginFileOps: {
+        mkdir,
+        readFile,
+        rename: async () => {
+          reportLifecycleRenameAttempt();
+          throw lifecycleRenameError;
+        },
+        unlink,
+        writeFile,
+      },
+    });
+    await lifecycleRenameAttempted;
+    await new Promise((resolveTurn) => {
+      setImmediate(resolveTurn);
+    });
+    assert.deepEqual(
+      lifecycleUnhandledRejections,
+      [],
+      'runtime origin initialization failure must be observed before Node emits unhandledRejection',
+    );
+
+    await withListeningServer(lifecycleServer, async (lifecyclePort) => {
+      const origin = `http://127.0.0.1:${lifecyclePort}`;
+      const rootsResponse = await fetch(`${origin}/api/project-roots`);
+      const { token } = await rootsResponse.json();
+      const response = await fetch(`${origin}/api/runtime-origin`, {
+        headers: {
+          Origin: origin,
+          'X-Web-Chat-Token': token,
+        },
+      });
+      assert.equal(response.status, 503);
+      assert.equal(
+        (await response.json()).error.code,
+        'runtime_origin_unavailable',
+        'marker write failure must remain visible through a safe structured endpoint error',
+      );
+    });
+  } finally {
+    process.off('unhandledRejection', onLifecycleUnhandledRejection);
+  }
 
   await withListeningServer(createStaticServer(tempRoot, {
     webSearchProvider: async ({ query, limit }) => ({

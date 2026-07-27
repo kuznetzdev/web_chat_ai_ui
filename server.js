@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { mkdir, readFile, readdir, realpath, stat, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, realpath, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -20,6 +20,8 @@ const __dirname = dirname(__filename);
 const DEFAULT_PORT = 4173;
 const HOST = '127.0.0.1';
 const DEFAULT_PROJECT_ROOTS_FILE = '.local/web-chat-roots.json';
+const DEFAULT_RUNTIME_ORIGIN_FILE = '.local/web-chat-origin.json';
+const RUNTIME_ORIGIN_FILE_NAME = 'web-chat-origin.json';
 const WEB_CHAT_TOKEN_HEADER = 'X-Web-Chat-Token';
 const WEB_CHAT_SERVER_HEADER = 'X-Web-Chat-Server';
 const WEB_CHAT_SERVER_MARKER = 'web-chat-ai-ui';
@@ -640,6 +642,119 @@ function hasValidProjectRootToken(req, token) {
   return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 
+export function normalizeRuntimeOrigin(rawOrigin) {
+  let parsed;
+  try {
+    parsed = new URL(String(rawOrigin || '').trim());
+  } catch {
+    throw new RangeError('Runtime origin must be a valid loopback HTTP origin');
+  }
+
+  if (
+    parsed.protocol !== 'http:'
+    || !isLoopbackHostname(parsed.hostname)
+    || parsed.username
+    || parsed.password
+  ) {
+    throw new RangeError('Runtime origin must be a valid loopback HTTP origin');
+  }
+
+  return parsed.origin;
+}
+
+function resolveRuntimeOriginFile(rawFile) {
+  const localFile = resolve(String(rawFile || ''));
+  if (
+    basename(localFile).toLowerCase() !== RUNTIME_ORIGIN_FILE_NAME
+    || basename(dirname(localFile)).toLowerCase() !== '.local'
+  ) {
+    throw new RangeError(`Runtime origin marker must be ${RUNTIME_ORIGIN_FILE_NAME} inside a .local directory`);
+  }
+  return localFile;
+}
+
+const RUNTIME_ORIGIN_FILE_OPS = Object.freeze({
+  mkdir,
+  readFile,
+  rename,
+  unlink,
+  writeFile,
+});
+
+class RuntimeOriginUnavailableError extends Error {
+  constructor(cause) {
+    super('Runtime origin marker is unavailable', { cause });
+    this.name = 'RuntimeOriginUnavailableError';
+    this.code = 'runtime_origin_unavailable';
+  }
+}
+
+async function writeRuntimeOriginAtomically(localFile, origin, fileOps) {
+  await fileOps.mkdir(dirname(localFile), { recursive: true });
+  const tempName = `.${RUNTIME_ORIGIN_FILE_NAME}.${process.pid}-${randomBytes(6).toString('hex')}.tmp`;
+  const tempFile = join(dirname(localFile), tempName);
+  try {
+    await fileOps.writeFile(tempFile, `${JSON.stringify({ origin }, null, 2)}\n`, { encoding: 'utf8', flag: 'wx' });
+    await fileOps.rename(tempFile, localFile);
+  } catch (error) {
+    await fileOps.unlink(tempFile).catch((cleanupError) => {
+      if (cleanupError?.code !== 'ENOENT') {
+        console.warn('Failed to clean temporary runtime origin marker', cleanupError);
+      }
+    });
+    throw error;
+  }
+}
+
+export function createRuntimeOriginStore({
+  currentOrigin,
+  localFile,
+  fileOps = RUNTIME_ORIGIN_FILE_OPS,
+} = {}) {
+  const normalizedCurrentOrigin = normalizeRuntimeOrigin(currentOrigin);
+  const normalizedLocalFile = resolveRuntimeOriginFile(localFile);
+  let previousOrigin = '';
+  let changed = false;
+  let initializationError = null;
+
+  const ready = (async () => {
+    let storedOrigin = '';
+    try {
+      const stored = JSON.parse(await fileOps.readFile(normalizedLocalFile, 'utf8'));
+      storedOrigin = normalizeRuntimeOrigin(stored?.origin);
+    } catch (error) {
+      if (error?.code !== 'ENOENT' && !(error instanceof SyntaxError) && !(error instanceof RangeError)) {
+        throw error;
+      }
+    }
+
+    if (storedOrigin && storedOrigin !== normalizedCurrentOrigin) {
+      previousOrigin = storedOrigin;
+      changed = true;
+    }
+    if (storedOrigin !== normalizedCurrentOrigin) {
+      await writeRuntimeOriginAtomically(normalizedLocalFile, normalizedCurrentOrigin, fileOps);
+    }
+  })().catch((error) => {
+    initializationError = error;
+  });
+
+  return {
+    ready,
+    async getStatus() {
+      await ready;
+      if (initializationError) {
+        throw new RuntimeOriginUnavailableError(initializationError);
+      }
+      return {
+        currentOrigin: normalizedCurrentOrigin,
+        previousOrigin,
+        changed,
+      };
+    },
+  };
+}
+
 async function handleProjectApi(req, res, projectRootStore) {
   const rawTarget = req.url ?? '/';
   const routePath = rawTarget.split(/[?#]/, 1)[0] || '/';
@@ -917,6 +1032,49 @@ function validateWorkspaceBackupReadRequest(req, token) {
   }
 
   return null;
+}
+
+async function handleRuntimeOriginApi(req, res, runtimeOriginStore, token) {
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    sendMethodNotAllowed(res, 'GET, HEAD', req.method);
+    return;
+  }
+
+  const guardError = validateWorkspaceBackupReadRequest(req, token);
+  if (guardError) {
+    sendJson(res, guardError.status, { ok: false, error: { code: guardError.code, message: guardError.message } }, req.method);
+    return;
+  }
+
+  if (!runtimeOriginStore) {
+    sendJson(res, 503, {
+      ok: false,
+      error: {
+        code: 'runtime_origin_unavailable',
+        message: 'Runtime origin status is unavailable for this server process',
+      },
+    }, req.method);
+    return;
+  }
+
+  try {
+    const status = await runtimeOriginStore.getStatus();
+    sendJson(res, 200, { ok: true, ...status }, req.method);
+  } catch (error) {
+    if (error instanceof RuntimeOriginUnavailableError) {
+      console.error('Runtime origin status unavailable', error.cause ?? error);
+      sendJson(res, 503, {
+        ok: false,
+        error: {
+          code: 'runtime_origin_unavailable',
+          message: 'Runtime origin status is unavailable for this server process',
+        },
+      }, req.method);
+      return;
+    }
+    console.error('Runtime origin status failed', error);
+    sendJson(res, 500, { ok: false, error: { code: 'internal_error', message: 'Internal Server Error' } }, req.method);
+  }
 }
 
 async function handleWorkspaceBackupApi(req, res, backupStore, token) {
@@ -1441,10 +1599,29 @@ export function createStaticServer(root = __dirname, options = {}) {
         : resolve(resolvedRoot, DEFAULT_WORKSPACE_BACKUP_DIR)),
     retention: options.workspaceBackupRetention,
   });
+  const rawRuntimeOrigin = options.runtimeOrigin ?? process.env.WEB_CHAT_RUNTIME_ORIGIN ?? '';
+  const runtimeOriginStore = rawRuntimeOrigin
+    ? createRuntimeOriginStore({
+      currentOrigin: rawRuntimeOrigin,
+      localFile: options.runtimeOriginStateFile
+        ?? (process.env.WEB_CHAT_RUNTIME_ORIGIN_FILE
+          ? resolve(process.cwd(), process.env.WEB_CHAT_RUNTIME_ORIGIN_FILE)
+          : resolve(resolvedRoot, DEFAULT_RUNTIME_ORIGIN_FILE)),
+      fileOps: options.runtimeOriginFileOps,
+    })
+    : null;
 
   return createServer((req, res) => {
     const rawTarget = req.url ?? '/';
     const rawPath = rawTarget.split(/[?#]/, 1)[0] || '/';
+    if (rawPath === '/api/runtime-origin') {
+      if (!isLoopbackRequest(req)) {
+        sendJson(res, 403, { ok: false, error: { code: 'loopback_required', message: 'Runtime origin API is available only from loopback.' } }, req.method);
+        return;
+      }
+      void handleRuntimeOriginApi(req, res, runtimeOriginStore, projectRootStore.token);
+      return;
+    }
     if (rawPath === '/api/workspace-backup' || rawPath === '/api/workspace-backup/read') {
       if (!isLoopbackRequest(req)) {
         sendJson(res, 403, { ok: false, error: { code: 'loopback_required', message: 'Workspace backup API is available only from loopback.' } }, req.method);
@@ -1492,7 +1669,9 @@ function readPort(value) {
 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const port = readPort(process.env.PORT);
-  const server = createStaticServer(__dirname);
+  const server = createStaticServer(__dirname, {
+    runtimeOrigin: process.env.WEB_CHAT_RUNTIME_ORIGIN || `http://${HOST}:${port}`,
+  });
 
   server.listen(port, HOST, () => {
     console.log(`Static server listening on http://${HOST}:${port}`);
