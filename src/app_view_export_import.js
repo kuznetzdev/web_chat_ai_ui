@@ -49,6 +49,8 @@ function createExportImportController(deps) {
     replaceWorkspaceAtomically,
     onSnapshotChange,
   } = deps;
+  let lastChatExportAtMs = 0;
+  const CHAT_EXPORT_COOLDOWN_MS = 1500;
 
   function portableExportData(value, { includeImageData = false } = {}) {
     if (includeImageData) {
@@ -91,6 +93,9 @@ function createExportImportController(deps) {
   async function exportCurrentChat(options = {}) {
     const chat = getCurrentChat();
     if (!chat) return null;
+    const nowMs = Date.now();
+    if (nowMs - lastChatExportAtMs < CHAT_EXPORT_COOLDOWN_MS) return null;
+    lastChatExportAtMs = nowMs;
     let includeImageData = options.includeImageData;
     if (includeImageData === undefined) {
       includeImageData = false;
