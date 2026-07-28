@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="src/styles.css?v=0.19.1-panel-owner-profile-editor-r1">
+  <link rel="stylesheet" href="src/styles.css?v=0.19.3-panel-owner-profile-editor-r1">
 </head>
 <body>
 <div class="app" id="app">
@@ -48,13 +48,19 @@
         </details>
       </section>
     </div>
-    <div class="sidebar-foot">
-      <button class="btn btn-ghost btn-sm" id="exportMdBtn" type="button">MD</button>
-      <button class="btn btn-ghost btn-sm" id="exportJsonBtn" type="button">JSON</button>
-      <button class="btn btn-ghost btn-sm" id="importJsonBtn" type="button">Импорт</button>
-      <button class="btn btn-ghost btn-sm" id="exportWorkspaceBtn" type="button">Бэкап</button>
-      <button class="btn btn-ghost btn-sm" id="importWorkspaceBtn" type="button">Восстановить</button>
-      <button class="btn btn-danger btn-sm" id="clearChatBtn" type="button">Очистить</button>
+    <div class="sidebar-foot chat-actions-panel" aria-label="Действия с чатом">
+      <div class="chat-action-group" data-chat-action-group="export" role="group" aria-label="Файлы чата">
+        <button class="btn btn-ghost btn-sm" id="exportMdBtn" type="button" title="Скачать чат в Markdown" aria-label="Скачать чат в Markdown">Скачать MD</button>
+        <button class="btn btn-ghost btn-sm" id="exportJsonBtn" type="button" title="Скачать чат в JSON" aria-label="Скачать чат в JSON">Скачать JSON</button>
+        <button class="btn btn-ghost btn-sm" id="importJsonBtn" type="button" title="Загрузить чат из JSON" aria-label="Загрузить чат из JSON">Загрузить чат</button>
+      </div>
+      <div class="chat-action-group" data-chat-action-group="backup" role="group" aria-label="Копия рабочего пространства">
+        <button class="btn btn-ghost btn-sm" id="exportWorkspaceBtn" type="button" title="Создать копию рабочего пространства" aria-label="Создать копию рабочего пространства">Создать копию</button>
+        <button class="btn btn-ghost btn-sm" id="importWorkspaceBtn" type="button" title="Восстановить рабочее пространство из копии" aria-label="Восстановить рабочее пространство из копии">Восстановить копию</button>
+      </div>
+      <div class="chat-action-group chat-action-group-danger" data-chat-action-group="destructive" role="group" aria-label="Опасное действие">
+        <button class="btn btn-danger btn-sm" id="clearChatBtn" type="button" title="Очистить текущий чат" aria-label="Очистить текущий чат">Очистить чат</button>
+      </div>
     </div>
   </aside>
 
@@ -552,30 +558,30 @@
 </div>
 
 <div id="chatMenuDropdown" class="chat-menu-dropdown hidden" role="menu" aria-label="Действия с чатом" aria-hidden="true"></div>
-<script src="src/constants.js?v=0.19.1"></script>
-<script src="src/core.js?v=0.19.1-model-catalog"></script>
-<script src="src/db.js?v=0.19.1"></script>
-<script src="src/markdown.js?v=0.19.1"></script>
-<script src="src/file_parsers.js?v=0.19.1"></script>
-<script src="src/retrieval.js?v=0.19.1"></script>
-<script src="src/semantic_index.js?v=0.19.1"></script>
-<script src="src/provider_adapter.js?v=0.19.1"></script>
-<script src="src/app_settings.js?v=0.19.1"></script>
-<script src="src/app_project_sources.js?v=0.19.1"></script>
-<script src="src/app_web_sources.js?v=0.19.1"></script>
-<script src="src/app_state.js?v=0.19.1-profile-editor-r1"></script>
-<script src="src/app_files.js?v=0.19.1"></script>
-<script src="src/app_compaction.js?v=0.19.1"></script>
-<script src="src/app_semantic_sources.js?v=0.19.1"></script>
-<script src="src/app_source_manifest.js?v=0.19.1"></script>
-<script src="src/app_requests.js?v=0.19.1-model-catalog-r3"></script>
-<script src="src/app_view_markdown_preview.js?v=0.19.1"></script>
-<script src="src/app_view_dialogs.js?v=0.19.1"></script>
-<script src="src/app_insights.js?v=0.19.1-panel-owner-r1"></script>
-<script src="src/app_view_export_import.js?v=0.19.1"></script>
-<script src="src/app_view_stream_blocks.js?v=0.19.1"></script>
-<script src="src/app_view_scroll.js?v=0.19.1"></script>
-<script src="src/app_views.js?v=0.19.1-panel-owner-profile-editor-r1"></script>
-<script src="src/app.js?v=0.19.1"></script>
+<script src="src/constants.js?v=0.19.3"></script>
+<script src="src/core.js?v=0.19.3-model-catalog"></script>
+<script src="src/db.js?v=0.19.3"></script>
+<script src="src/markdown.js?v=0.19.3"></script>
+<script src="src/file_parsers.js?v=0.19.3"></script>
+<script src="src/retrieval.js?v=0.19.3"></script>
+<script src="src/semantic_index.js?v=0.19.3"></script>
+<script src="src/provider_adapter.js?v=0.19.3"></script>
+<script src="src/app_settings.js?v=0.19.3"></script>
+<script src="src/app_project_sources.js?v=0.19.3"></script>
+<script src="src/app_web_sources.js?v=0.19.3"></script>
+<script src="src/app_state.js?v=0.19.3-profile-editor-r1"></script>
+<script src="src/app_files.js?v=0.19.3"></script>
+<script src="src/app_compaction.js?v=0.19.3"></script>
+<script src="src/app_semantic_sources.js?v=0.19.3"></script>
+<script src="src/app_source_manifest.js?v=0.19.3"></script>
+<script src="src/app_requests.js?v=0.19.3-model-catalog-r3"></script>
+<script src="src/app_view_markdown_preview.js?v=0.19.3"></script>
+<script src="src/app_view_dialogs.js?v=0.19.3"></script>
+<script src="src/app_insights.js?v=0.19.3-panel-owner-r1"></script>
+<script src="src/app_view_export_import.js?v=0.19.3"></script>
+<script src="src/app_view_stream_blocks.js?v=0.19.3"></script>
+<script src="src/app_view_scroll.js?v=0.19.3"></script>
+<script src="src/app_views.js?v=0.19.3-panel-owner-profile-editor-r1"></script>
+<script src="src/app.js?v=0.19.3"></script>
 </body>
 </html>

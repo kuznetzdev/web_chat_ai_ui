@@ -3269,6 +3269,63 @@ export async function assertTopbarLongStatusLayoutStress(page) {
   await page.setViewport({ width: 1366, height: 900, mobile: false });
 }
 
+export async function assertSidebarChatActionsResponsive(page, origin) {
+  await page.setViewport({ width: 1366, height: 900, mobile: false });
+  await page.navigate(`${origin}/`);
+  await waitForAppReady(page);
+  const desktop = await page.evaluate(`(() => {
+    const panel = document.querySelector('.chat-actions-panel');
+    const groups = Array.from(panel?.querySelectorAll('[data-chat-action-group]') || []);
+    const labels = Array.from(panel?.querySelectorAll('button') || []).map((button) => button.textContent.trim());
+    return {
+      groupNames: groups.map((group) => group.dataset.chatActionGroup),
+      labels,
+      noHorizontalOverflow: panel instanceof HTMLElement && panel.scrollWidth <= panel.clientWidth + 1,
+      touchTargets: Array.from(panel?.querySelectorAll('button') || []).every((button) => button.getBoundingClientRect().height >= 40),
+    };
+  })()`);
+  assert.deepEqual(desktop.groupNames, ['export', 'backup', 'destructive']);
+  assert.deepEqual(desktop.labels, ['Скачать MD', 'Скачать JSON', 'Загрузить чат', 'Создать копию', 'Восстановить копию', 'Очистить чат']);
+  assert.equal(desktop.noHorizontalOverflow, true);
+  assert.equal(desktop.touchTargets, true);
+
+  const textIsFullyVisible = () => Array.from(document.querySelectorAll('.chat-actions-panel button')).every((button) => {
+    const style = getComputedStyle(button);
+    return button.scrollWidth <= button.clientWidth + 1 && style.overflow !== 'hidden';
+  });
+
+  const tablet = { width: 768, height: 1024 };
+  await page.setViewport({ ...tablet, mobile: true, deviceScaleFactor: 2 });
+  await page.click('#openSidebarBtn');
+  await page.waitFor('document.querySelector("#sidebar")?.classList.contains("open")');
+  const tabletActions = await page.evaluate(`(() => ({
+    textFullyVisible: (${textIsFullyVisible.toString()})(),
+    touchTargets: Array.from(document.querySelectorAll('.chat-actions-panel button')).every((button) => button.getBoundingClientRect().height >= 44),
+  }))()`);
+  assert.equal(tabletActions.textFullyVisible, true, 'tablet sidebar actions must not clip their labels');
+  assert.equal(tabletActions.touchTargets, true, 'tablet sidebar actions need 44px touch targets');
+
+  for (const viewport of [{ width: 320, height: 740 }, { width: 360, height: 740 }, { width: 390, height: 844 }]) {
+    await page.setViewport({ ...viewport, mobile: true, deviceScaleFactor: 2 });
+    await page.click('#openSidebarBtn');
+    await page.waitFor('document.querySelector("#sidebar")?.classList.contains("open")');
+    const mobile = await page.evaluate(`(() => {
+      const panel = document.querySelector('.chat-actions-panel');
+      const buttons = Array.from(panel?.querySelectorAll('button') || []);
+      return {
+        pageOverflow: document.documentElement.scrollWidth <= window.innerWidth + 1,
+        panelOverflow: panel instanceof HTMLElement && panel.scrollWidth <= panel.clientWidth + 1,
+        textFullyVisible: (${textIsFullyVisible.toString()})(),
+        touchTargets: buttons.every((button) => button.getBoundingClientRect().height >= 44),
+      };
+    })()`);
+    assert.equal(mobile.pageOverflow, true, `mobile page must fit ${viewport.width}px`);
+    assert.equal(mobile.panelOverflow, true, `chat actions must fit ${viewport.width}px`);
+    assert.equal(mobile.textFullyVisible, true, `chat action labels must fit ${viewport.width}px`);
+    assert.equal(mobile.touchTargets, true, `chat actions need 44px touch targets at ${viewport.width}px`);
+  }
+}
+
 export async function assertSidebarCloseButtonResponsive(page) {
   await page.setViewport({ width: 1366, height: 900, mobile: false });
   const desktop = await page.evaluate(`(() => {
@@ -11448,6 +11505,12 @@ export async function assertLocalUserEntryStoryLoop(page, origin) {
     const entryBtn = document.querySelector('#localUserEntryBtn');
     const beforeVisible = banner instanceof HTMLElement && !banner.classList.contains('hidden');
     const buttonReady = continueBtn instanceof HTMLButtonElement && continueBtn.disabled === false;
+    const onboardingCopy = {
+      title: document.querySelector('#localLoginTitle')?.textContent?.trim() || '',
+      text: document.querySelector('#localLoginText')?.textContent?.trim() || '',
+      action: continueBtn?.textContent?.trim() || '',
+      actionLabel: continueBtn?.getAttribute('aria-label') || '',
+    };
     continueBtn?.click();
     await new Promise((resolve) => setTimeout(resolve, 80));
     await persistMeta();
@@ -11455,6 +11518,7 @@ export async function assertLocalUserEntryStoryLoop(page, origin) {
     return {
       beforeVisible,
       buttonReady,
+      onboardingCopy,
       afterHidden: banner instanceof HTMLElement && banner.classList.contains('hidden'),
       topText: entryBtn?.textContent || '',
       title: entryBtn?.getAttribute('title') || '',
@@ -11467,6 +11531,12 @@ export async function assertLocalUserEntryStoryLoop(page, origin) {
 
   assert.equal(firstRun.beforeVisible, true);
   assert.equal(firstRun.buttonReady, true);
+  assert.deepEqual(firstRun.onboardingCopy, {
+    title: 'Настройте локальный профиль',
+    text: 'Имя используется только в этом браузере.',
+    action: 'Продолжить',
+    actionLabel: 'Продолжить настройку локального профиля',
+  });
   assert.equal(firstRun.afterHidden, true);
   assert.equal(firstRun.topText, 'Повторный');
   assert.equal(firstRun.title.includes(firstRun.fullName), true);
