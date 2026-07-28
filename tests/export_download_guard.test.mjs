@@ -10,8 +10,9 @@ const context = vm.createContext({ window, console, setTimeout, clearTimeout });
 new vm.Script(source).runInContext(context);
 
 const downloads = [];
+const chat = { id: 'export-guard-chat', title: 'Repeated export', messages: [] };
 const controller = window.LocalChatAI.viewExportImport.createExportImportController({
-  getCurrentChat: () => ({ title: 'Repeated export', messages: [] }),
+  getCurrentChat: () => chat,
   downloadText: (...args) => downloads.push(args),
   safeFilename: (value) => value,
   nowIso: () => new Date().toISOString(),
@@ -20,14 +21,30 @@ const controller = window.LocalChatAI.viewExportImport.createExportImportControl
   readSettingsSnapshot: () => ({ apiKey: '' }),
   clone: structuredClone,
   toast: () => {},
+  projectName: () => 'Без проекта',
+  bytesToHuman: (value) => String(value),
 });
 
 await controller.exportCurrentChat();
 await controller.exportCurrentChat();
-assert.equal(downloads.length, 1, 'repeated export calls must not create duplicate downloads');
+controller.exportCurrentChatMarkdown();
+controller.exportCurrentChatMarkdown();
+assert.deepEqual(
+  downloads.map(([filename]) => filename),
+  ['Repeated export.json', 'Repeated export.md'],
+  'each {chatId, format} must create at most one download inside the cooldown',
+);
+assert.equal(downloads[0][2], 'application/json;charset=utf-8');
+assert.match(downloads[1][1], /^# Repeated export\n\n- Проект: Без проекта\n- Экспорт: .+\n- Сообщений: 0\n$/);
+assert.equal(downloads[1][2], 'text/markdown;charset=utf-8');
 
 await new Promise((resolve) => setTimeout(resolve, 1600));
 await controller.exportCurrentChat();
-assert.equal(downloads.length, 2, 'a later deliberate export must remain available');
+controller.exportCurrentChatMarkdown();
+assert.deepEqual(
+  downloads.map(([filename]) => filename),
+  ['Repeated export.json', 'Repeated export.md', 'Repeated export.json', 'Repeated export.md'],
+  'both formats must become available again after the cooldown',
+);
 
 console.log('export download guard: PASS');

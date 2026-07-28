@@ -49,8 +49,17 @@ function createExportImportController(deps) {
     replaceWorkspaceAtomically,
     onSnapshotChange,
   } = deps;
-  let lastChatExportAtMs = 0;
+  const lastChatExportAtMsByKey = new Map();
   const CHAT_EXPORT_COOLDOWN_MS = 1500;
+
+  function claimChatExport(chat, format) {
+    const key = `${String(chat?.id || '')}:${format}`;
+    const nowMs = Date.now();
+    const lastExportAtMs = lastChatExportAtMsByKey.get(key) || 0;
+    if (nowMs - lastExportAtMs < CHAT_EXPORT_COOLDOWN_MS) return false;
+    lastChatExportAtMsByKey.set(key, nowMs);
+    return true;
+  }
 
   function portableExportData(value, { includeImageData = false } = {}) {
     if (includeImageData) {
@@ -93,9 +102,7 @@ function createExportImportController(deps) {
   async function exportCurrentChat(options = {}) {
     const chat = getCurrentChat();
     if (!chat) return null;
-    const nowMs = Date.now();
-    if (nowMs - lastChatExportAtMs < CHAT_EXPORT_COOLDOWN_MS) return null;
-    lastChatExportAtMs = nowMs;
+    if (!claimChatExport(chat, 'json')) return null;
     let includeImageData = options.includeImageData;
     if (includeImageData === undefined) {
       includeImageData = false;
@@ -126,7 +133,7 @@ function createExportImportController(deps) {
       JSON.stringify(payload, null, 2),
       'application/json;charset=utf-8',
     );
-    toast(includeImageData ? 'JSON экспорт готов (с изображениями)' : 'JSON экспорт готов', 'success');
+    toast(includeImageData ? 'Чат скачан в JSON с изображениями' : 'Чат скачан в JSON', 'success');
     return payload;
   }
 
@@ -260,8 +267,9 @@ function createExportImportController(deps) {
   function exportCurrentChatMarkdown() {
     const chat = getCurrentChat();
     if (!chat) return;
+    if (!claimChatExport(chat, 'markdown')) return;
     downloadText(`${safeFilename(chat.title)}.md`, chatToMarkdown(chat), 'text/markdown;charset=utf-8');
-    toast('Markdown экспорт готов', 'success');
+    toast('Чат скачан в Markdown', 'success');
   }
 
   async function exportWorkspace() {

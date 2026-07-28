@@ -1,0 +1,93 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+
+const harnessSource = await readFile(new URL('./browser_harness.mjs', import.meta.url), 'utf8');
+const acceptanceSource = await readFile(new URL('./browser_acceptance_checks.mjs', import.meta.url), 'utf8');
+const liveIsolationSource = await readFile(new URL('./browser_download_isolation_live.test.mjs', import.meta.url), 'utf8');
+const packageJson = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+
+assert.match(
+  harnessSource,
+  /mkdtemp\(join\(tmpdir\(\), 'web-chat-ai-downloads-'\)\)/,
+  'browser suites must create a dedicated temporary download directory',
+);
+assert.match(
+  harnessSource,
+  /Browser\.setDownloadBehavior[\s\S]*behavior:\s*'allow'[\s\S]*downloadPath:\s*downloadDir/,
+  'CDP must route every browser download to the dedicated directory',
+);
+assert.equal(
+  harnessSource.indexOf("connection.send('Browser.setDownloadBehavior'") <
+    harnessSource.indexOf("this.connection.send('Target.createTarget'"),
+  true,
+  'download isolation must be installed before the first browser target is created',
+);
+assert.match(
+  harnessSource,
+  /removeBrowserTemporaryDirectories\(this\.userDataDir, this\.downloadDir\)/,
+  'the dedicated download directory must be removed when the browser closes',
+);
+assert.doesNotMatch(
+  harnessSource,
+  /(?:process\.env\.(?:userprofile|home)|homedir\s*\(|knownfolders|[\\/]+downloads(?:[\\/]|['"`]))/i,
+  'browser test infrastructure must never target a user download directory',
+);
+const launchSource = harnessSource.slice(
+  harnessSource.indexOf('static async launch(executablePath)'),
+  harnessSource.indexOf('async newPage()'),
+);
+assert.match(
+  launchSource,
+  /try\s*\{[\s\S]*mkdtemp\(join\(tmpdir\(\), 'web-chat-ai-browser-'\)\)[\s\S]*mkdtemp\(join\(tmpdir\(\), 'web-chat-ai-downloads-'\)\)[\s\S]*browserProcess\s*=\s*spawn\(/,
+  'profile creation, download directory creation, and spawn must share one guarded try block',
+);
+assert.match(
+  launchSource,
+  /catch \(error\)\s*\{[\s\S]*terminateBrowserProcess\(browserProcess\)[\s\S]*removeBrowserTemporaryDirectories\(userDataDir, downloadDir\)/,
+  'launch failures must terminate the browser and clean both temporary directories',
+);
+assert.match(
+  harnessSource,
+  /if \(!exited\) await terminateBrowserProcess\(this\.browserProcess\);[\s\S]*removeBrowserTemporaryDirectories\(this\.userDataDir, this\.downloadDir\)/,
+  'normal shutdown must wait for termination before temporary directory cleanup',
+);
+assert.match(
+  harnessSource,
+  /let browser = null;[\s\S]*try\s*\{[\s\S]*browser = await BrowserController\.launch\(executablePath\);[\s\S]*\}\s*finally\s*\{[\s\S]*try\s*\{[\s\S]*if \(browser\) await browser\.close\(\);[\s\S]*\}\s*catch[\s\S]*\}\s*finally\s*\{[\s\S]*await closeServer\(server\);/,
+  'the static server must close even when browser launch fails',
+);
+assert.match(
+  harnessSource,
+  /if \(lastError\) throw new Error\(`\$\{label\} cleanup failed after retries:/,
+  'temporary directory cleanup exhaustion must fail the suite',
+);
+assert.doesNotMatch(
+  acceptanceSource,
+  /originalAnchorClick|return\s+originalClick\.call\(this\)/i,
+  'browser fixtures must record synthetic downloads without invoking the native anchor click',
+);
+assert.match(
+  liveIsolationSource,
+  /isolatedDownloadDir\s*=\s*downloadDir[\s\S]*assert\.rejects\(\s*access\(isolatedDownloadDir\)/,
+  'live cleanup must verify only the exact directory allocated to its own browser run',
+);
+assert.doesNotMatch(
+  liveIsolationSource,
+  /listDownloadDirs|beforeDirs|tmpdir\s*\(/,
+  'live cleanup must not compare shared temporary directory sets from concurrent suites',
+);
+const expectedBrowserPipeline = [
+  'npm run test:browser_download_isolation',
+  'npm run test:browser_download_isolation_live',
+  'npm run test:browser_settings_view_mode',
+  'npm run test:browser_acceptance',
+];
+assert.deepEqual(packageJson.scripts['test:browser'].split(' && '), expectedBrowserPipeline, 'test:browser must run the complete isolated browser pipeline');
+assert.equal(packageJson.scripts.test.split(' && ').includes('npm run test:browser_download_isolation'), true, 'download isolation contract must be part of npm test');
+assert.equal(
+  packageJson.scripts.verify.split(' && ').includes('npm run test:browser_download_isolation'),
+  true,
+  'download isolation must guard npm run verify',
+);
+
+console.log('browser download isolation: PASS');

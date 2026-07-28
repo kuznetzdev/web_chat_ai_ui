@@ -32,6 +32,26 @@ async function dispatchEscape(page) {
   })()`);
 }
 
+async function openDataMenuForAction(page) {
+  const triggerVisible = await page.evaluate(`(() => {
+    const trigger = document.querySelector('#dataMenuTrigger');
+    return Boolean(trigger && trigger.getClientRects().length > 0);
+  })()`);
+  if (!triggerVisible) {
+    await page.click('#openSidebarBtn');
+    await page.waitFor('document.querySelector("#dataMenuTrigger")?.getClientRects().length > 0');
+  }
+  const menuOpen = await page.evaluate(`!document.querySelector('#dataMenuDropdown')?.classList.contains('hidden')`);
+  if (!menuOpen) await page.click('#dataMenuTrigger');
+  await page.waitFor('!document.querySelector("#dataMenuDropdown")?.classList.contains("hidden")');
+}
+
+async function clickDataMenuAction(page, selector) {
+  await openDataMenuForAction(page);
+  await page.waitFor(`document.querySelector(${JSON.stringify(selector)})?.getClientRects().length > 0`);
+  await page.click(selector);
+}
+
 const RESPONSIVE_STRESS_VIEWPORTS = [
   { width: 360, height: 740, mobile: true, deviceScaleFactor: 2 },
   { width: 390, height: 844, mobile: true, deviceScaleFactor: 2 },
@@ -3267,6 +3287,320 @@ export async function assertTopbarLongStatusLayoutStress(page) {
   assert.equal(result.actionsNoOverflow, true);
   assert.equal(result.pageNoOverflow, true);
   await page.setViewport({ width: 1366, height: 900, mobile: false });
+}
+
+export async function assertSidebarDataMenuContract(page, origin) {
+  const actionContract = [
+    ['exportMdBtn', 'Скачать как Markdown'],
+    ['exportJsonBtn', 'Скачать как JSON'],
+    ['importJsonBtn', 'Загрузить чат из JSON'],
+    ['exportWorkspaceBtn', 'Создать резервную копию'],
+    ['importWorkspaceBtn', 'Восстановить из копии'],
+    ['clearChatBtn', 'Очистить текущий чат'],
+  ];
+  const viewports = [
+    { width: 1098, height: 870, mobile: false },
+    { width: 1920, height: 896, mobile: false },
+    { width: 320, height: 740, mobile: true, deviceScaleFactor: 2 },
+    { width: 390, height: 844, mobile: true, deviceScaleFactor: 2 },
+    { width: 768, height: 1024, mobile: true, deviceScaleFactor: 2 },
+  ];
+
+  for (const viewport of viewports) {
+    await page.setViewport(viewport);
+    await page.navigate(`${origin}/`);
+    await waitForAppReady(page);
+    if (viewport.mobile) {
+      await page.click('#openSidebarBtn');
+      await page.waitFor('document.querySelector("#sidebar")?.classList.contains("open")');
+    }
+    for (const theme of ['light', 'dark']) {
+      await page.evaluate(`document.documentElement.setAttribute('data-theme', ${JSON.stringify(theme)})`);
+      const closed = await page.evaluate(`(() => {
+        const app = document.querySelector('#app')?.getBoundingClientRect();
+        const main = document.querySelector('.main')?.getBoundingClientRect();
+        const sidebar = document.querySelector('#sidebar')?.getBoundingClientRect();
+        const footer = document.querySelector('.sidebar-foot')?.getBoundingClientRect();
+        const trigger = document.querySelector('#dataMenuTrigger');
+        const triggerRect = trigger?.getBoundingClientRect();
+        const style = trigger ? getComputedStyle(trigger) : null;
+        return {
+          triggerExists: trigger instanceof HTMLButtonElement,
+          triggerText: trigger?.textContent?.trim() || '',
+          triggerAria: {
+            hasPopup: trigger?.getAttribute('aria-haspopup') || '',
+            controls: trigger?.getAttribute('aria-controls') || '',
+            expanded: trigger?.getAttribute('aria-expanded') || '',
+          },
+          sidebarWidth: sidebar?.width || 0,
+          footerHeight: footer?.height || 0,
+          desktopColumnsAligned: ${viewport.mobile ? 'true' : 'Math.abs((main?.left || 0) - (sidebar?.right || 0)) <= 1'},
+          appFits: (app?.width || 0) <= innerWidth + 1,
+          triggerFullyVisible: Boolean(triggerRect && footer && triggerRect.left >= footer.left && triggerRect.right <= footer.right && triggerRect.top >= footer.top && triggerRect.bottom <= footer.bottom),
+          triggerHeight: triggerRect?.height || 0,
+          triggerOneLine: style?.whiteSpace === 'nowrap' && trigger.scrollWidth <= trigger.clientWidth + 1,
+        };
+      })()`);
+      assert.equal(closed.triggerExists, true, `${viewport.width}/${theme}: data menu trigger exists`);
+      assert.equal(closed.triggerText, 'Данные и копии');
+      assert.deepEqual(closed.triggerAria, { hasPopup: 'menu', controls: 'dataMenuDropdown', expanded: 'false' });
+      assert.equal(closed.appFits, true, `${viewport.width}/${theme}: app fits viewport`);
+      assert.equal(closed.desktopColumnsAligned, true, `${viewport.width}/${theme}: main starts after sidebar`);
+      if (!viewport.mobile) assert.equal(closed.sidebarWidth <= 344, true, `${viewport.width}/${theme}: sidebar stays compact`);
+      assert.equal(closed.footerHeight <= 72, true, `${viewport.width}/${theme}: footer stays compact`);
+      assert.equal(closed.triggerFullyVisible, true, `${viewport.width}/${theme}: trigger is fully visible`);
+      assert.equal(closed.triggerOneLine, true, `${viewport.width}/${theme}: trigger label is one line`);
+      assert.equal(closed.triggerHeight >= (viewport.mobile ? 44 : 40), true, `${viewport.width}/${theme}: trigger target height`);
+
+      await page.click('#dataMenuTrigger');
+      await page.waitFor('!document.querySelector("#dataMenuDropdown")?.classList.contains("hidden")');
+      const opened = await page.evaluate(`(() => {
+        const menu = document.querySelector('#dataMenuDropdown');
+        const trigger = document.querySelector('#dataMenuTrigger');
+        const rect = menu?.getBoundingClientRect();
+        const items = Array.from(menu?.querySelectorAll('[role="menuitem"]') || []);
+        const headings = Array.from(menu?.querySelectorAll('.data-menu-heading') || []).map((node) => node.textContent.trim());
+        const labels = items.map((item) => item.textContent.trim());
+        const visibleLabels = items.every((item) => {
+          const itemStyle = getComputedStyle(item);
+          return itemStyle.whiteSpace === 'nowrap' && item.scrollWidth <= item.clientWidth + 1;
+        });
+        const colorCanvas = document.createElement('canvas');
+        colorCanvas.width = 1;
+        colorCanvas.height = 1;
+        const colorContext = colorCanvas.getContext('2d', { willReadFrequently: true });
+        const parseColor = (value) => {
+          colorContext.clearRect(0, 0, 1, 1);
+          colorContext.fillStyle = String(value || 'transparent');
+          colorContext.fillRect(0, 0, 1, 1);
+          const [red, green, blue, alpha] = colorContext.getImageData(0, 0, 1, 1).data;
+          return [red, green, blue, alpha / 255];
+        };
+        const composite = (foreground, background) => {
+          const alpha = foreground[3] + background[3] * (1 - foreground[3]);
+          if (alpha <= 0) return [0, 0, 0, 0];
+          return [
+            (foreground[0] * foreground[3] + background[0] * background[3] * (1 - foreground[3])) / alpha,
+            (foreground[1] * foreground[3] + background[1] * background[3] * (1 - foreground[3])) / alpha,
+            (foreground[2] * foreground[3] + background[2] * background[3] * (1 - foreground[3])) / alpha,
+            alpha,
+          ];
+        };
+        const effectiveBackground = (element) => {
+          let color = [0, 0, 0, 0];
+          for (let node = element; node instanceof Element; node = node.parentElement) {
+            color = composite(color, parseColor(getComputedStyle(node).backgroundColor));
+            if (color[3] >= 0.999) break;
+          }
+          return composite(color, [255, 255, 255, 1]);
+        };
+        const luminance = (color) => {
+          const channels = color.slice(0, 3).map((channel) => {
+            const normalized = channel / 255;
+            return normalized <= 0.04045 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4;
+          });
+          return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
+        };
+        const contrastRatio = (element) => {
+          const background = effectiveBackground(element);
+          const foreground = composite(parseColor(getComputedStyle(element).color), background);
+          const foregroundLuminance = luminance(foreground);
+          const backgroundLuminance = luminance(background);
+          return (Math.max(foregroundLuminance, backgroundLuminance) + 0.05) /
+            (Math.min(foregroundLuminance, backgroundLuminance) + 0.05);
+        };
+        const first = items[0];
+        first?.focus({ preventScroll: true });
+        const firstStyle = first ? getComputedStyle(first) : null;
+        const contrastRatios = items.map((item) => ({
+          id: item.id,
+          danger: item.classList.contains('chat-menu-item-danger'),
+          ratio: contrastRatio(item),
+        }));
+        return {
+          role: menu?.getAttribute('role') || '',
+          ariaHidden: menu?.getAttribute('aria-hidden') || '',
+          triggerExpanded: trigger?.getAttribute('aria-expanded') || '',
+          headings,
+          labels,
+          ids: items.map((item) => item.id),
+          tabIndices: items.map((item) => item.tabIndex),
+          insideViewport: Boolean(rect && rect.left >= 0 && rect.top >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight),
+          labelsVisible: visibleLabels,
+          touchTargets: items.every((item) => item.getBoundingClientRect().height >= ${viewport.mobile ? 44 : 34}),
+          focusVisible: Boolean(firstStyle && (firstStyle.boxShadow !== 'none' || firstStyle.outlineStyle !== 'none')),
+          contrastRatios,
+          menuAboveTrigger: Boolean(rect && rect.bottom <= trigger.getBoundingClientRect().top + 1),
+        };
+      })()`);
+      assert.equal(opened.role, 'menu');
+      assert.equal(opened.ariaHidden, 'false');
+      assert.equal(opened.triggerExpanded, 'true');
+      assert.deepEqual(opened.headings, ['Текущий чат', 'Рабочее пространство']);
+      assert.deepEqual(opened.labels, actionContract.map(([, label]) => label));
+      assert.deepEqual(opened.ids, actionContract.map(([id]) => id));
+      assert.deepEqual(opened.tabIndices, [0, -1, -1, -1, -1, -1], `${viewport.width}/${theme}: roving tabindex starts at first item`);
+      assert.equal(opened.insideViewport, true, `${viewport.width}/${theme}: menu inside viewport`);
+      assert.equal(opened.labelsVisible, true, `${viewport.width}/${theme}: menu labels fully visible`);
+      assert.equal(opened.touchTargets, true, `${viewport.width}/${theme}: menu touch targets`);
+      assert.equal(opened.focusVisible, true, `${viewport.width}/${theme}: focus visible`);
+      for (const contrast of opened.contrastRatios) {
+        assert.equal(
+          contrast.ratio >= 4.5,
+          true,
+          `${viewport.width}/${theme}: ${contrast.danger ? 'danger' : 'ordinary'} item ${contrast.id} contrast ${contrast.ratio.toFixed(2)} must meet WCAG AA`,
+        );
+      }
+      assert.equal(opened.menuAboveTrigger, true, `${viewport.width}/${theme}: menu opens upward`);
+      await dispatchEscape(page);
+      await page.waitFor('document.querySelector("#dataMenuDropdown")?.classList.contains("hidden")');
+      assert.equal(await page.evaluate(`document.activeElement === document.querySelector('#dataMenuTrigger')`), true);
+    }
+  }
+
+  const installDownloadProbe = async () => page.evaluate(`(() => {
+    window.__dataMenuDownloads = [];
+    HTMLAnchorElement.prototype.click = function dataMenuDownloadProbe() {
+      if (this.download) window.__dataMenuDownloads.push(this.download);
+    };
+    return window.__dataMenuDownloads.length;
+  })()`);
+
+  await page.setViewport({ width: 1098, height: 870, mobile: false });
+  await page.navigate(`${origin}/`);
+  await waitForAppReady(page);
+  assert.equal(await installDownloadProbe(), 0, 'boot must not create downloads');
+  await page.evaluate(`document.querySelector('#dataMenuTrigger')?.focus({ preventScroll: true })`);
+  await dispatchKey(page, 'Enter');
+  await dispatchKey(page, 'ArrowDown');
+  await dispatchKey(page, 'Home');
+  await dispatchKey(page, 'End');
+  await dispatchEscape(page);
+  await page.evaluate(`document.querySelector('#dataMenuTrigger')?.focus({ preventScroll: true })`);
+  await dispatchKey(page, 'Space');
+  await dispatchEscape(page);
+  await page.click('#themeBtn');
+  await page.click('#commandMenuBtn');
+  await dispatchKey(page, 'ArrowDown');
+  await dispatchKey(page, 'ArrowUp');
+  await dispatchEscape(page);
+  assert.equal(await page.evaluate(`window.__dataMenuDownloads.length`), 0, 'menu navigation, command palette, and theme toggle must not create downloads');
+
+  await page.setViewport({ width: 390, height: 844, mobile: true, deviceScaleFactor: 2 });
+  await page.click('#openSidebarBtn');
+  await page.click('#closeSidebarBtn');
+  assert.equal(await page.evaluate(`window.__dataMenuDownloads.length`), 0, 'sidebar toggles must not create downloads');
+
+  await page.setViewport({ width: 1098, height: 870, mobile: false });
+  await page.navigate(`${origin}/`);
+  await waitForAppReady(page);
+  await installDownloadProbe();
+  await page.evaluate(`document.querySelector('#dataMenuTrigger')?.focus({ preventScroll: true })`);
+  await dispatchKey(page, 'Enter');
+  await dispatchKey(page, 'Enter');
+  await page.waitFor('window.__dataMenuDownloads.length === 1');
+  assert.match(await page.evaluate(`window.__dataMenuDownloads[0] || ''`), /\.md$/i);
+
+  await page.navigate(`${origin}/`);
+  await waitForAppReady(page);
+  await installDownloadProbe();
+  await page.click('#dataMenuTrigger');
+  await dispatchKey(page, 'ArrowDown');
+  await dispatchKey(page, 'Enter');
+  await page.waitFor('window.__dataMenuDownloads.length === 1');
+  assert.match(await page.evaluate(`window.__dataMenuDownloads[0] || ''`), /\.json$/i);
+  await page.click('#dataMenuTrigger');
+  await dispatchKey(page, 'ArrowDown');
+  await dispatchKey(page, 'Enter');
+  await page.evaluate(`new Promise((resolve) => setTimeout(resolve, 80))`);
+  assert.equal(await page.evaluate(`window.__dataMenuDownloads.length`), 1, 'duplicate JSON activation is suppressed inside cooldown');
+  await page.click('#dataMenuTrigger');
+  await dispatchKey(page, 'Enter');
+  await page.waitFor('window.__dataMenuDownloads.length === 2');
+  assert.match(await page.evaluate(`window.__dataMenuDownloads[1] || ''`), /\.md$/i);
+  await page.evaluate(`new Promise((resolve) => setTimeout(resolve, 1600))`);
+  await page.click('#dataMenuTrigger');
+  await dispatchKey(page, 'ArrowDown');
+  await dispatchKey(page, 'Enter');
+  await page.waitFor('window.__dataMenuDownloads.length === 3');
+  await page.click('#dataMenuTrigger');
+  await dispatchKey(page, 'Enter');
+  await page.waitFor('window.__dataMenuDownloads.length === 4');
+  assert.deepEqual(
+    await page.evaluate(`window.__dataMenuDownloads.map((name) => name.split('.').pop().toLowerCase())`),
+    ['json', 'md', 'json', 'md'],
+  );
+
+  await page.setViewport({ width: 1098, height: 870, mobile: false });
+  await page.navigate(`${origin}/`);
+  await waitForAppReady(page);
+  await page.evaluate(`document.querySelector('#dataMenuTrigger')?.focus({ preventScroll: true })`);
+  await dispatchKey(page, 'Space');
+  await page.waitFor('!document.querySelector("#dataMenuDropdown")?.classList.contains("hidden")');
+  assert.equal(await page.evaluate(`document.activeElement?.id`), 'exportMdBtn');
+  assert.deepEqual(await page.evaluate(`Array.from(document.querySelectorAll('#dataMenuDropdown [role="menuitem"]')).map((item) => item.tabIndex)`), [0, -1, -1, -1, -1, -1]);
+  await dispatchKey(page, 'ArrowDown');
+  assert.equal(await page.evaluate(`document.activeElement?.id`), 'exportJsonBtn');
+  assert.deepEqual(await page.evaluate(`Array.from(document.querySelectorAll('#dataMenuDropdown [role="menuitem"]')).map((item) => item.tabIndex)`), [-1, 0, -1, -1, -1, -1]);
+  await dispatchKey(page, 'End');
+  assert.equal(await page.evaluate(`document.activeElement?.id`), 'clearChatBtn');
+  await dispatchKey(page, 'Home');
+  assert.equal(await page.evaluate(`document.activeElement?.id`), 'exportMdBtn');
+  await dispatchKey(page, 'ArrowUp');
+  assert.equal(await page.evaluate(`document.activeElement?.id`), 'clearChatBtn');
+  await dispatchEscape(page);
+  await dispatchKey(page, 'Enter');
+  await page.waitFor('!document.querySelector("#dataMenuDropdown")?.classList.contains("hidden")');
+  assert.equal(await page.evaluate(`document.activeElement?.id`), 'exportMdBtn');
+  await dispatchEscape(page);
+  await page.click('#dataMenuTrigger');
+  await page.click('.sidebar-scroll');
+  await page.waitFor('document.querySelector("#dataMenuDropdown")?.classList.contains("hidden")');
+
+  await page.click('#dataMenuTrigger');
+  await dispatchKey(page, 'Tab');
+  await page.waitFor('document.querySelector("#dataMenuDropdown")?.classList.contains("hidden")');
+  assert.equal(await page.evaluate(`document.activeElement?.closest?.('#dataMenuDropdown') === null`), true, 'Tab must leave the menu');
+  await page.evaluate(`document.querySelector('#dataMenuTrigger')?.focus({ preventScroll: true })`);
+  await dispatchKey(page, 'Enter');
+  await dispatchKey(page, 'ShiftTab');
+  await page.waitFor('document.querySelector("#dataMenuDropdown")?.classList.contains("hidden")');
+  assert.equal(await page.evaluate(`document.activeElement?.closest?.('#dataMenuDropdown') === null`), true, 'Shift+Tab must leave the menu');
+
+  await page.evaluate(`document.querySelector('#dataMenuTrigger')?.focus({ preventScroll: true })`);
+  await dispatchKey(page, 'Enter');
+  await page.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', code: 'KeyK', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }))`);
+  await page.waitFor('document.querySelector("#commandBackdrop")?.classList.contains("visible")');
+  assert.equal(await page.evaluate(`document.querySelector('#dataMenuDropdown')?.classList.contains('hidden')`), true, 'Ctrl+Shift+K must close data menu');
+  await dispatchEscape(page);
+  await page.evaluate(`document.querySelector('#dataMenuTrigger')?.focus({ preventScroll: true })`);
+  await dispatchKey(page, 'Enter');
+  await page.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', code: 'KeyK', ctrlKey: true, bubbles: true, cancelable: true }))`);
+  await page.waitFor('document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
+  assert.equal(await page.evaluate(`document.querySelector('#dataMenuDropdown')?.classList.contains('hidden')`), true, 'Ctrl+K must close data menu');
+  await dispatchEscape(page);
+
+  const chatMenuTrigger = await page.evaluate(`(() => {
+    const trigger = Array.from(document.querySelectorAll('[data-chat-menu]')).find((node) => node.getBoundingClientRect().width > 0);
+    if (!trigger) return '';
+    trigger.dataset.dataMenuConflictFixture = 'true';
+    return '[data-data-menu-conflict-fixture="true"]';
+  })()`);
+  if (chatMenuTrigger) {
+    await page.click(chatMenuTrigger);
+    await page.waitFor('!document.querySelector("#chatMenuDropdown")?.classList.contains("hidden")');
+    await page.click('#dataMenuTrigger');
+    assert.equal(await page.evaluate(`document.querySelector('#chatMenuDropdown')?.classList.contains('hidden')`), true);
+    await dispatchEscape(page);
+  }
+
+  await page.setViewport({ width: 390, height: 844, mobile: true, deviceScaleFactor: 2 });
+  await page.click('#openSidebarBtn');
+  await page.click('#dataMenuTrigger');
+  await dispatchEscape(page);
+  assert.equal(await page.evaluate(`document.querySelector('#sidebar')?.classList.contains('open')`), true);
+  await dispatchEscape(page);
+  await page.waitFor('!document.querySelector("#sidebar")?.classList.contains("open")');
 }
 
 export async function assertSidebarChatActionsResponsive(page, origin) {
@@ -6593,53 +6927,175 @@ export async function assertProjectMemoryStoryLoop(page) {
   await page.waitFor('!document.querySelector("#settingsPanel")?.classList.contains("open")');
 }
 
+export async function assertSettingsSimpleAdvancedModeContract(page, origin) {
+  await page.navigate(`${origin}/`);
+  await waitForAppReady(page);
+  await closeTransientUi(page);
+  await page.click('#openSettingsBtn');
+  await page.waitFor('document.querySelector("#settingsPanel")?.classList.contains("open")');
+
+  const initial = await page.evaluate(`(() => {
+    const panel = document.querySelector('#settingsPanel');
+    const ids = Array.from(document.querySelectorAll('[id]'), (node) => node.id);
+    const visibleGroups = Array.from(panel?.querySelectorAll('[data-settings-group]') || [])
+      .filter((node) => getComputedStyle(node).display !== 'none');
+    return {
+      mode: panel?.dataset.settingsViewMode || '',
+      simpleChecked: document.querySelector('#settingsModeSimple')?.checked === true,
+      advancedChecked: document.querySelector('#settingsModeAdvanced')?.checked === true,
+      duplicateIds: ids.filter((id, index) => ids.indexOf(id) !== index),
+      simpleAdvancedHidden: Array.from(panel?.querySelectorAll('[data-settings-advanced-only]') || [])
+        .every((node) => getComputedStyle(node).display === 'none'),
+      labelledSwitch: Boolean(document.querySelector('.settings-mode-switch[aria-label]')),
+      visibleGroupsHaveHeadings: visibleGroups.every((group) => {
+        const headingId = group.getAttribute('aria-labelledby');
+        const heading = headingId ? document.getElementById(headingId) : null;
+        return Boolean(heading && /^H[1-6]$/.test(heading.tagName) && getComputedStyle(heading).display !== 'none');
+      }),
+      advancedGroupsHidden: Array.from(panel?.querySelectorAll('[data-settings-group][data-settings-advanced-only]') || [])
+        .every((node) => getComputedStyle(node).display === 'none'),
+      summaryStatusTextOnly: (() => {
+        const liveStatus = document.querySelector('#connectionProfileCheckStatus');
+        return liveStatus?.getAttribute('role') === 'status'
+          && liveStatus.getAttribute('aria-live') === 'polite'
+          && liveStatus.childElementCount === 0
+          && !liveStatus.querySelector('button, a, input, select, textarea, [tabindex]')
+          && document.querySelector('#connectionProfileSummary')?.getAttribute('role') === null
+          && document.querySelector('#editProfileBtn')?.closest('[role="status"]') === null;
+      })(),
+    };
+  })()`);
+  assert.deepEqual(initial, {
+    mode: 'simple',
+    simpleChecked: true,
+    advancedChecked: false,
+    duplicateIds: [],
+    simpleAdvancedHidden: true,
+    labelledSwitch: true,
+    visibleGroupsHaveHeadings: true,
+    advancedGroupsHidden: true,
+    summaryStatusTextOnly: true,
+  });
+
+  await page.click('#settingsModeAdvanced');
+  await page.fill('#maxTokens', '3584');
+  await page.fill('#temperature', '0.7');
+  await page.fill('#sourceContextModeSelect', 'focused');
+  await page.click('#settingsModeSimple');
+  await page.evaluate('new Promise((resolve) => setTimeout(resolve, 650))');
+  await page.navigate(`${origin}/`);
+  await waitForAppReady(page);
+  await page.click('#openSettingsBtn');
+  await page.waitFor('document.querySelector("#settingsPanel")?.classList.contains("open")');
+
+  const persisted = await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    const chat = app.state.chats.find((item) => item.id === app.state.currentChatId);
+    const backup = window.LocalChatAI.db.buildBackupPayload({}, {});
+    return {
+      mode: document.querySelector('#settingsPanel')?.dataset.settingsViewMode || '',
+      maxTokens: document.querySelector('#maxTokens')?.value || '',
+      temperature: document.querySelector('#temperature')?.value || '',
+      sourceMode: document.querySelector('#sourceContextModeSelect')?.value || '',
+      chatHasMode: Object.hasOwn(chat?.settings || {}, 'settingsViewMode') || Object.hasOwn(chat?.settings || {}, 'settingsMode'),
+      exportHasMode: JSON.stringify(backup).includes('settingsViewMode') || JSON.stringify(backup).includes('settingsMode'),
+    };
+  })()`);
+  assert.deepEqual(persisted, {
+    mode: 'simple',
+    maxTokens: '3584',
+    temperature: '0.7',
+    sourceMode: 'focused',
+    chatHasMode: false,
+    exportHasMode: false,
+  });
+
+  const responsive = [];
+  for (const viewport of [
+    { width: 320, height: 740, mobile: true, deviceScaleFactor: 2 },
+    { width: 390, height: 844, mobile: true, deviceScaleFactor: 2 },
+    { width: 768, height: 1024, mobile: true, deviceScaleFactor: 2 },
+    { width: 1098, height: 870, mobile: false },
+    { width: 1920, height: 1080, mobile: false },
+  ]) {
+    await page.setViewport(viewport);
+    responsive.push(await page.evaluate(`(() => {
+      const panel = document.querySelector('#settingsPanel');
+      const box = panel?.querySelector('.settings-box');
+      const rect = panel?.getBoundingClientRect();
+      return {
+        pageFits: document.documentElement.scrollWidth <= window.innerWidth + 1,
+        panelFits: Boolean(rect && rect.left >= -1 && rect.right <= window.innerWidth + 1),
+        contentFits: Boolean(box && box.scrollWidth <= box.clientWidth + 1),
+      };
+    })()`));
+  }
+  assert.equal(responsive.every((result) => result.pageFits && result.panelFits && result.contentFits), true);
+
+  await page.click('#settingsModeAdvanced');
+  const advanced = await page.evaluate(`(() => ({
+    visibleGroups: Array.from(document.querySelectorAll('[data-settings-group]')).filter((node) => node.getBoundingClientRect().height > 0).length,
+    visibleHeadings: Array.from(document.querySelectorAll('.settings-group-heading')).filter((node) => getComputedStyle(node).display !== 'none').length,
+    presetCount: document.querySelectorAll('[data-response-preset]').length,
+    activePresetCount: document.querySelectorAll('[data-response-preset][aria-pressed="true"]').length,
+  }))()`);
+  assert.deepEqual(advanced, { visibleGroups: 5, visibleHeadings: 5, presetCount: 3, activePresetCount: 1 });
+  await page.click('#closeSettingsBtn');
+}
+
 export async function assertSettingsPanelLayout(page) {
   await page.click('#openSettingsBtn');
   await page.waitFor('document.querySelector("#settingsPanel")?.classList.contains("open")');
-  const layout = await page.evaluate(`(() => {
-    const panel = document.querySelector('#settingsPanel');
-    const box = panel?.querySelector('.settings-box');
-    const ids = ['projectSelect', 'promptTemplateSelect', 'projectMemoryView', 'systemPrompt'];
-    const cards = ids.map((id) => {
-      const card = document.querySelector('#' + id)?.closest('.card');
-      return card ? {
-        id,
-        left: card.getBoundingClientRect().left,
-        right: card.getBoundingClientRect().right,
-        top: card.getBoundingClientRect().top,
-        bottom: card.getBoundingClientRect().bottom,
-        width: card.getBoundingClientRect().width,
-      } : null;
-    }).filter(Boolean);
-    const overlaps = cards.some((card, index) => {
-      return cards.slice(index + 1).some((next) => {
+  const previousMode = await page.evaluate(`document.querySelector('#settingsPanel')?.dataset.settingsViewMode || 'simple'`);
+  try {
+    if (previousMode !== 'advanced') await page.click('#settingsModeAdvanced');
+    await page.waitFor(`document.querySelector('#settingsPanel')?.dataset.settingsViewMode === 'advanced'`);
+    const layout = await page.evaluate(`(() => {
+      const panel = document.querySelector('#settingsPanel');
+      const box = panel?.querySelector('.settings-box');
+      const ids = ['projectSelect', 'promptTemplateSelect', 'projectMemoryView', 'systemPrompt'];
+      const cards = ids.map((id) => {
+        const card = document.querySelector('#' + id)?.closest('.card');
+        return card ? {
+          id,
+          left: card.getBoundingClientRect().left,
+          right: card.getBoundingClientRect().right,
+          top: card.getBoundingClientRect().top,
+          bottom: card.getBoundingClientRect().bottom,
+          width: card.getBoundingClientRect().width,
+        } : null;
+      }).filter(Boolean);
+      const overlaps = cards.some((card, index) => cards.slice(index + 1).some((next) => {
         const separated = card.right <= next.left || next.right <= card.left || card.bottom <= next.top || next.bottom <= card.top;
         return !separated;
-      });
+      }));
+      const toggleRects = ['chatUseProjectMemoryToggle', 'systemPromptToggle', 'projectSelect', 'systemPrompt']
+        .map((id) => document.querySelector('#' + id)?.getBoundingClientRect())
+        .map((rect) => rect ? { width: rect.width, height: rect.height } : { width: 0, height: 0 });
+      return {
+        hasAllCards: cards.length === ids.length,
+        overlaps,
+        pageNoHorizontalScroll: document.documentElement.scrollWidth <= window.innerWidth + 1,
+        settingsNoHorizontalScroll: box ? box.scrollWidth <= box.clientWidth + 1 : false,
+        controlsVisible: toggleRects.every((rect) => rect.width > 0 && rect.height > 0),
+        cardsFitPanel: box ? cards.every((card) => card.width <= box.clientWidth + 1) : false,
+      };
+    })()`);
+    assert.deepEqual(layout, {
+      hasAllCards: true,
+      overlaps: false,
+      pageNoHorizontalScroll: true,
+      settingsNoHorizontalScroll: true,
+      controlsVisible: true,
+      cardsFitPanel: true,
     });
-    const toggleRects = ['chatUseProjectMemoryToggle', 'systemPromptToggle', 'projectSelect', 'systemPrompt']
-      .map((id) => document.querySelector('#' + id)?.getBoundingClientRect())
-      .map((rect) => rect ? { width: rect.width, height: rect.height } : { width: 0, height: 0 });
-    return {
-      hasAllCards: cards.length === ids.length,
-      overlaps,
-      pageNoHorizontalScroll: document.documentElement.scrollWidth <= window.innerWidth + 1,
-      settingsNoHorizontalScroll: box ? box.scrollWidth <= box.clientWidth + 1 : false,
-      controlsVisible: toggleRects.every((rect) => rect.width > 0 && rect.height > 0),
-      cardsFitPanel: box ? cards.every((card) => card.width <= box.clientWidth + 1) : false,
-    };
-  })()`);
-
-  assert.deepEqual(layout, {
-    hasAllCards: true,
-    overlaps: false,
-    pageNoHorizontalScroll: true,
-    settingsNoHorizontalScroll: true,
-    controlsVisible: true,
-    cardsFitPanel: true,
-  });
-  await page.click('#closeSettingsBtn');
-  await page.waitFor('!document.querySelector("#settingsPanel")?.classList.contains("open")');
+  } finally {
+    const restoreSelector = previousMode === 'advanced' ? '#settingsModeAdvanced' : '#settingsModeSimple';
+    const restored = await page.evaluate(`document.querySelector(${JSON.stringify(restoreSelector)})?.checked === true`);
+    if (!restored) await page.click(restoreSelector);
+    await page.click('#closeSettingsBtn');
+    await page.waitFor('!document.querySelector("#settingsPanel")?.classList.contains("open")');
+  }
 }
 
 export async function assertConnectionSettingsProfileStoryLoop(page, origin) {
@@ -6692,8 +7148,8 @@ export async function assertConnectionSettingsProfileStoryLoop(page, origin) {
     saveKey.checked = true;
     saveKey.dispatchEvent(new Event('change', { bubbles: true }));
     setValue('#apiKey', 'ui009-saved-key');
-    const submitButton = document.querySelector('#profileCreateSubmitBtn');
-    if (!submitButton) throw new Error('Missing UI-009 create submit: #profileCreateSubmitBtn');
+    const submitButton = document.querySelector('#profileEditorSaveBtn');
+    if (!submitButton) throw new Error('Missing UI-009 create submit: #profileEditorSaveBtn');
     const created = waitForProfile('UI009 saved profile');
     submitButton.click();
     const profile = await created;
@@ -6751,8 +7207,8 @@ export async function assertConnectionSettingsProfileStoryLoop(page, origin) {
     setValue('#modelInput', 'manual-ui009-model');
     saveKey.checked = false;
     saveKey.dispatchEvent(new Event('change', { bubbles: true }));
-    const submitButton = document.querySelector('#profileCreateSubmitBtn');
-    if (!submitButton) throw new Error('Missing UI-009 create submit: #profileCreateSubmitBtn');
+    const submitButton = document.querySelector('#profileEditorSaveBtn');
+    if (!submitButton) throw new Error('Missing UI-009 create submit: #profileEditorSaveBtn');
     const created = waitForProfile('UI009 no-key profile');
     submitButton.click();
     const profile = await created;
@@ -6815,9 +7271,52 @@ export async function assertConnectionSettingsProfileStoryLoop(page, origin) {
     saveKey: false,
   });
 
+  await page.click('#editProfileBtn');
+  await page.fill('#baseUrl', origin);
+  await page.fill('#apiKey', 'ui009-saved-key');
+  await page.fill('#modelInput', 'browser-mock');
+  await page.waitFor(`document.querySelector('#settingsPanel')?.dataset.profileEditorMode === 'edit' && document.querySelector('#profileEditorSaveBtn')?.getClientRects().length > 0`);
   const beforeCheck = await page.evaluate('window.__browserAcceptance.requests.length');
-  await page.click('#checkBtn');
-  await page.waitFor(`window.__browserAcceptance.requests.slice(${beforeCheck}).some((request) => request.path === '/models') && !document.querySelector('#checkBtn')?.disabled`, 8_000);
+  await page.click('#profileEditorSaveBtn');
+  let waitPhase = 'request';
+  try {
+    await page.waitFor(`window.__browserAcceptance.requests.slice(${beforeCheck}).some((request) => request.path === '/models')`, 8_000);
+    waitPhase = 'status';
+    await page.waitFor(`document.querySelector('#connectionProfileCheckStatus')?.dataset.state === 'success'`, 8_000);
+    waitPhase = 'focus';
+    await page.waitFor(`document.activeElement === document.querySelector('#editProfileBtn')`, 8_000);
+  } catch (error) {
+    const diagnostics = await page.evaluate(`((beforeCheck, waitPhase) => {
+      const status = document.querySelector('#connectionProfileCheckStatus');
+      const editorStatus = document.querySelector('#profileEditorStatus');
+      const submit = document.querySelector('#profileEditorSaveBtn');
+      const baseUrl = document.querySelector('#baseUrl');
+      const apiKey = document.querySelector('#apiKey');
+      const modelInput = document.querySelector('#modelInput');
+      const edit = document.querySelector('#editProfileBtn');
+      const editRect = edit?.getBoundingClientRect();
+      return {
+        waitPhase,
+        requestPaths: window.__browserAcceptance.requests.slice(beforeCheck).map((request) => request.path),
+        statusState: status?.dataset.state || '',
+        statusText: status?.textContent || '',
+        profileEditorStatusState: editorStatus?.dataset.state || '',
+        profileEditorStatusText: editorStatus?.textContent || '',
+        toastText: document.querySelector('#toastBox')?.textContent || '',
+        baseUrlValue: baseUrl?.value || '',
+        baseUrlValid: baseUrl?.checkValidity?.() ?? false,
+        apiKeyLength: apiKey?.value?.length || 0,
+        modelValue: modelInput?.value || '',
+        submitDisabled: submit?.disabled ?? null,
+        submitText: submit?.textContent || '',
+        activeElement: document.activeElement?.id || document.activeElement?.tagName || '',
+        editProfileBtnExists: Boolean(edit),
+        editProfileBtnVisible: Boolean(editRect && editRect.width > 0 && editRect.height > 0),
+        profileEditorMode: document.querySelector('#settingsPanel')?.dataset.profileEditorMode || '',
+      };
+    })(${beforeCheck}, ${JSON.stringify(waitPhase)})`);
+    throw new Error(`UI-009 save-and-check wait failed: ${JSON.stringify(diagnostics)}; ${error?.message || error}`);
+  }
 
   const afterCheck = await page.evaluate(`((beforeCheck) => {
     const app = window.LocalChatAI.app;
@@ -6825,7 +7324,9 @@ export async function assertConnectionSettingsProfileStoryLoop(page, origin) {
     return {
       requestCount: modelRequests.length,
       authPresent: modelRequests.every((request) => request.authPresent === true),
-      connected: document.querySelector('#connText')?.textContent || '',
+      visibleStatus: document.querySelector('#connectionProfileCheckStatus')?.textContent || '',
+      statusState: document.querySelector('#connectionProfileCheckStatus')?.dataset.state || '',
+      focusReturned: document.activeElement === document.querySelector('#editProfileBtn'),
       modelCount: app.state.models.length,
       modelSearchCount: document.querySelector('#modelSearchCount')?.textContent || '',
       currentProfileId: app.state.currentProfileId,
@@ -6834,10 +7335,65 @@ export async function assertConnectionSettingsProfileStoryLoop(page, origin) {
 
   assert.equal(afterCheck.requestCount >= 1, true);
   assert.equal(afterCheck.authPresent, true);
-  assert.equal(afterCheck.connected.includes('Подключ') || afterCheck.connected.includes('Connected'), true);
+  assert.equal(afterCheck.visibleStatus.includes('Подключение работает'), true);
+  assert.equal(afterCheck.statusState, 'success');
+  assert.equal(afterCheck.focusReturned, true);
   assert.equal(afterCheck.modelCount > 0, true);
   assert.equal(Boolean(afterCheck.modelSearchCount), true);
   assert.equal(afterCheck.currentProfileId, savedProfile.id);
+
+  const switchedProfileStatus = await page.evaluate(`((savedId, nextId) => {
+    const select = document.querySelector('#profileSelect');
+    select.value = nextId;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    const nextStatus = document.querySelector('#connectionProfileCheckStatus');
+    const result = { state: nextStatus?.dataset.state || '', text: nextStatus?.textContent || '' };
+    select.value = savedId;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    return result;
+  })(${JSON.stringify(savedProfile.id)}, ${JSON.stringify(unsavedProfile.id)})`);
+  assert.deepEqual(switchedProfileStatus, {
+    state: 'unknown',
+    text: 'Подключение ещё не проверено.',
+  });
+
+  const failedCheck = await page.evaluate(`(async () => {
+    const originalFetch = window.fetch;
+    window.fetch = (resource, init) => {
+      const url = new URL(typeof resource === 'string' ? resource : resource.url, location.href);
+      if (url.pathname.endsWith('/models')) return Promise.reject(new TypeError('UI-009 forced connection failure'));
+      return originalFetch(resource, init);
+    };
+    try {
+      document.querySelector('#editProfileBtn')?.click();
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      document.querySelector('#profileEditorSaveBtn')?.click();
+      const deadline = Date.now() + 4000;
+      while (Date.now() < deadline) {
+        const status = document.querySelector('#connectionProfileCheckStatus');
+        if (status?.dataset.state === 'error' && document.activeElement === document.querySelector('#editProfileBtn')) break;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      const status = document.querySelector('#connectionProfileCheckStatus');
+      const rect = status?.getBoundingClientRect();
+      return {
+        visible: Boolean(rect && rect.width > 0 && rect.height > 0 && getComputedStyle(status).display !== 'none'),
+        text: status?.textContent || '',
+        state: status?.dataset.state || '',
+        textOnly: !status?.querySelector('button'),
+        focusReturned: document.activeElement === document.querySelector('#editProfileBtn'),
+      };
+    } finally {
+      window.fetch = originalFetch;
+    }
+  })()`);
+  assert.deepEqual(failedCheck, {
+    visible: true,
+    text: 'Не удалось проверить подключение.',
+    state: 'error',
+    textOnly: true,
+    focusReturned: true,
+  });
 
   const beforeLoad = await page.evaluate('window.__browserAcceptance.requests.length');
   await page.click('#loadModelsBtn');
@@ -8466,14 +9022,14 @@ export async function assertDialogsReturnFocusToOpeners(page) {
   }))()`);
   assert.equal(alertFocus, 'contextInspectorBtn');
 
-  await page.click('#clearChatBtn');
+  await clickDataMenuAction(page, '#clearChatBtn');
   await page.waitFor('document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
   await page.click('#dialogCancel');
   await page.waitFor('!document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
   const confirmFocus = await page.evaluate(`(() => new Promise((resolve) => {
     setTimeout(() => resolve(document.activeElement?.id || ''), 25);
   }))()`);
-  assert.equal(confirmFocus, 'clearChatBtn');
+  assert.equal(confirmFocus, 'dataMenuTrigger');
 }
 
 async function dispatchWheelAtCenter(page, selector, deltaY = 720) {
@@ -8525,6 +9081,8 @@ async function dispatchKey(page, key) {
     ArrowDown: { code: 'ArrowDown', windowsVirtualKeyCode: 40 },
     PageDown: { code: 'PageDown', windowsVirtualKeyCode: 34 },
     Space: { key: ' ', code: 'Space', windowsVirtualKeyCode: 32 },
+    Tab: { code: 'Tab', windowsVirtualKeyCode: 9 },
+    ShiftTab: { key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers: 8 },
     Escape: { code: 'Escape', windowsVirtualKeyCode: 27 },
   };
   const spec = keyMap[key] || { code: key, windowsVirtualKeyCode: 0 };
@@ -8535,6 +9093,7 @@ async function dispatchKey(page, key) {
     code: spec.code,
     windowsVirtualKeyCode: spec.windowsVirtualKeyCode,
     nativeVirtualKeyCode: spec.windowsVirtualKeyCode,
+    modifiers: spec.modifiers || 0,
   }, page.sessionId);
   await page.connection.send('Input.dispatchKeyEvent', {
     type: 'keyUp',
@@ -8542,6 +9101,7 @@ async function dispatchKey(page, key) {
     code: spec.code,
     windowsVirtualKeyCode: spec.windowsVirtualKeyCode,
     nativeVirtualKeyCode: spec.windowsVirtualKeyCode,
+    modifiers: spec.modifiers || 0,
   }, page.sessionId);
   await page.evaluate('new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
 }
@@ -8689,8 +9249,17 @@ export async function assertDialogPanelsBackgroundScrollContainment(page) {
 
   await page.click('#fileSearchBtn');
   await page.waitFor('document.querySelector("#fileSearchBackdrop")?.classList.contains("visible")');
+  const fileSearchOpenTop = await page.evaluate(`document.querySelector('#chatScroll')?.scrollTop ?? -1`);
+  assert.equal(fileSearchOpenTop, setup.scrollTop, 'file search open must preserve #chatScroll');
   await assertBackgroundScrollLocked(page, () => dispatchWheelAtCenter(page, '#fileSearchBackdrop'), 'file search backdrop wheel');
   await assertBackgroundScrollLocked(page, () => dispatchTouchMoveAtCenter(page, '#fileSearchBackdrop'), 'file search backdrop touch');
+  await page.click('#fileSearchCloseBtn');
+  await page.waitFor('!document.querySelector("#fileSearchBackdrop")?.classList.contains("visible")');
+  await page.click('#fileSearchBtn');
+  await page.waitFor('document.querySelector("#fileSearchBackdrop")?.classList.contains("visible")');
+  const repeatedFileSearchOpenTop = await page.evaluate(`document.querySelector('#chatScroll')?.scrollTop ?? -1`);
+  assert.equal(repeatedFileSearchOpenTop, setup.scrollTop, 'file search repeated open must preserve #chatScroll');
+  await assertBackgroundScrollLocked(page, () => dispatchWheelAtCenter(page, '#fileSearchBackdrop'), 'file search repeated backdrop wheel');
   await page.click('#fileSearchCloseBtn');
   await page.waitFor('!document.querySelector("#fileSearchBackdrop")?.classList.contains("visible")');
 
@@ -11273,8 +11842,8 @@ export async function assertLocalPersistenceAfterReload(page, origin) {
       }, 2500);
       observer.observe(document.querySelector('#profileSelect'), { childList: true, subtree: true });
     });
-    const createSubmitButton = document.querySelector('#profileCreateSubmitBtn');
-    if (!createSubmitButton) throw new Error('Missing persistence create submit: #profileCreateSubmitBtn');
+    const createSubmitButton = document.querySelector('#profileEditorSaveBtn');
+    if (!createSubmitButton) throw new Error('Missing persistence create submit: #profileEditorSaveBtn');
     createSubmitButton.click();
     await profileCreated;
 
@@ -12621,7 +13190,8 @@ export async function assertBrowserExportDoesNotLeakSavedApiKey(page, origin) {
       saveKey.checked = true;
       saveKey.dispatchEvent(new Event('change', { bubbles: true }));
     }
-    document.querySelector('#saveProfileBtn')?.click();
+    document.querySelector('#editProfileBtn')?.click();
+    document.querySelector('#profileEditorSaveBtn')?.click();
     await sleep(200);
 
     const app = window.LocalChatAI.app;
@@ -12692,7 +13262,6 @@ export async function assertBrowserExportDoesNotLeakSavedApiKey(page, origin) {
         }
         return url;
       };
-      const originalAnchorClick = HTMLAnchorElement.prototype.click;
       HTMLAnchorElement.prototype.click = function patchedClick() {
         if (this.download) {
           const item = window.__ui032Downloads.find((entry) => entry.url === this.href);
@@ -12703,7 +13272,6 @@ export async function assertBrowserExportDoesNotLeakSavedApiKey(page, origin) {
             window.__ui032Downloads.push({ phase: 'click', url: this.href, download: this.download, text: '', type: '', size: 0 });
           }
         }
-        return originalAnchorClick.call(this);
       };
     }
 
@@ -13083,8 +13651,7 @@ export async function assertBrowserImportJsonCreatesSanitizedChat(page, origin) 
       window.__ui032ImportInputClicks += 1;
     };
   })()`);
-  await page.waitFor('document.querySelector("#importJsonBtn")?.getClientRects().length > 0', 5_000);
-  await page.click('#importJsonBtn');
+  await clickDataMenuAction(page, '#importJsonBtn');
   await page.waitFor('window.__ui032ImportInputClicks === 1', 5_000);
 
   const before = await page.evaluate(`(async () => {
@@ -14141,6 +14708,37 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
         const top = document.elementFromPoint(x, y);
         return Boolean(top && (top === node || node.contains(top) || top.closest(selector)));
       };
+      const pointerDiagnostic = (selector) => {
+        const node = document.querySelector(selector);
+        const box = rect(selector);
+        const style = node ? getComputedStyle(node) : null;
+        const x = box ? Math.max(0, Math.min(window.innerWidth - 1, Math.floor((box.left + box.right) / 2))) : null;
+        const y = box ? Math.max(0, Math.min(window.innerHeight - 1, Math.floor((box.top + box.bottom) / 2))) : null;
+        const top = x === null || y === null ? null : document.elementFromPoint(x, y);
+        const control = node?.closest('button,input,select,textarea') || node;
+        const isVisible = visible(selector);
+        const hit = receivesPointer(selector);
+        return {
+          selector,
+          visible: isVisible,
+          receivesPointer: hit,
+          interactive: Boolean(isVisible && hit && !control?.disabled),
+          rect: box,
+          point: x === null || y === null ? null : { x, y },
+          topElement: top ? {
+            tag: top.tagName.toLowerCase(),
+            id: top.id || null,
+            className: typeof top.className === 'string' ? top.className : null,
+          } : null,
+          display: style?.display || null,
+          visibility: style?.visibility || null,
+          pointerEvents: style?.pointerEvents || null,
+          hidden: Boolean(node?.hidden),
+          disabled: Boolean(control?.disabled),
+          settingsMode: document.querySelector('#settingsPanel')?.dataset.settingsViewMode || null,
+          editorMode: document.querySelector('#settingsPanel')?.dataset.profileEditorMode || null,
+        };
+      };
       const surfaceLooksInteractive = (selector) => {
         const node = document.querySelector(selector);
         if (!node) return false;
@@ -14254,19 +14852,41 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
         document.documentElement.removeAttribute('data-theme');
       }
 
+      const settingsBackgroundBefore = {
+        chatScrollTop: document.querySelector('#chatScroll')?.scrollTop ?? null,
+        windowScrollX: window.scrollX,
+        windowScrollY: window.scrollY,
+        rootScrollLeft: document.documentElement.scrollLeft,
+        rootScrollTop: document.documentElement.scrollTop,
+        bodyScrollLeft: document.body.scrollLeft,
+        bodyScrollTop: document.body.scrollTop,
+      };
       document.querySelector('#openSettingsBtn')?.click();
       const settingsOpened = await waitForClass('#settingsPanel', 'open', true);
       await waitForFit('#settingsPanel');
       const settingsOpenTransformReset = await waitForTransformReset('#settingsPanel');
       const settingsBox = rect('#settingsPanel');
       const settingsScroller = document.querySelector('#settingsPanel .settings-box');
-      const settingsScrollable = settingsScroller ? settingsScroller.scrollHeight > settingsScroller.clientHeight : false;
+      const settingsScrollerStyle = settingsScroller ? getComputedStyle(settingsScroller) : null;
+      const settingsContentRequiresScroll = Boolean(settingsScroller && settingsScroller.scrollHeight > settingsScroller.clientHeight + 1);
+      const settingsVisibleGroups = Array.from(settingsScroller?.children || [])
+        .filter((node) => node instanceof HTMLElement && node.offsetParent !== null);
       const settingsNoHorizontalScroll = settingsScroller ? settingsScroller.scrollWidth <= settingsScroller.clientWidth + 1 : false;
       const settingsPanel = document.querySelector('#settingsPanel');
       const settingsHead = document.querySelector('#settingsPanel .settings-head');
       const settingsHeadBox = settingsHead?.getBoundingClientRect();
       const settingsScrollerBox = settingsScroller?.getBoundingClientRect();
       const settingsPanelBox = settingsPanel?.getBoundingClientRect();
+      const settingsVisibleGroupsFit = Boolean(settingsScrollerBox && settingsVisibleGroups.length && settingsVisibleGroups.every((node) => {
+        const box = node.getBoundingClientRect();
+        return box.top >= settingsScrollerBox.top - 1 && box.bottom <= settingsScrollerBox.bottom + 1;
+      }));
+      const settingsContentFullyFits = Boolean(
+        settingsScroller &&
+        !settingsContentRequiresScroll &&
+        settingsScroller.scrollHeight <= settingsScroller.clientHeight + 1 &&
+        settingsVisibleGroupsFit
+      );
       const settingsHeadStyle = settingsHead ? getComputedStyle(settingsHead) : null;
       const settingsHeaderStickyVisible = Boolean(
         settingsHeadBox &&
@@ -14284,8 +14904,8 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
         settingsScrollerBox &&
         settingsPanelBox &&
         settingsHeadBox &&
-        ['auto', 'scroll'].includes(getComputedStyle(settingsScroller).overflowY) &&
-        getComputedStyle(settingsScroller).overflowX !== 'visible' &&
+        ['auto', 'scroll'].includes(settingsScrollerStyle?.overflowY) &&
+        settingsScrollerStyle?.overflowX !== 'visible' &&
         settingsScroller.scrollWidth <= settingsScroller.clientWidth + 1 &&
         settingsScrollerBox.top >= settingsHeadBox.bottom - 2 &&
         settingsScrollerBox.bottom <= settingsPanelBox.bottom + 2 &&
@@ -14307,7 +14927,7 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
         '#settingsPanel textarea',
         '#settingsPanel button',
       ].join(','))).filter((node) => node instanceof HTMLElement && node.offsetParent !== null);
-      const settingsInternalNoOverflow = Boolean(settingsScrollerBox && settingsInternalNodes.length > 16 && settingsInternalNodes.every((node) => {
+      const settingsInternalNoOverflow = Boolean(settingsScrollerBox && settingsInternalNodes.length > 0 && settingsInternalNodes.every((node) => {
         const box = node.getBoundingClientRect();
         return box.width > 0 &&
           box.left >= settingsScrollerBox.left - 2 &&
@@ -14321,15 +14941,54 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
         settingsPanelBox.right <= window.innerWidth + 1 &&
         settingsPanelBox.bottom <= window.innerHeight + 1
       );
-      const settingsTopControlsClickable = [];
-      for (const selector of ['#closeSettingsBtn', '#checkBtn', '#loadModelsBtn']) {
-        document.querySelector(selector)?.scrollIntoView({ block: selector === '#closeSettingsBtn' ? 'nearest' : 'center' });
+      const settingsControlDiagnostics = [];
+      const captureSettingsControl = async (selector, block = 'center') => {
+        document.querySelector(selector)?.scrollIntoView({ block });
         await sleep(80);
-        settingsTopControlsClickable.push(visible(selector) && receivesPointer(selector));
+        settingsControlDiagnostics.push(pointerDiagnostic(selector));
+      };
+      for (const selector of ['#closeSettingsBtn', '#settingsModeSimple + span', '#settingsModeAdvanced + span', '#editProfileBtn']) {
+        await captureSettingsControl(selector, selector === '#closeSettingsBtn' ? 'nearest' : 'center');
       }
-      document.querySelector('#modelSearchInput')?.scrollIntoView({ block: 'center' });
+      document.querySelector('#editProfileBtn')?.click();
       await sleep(80);
-      const settingsSearchClickable = visible('#modelSearchInput') && receivesPointer('#modelSearchInput');
+      await captureSettingsControl('#profileEditorSaveBtn');
+      document.querySelector('#profileEditorCancelBtn')?.click();
+      await sleep(80);
+      for (const selector of ['[data-response-preset="precise"]', '#streamToggle + span', '#filesOnlyToggle + span', '#webSearchToggle + span']) {
+        await captureSettingsControl(selector);
+      }
+      const settingsControlsClickable = settingsControlDiagnostics.every((item) => item.interactive);
+      const settingsBackgroundAfter = {
+        chatScrollTop: document.querySelector('#chatScroll')?.scrollTop ?? null,
+        windowScrollX: window.scrollX,
+        windowScrollY: window.scrollY,
+        rootScrollLeft: document.documentElement.scrollLeft,
+        rootScrollTop: document.documentElement.scrollTop,
+        bodyScrollLeft: document.body.scrollLeft,
+        bodyScrollTop: document.body.scrollTop,
+      };
+      const settingsBackgroundScrollStable = Object.keys(settingsBackgroundBefore)
+        .every((key) => settingsBackgroundBefore[key] === settingsBackgroundAfter[key]);
+      const settingsOverflowContract = settingsContentRequiresScroll
+        ? Boolean(settingsScrollContainer && settingsScroller.scrollHeight > settingsScroller.clientHeight + 1)
+        : settingsContentFullyFits;
+      const settingsScrollDiagnostics = {
+        scrollHeight: settingsScroller?.scrollHeight ?? null,
+        clientHeight: settingsScroller?.clientHeight ?? null,
+        scrollWidth: settingsScroller?.scrollWidth ?? null,
+        clientWidth: settingsScroller?.clientWidth ?? null,
+        overflowY: settingsScrollerStyle?.overflowY || null,
+        overflowX: settingsScrollerStyle?.overflowX || null,
+        visibleGroupCount: settingsVisibleGroups.length,
+        settingsContentRequiresScroll,
+        settingsContentFullyFits,
+        settingsVisibleGroupsFit,
+        settingsOverflowContract,
+        settingsBackgroundBefore,
+        settingsBackgroundAfter,
+        settingsBackgroundScrollStable,
+      };
       document.querySelector('#closeSettingsBtn')?.click();
       await sleep(80);
       const settingsClosedState = {
@@ -14421,13 +15080,18 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
         settingsOpened,
         settingsLooksInteractive: surfaceLooksInteractive('#settingsPanel'),
         settingsOpenTransformReset,
-        settingsScrollable,
+        settingsContentRequiresScroll,
+        settingsContentFullyFits,
+        settingsOverflowContract,
+        settingsBackgroundScrollStable,
+        settingsScrollDiagnostics,
         settingsNoHorizontalScroll,
         settingsHeaderStickyVisible,
         settingsScrollContainer,
         settingsInternalNoOverflow,
         settingsPanelInViewport,
-        settingsControlsClickable: settingsTopControlsClickable.every(Boolean) && settingsSearchClickable,
+        settingsControlsClickable,
+        settingsControlDiagnostics,
         settingsClosedState,
         commandFits: fits(commandBox),
         commandLooksInteractive: surfaceLooksInteractive('#commandBackdrop .command-menu'),
@@ -14471,13 +15135,14 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
     assert.equal(panelState.settingsFits, true, `settings panel overflow at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.settingsLooksInteractive, true, `settings surface weak at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.settingsOpenTransformReset, true, `settings open transform not reset at ${viewport.width}x${viewport.height}`);
-    assert.equal(panelState.settingsScrollable, true, `settings panel not scrollable at ${viewport.width}x${viewport.height}`);
+    assert.equal(panelState.settingsOverflowContract, true, `settings content is clipped or lacks its own scroll range at ${viewport.width}x${viewport.height}: ${JSON.stringify(panelState.settingsScrollDiagnostics)}`);
+    assert.equal(panelState.settingsBackgroundScrollStable, true, `settings interaction moved page/chat background at ${viewport.width}x${viewport.height}: ${JSON.stringify(panelState.settingsScrollDiagnostics)}`);
     assert.equal(panelState.settingsNoHorizontalScroll, true, `settings horizontal overflow at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.settingsHeaderStickyVisible, true, `settings header is not sticky/visible at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.settingsScrollContainer, true, `settings internal scroll container broken at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.settingsInternalNoOverflow, true, `settings inner controls overflow at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.settingsPanelInViewport, true, `settings panel left viewport at ${viewport.width}x${viewport.height}`);
-    assert.equal(panelState.settingsControlsClickable, true, `settings controls blocked at ${viewport.width}x${viewport.height}`);
+    assert.equal(panelState.settingsControlsClickable, true, `settings controls blocked at ${viewport.width}x${viewport.height}: ${JSON.stringify(panelState.settingsControlDiagnostics)}`);
     assert.deepEqual(panelState.settingsClosedState, { hidden: true, inert: true }, `settings closed aria/inert broken at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.commandFits, true, `command menu overflow at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.commandLooksInteractive, true, `command menu surface weak at ${viewport.width}x${viewport.height}`);
@@ -16525,10 +17190,11 @@ export async function assertUnifiedModelCatalogPresentationContract(page) {
       fixture.waiter = null;
       if (record.fixtureError) return Promise.reject(new Error(record.fixtureError));
       if (fixture.mode === 'deferred') {
-        return new Promise((resolve, reject) => {
+        return new Promise((resolve) => {
           const pending = {
             signal: init.signal || null,
             settled: false,
+            aborted: false,
             release(value) {
               if (this.settled) return;
               this.settled = true;
@@ -16537,9 +17203,8 @@ export async function assertUnifiedModelCatalogPresentationContract(page) {
             },
             abort() {
               if (pending.settled) return;
-              pending.settled = true;
+              pending.aborted = true;
               pending.signal?.removeEventListener('abort', pending.abort);
-              reject(new DOMException('Focused deferred /models request aborted', 'AbortError'));
             },
           };
           pending.signal?.addEventListener('abort', pending.abort, { once: true });
@@ -16562,7 +17227,12 @@ export async function assertUnifiedModelCatalogPresentationContract(page) {
         apiKey: document.querySelector('#apiKey')?.value.trim() || '',
       };
       const called = new Promise((resolve) => { fixture.waiter = resolve; });
-      document.querySelector(trigger === 'check' ? '#checkBtn' : '#loadModelsBtn')?.click();
+      if (trigger === 'check') {
+        document.querySelector('#editProfileBtn')?.click();
+        document.querySelector('#profileEditorSaveBtn')?.click();
+      } else {
+        document.querySelector('#loadModelsBtn')?.click();
+      }
       const record = await guarded(called, mode + ' /models request');
       if (record.fixtureError) throw new Error(record.fixtureError);
       if (mode !== 'deferred') await frame();
@@ -16660,6 +17330,22 @@ export async function assertUnifiedModelCatalogPresentationContract(page) {
       result.connectionChecksQuiet = {
         successToasts: document.querySelectorAll('#toastBox .toast.success').length,
         globalStatusUnchanged: (document.querySelector('#appStatus')?.textContent.trim() || '') === appStatusBeforeConnectionCheck,
+      };
+      const competingCheckRecord = await run('deferred', { data: [] }, 'check');
+      const statusWhileChecking = document.querySelector('#connectionProfileCheckStatus')?.dataset.state || '';
+      const competingLoadRecord = await run('success', { data: [{ id: 'provider/load-wins' }] });
+      const statusAfterLoad = document.querySelector('#connectionProfileCheckStatus')?.dataset.state || '';
+      fixture.pending.shift()?.release(response({
+        data: [{ id: 'provider/late-check-model', display_name: 'Late Check' }],
+      }));
+      await frame();
+      result.checkThenLoad = {
+        checkAborted: Boolean(competingCheckRecord.signal?.aborted),
+        loadActive: !competingLoadRecord.signal?.aborted,
+        statusWhileChecking,
+        statusAfterLoad,
+        statusAfterLate: document.querySelector('#connectionProfileCheckStatus')?.dataset.state || '',
+        lateIgnored: !(app.state.models || []).includes('provider/late-check-model'),
       };
       result.catalogVisualStates = catalogVisualStates();
 
@@ -16874,6 +17560,18 @@ export async function assertUnifiedModelCatalogPresentationContract(page) {
       expected: { successToasts: 0, globalStatusUnchanged: true },
     },
     {
+      name: 'explicit model load owns status after a pending connection check',
+      actual: contract.checkThenLoad,
+      expected: {
+        checkAborted: true,
+        loadActive: true,
+        statusWhileChecking: 'checking',
+        statusAfterLoad: 'unknown',
+        statusAfterLate: 'unknown',
+        lateIgnored: true,
+      },
+    },
+    {
       name: 'catalog has visual selectors for every canonical freshness state',
       actual: contract.catalogVisualStates,
       expected: { ready: true, empty: true, stale: true, error: true, loading: true },
@@ -17012,8 +17710,9 @@ export async function assertConnectionProfileEditorModesContract(page) {
       cancel: /^(отмена|отменить)$/i,
       delete: /^(удалить|удалить профиль)$/i,
     };
-    const action = (name) => step()?.querySelector('[data-profile-action="' + name + '"], [data-profile-submit="' + name + '"]')
-      || Array.from(step()?.querySelectorAll('button') || []).find((button) => visible(button) && pattern[name]?.test(button.textContent.trim()))
+    const editor = () => document.querySelector('#settingsPanel');
+    const action = (name) => editor()?.querySelector('[data-profile-action="' + name + '"], [data-profile-submit="' + name + '"]')
+      || Array.from(editor()?.querySelectorAll('button') || []).find((button) => visible(button) && pattern[name]?.test(button.textContent.trim()))
       || null;
     const click = async (name, fallback = '') => {
       const button = action(name) || (fallback ? action(fallback) : null);
@@ -17078,7 +17777,7 @@ export async function assertConnectionProfileEditorModesContract(page) {
     const editorMode = () => step()?.dataset.profileEditorMode || '';
     const activeVisibleProfileAction = () => {
       const active = document.activeElement;
-      return Boolean(active && visible(active) && step()?.contains(active) && active !== document.querySelector('#profileName'));
+      return Boolean(active && visible(active) && editor()?.contains(active) && active !== document.querySelector('#profileName'));
     };
     const waitForEditorError = (label) => guarded(new Promise((resolve) => {
       const status = document.querySelector('[data-profile-editor-status], #profileEditorStatus');
@@ -17111,6 +17810,10 @@ export async function assertConnectionProfileEditorModesContract(page) {
       const optionText = Array.from(document.querySelector('#profileSelect')?.options || []).map((item) => item.textContent.trim());
       result.view = {
         nameHidden: !visible(document.querySelector('#profileName')),
+        connectionFieldsHidden: !visible(document.querySelector('#baseUrl')) && !visible(document.querySelector('#apiKey')),
+        modelFieldHidden: !visible(document.querySelector('#modelInput')),
+        primaryHidden: !visible(document.querySelector('#profileEditorSaveBtn')),
+        summaryVisible: visible(document.querySelector('#connectionProfileSummaryText')),
         noSyntheticOption: !optionText.some((text) => /новый профиль/i.test(text)),
         actions: ['create', 'rename', 'delete'].filter((name) => Boolean(action(name))),
       };
@@ -17252,9 +17955,13 @@ export async function assertConnectionProfileEditorModesContract(page) {
       sync();
       await switchTo(profiles[1].id);
       await new Promise((resolve) => setTimeout(resolve, 350));
-      const persistBeforeDelete = window.persistMeta;
+      const persistBeforeDelete = window.persistProfileAndCurrentChatAtomically;
       let deletePersistCount = 0;
-      window.persistMeta = async () => { deletePersistCount += 1; };
+      let deletePersistedChat = null;
+      window.persistProfileAndCurrentChatAtomically = async (chat) => {
+        deletePersistCount += 1;
+        deletePersistedChat = JSON.parse(JSON.stringify(chat || null));
+      };
       const deleteClicked = await click('delete');
       const deleteDialogVisible = visible(document.querySelector('#dialogBackdrop'));
       result.deleteConfirm = {
@@ -17274,8 +17981,10 @@ export async function assertConnectionProfileEditorModesContract(page) {
         removed: !copy().some((profile) => profile.id === profiles[1].id),
         fallback: app.state.currentProfileId,
         persistCount: deletePersistCount,
+        persistedFallback: deletePersistedChat?.settings?.baseUrl === profiles[0].baseUrl
+          && deletePersistedChat?.settings?.modelId === profiles[0].modelId,
       };
-      window.persistMeta = persistBeforeDelete;
+      window.persistProfileAndCurrentChatAtomically = persistBeforeDelete;
 
       app.state.profiles = [{
         ...profiles[0],
@@ -17349,10 +18058,11 @@ export async function assertConnectionProfileEditorModesContract(page) {
           : '';
         requestStarted(record);
         if (record.fixtureError) return Promise.reject(new Error(record.fixtureError));
-        return new Promise((resolve, reject) => {
+        return new Promise((resolve) => {
           deferred = {
             signal: record.signal,
             settled: false,
+            aborted: false,
             release(value) {
               if (this.settled) return;
               this.settled = true;
@@ -17361,28 +18071,33 @@ export async function assertConnectionProfileEditorModesContract(page) {
             },
             abort() {
               if (deferred.settled) return;
-              deferred.settled = true;
+              deferred.aborted = true;
               deferred.signal?.removeEventListener('abort', deferred.abort);
-              reject(new DOMException('Focused profile /models request aborted', 'AbortError'));
             },
           };
           deferred.signal?.addEventListener('abort', deferred.abort, { once: true });
           if (deferred.signal?.aborted) deferred.abort();
         });
       };
-      document.querySelector('#loadModelsBtn')?.click();
+      const pendingProfileCheck = checkConnection();
       const oldRecord = await guarded(called, 'focused-alpha /models request');
       if (oldRecord.fixtureError) throw new Error(oldRecord.fixtureError);
+      const checkingStatus = document.querySelector('#connectionProfileCheckStatus')?.dataset.state || '';
       await switchTo(profiles[1].id);
+      const statusAfterSwitch = document.querySelector('#connectionProfileCheckStatus')?.dataset.state || '';
       deferred.release(new Response(JSON.stringify({
         data: [{ id: 'late-old-model', display_name: 'Поздняя модель' }],
       }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+      await guarded(pendingProfileCheck, 'late focused-alpha connection check');
       await frame();
       result.late = {
         aborted: Boolean(oldRecord.signal?.aborted),
         current: app.state.currentProfileId,
         ignored: !(app.state.models || []).includes('late-old-model'),
         transportStrict: !oldRecord.fixtureError,
+        checkingStatus,
+        statusAfterSwitch,
+        statusAfterLate: document.querySelector('#connectionProfileCheckStatus')?.dataset.state || '',
       };
 
       const resetFocusedProfiles = async (id = profiles[0].id) => {
@@ -17410,7 +18125,6 @@ export async function assertConnectionProfileEditorModesContract(page) {
       };
       const draftActionsDisabled = () => [
         document.querySelector('#loadModelsBtn'),
-        document.querySelector('#checkBtn'),
         document.querySelector('#checkSelectedModelsBtn'),
       ].filter(Boolean).every((button) => button.disabled);
       const zeroCatalog = (catalog) => catalog.models.length === 0
@@ -17498,11 +18212,11 @@ export async function assertConnectionProfileEditorModesContract(page) {
       result.invalidSelection = normalization;
 
       const persistenceFailures = {};
-      const originalPersistMeta = window.persistMeta;
-      if (typeof originalPersistMeta !== 'function') {
-        throw new Error('[focused-profile fixture] global persistMeta is unavailable');
+      const originalAtomicPersist = window.persistProfileAndCurrentChatAtomically;
+      if (typeof originalAtomicPersist !== 'function') {
+        throw new Error('[focused-profile fixture] atomic profile persistence is unavailable');
       }
-      window.persistMeta = () => Promise.reject(new Error('focused profile persistence failure'));
+      window.persistProfileAndCurrentChatAtomically = () => Promise.reject(new Error('focused profile second-stage chat failure'));
       try {
         await resetFocusedProfiles();
         let beforeFailure = profileOperationSnapshot();
@@ -17537,10 +18251,11 @@ export async function assertConnectionProfileEditorModesContract(page) {
 
         await resetFocusedProfiles();
         beforeFailure = profileOperationSnapshot();
+        await click('edit');
         input('#baseUrl', location.origin + '/failed-save');
         input('#modelInput', 'failed-save-model');
         const saveError = waitForEditorError('save parameters');
-        document.querySelector('#saveProfileBtn')?.click();
+        await click('save');
         const saveErrorText = await saveError;
         persistenceFailures.save = {
           transactionUnchanged: same(profileOperationSnapshot(), beforeFailure),
@@ -17563,7 +18278,7 @@ export async function assertConnectionProfileEditorModesContract(page) {
           explicitError: Boolean(deleteErrorText),
         };
       } finally {
-        window.persistMeta = originalPersistMeta;
+        window.persistProfileAndCurrentChatAtomically = originalAtomicPersist;
       }
       result.persistenceFailures = persistenceFailures;
 
@@ -17634,7 +18349,7 @@ export async function assertConnectionProfileEditorModesContract(page) {
   })()`);
 
   assertFocusedContractChecks([
-    { name: 'view mode', actual: contract.view, expected: { nameHidden: true, noSyntheticOption: true, actions: ['create', 'rename', 'delete'] } },
+    { name: 'view mode', actual: contract.view, expected: { nameHidden: true, connectionFieldsHidden: true, modelFieldHidden: true, primaryHidden: true, summaryVisible: true, noSyntheticOption: true, actions: ['create', 'rename', 'delete'] } },
     { name: 'empty create mode', actual: contract.createMode, expected: { opened: true, empty: true } },
     {
       name: 'cancel create returns to clean view mode',
@@ -17679,7 +18394,7 @@ export async function assertConnectionProfileEditorModesContract(page) {
         explicitContent: true,
       },
     },
-    { name: 'delete fallback', actual: contract.delete, expected: { removed: true, fallback: 'focused-alpha', persistCount: 1 } },
+    { name: 'delete fallback', actual: contract.delete, expected: { removed: true, fallback: 'focused-alpha', persistCount: 1, persistedFallback: true } },
     { name: 'protect last profile', actual: contract.last, expected: { retained: true, explained: true } },
     { name: 'API key isolation', actual: contract.keys, expected: { alphaKey: 'alpha-key', betaKey: 'beta-key', gammaKey: '' } },
     {
@@ -17690,7 +18405,15 @@ export async function assertConnectionProfileEditorModesContract(page) {
     {
       name: 'late old-profile response',
       actual: contract.late,
-      expected: { aborted: true, current: 'focused-beta', ignored: true, transportStrict: true },
+      expected: {
+        aborted: true,
+        current: 'focused-beta',
+        ignored: true,
+        transportStrict: true,
+        checkingStatus: 'checking',
+        statusAfterSwitch: 'unknown',
+        statusAfterLate: 'unknown',
+      },
     },
     {
       name: 'create draft is isolated and cancel resets every projection',

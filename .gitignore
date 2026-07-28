@@ -7,6 +7,10 @@ Thumbs.db
 dist/
 coverage/
 
+# Local browser review artifacts
+.playwright-mcp/
+sidebar-data-menu-*.png
+
 # Local project vault
 docs/vault/
 

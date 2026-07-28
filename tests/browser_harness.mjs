@@ -64,7 +64,28 @@ function sleep(ms) {
   });
 }
 
-async function removeBrowserUserDataDir(path) {
+async function waitForBrowserProcessExit(browserProcess, timeoutMs = 2_000) {
+  if (!browserProcess || browserProcess.exitCode !== null) return true;
+  return Promise.race([
+    new Promise((resolveExit) => {
+      browserProcess.once('exit', () => resolveExit(true));
+    }),
+    sleep(timeoutMs).then(() => false),
+  ]);
+}
+
+async function terminateBrowserProcess(browserProcess) {
+  if (!browserProcess || browserProcess.exitCode !== null) return;
+  browserProcess.kill();
+  const exited = await waitForBrowserProcessExit(browserProcess);
+  if (!exited && browserProcess.exitCode === null) {
+    browserProcess.kill('SIGKILL');
+    await waitForBrowserProcessExit(browserProcess);
+  }
+}
+
+async function removeTemporaryDirectory(path, label) {
+  if (!path) return;
   let lastError = null;
   for (let attempt = 0; attempt < 12; attempt += 1) {
     try {
@@ -76,9 +97,24 @@ async function removeBrowserUserDataDir(path) {
       await sleep(300 + attempt * 250);
     }
   }
-  if (lastError) {
-    console.warn(`Browser profile cleanup skipped after retries: ${lastError.code || lastError.message}`);
-  }
+  if (lastError) throw new Error(`${label} cleanup failed after retries: ${lastError.code || lastError.message}`, { cause: lastError });
+}
+
+async function removeBrowserUserDataDir(path) {
+  await removeTemporaryDirectory(path, 'Browser profile');
+}
+
+async function removeBrowserDownloadDir(path) {
+  await removeTemporaryDirectory(path, 'Browser download directory');
+}
+
+async function removeBrowserTemporaryDirectories(userDataDir, downloadDir) {
+  const results = await Promise.allSettled([
+    removeBrowserUserDataDir(userDataDir),
+    removeBrowserDownloadDir(downloadDir),
+  ]);
+  const failures = results.filter((result) => result.status === 'rejected').map((result) => result.reason);
+  if (failures.length) throw new AggregateError(failures, 'Browser temporary directory cleanup failed');
 }
 
 async function readDevToolsPort(userDataDir, browserProcess) {
@@ -378,48 +414,69 @@ export class BrowserPage {
 }
 
 export class BrowserController {
-  constructor(browserProcess, userDataDir, connection) {
+  constructor(browserProcess, userDataDir, downloadDir, connection) {
     this.browserProcess = browserProcess;
     this.userDataDir = userDataDir;
+    this.downloadDir = downloadDir;
     this.connection = connection;
   }
 
   static async launch(executablePath) {
-    const userDataDir = await mkdtemp(join(tmpdir(), 'web-chat-ai-browser-'));
-    const browserProcess = spawn(executablePath, [
-      '--headless=new',
-      '--remote-debugging-port=0',
-      `--user-data-dir=${userDataDir}`,
-      '--disable-background-networking',
-      '--disable-default-apps',
-      '--disable-extensions',
-      '--disable-gpu',
-      '--disable-sync',
-      '--hide-scrollbars',
-      '--no-first-run',
-      '--no-default-browser-check',
-      'about:blank',
-    ], {
-      cwd: resolve(import.meta.dirname, '..'),
-      stdio: ['ignore', 'ignore', 'pipe'],
-      windowsHide: true,
-    });
-
+    let userDataDir = null;
+    let downloadDir = null;
+    let browserProcess = null;
+    let connection = null;
     let stderr = '';
-    browserProcess.stderr.setEncoding('utf8');
-    browserProcess.stderr.on('data', (chunk) => {
-      stderr += chunk;
-    });
 
     try {
+      userDataDir = await mkdtemp(join(tmpdir(), 'web-chat-ai-browser-'));
+      downloadDir = await mkdtemp(join(tmpdir(), 'web-chat-ai-downloads-'));
+      browserProcess = spawn(executablePath, [
+        '--headless=new',
+        '--remote-debugging-port=0',
+        `--user-data-dir=${userDataDir}`,
+        '--disable-background-networking',
+        '--disable-default-apps',
+        '--disable-extensions',
+        '--disable-gpu',
+        '--disable-sync',
+        '--hide-scrollbars',
+        '--no-first-run',
+        '--no-default-browser-check',
+        'about:blank',
+      ], {
+        cwd: resolve(import.meta.dirname, '..'),
+        stdio: ['ignore', 'ignore', 'pipe'],
+        windowsHide: true,
+      });
+      browserProcess.stderr.setEncoding('utf8');
+      browserProcess.stderr.on('data', (chunk) => {
+        stderr += chunk;
+      });
+
       const port = await readDevToolsPort(userDataDir, browserProcess);
       const webSocketUrl = await fetchBrowserWebSocketUrl(port);
-      const connection = await CdpConnection.connect(webSocketUrl);
-      return new BrowserController(browserProcess, userDataDir, connection);
+      connection = await CdpConnection.connect(webSocketUrl);
+      await connection.send('Browser.setDownloadBehavior', {
+        behavior: 'allow',
+        downloadPath: downloadDir,
+        eventsEnabled: true,
+      });
+      return new BrowserController(browserProcess, userDataDir, downloadDir, connection);
     } catch (error) {
-      browserProcess.kill();
-      await removeBrowserUserDataDir(userDataDir);
-      throw new Error(`${error.message}${stderr ? `\nBrowser stderr:\n${stderr}` : ''}`);
+      connection?.close();
+      const failures = [error];
+      try {
+        await terminateBrowserProcess(browserProcess);
+      } catch (terminationError) {
+        failures.push(terminationError);
+      }
+      try {
+        await removeBrowserTemporaryDirectories(userDataDir, downloadDir);
+      } catch (cleanupError) {
+        failures.push(cleanupError);
+      }
+      throw new AggregateError(failures, `${error.message}${stderr ? `\nBrowser stderr:\n${stderr}` : ''}`);
     }
   }
 
@@ -441,16 +498,10 @@ export class BrowserController {
       console.warn(`Browser.close failed: ${error.message}`);
     }
 
-    const exited = await Promise.race([
-      new Promise((resolveExit) => {
-        this.browserProcess.once('exit', () => resolveExit(true));
-      }),
-      sleep(1_500).then(() => false),
-    ]);
-
-    if (!exited) this.browserProcess.kill();
+    const exited = await waitForBrowserProcessExit(this.browserProcess, 1_500);
+    if (!exited) await terminateBrowserProcess(this.browserProcess);
     this.connection.close();
-    await removeBrowserUserDataDir(this.userDataDir);
+    await removeBrowserTemporaryDirectories(this.userDataDir, this.downloadDir);
   }
 }
 
@@ -1000,15 +1051,21 @@ export async function runBrowserAcceptanceSuite(suiteName, runChecks) {
   }
 
   const server = createStaticServer(resolve(import.meta.dirname, '..'));
-  const origin = await listen(server);
-  const browser = await BrowserController.launch(executablePath);
+  let browser = null;
 
   try {
+    const origin = await listen(server);
+    browser = await BrowserController.launch(executablePath);
     const page = await browser.newPage();
     await openApp(page, origin, { width: 1366, height: 900, mobile: false });
     await assertRuntimeOriginFailureDoesNotBlockStartup(page);
     await configureMockConnection(page, origin);
-    const checks = await runChecks({ page, origin, executablePath });
+    const checks = await runChecks({
+      page,
+      origin,
+      executablePath,
+      downloadDir: browser.downloadDir,
+    });
     page.assertNoBrowserErrors();
     console.log(JSON.stringify({
       ok: true,
@@ -1018,7 +1075,19 @@ export async function runBrowserAcceptanceSuite(suiteName, runChecks) {
       checks,
     }, null, 2));
   } finally {
-    await browser.close();
-    await closeServer(server);
+    let browserCloseError = null;
+    try {
+      if (browser) await browser.close();
+    } catch (error) {
+      browserCloseError = error;
+    } finally {
+      try {
+        await closeServer(server);
+      } catch (serverCloseError) {
+        if (browserCloseError) throw new AggregateError([browserCloseError, serverCloseError], 'Browser and server cleanup failed');
+        throw serverCloseError;
+      }
+    }
+    if (browserCloseError) throw browserCloseError;
   }
 }
