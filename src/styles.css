@@ -4118,6 +4118,15 @@ body{
   position:relative;
 }
 
+.settings-box .connection-workflow-card{
+  overflow:visible;
+}
+
+.settings-box .connection-workflow-card:has(.profile-actions-menu[open]){
+  position:relative;
+  z-index:1;
+}
+
 .profile-actions-menu > summary{
   list-style:none;
   cursor:pointer;

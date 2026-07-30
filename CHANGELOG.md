@@ -11,6 +11,13 @@
 - **Проверки:** `npm test` включает `test:workspace_backup_disk` и `test:workspace_snapshot_client`; полный `npm test` проходил на момент коммита.
 - **Известный долг:** `tests/browser_settings_models_insights_red.test.mjs` может нестабильно падать на `backgroundInputLocked` при параллельной нагрузке браузерных suite — не связано напрямую с backup API; требует отдельной стабилизации.
 
+## 0.20.1 - Visible profile actions menu
+
+Дата: 2026-07-30
+
+- Меню «Действия» профиля подключения больше не обрезается карточкой настроек и остается выше соседних поверхностей.
+- Добавлена браузерная проверка видимости, реальной кликабельности и границ меню на desktop и mobile.
+
 ## 0.20.0 - Adaptive settings and clear data actions
 
 Дата: 2026-07-28

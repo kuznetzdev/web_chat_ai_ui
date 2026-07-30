@@ -7098,6 +7098,123 @@ export async function assertSettingsPanelLayout(page) {
   }
 }
 
+export async function assertProfileActionsMenuVisible(page) {
+  const viewports = [
+    { width: 1366, height: 768, mobile: false, label: 'desktop' },
+    { width: 390, height: 740, mobile: true, deviceScaleFactor: 2, label: 'mobile-low' },
+  ];
+
+  for (const viewport of viewports) {
+    await page.setViewport(viewport);
+    await page.evaluate(`(() => {
+      const panel = document.querySelector('#settingsPanel');
+      if (panel?.classList.contains('open')) document.querySelector('#closeSettingsBtn')?.click();
+      document.querySelector('#profileActionsMenu')?.removeAttribute('open');
+      return true;
+    })()`);
+    await page.click('#openSettingsBtn');
+    await page.waitFor('document.querySelector("#settingsPanel")?.classList.contains("open")');
+    await page.evaluate(`(() => {
+      const summary = document.querySelector('#profileActionsMenu > summary');
+      summary?.scrollIntoView({ block: 'center', inline: 'nearest' });
+      return true;
+    })()`);
+
+    const chatScrollBefore = await page.evaluate(`document.querySelector('#chatScroll')?.scrollTop ?? 0`);
+    await page.click('#profileActionsMenu > summary');
+    await page.waitFor('document.querySelector("#profileActionsMenu")?.open === true');
+
+    const state = await page.evaluate(`(() => {
+      const details = document.querySelector('#profileActionsMenu');
+      const summary = details?.querySelector(':scope > summary');
+      const menu = details?.querySelector('.profile-actions-menu-list');
+      const card = details?.closest('.connection-workflow-card');
+      const panel = details?.closest('#settingsPanel');
+      const scroller = panel?.querySelector('.settings-box');
+      const buttons = Array.from(menu?.querySelectorAll('button') || []);
+      const rect = (node) => {
+        const box = node?.getBoundingClientRect();
+        return box ? {
+          left: box.left,
+          right: box.right,
+          top: box.top,
+          bottom: box.bottom,
+          width: box.width,
+          height: box.height,
+        } : null;
+      };
+      const menuRect = rect(menu);
+      const cardRect = rect(card);
+      const panelRect = rect(panel);
+      const scrollerRect = rect(scroller);
+      const summaryRect = rect(summary);
+      const hit = (node) => {
+        const box = node?.getBoundingClientRect();
+        if (!box || box.width <= 0 || box.height <= 0) return false;
+        const x = Math.floor((box.left + box.right) / 2);
+        const y = Math.floor((box.top + box.bottom) / 2);
+        const top = document.elementFromPoint(x, y);
+        return Boolean(top && (top === node || node.contains(top)));
+      };
+      const style = menu ? getComputedStyle(menu) : null;
+      return {
+        open: details?.open === true,
+        nativeDisclosure: summary?.tagName === 'SUMMARY',
+        visible: Boolean(menuRect && menuRect.width > 0 && menuRect.height > 0 && style?.visibility !== 'hidden' && style?.display !== 'none'),
+        escapesCard: Boolean(menuRect && cardRect && menuRect.bottom > cardRect.bottom + 1),
+        insidePanel: Boolean(menuRect && panelRect && menuRect.left >= panelRect.left - 1 && menuRect.right <= panelRect.right + 1),
+        insideScroller: Boolean(menuRect && scrollerRect && menuRect.top >= scrollerRect.top - 1 && menuRect.bottom <= scrollerRect.bottom + 1),
+        insideViewport: Boolean(menuRect && menuRect.left >= 0 && menuRect.top >= 0 && menuRect.right <= window.innerWidth && menuRect.bottom <= window.innerHeight),
+        summaryHit: hit(summary),
+        buttonsHit: buttons.length === 2 && buttons.every(hit),
+        controlHeights: [summaryRect, ...buttons.map(rect)].map((box) => box?.height || 0),
+        pageNoHorizontalScroll: document.documentElement.scrollWidth <= window.innerWidth + 1,
+        settingsNoHorizontalScroll: Boolean(scroller && scroller.scrollWidth <= scroller.clientWidth + 1),
+        chatScrollTop: document.querySelector('#chatScroll')?.scrollTop ?? 0,
+      };
+    })()`);
+
+    assert.deepEqual(
+      {
+        open: state.open,
+        nativeDisclosure: state.nativeDisclosure,
+        visible: state.visible,
+        escapesCard: state.escapesCard,
+        insidePanel: state.insidePanel,
+        insideScroller: state.insideScroller,
+        insideViewport: state.insideViewport,
+        summaryHit: state.summaryHit,
+        buttonsHit: state.buttonsHit,
+        controlsUsable: state.controlHeights.every((height) => height >= 34),
+        pageNoHorizontalScroll: state.pageNoHorizontalScroll,
+        settingsNoHorizontalScroll: state.settingsNoHorizontalScroll,
+        chatScrollStable: state.chatScrollTop === chatScrollBefore,
+      },
+      {
+        open: true,
+        nativeDisclosure: true,
+        visible: true,
+        escapesCard: true,
+        insidePanel: true,
+        insideScroller: true,
+        insideViewport: true,
+        summaryHit: true,
+        buttonsHit: true,
+        controlsUsable: true,
+        pageNoHorizontalScroll: true,
+        settingsNoHorizontalScroll: true,
+        chatScrollStable: true,
+      },
+      `Profile actions menu must remain visible and clickable at ${viewport.label} ${viewport.width}x${viewport.height}`,
+    );
+
+    await page.click('#profileActionsMenu > summary');
+    await page.waitFor('document.querySelector("#profileActionsMenu")?.open === false');
+    await page.click('#closeSettingsBtn');
+    await page.waitFor('!document.querySelector("#settingsPanel")?.classList.contains("open")');
+  }
+}
+
 export async function assertConnectionSettingsProfileStoryLoop(page, origin) {
   await page.setViewport({ width: 1366, height: 900, mobile: false });
   await waitForAppReady(page);

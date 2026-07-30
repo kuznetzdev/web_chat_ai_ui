@@ -12,6 +12,7 @@ import {
   assertSidebarCloseButtonResponsive,
   assertMobileSidebarAriaState,
   assertSettingsPanelLayout,
+  assertProfileActionsMenuVisible,
   assertSettingsFocusTrap,
   assertReleaseAuditAccessibility,
   assertChatStatisticsCommand,
@@ -48,6 +49,7 @@ export async function runSuite() {
     await assertSidebarCloseButtonResponsive(page);
     await assertMobileSidebarAriaState(page);
     await assertSettingsPanelLayout(page);
+    await assertProfileActionsMenuVisible(page);
     await assertSettingsFocusTrap(page);
     await assertReleaseAuditAccessibility(page);
     await assertChatStatisticsCommand(page);
@@ -87,6 +89,7 @@ export async function runSuite() {
       'assertSidebarCloseButtonResponsive',
       'assertMobileSidebarAriaState',
       'assertSettingsPanelLayout',
+      'assertProfileActionsMenuVisible',
       'assertSettingsFocusTrap',
       'assertReleaseAuditAccessibility',
       'assertChatStatisticsCommand',
