@@ -1,0 +1,102 @@
+name: Windows release
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+  push:
+    tags:
+      - '0.*.*'
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+
+      - name: Validate version and tag
+        shell: pwsh
+        run: |
+          $version = [string](Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($version -notmatch '^0\.\d+\.\d+$') { throw "Invalid package version: $version" }
+          if ('${{ github.ref_type }}' -eq 'tag' -and '${{ github.ref }}' -ne "refs/tags/$version") {
+            throw "Tag ${{ github.ref_name }} does not match package version $version"
+          }
+
+      - name: Run full test suite
+        run: npm.cmd test
+
+      - name: Download pinned Inno Setup
+        shell: pwsh
+        run: |
+          $url = 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_3/innosetup-6.7.3.exe'
+          $expected = '9c73c3bae7ed48d44112a0f48e66742c00090bdb5bef71d9d3c056c66e97b732'
+          Invoke-WebRequest -Uri $url -OutFile "$env:RUNNER_TEMP\innosetup-6.7.3.exe"
+          $actual = (Get-FileHash "$env:RUNNER_TEMP\innosetup-6.7.3.exe" -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $expected) { throw "Inno Setup checksum mismatch: $actual" }
+          & "$env:RUNNER_TEMP\innosetup-6.7.3.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup installation failed: $LASTEXITCODE" }
+
+      - name: Build ZIP and installer
+        shell: pwsh
+        run: npm.cmd run package:windows:installer
+
+      - name: Test installer lifecycle
+        shell: pwsh
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/test-windows-installer-lifecycle.ps1
+
+      - name: Create checksums
+        shell: pwsh
+        run: |
+          $version = [string](Get-Content package.json -Raw | ConvertFrom-Json).version
+          $names = @("WebChatAIUI-$version-win-x64.zip", "WebChatAIUI-$version-win-x64-Setup.exe")
+          $lines = foreach ($name in $names) {
+            $hash = (Get-FileHash (Join-Path 'dist' $name) -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $name"
+          }
+          Set-Content -Path 'dist\SHA256SUMS.txt' -Value $lines -Encoding ASCII
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: WebChatAIUI-windows-${{ github.sha }}
+          path: |
+            dist/WebChatAIUI-*-win-x64.zip
+            dist/WebChatAIUI-*-win-x64-Setup.exe
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/0.')
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout release notes
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+      - name: Download Windows artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: WebChatAIUI-windows-${{ github.sha }}
+          path: dist
+
+      - name: Publish GitHub Release assets
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65
+        with:
+          body_path: docs/releases/0.21.1.md
+          files: |
+            dist/WebChatAIUI-*-win-x64.zip
+            dist/WebChatAIUI-*-win-x64-Setup.exe
+            dist/SHA256SUMS.txt
+          fail_on_unmatched_files: true
