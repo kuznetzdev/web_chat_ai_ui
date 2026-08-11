@@ -37,8 +37,13 @@ assert.match(acceptance, /getComputedStyle\(node, '::before'\)[\s\S]*getComputed
 assert.match(acceptance, /favorite\?\.scrollIntoView\(\{\s*block:\s*'center',\s*inline:\s*'center'\s*\}\)[\s\S]*requestAnimationFrame\(\(\)\s*=>\s*requestAnimationFrame\(resolve\)\)/);
 assert.match(acceptance, /favoriteOwner[\s\S]*document\.elementFromPoint\(favoritePoint\.x,\s*favoritePoint\.y\)[\s\S]*favoriteOwnsPoint/);
 assert.match(acceptance, /assert\.equal\(state\.favoriteOwnsPoint,\s*true[\s\S]*Input\.dispatchTouchEvent/);
-assert.match(acceptance, /const hidden\s*=\s*node\.hidden\s*\|\|\s*style\.display\s*===\s*'none'\s*\|\|\s*style\.visibility\s*===\s*'hidden'/);
 assert.doesNotMatch(acceptance, /const hidden\s*=\s*rect\.width\s*===\s*0\s*&&\s*rect\.height\s*===\s*0/);
+assert.match(acceptance, /const isHiddenThroughContainer\s*=\s*\(element, boundary\)\s*=>/);
+assert.match(acceptance, /while\s*\(current instanceof HTMLElement\)[\s\S]*current\.hidden[\s\S]*currentStyle\.display\s*===\s*'none'[\s\S]*currentStyle\.visibility\s*===\s*'hidden'[\s\S]*currentStyle\.visibility\s*===\s*'collapse'/);
+assert.match(acceptance, /if\s*\(current\s*===\s*boundary\)\s*break[\s\S]*current\s*=\s*current\.parentElement/);
+assert.match(acceptance, /const hidden\s*=\s*isHiddenThroughContainer\(node,\s*container\)/);
+assert.match(acceptance, /id:\s*'appStatus'[^}]*hiddenAtWidths:\s*\[320,\s*390\]/);
+assert.match(css, /@media\(max-width:620px\)\{[\s\S]*?\.top-actions \.status-pill\{display:none\}/);
 
 assert.equal(packageJson.scripts['test:top_actions_responsive'], 'node tests/top_actions_responsive.test.mjs');
 assert.equal(packageJson.scripts['test:nonbrowser'].split(' && ').includes('npm run test:top_actions_responsive'), true);

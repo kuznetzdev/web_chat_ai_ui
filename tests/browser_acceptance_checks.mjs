@@ -19083,9 +19083,23 @@ async function measureLongTextLayout(page, target, value) {
 
     const rect = node.getBoundingClientRect();
     const containerRect = container.getBoundingClientRect();
-    // Some chrome is intentionally hidden on narrow viewports; only layout containment is required there.
-    const style = getComputedStyle(node);
-    const hidden = node.hidden || style.display === 'none' || style.visibility === 'hidden';
+    // Some chrome is intentionally hidden through a parent on narrow viewports.
+    const isHiddenThroughContainer = (element, boundary) => {
+      let current = element;
+      while (current instanceof HTMLElement) {
+        const currentStyle = getComputedStyle(current);
+        if (
+          current.hidden ||
+          currentStyle.display === 'none' ||
+          currentStyle.visibility === 'hidden' ||
+          currentStyle.visibility === 'collapse'
+        ) return true;
+        if (current === boundary) break;
+        current = current.parentElement;
+      }
+      return false;
+    };
+    const hidden = isHiddenThroughContainer(node, container);
     const measurement = {
       present: true,
       hidden,
