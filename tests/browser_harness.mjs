@@ -10,6 +10,8 @@ import { createSessionMonitor, createStaticServer } from '../server.js';
 
 const HOST = '127.0.0.1';
 const BROWSER_IDLE_SHUTDOWN_MS = 180_000;
+const BROWSER_DEVTOOLS_STARTUP_TIMEOUT_MS = 30_000;
+const BROWSER_STDERR_TAIL_MAX_CHARS = 8_000;
 const BLOCKED_BROWSER_TEST_URLS = [
   'https://fonts.googleapis.com/*',
   'https://fonts.gstatic.com/*',
@@ -119,13 +121,23 @@ async function removeBrowserTemporaryDirectories(userDataDir, downloadDir) {
   if (failures.length) throw new AggregateError(failures, 'Browser temporary directory cleanup failed');
 }
 
-async function readDevToolsPort(userDataDir, browserProcess) {
+async function readDevToolsPort(
+  userDataDir,
+  browserProcess,
+  { timeoutMs = BROWSER_DEVTOOLS_STARTUP_TIMEOUT_MS, readStderr = () => '' } = {},
+) {
   const activePortPath = join(userDataDir, 'DevToolsActivePort');
-  const deadline = Date.now() + 10_000;
+  const startedAt = Date.now();
+  let elapsedMs = 0;
+  let lastReadError = null;
 
-  while (Date.now() < deadline) {
-    if (browserProcess.exitCode !== null) {
-      throw new Error(`Browser exited before DevTools became available: ${browserProcess.exitCode}`);
+  while (true) {
+    elapsedMs = Date.now() - startedAt;
+    if (browserProcess.exitCode !== null || browserProcess.signalCode !== null) {
+      const stderrTail = String(readStderr() || '').slice(-2_000) || '<empty>';
+      throw new Error(
+        `Browser exited before DevTools became available; elapsedMs=${elapsedMs}; activePortPath=${activePortPath}; exitCode=${browserProcess.exitCode}; signalCode=${browserProcess.signalCode}; stderrTail=${stderrTail}`,
+      );
     }
 
     try {
@@ -133,14 +145,23 @@ async function readDevToolsPort(userDataDir, browserProcess) {
       const [portLine] = raw.split(/\r?\n/);
       const port = Number(portLine);
       if (Number.isInteger(port) && port > 0) return port;
+      lastReadError = new Error(`Invalid DevTools port value: ${JSON.stringify(portLine)}`);
     } catch (error) {
       if (!['ENOENT', 'EBUSY', 'EPERM'].includes(error?.code)) throw error;
+      lastReadError = error;
     }
 
-    await sleep(50);
-  }
+    elapsedMs = Date.now() - startedAt;
+    if (elapsedMs >= timeoutMs) {
+      const stderrTail = String(readStderr() || '').slice(-2_000) || '<empty>';
+      const readError = lastReadError ? `${lastReadError.code || lastReadError.message}` : '<none>';
+      throw new Error(
+        `Timed out waiting for browser DevTools port; elapsedMs=${elapsedMs}; timeoutMs=${timeoutMs}; activePortPath=${activePortPath}; lastReadError=${readError}; stderrTail=${stderrTail}`,
+      );
+    }
 
-  throw new Error('Timed out waiting for browser DevTools port');
+    await sleep(Math.min(50, Math.max(1, timeoutMs - elapsedMs)));
+  }
 }
 
 function raceBrowserExit(operation, browserProcess, timeoutMs, timeoutMessage) {
@@ -470,7 +491,7 @@ export class BrowserController {
     let downloadDir = null;
     let browserProcess = null;
     let connection = null;
-    let stderr = '';
+    let stderrTail = '';
 
     try {
       userDataDir = await mkdtemp(join(tmpdir(), 'web-chat-ai-browser-'));
@@ -495,15 +516,15 @@ export class BrowserController {
       });
       browserProcess.stderr.setEncoding('utf8');
       browserProcess.stderr.on('data', (chunk) => {
-        stderr += chunk;
+        stderrTail = `${stderrTail}${chunk}`.slice(-BROWSER_STDERR_TAIL_MAX_CHARS);
       });
       browserProcess.once('exit', (code, signal) => {
         if (code && signal === null) {
-          console.warn(`Browser exited with code ${code}: ${stderr.slice(-2000)}`);
+          console.warn(`Browser exited with code ${code}: ${stderrTail.slice(-2_000)}`);
         }
       });
 
-      const port = await readDevToolsPort(userDataDir, browserProcess);
+      const port = await readDevToolsPort(userDataDir, browserProcess, { readStderr: () => stderrTail });
       const webSocketUrl = await fetchBrowserWebSocketUrl(port, browserProcess);
       connection = await CdpConnection.connect(webSocketUrl, browserProcess);
       await connection.send('Browser.setDownloadBehavior', {
@@ -525,7 +546,7 @@ export class BrowserController {
       } catch (cleanupError) {
         failures.push(cleanupError);
       }
-      throw new AggregateError(failures, `${error.message}${stderr ? `\nBrowser stderr:\n${stderr}` : ''}`);
+      throw new AggregateError(failures, `${error.message}${stderrTail ? `\nBrowser stderr tail:\n${stderrTail}` : ''}`);
     }
   }
 

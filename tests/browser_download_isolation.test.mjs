@@ -10,6 +10,30 @@ for (const marker of ['raceBrowserExit', 'DevTools version endpoint timed out', 
 }
 assert.match(
   harnessSource,
+  /const BROWSER_DEVTOOLS_STARTUP_TIMEOUT_MS = 30_000;/,
+  'hosted runners must have a bounded 30 second DevTools startup window',
+);
+const devToolsPortSource = harnessSource.slice(
+  harnessSource.indexOf('async function readDevToolsPort'),
+  harnessSource.indexOf('function raceBrowserExit'),
+);
+assert.match(
+  devToolsPortSource,
+  /browserProcess\.exitCode !== null \|\| browserProcess\.signalCode !== null/,
+  'DevTools startup must fail immediately for exit codes and signals',
+);
+assert.equal(
+  devToolsPortSource.indexOf("readFile(activePortPath, 'utf8')") < devToolsPortSource.indexOf('elapsedMs >= timeoutMs'),
+  true,
+  'the boundary iteration must read DevToolsActivePort before declaring timeout',
+);
+for (const diagnostic of ['elapsedMs', 'activePortPath', 'stderrTail']) {
+  assert.ok(devToolsPortSource.includes(diagnostic), `DevTools startup failure must include ${diagnostic}`);
+}
+assert.doesNotMatch(devToolsPortSource, /spawn\(/, 'DevTools polling must not retry browser launch');
+assert.equal((devToolsPortSource.match(/readDevToolsPort\(/g) || []).length, 1, 'DevTools polling must not recurse');
+assert.match(
+  harnessSource,
   /if \(!executablePath\)[\s\S]*REQUIRE_BROWSER[\s\S]*throw new Error[\s\S]*skipped: true/,
   'REQUIRE_BROWSER=1 must fail closed when no executable browser is available',
 );
@@ -49,6 +73,18 @@ const launchSource = harnessSource.slice(
   harnessSource.indexOf('static async launch(executablePath)'),
   harnessSource.indexOf('async newPage()'),
 );
+assert.match(
+  harnessSource,
+  /const BROWSER_STDERR_TAIL_MAX_CHARS = 8_000;/,
+  'browser stderr retention must have an explicit bounded size',
+);
+assert.match(
+  launchSource,
+  /stderrTail\s*=\s*`\$\{stderrTail\}\$\{chunk\}`\.slice\(-BROWSER_STDERR_TAIL_MAX_CHARS\)/,
+  'every stderr chunk must immediately truncate the retained tail',
+);
+assert.doesNotMatch(launchSource, /stderr\s*\+=\s*chunk|let\s+stderr\s*=|const\s+stderr\s*=/, 'browser launch must not retain unbounded stderr');
+assert.doesNotMatch(launchSource, /Browser stderr:\\n\$\{stderr\}/, 'browser launch errors must use only the bounded stderr tail');
 assert.match(
   launchSource,
   /try\s*\{[\s\S]*mkdtemp\(join\(tmpdir\(\), 'web-chat-ai-browser-'\)\)[\s\S]*mkdtemp\(join\(tmpdir\(\), 'web-chat-ai-downloads-'\)\)[\s\S]*browserProcess\s*=\s*spawn\(/,
