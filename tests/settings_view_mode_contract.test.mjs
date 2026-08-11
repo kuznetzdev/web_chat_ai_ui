@@ -84,10 +84,25 @@ const ui009ProfileStory = browserChecks.slice(
   browserChecks.indexOf('export async function assertConnectionSettingsProfileStoryLoop'),
   browserChecks.indexOf('export async function assertSettingsFocusTrap'),
 );
-assert.match(browserChecks, /async function waitForCreatedConnectionProfileReady[\s\S]*profileEditorMode === 'view'[\s\S]*aria-busy'\) !== 'true'[\s\S]*profileSelect[\s\S]*currentProfileId[\s\S]*visibleAndEnabled\(create\)[\s\S]*visibleAndEnabled\(edit\)/, 'UI-009 creation barrier must reject only the explicit ARIA busy state');
-assert.doesNotMatch(browserChecks, /waitForCreatedConnectionProfileReady[\s\S]{0,1200}aria-busy'\) === 'false'/, 'stable readiness must accept an omitted aria-busy attribute');
+const createdProfileBarrier = browserChecks.slice(
+  browserChecks.indexOf('async function waitForCreatedConnectionProfileReady'),
+  browserChecks.indexOf('async function selectConnectionProfileAndWait'),
+);
+for (const marker of ["profileEditorMode === 'view'", "getAttribute('aria-busy') !== 'true'", "querySelector('#profileSelect')", 'currentProfileId', 'visibleAndEnabled(create)', 'visibleAndEnabled(edit)']) {
+  assert.ok(createdProfileBarrier.includes(marker), `UI-009 creation barrier marker: ${marker}`);
+}
+assert.equal(createdProfileBarrier.includes("getAttribute('aria-busy') === 'false'"), false, 'stable readiness must accept an omitted aria-busy attribute');
 assert.equal((ui009ProfileStory.match(/await waitForCreatedConnectionProfileReady\(page,/g) || []).length, 2, 'both UI-009 creates must cross the shared completion barrier');
 assert.match(ui009ProfileStory, /profileId: savedProfile\.id, phase: 'saved-profile'[\s\S]*const unsavedProfile/, 'the first create must finish before the second create starts');
+const profileApplyBarrier = browserChecks.slice(
+  browserChecks.indexOf('async function selectConnectionProfileAndWait'),
+  browserChecks.indexOf('async function readAppliedConnectionProfileState'),
+);
+for (const marker of ['profileSelect', 'currentProfileId', '#baseUrl', '#modelInput', '#apiKey', '#profileSaveKeyToggle', 'isConnectionProfileMutationPending', 'create?.disabled === false', 'edit?.disabled === false']) {
+  assert.ok(profileApplyBarrier.includes(marker), `UI-009 profile apply barrier marker: ${marker}`);
+}
+assert.equal((ui009ProfileStory.match(/await selectConnectionProfileAndWait\(page,/g) || []).length, 6, 'every subsequent UI-009 profile selection must use the shared apply barrier');
+assert.doesNotMatch(ui009ProfileStory, /profileSelect\.dispatchEvent\(new Event\('change'/, 'UI-009 story must not bypass the shared async profile apply barrier');
 for (const marker of ['stepAriaBusy', 'mutationPending', 'profileCount', 'profileOptionCount', 'profileStatusState', 'profileStatusText', 'createButton']) {
   assert.ok(browserChecks.includes(marker), `UI-009 persistence diagnostics marker: ${marker}`);
 }

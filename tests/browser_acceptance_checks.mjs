@@ -7354,6 +7354,45 @@ async function waitForCreatedConnectionProfileReady(page, { profileId, phase }) 
   }
 }
 
+async function selectConnectionProfileAndWait(page, expected) {
+  await page.evaluate(`(() => {
+    const select = document.querySelector('#profileSelect');
+    select.value = ${JSON.stringify(expected.profileId)};
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  try {
+    await page.waitFor(`(() => {
+      const step = document.querySelector('[data-profile-editor-mode]');
+      const create = document.querySelector('#createProfileBtn');
+      const edit = document.querySelector('#editProfileBtn');
+      return document.querySelector('#profileSelect')?.value === ${JSON.stringify(expected.profileId)}
+        && window.LocalChatAI?.app?.state?.currentProfileId === ${JSON.stringify(expected.profileId)}
+        && document.querySelector('#baseUrl')?.value === ${JSON.stringify(expected.baseUrl)}
+        && document.querySelector('#modelInput')?.value === ${JSON.stringify(expected.modelId)}
+        && document.querySelector('#apiKey')?.value === ${JSON.stringify(expected.apiKey)}
+        && document.querySelector('#profileSaveKeyToggle')?.checked === ${JSON.stringify(expected.saveKey)}
+        && step?.dataset.profileEditorMode === 'view'
+        && step.getAttribute('aria-busy') !== 'true'
+        && (typeof isConnectionProfileMutationPending !== 'function' || !isConnectionProfileMutationPending())
+        && create?.disabled === false
+        && edit?.disabled === false;
+    })()`, 8_000);
+  } catch (error) {
+    const diagnostics = await readConnectionProfileEditorDiagnostics(page);
+    throw new Error(`UI-009 profile apply remained pending or mismatched at ${expected.phase}: ${JSON.stringify(diagnostics)}; ${error?.message || error}`);
+  }
+}
+
+async function readAppliedConnectionProfileState(page) {
+  return page.evaluate(`(() => ({
+    currentProfileId: window.LocalChatAI.app.state.currentProfileId,
+    baseUrl: document.querySelector('#baseUrl')?.value || '',
+    apiKey: document.querySelector('#apiKey')?.value || '',
+    modelId: document.querySelector('#modelInput')?.value || '',
+    saveKey: document.querySelector('#profileSaveKeyToggle')?.checked === true,
+  }))()`);
+}
+
 export async function assertConnectionSettingsProfileStoryLoop(page, origin) {
   await page.setViewport({ width: 1366, height: 900, mobile: false });
   await waitForAppReady(page);
@@ -7494,39 +7533,20 @@ export async function assertConnectionSettingsProfileStoryLoop(page, origin) {
     selected: true,
   });
 
-  const applyState = await page.evaluate(`((savedId, unsavedId) => {
-    const profileSelect = document.querySelector('#profileSelect');
-    profileSelect.value = savedId;
-    profileSelect.dispatchEvent(new Event('change', { bubbles: true }));
-    const saved = {
-      currentProfileId: window.LocalChatAI.app.state.currentProfileId,
-      baseUrl: document.querySelector('#baseUrl')?.value || '',
-      apiKey: document.querySelector('#apiKey')?.value || '',
-      modelId: document.querySelector('#modelInput')?.value || '',
-      saveKey: document.querySelector('#profileSaveKeyToggle')?.checked === true,
-    };
-    profileSelect.value = unsavedId;
-    profileSelect.dispatchEvent(new Event('change', { bubbles: true }));
-    const unsaved = {
-      currentProfileId: window.LocalChatAI.app.state.currentProfileId,
-      baseUrl: document.querySelector('#baseUrl')?.value || '',
-      apiKey: document.querySelector('#apiKey')?.value || '',
-      modelId: document.querySelector('#modelInput')?.value || '',
-      saveKey: document.querySelector('#profileSaveKeyToggle')?.checked === true,
-    };
-    profileSelect.value = savedId;
-    profileSelect.dispatchEvent(new Event('change', { bubbles: true }));
-    return { saved, unsaved };
-  })(${JSON.stringify(savedProfile.id)}, ${JSON.stringify(unsavedProfile.id)})`);
+  await selectConnectionProfileAndWait(page, { profileId: savedProfile.id, baseUrl: origin, modelId: 'browser-mock', apiKey: 'ui009-saved-key', saveKey: true, phase: 'apply-saved' });
+  const savedApplyState = await readAppliedConnectionProfileState(page);
+  await selectConnectionProfileAndWait(page, { profileId: unsavedProfile.id, baseUrl: `${origin}/alt`, modelId: 'manual-ui009-model', apiKey: '', saveKey: false, phase: 'apply-no-key' });
+  const unsavedApplyState = await readAppliedConnectionProfileState(page);
+  await selectConnectionProfileAndWait(page, { profileId: savedProfile.id, baseUrl: origin, modelId: 'browser-mock', apiKey: 'ui009-saved-key', saveKey: true, phase: 'restore-saved' });
 
-  assert.deepEqual(applyState.saved, {
+  assert.deepEqual(savedApplyState, {
     currentProfileId: savedProfile.id,
     baseUrl: origin,
     apiKey: 'ui009-saved-key',
     modelId: 'browser-mock',
     saveKey: true,
   });
-  assert.deepEqual(applyState.unsaved, {
+  assert.deepEqual(unsavedApplyState, {
     currentProfileId: unsavedProfile.id,
     baseUrl: `${origin}/alt`,
     apiKey: '',
@@ -7606,16 +7626,12 @@ export async function assertConnectionSettingsProfileStoryLoop(page, origin) {
   assert.equal(Boolean(afterCheck.modelSearchCount), true);
   assert.equal(afterCheck.currentProfileId, savedProfile.id);
 
-  const switchedProfileStatus = await page.evaluate(`((savedId, nextId) => {
-    const select = document.querySelector('#profileSelect');
-    select.value = nextId;
-    select.dispatchEvent(new Event('change', { bubbles: true }));
-    const nextStatus = document.querySelector('#connectionProfileCheckStatus');
-    const result = { state: nextStatus?.dataset.state || '', text: nextStatus?.textContent || '' };
-    select.value = savedId;
-    select.dispatchEvent(new Event('change', { bubbles: true }));
-    return result;
-  })(${JSON.stringify(savedProfile.id)}, ${JSON.stringify(unsavedProfile.id)})`);
+  await selectConnectionProfileAndWait(page, { profileId: unsavedProfile.id, baseUrl: `${origin}/alt`, modelId: 'manual-ui009-model', apiKey: '', saveKey: false, phase: 'status-no-key' });
+  const switchedProfileStatus = await page.evaluate(`(() => {
+    const status = document.querySelector('#connectionProfileCheckStatus');
+    return { state: status?.dataset.state || '', text: status?.textContent || '' };
+  })()`);
+  await selectConnectionProfileAndWait(page, { profileId: savedProfile.id, baseUrl: origin, modelId: 'browser-mock', apiKey: 'ui009-saved-key', saveKey: true, phase: 'status-restore-saved' });
   assert.deepEqual(switchedProfileStatus, {
     state: 'unknown',
     text: 'Подключение ещё не проверено.',
@@ -7680,9 +7696,8 @@ export async function assertConnectionSettingsProfileStoryLoop(page, origin) {
   assert.equal(Boolean(afterLoad.statusText), true);
   assert.equal(afterLoad.optionCount > 0, true);
 
+  await selectConnectionProfileAndWait(page, { profileId: savedProfile.id, baseUrl: origin, modelId: 'browser-mock', apiKey: 'ui009-saved-key', saveKey: true, phase: 'cleanup-saved' });
   await page.evaluate(`(() => {
-    document.querySelector('#profileSelect').value = ${JSON.stringify(savedProfile.id)};
-    document.querySelector('#profileSelect').dispatchEvent(new Event('change', { bubbles: true }));
     document.querySelector('#baseUrl').value = location.origin;
     document.querySelector('#baseUrl').dispatchEvent(new Event('input', { bubbles: true }));
     document.querySelector('#apiKey').value = 'test-key';
