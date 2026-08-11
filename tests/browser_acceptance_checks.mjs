@@ -13592,7 +13592,7 @@ export async function assertBrowserExportDoesNotLeakSavedApiKey(page, origin) {
           currentBaseUrlMatches: profile?.baseUrl === expected.baseUrl,
           currentModelMatches: profile?.modelId === expected.modelId,
           currentSaveKeyMatches: profile?.saveKey === true,
-          currentKeyMatches: profile?.apiKey === expected.apiKey,
+          publicCurrentKeyRedacted: profile?.apiKey === '',
           fieldBaseUrlMatches: document.querySelector('#baseUrl')?.value === expected.baseUrl,
           fieldModelMatches: document.querySelector('#modelInput')?.value === expected.modelId,
           fieldSaveKeyMatches: document.querySelector('#profileSaveKeyToggle')?.checked === true,
@@ -13612,7 +13612,7 @@ export async function assertBrowserExportDoesNotLeakSavedApiKey(page, origin) {
           && diagnostics.currentBaseUrlMatches
           && diagnostics.currentModelMatches
           && diagnostics.currentSaveKeyMatches
-          && diagnostics.currentKeyMatches
+          && diagnostics.publicCurrentKeyRedacted
           && diagnostics.fieldBaseUrlMatches
           && diagnostics.fieldModelMatches
           && diagnostics.fieldSaveKeyMatches

@@ -117,7 +117,7 @@ const exportSecretScenario = browserChecks.slice(
 );
 assert.match(exportSecretScenario, /editProfileBtn[\s\S]*waitUntil\([\s\S]*profileEditorMode === 'edit'[\s\S]*setValue\('#baseUrl'[\s\S]*profileEditorSaveBtn[\s\S]*waitForExportSecurityPrecondition/, 'export story must wait for profile editor readiness and the persisted security precondition');
 assert.doesNotMatch(exportSecretScenario, /profileEditorSaveBtn[\s\S]{0,160}sleep\(/, 'profile save must not use a timing guess');
-for (const marker of ['waitForExportSecurityPrecondition', '10_000', 'isConnectionProfileMutationPending', "idbGet(META_STORE, 'app')", 'currentKeyMatches', 'fieldBaseUrlMatches', 'fieldModelMatches', 'fieldSaveKeyMatches', 'fieldKeyMatches', 'persistedProfileFound', 'persistedSaveKeyMatches', 'persistedKeyMatches', 'actionsEnabled']) {
+for (const marker of ['waitForExportSecurityPrecondition', '10_000', 'isConnectionProfileMutationPending', "idbGet(META_STORE, 'app')", 'publicCurrentKeyRedacted', "profile?.apiKey === ''", 'fieldBaseUrlMatches', 'fieldModelMatches', 'fieldSaveKeyMatches', 'fieldKeyMatches', 'persistedProfileFound', 'persistedSaveKeyMatches', 'persistedKeyMatches', 'actionsEnabled']) {
   assert.ok(exportSecretScenario.includes(marker), `export security precondition marker: ${marker}`);
 }
 assert.match(exportSecretScenario, /getAttribute\('aria-busy'\) !== 'true'/, 'export security barrier must accept absent or false aria-busy');
