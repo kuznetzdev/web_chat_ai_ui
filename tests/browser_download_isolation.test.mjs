@@ -13,6 +13,11 @@ assert.match(
   /if \(!executablePath\)[\s\S]*REQUIRE_BROWSER[\s\S]*throw new Error[\s\S]*skipped: true/,
   'REQUIRE_BROWSER=1 must fail closed when no executable browser is available',
 );
+assert.match(
+  harnessSource,
+  /function waitForAppReady[\s\S]*#appDot[\s\S]*classList\.contains\(["']ready["']\)/,
+  'app readiness must wait for the ready marker written after bindEvents',
+);
 
 assert.match(
   harnessSource,
@@ -73,6 +78,30 @@ assert.doesNotMatch(
   acceptanceSource,
   /originalAnchorClick|return\s+originalClick\.call\(this\)/i,
   'browser fixtures must record synthetic downloads without invoking the native anchor click',
+);
+assert.match(
+  acceptanceSource,
+  /async function resetSidebarDataMenuState[\s\S]*dispatchEscape\(page\)[\s\S]*#closeSidebarBtn/,
+  'sidebar data-menu checks must reset transient UI through user actions',
+);
+assert.match(
+  acceptanceSource,
+  /async function openSidebarForDataMenu[\s\S]*resetSidebarDataMenuState[\s\S]*#openSidebarBtn[\s\S]*aria-expanded[\s\S]*sidebar data-menu open failed/,
+  'sidebar opening must assert its complete UI contract and report bounded diagnostics',
+);
+assert.match(
+  acceptanceSource,
+  /viewport[\s\S]*buttonVisible[\s\S]*buttonExpanded[\s\S]*sidebarClasses[\s\S]*dialogState/,
+  'sidebar timeout diagnostics must expose viewport, trigger, sidebar, and dialog state',
+);
+const sidebarResetSource = acceptanceSource.slice(
+  acceptanceSource.indexOf('async function resetSidebarDataMenuState'),
+  acceptanceSource.indexOf('export async function assertSidebarDataMenuContract'),
+);
+assert.doesNotMatch(
+  sidebarResetSource,
+  /classList\.(?:add|remove|toggle)|setAttribute\(|removeAttribute\(/,
+  'sidebar scenario reset must not mutate DOM state directly',
 );
 assert.match(
   liveIsolationSource,

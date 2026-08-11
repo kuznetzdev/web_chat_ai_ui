@@ -3302,6 +3302,90 @@ export async function assertTopbarLongStatusLayoutStress(page) {
   await page.setViewport({ width: 1366, height: 900, mobile: false });
 }
 
+async function readSidebarDataMenuDiagnostics(page, viewport) {
+  return page.evaluate(`(() => {
+    const button = document.querySelector('#openSidebarBtn');
+    const sidebar = document.querySelector('#sidebar');
+    const buttonRect = button?.getBoundingClientRect();
+    const visibleModalIds = Array.from(document.querySelectorAll('[aria-modal="true"]'))
+      .filter((node) => {
+        const rect = node.getBoundingClientRect();
+        const style = getComputedStyle(node);
+        return rect.width > 0 && rect.height > 0 && style.display !== 'none' && style.visibility !== 'hidden';
+      })
+      .map((node) => node.id || node.className || node.tagName);
+    return {
+      viewport: {
+        expectedWidth: ${Number(viewport.width)},
+        expectedHeight: ${Number(viewport.height)},
+        expectedMobile: ${viewport.mobile ? 'true' : 'false'},
+        innerWidth,
+        innerHeight,
+        devicePixelRatio,
+      },
+      buttonVisible: Boolean(buttonRect && buttonRect.width > 0 && buttonRect.height > 0),
+      buttonDisabled: Boolean(button?.disabled),
+      buttonInert: Boolean(button?.closest('[inert]')),
+      buttonExpanded: button?.getAttribute('aria-expanded') || '',
+      sidebarClasses: sidebar?.className || '',
+      sidebarOpen: Boolean(sidebar?.classList.contains('open')),
+      mainInert: Boolean(document.querySelector('main')?.inert),
+      activePanelOwner: document.documentElement.dataset.activePanelOwner || '',
+      dialogState: {
+        settingsOpen: Boolean(document.querySelector('#settingsPanel')?.classList.contains('open')),
+        insightsOpen: Boolean(document.querySelector('#insightsPanel')?.classList.contains('open')),
+        dataMenuOpen: Boolean(document.querySelector('#dataMenuDropdown') && !document.querySelector('#dataMenuDropdown').classList.contains('hidden')),
+        commandOpen: Boolean(document.querySelector('#commandBackdrop')?.classList.contains('visible')),
+        overlayVisible: Boolean(document.querySelector('#overlay')?.classList.contains('visible')),
+        visibleModalIds,
+      },
+    };
+  })()`);
+}
+
+function hasCompetingSidebarUi(diagnostics) {
+  const state = diagnostics.dialogState;
+  return state.settingsOpen || state.insightsOpen || state.dataMenuOpen || state.commandOpen || state.visibleModalIds.length > 0;
+}
+
+async function resetSidebarDataMenuState(page, viewport) {
+  const before = await readSidebarDataMenuDiagnostics(page, viewport);
+  if (!hasCompetingSidebarUi(before) && !before.sidebarOpen) return before;
+  if (hasCompetingSidebarUi(before)) await dispatchEscape(page);
+  else await page.click('#closeSidebarBtn');
+  try {
+    await page.waitFor(
+      '!document.querySelector("#sidebar")?.classList.contains("open") && !document.querySelector("#settingsPanel")?.classList.contains("open") && !document.querySelector("#insightsPanel")?.classList.contains("open") && document.querySelector("#dataMenuDropdown")?.classList.contains("hidden")',
+      2_000,
+    );
+  } catch (error) {
+    const after = await readSidebarDataMenuDiagnostics(page, viewport);
+    throw new Error(`sidebar data-menu reset failed: ${JSON.stringify({ before, after })}; cause: ${error.message}`);
+  }
+  const after = await readSidebarDataMenuDiagnostics(page, viewport);
+  if (hasCompetingSidebarUi(after) || after.sidebarOpen) {
+    throw new Error(`sidebar data-menu reset incomplete: ${JSON.stringify({ before, after })}`);
+  }
+  return after;
+}
+
+async function openSidebarForDataMenu(page, viewport) {
+  const before = await resetSidebarDataMenuState(page, viewport);
+  if (!before.buttonVisible || before.buttonDisabled || before.buttonInert || before.buttonExpanded !== 'false') {
+    throw new Error(`sidebar data-menu trigger unavailable: ${JSON.stringify(before)}`);
+  }
+  await page.click('#openSidebarBtn');
+  try {
+    await page.waitFor(
+      'document.querySelector("#sidebar")?.classList.contains("open") && document.querySelector("#openSidebarBtn")?.getAttribute("aria-expanded") === "true"',
+      5_000,
+    );
+  } catch (error) {
+    const after = await readSidebarDataMenuDiagnostics(page, viewport);
+    throw new Error(`sidebar data-menu open failed: ${JSON.stringify({ before, after })}; cause: ${error.message}`);
+  }
+}
+
 export async function assertSidebarDataMenuContract(page, origin) {
   const actionContract = [
     ['exportMdBtn', 'Скачать как Markdown'],
@@ -3321,12 +3405,10 @@ export async function assertSidebarDataMenuContract(page, origin) {
 
   for (const viewport of viewports) {
     await page.setViewport(viewport);
-    await page.navigate(`${origin}/`);
+    await page.navigate(`${origin}/?sidebar-data-menu=${viewport.width}x${viewport.height}`);
     await waitForAppReady(page);
-    if (viewport.mobile) {
-      await page.click('#openSidebarBtn');
-      await page.waitFor('document.querySelector("#sidebar")?.classList.contains("open")');
-    }
+    await resetSidebarDataMenuState(page, viewport);
+    if (viewport.mobile) await openSidebarForDataMenu(page, viewport);
     for (const theme of ['light', 'dark']) {
       await page.evaluate(`document.documentElement.setAttribute('data-theme', ${JSON.stringify(theme)})`);
       const closed = await page.evaluate(`(() => {

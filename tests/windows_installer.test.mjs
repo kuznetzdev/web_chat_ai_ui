@@ -15,7 +15,7 @@ function requireText(source, text, label = text) {
 }
 
 const packageJson = JSON.parse(readRequired('package.json'));
-assert.equal(packageJson.version, '0.21.3');
+assert.equal(packageJson.version, '0.21.4');
 assert.equal(packageJson.scripts['test:windows_installer'], 'node tests/windows_installer.test.mjs');
 assert.equal(packageJson.scripts.test, 'npm run test:nonbrowser && npm run test:browser:live');
 assert.equal(packageJson.scripts['test:browser:live'], 'npm run test:browser_download_isolation_live && npm run test:browser_settings_view_mode && npm run test:browser_acceptance');
@@ -79,7 +79,7 @@ for (const required of [
   'actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02',
   'actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093',
   'softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65',
-  'body_path: docs/releases/0.21.3.md',
+  'body_path: docs/releases/0.21.4.md',
 ]) {
   requireText(workflow, required);
 }
@@ -94,6 +94,10 @@ assert.match(fullTestJob, /runs-on: ubuntu-latest[\s\S]*command -v[\s\S]*test -x
 assert.match(packageJob, /needs: quality[\s\S]*runs-on: windows-latest[\s\S]*npm\.cmd run test:nonbrowser[\s\S]*package:windows:installer[\s\S]*test-windows-installer-lifecycle\.ps1/);
 assert.doesNotMatch(packageJob, /npm\.cmd test\b/);
 assert.match(releaseJob, /needs: \[quality, package\]/);
+assert.match(workflow, /on:\s*[\s\S]*workflow_dispatch:/);
+assert.doesNotMatch(fullTestJob, /if:\s*startsWith\(github\.ref, 'refs\/tags\/0\.'\)/);
+assert.doesNotMatch(packageJob, /if:\s*startsWith\(github\.ref, 'refs\/tags\/0\.'\)/);
+assert.match(releaseJob, /if: startsWith\(github\.ref, 'refs\/tags\/0\.'\)/);
 const nonBrowserPipeline = packageJson.scripts['test:nonbrowser'].split(' && ');
 assert.equal(nonBrowserPipeline.includes('npm run test:browser_download_isolation'), true);
 for (const browserTest of packageJson.scripts['test:browser:live'].split(' && ')) {
@@ -198,14 +202,15 @@ assert.match(lifecycle, /function Close-DiagnosticHeartbeat[\s\S]*closing[\s\S]*
 assert.match(lifecycle, /Close-DiagnosticHeartbeat[\s\S]*Wait-Condition[\s\S]*Test-ProcessIdentity/);
 assert.match(lifecycle, /finally \{[\s\S]*Write-LocalLogTails[\s\S]*Invoke-InstalledUninstaller/);
 
-const releaseNotes = readRequired('docs/releases/0.21.3.md');
-requireText(releaseNotes, '# Web Chat AI UI 0.21.3');
+const releaseNotes = readRequired('docs/releases/0.21.4.md');
+requireText(releaseNotes, '# Web Chat AI UI 0.21.4');
 requireText(releaseNotes, 'SmartScreen');
-requireText(releaseNotes, '0.21.2');
+requireText(releaseNotes, '0.21.3');
+requireText(releaseNotes, '31529652422');
 requireText(releaseNotes, 'не были опубликованы');
 
 const changelog = readRequired('CHANGELOG.md');
-assert.match(changelog, /## Unreleased[\s\S]*## \[0\.21\.3\] - 2026-08-11[\s\S]*## \[0\.21\.2\] - 2026-08-11[\s\S]*## \[0\.21\.1\] - 2026-08-11/);
+assert.match(changelog, /## Unreleased[\s\S]*## \[0\.21\.4\] - 2026-08-11[\s\S]*## \[0\.21\.3\] - 2026-08-11[\s\S]*## \[0\.21\.2\] - 2026-08-11[\s\S]*## \[0\.21\.1\] - 2026-08-11/);
 
 for (const path of [
   'package-lock.json',
@@ -221,10 +226,11 @@ for (const path of [
   'docs/architecture.md',
   'docs/STAGE_12_16_VERIFICATION.md',
 ]) {
-  requireText(readRequired(path), '0.21.3', `${path} canonical version`);
+  requireText(readRequired(path), '0.21.4', `${path} canonical version`);
 }
 
 // Historical release notes are intentionally retained as a compatibility fixture.
+requireText(readRequired('docs/releases/0.21.3.md'), '# Web Chat AI UI 0.21.3');
 requireText(readRequired('docs/releases/0.21.2.md'), '# Web Chat AI UI 0.21.2');
 requireText(readRequired('docs/releases/0.21.1.md'), '# Web Chat AI UI 0.21.1');
 requireText(changelog, '## 0.21.0 - Native Windows launcher and idle shutdown');

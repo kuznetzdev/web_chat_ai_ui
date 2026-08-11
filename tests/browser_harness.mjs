@@ -1029,7 +1029,10 @@ export async function openApp(page, origin, viewport) {
 
 export async function waitForAppReady(page) {
   await page.waitFor('window.LocalChatAI?.app && document.querySelector("#messageInput")', 10_000);
-  await page.waitFor('Boolean(window.LocalChatAI.app.state.currentChatId) && document.querySelector("#appStatus")?.textContent.trim().length > 0', 10_000);
+  await page.waitFor(
+    'Boolean(window.LocalChatAI.app.state.currentChatId) && document.querySelector("#appDot")?.classList.contains("ready") && document.querySelector("#appStatus")?.textContent.trim().length > 0',
+    10_000,
+  );
 }
 
 export async function assertRuntimeOriginFailureDoesNotBlockStartup(page) {
