@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -267,6 +267,29 @@ assert.match(
   'browser harness must retain bounded heartbeat request timing and response diagnostics',
 );
 const browserRuntimeSource = await readFile(resolve(root, 'tests', 'browser_chat_runtime.test.mjs'), 'utf8');
+const browserAcceptanceChecksSource = await readFile(resolve(root, 'tests', 'browser_acceptance_checks.mjs'), 'utf8');
+const browserTestNames = (await readdir(resolve(root, 'tests')))
+  .filter((name) => name.startsWith('browser') && name.endsWith('.mjs'));
+const browserTestSource = (await Promise.all(
+  browserTestNames.map((name) => readFile(resolve(root, 'tests', name), 'utf8')),
+)).join('\n');
+const staleBrowserRootToken = ['mock', 'root', 'token'].join('-');
+const sharedBrowserRootToken = ['browser', 'acceptance', 'root', 'token'].join('-');
+assert.equal(
+  browserTestSource.includes(staleBrowserRootToken),
+  false,
+  'browser tests must not retain the stale project-root token literal',
+);
+assert.equal(
+  browserTestSource.split(sharedBrowserRootToken).length - 1,
+  1,
+  'the browser project-root token literal must exist only in its named constant declaration',
+);
+assert.match(
+  browserAcceptanceChecksSource,
+  /import\s*\{[\s\S]*BROWSER_PROJECT_ROOT_TOKEN[\s\S]*\}\s*from '\.\/browser_harness\.mjs'/,
+  'browser assertions must consume the shared project-root token constant',
+);
 for (const marker of ['assertSessionHeartbeatLifecycle', 'sessionMonitor.activeSessions()', "new Event('pagehide')"]) {
   assert.ok(browserRuntimeSource.includes(marker), `live browser heartbeat contract marker: ${marker}`);
 }

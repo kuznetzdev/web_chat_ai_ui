@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 
 import {
+  BROWSER_PROJECT_ROOT_TOKEN,
   MOCK_MODELS,
   closeTransientUi,
   configureMockConnection,
@@ -2282,8 +2283,8 @@ export async function assertProjectRootSelectAndAutoSearch(page) {
   })()`);
 
   assert.equal(result.path, 'C:/mock/project');
-  assert.equal(result.selectToken, 'mock-root-token');
-  assert.equal(result.searchToken, 'mock-root-token');
+  assert.equal(result.selectToken, BROWSER_PROJECT_ROOT_TOKEN);
+  assert.equal(result.searchToken, BROWSER_PROJECT_ROOT_TOKEN);
   assert.deepEqual(result.selected, ['P1']);
   assert.equal(result.status, 'ready');
   assert.equal(result.rootId, 'R1');
@@ -2363,13 +2364,13 @@ export async function assertProjectRootSelectAndAutoSearch(page) {
   assert.equal(manualResult.requestQuery, 'manual repo beta');
   assert.equal(manualResult.requestLimit, 12);
   assert.equal(manualResult.requestRootId, 'R1');
-  assert.equal(manualResult.requestToken, 'mock-root-token');
+  assert.equal(manualResult.requestToken, BROWSER_PROJECT_ROOT_TOKEN);
   assert.equal(manualResult.readPath, 'src/beta.js');
   assert.equal(manualResult.readStartLine, 10);
   assert.equal(manualResult.readEndLine, 18);
   assert.equal(manualResult.readContextLines, 2);
   assert.equal(manualResult.readMaxBytes, 65536);
-  assert.equal(manualResult.readToken, 'mock-root-token');
+  assert.equal(manualResult.readToken, BROWSER_PROJECT_ROOT_TOKEN);
   assert.match(manualResult.status, /нашла: 1 файлов/);
   assert.equal(manualResult.stateStatus, 'ready');
   assert.equal(manualResult.resultCount, 1);
@@ -2552,7 +2553,7 @@ export async function assertAgentFolderReadModeUsesProjectRead(page) {
 
   assert.equal(result.chatRequestCount, 1);
   assert.equal(result.readCount, 2);
-  assert.deepEqual(result.readTokens, ['mock-root-token', 'mock-root-token']);
+  assert.deepEqual(result.readTokens, [BROWSER_PROJECT_ROOT_TOKEN, BROWSER_PROJECT_ROOT_TOKEN]);
   assert.deepEqual(result.readBodies.map((body) => body.path), ['src/beta.js', 'secrets/.env']);
   assert.deepEqual(result.readBodies.map((body) => body.maxBytes), [1234, 1234]);
   assert.deepEqual(result.readBodies.map((body) => body.maxFileBytes), [1234, 1234]);
@@ -2742,7 +2743,7 @@ export async function assertProjectRootSelectCancelledAndAutoSearchGuards(page) 
     };
   })()`);
 
-  assert.equal(cancelResult.selectToken, 'mock-root-token');
+  assert.equal(cancelResult.selectToken, BROWSER_PROJECT_ROOT_TOKEN);
   assert.equal(cancelResult.rootRefreshes >= 1, true);
   assert.equal(cancelResult.indexRequests, 0);
   assert.notEqual(cancelResult.status, 'error');

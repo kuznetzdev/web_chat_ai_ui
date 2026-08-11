@@ -10,7 +10,7 @@ import { createProjectRootStore, createSessionMonitor, createStaticServer } from
 
 const HOST = '127.0.0.1';
 const BROWSER_IDLE_SHUTDOWN_MS = 180_000;
-const BROWSER_PROJECT_ROOT_TOKEN = 'browser-acceptance-root-token';
+export const BROWSER_PROJECT_ROOT_TOKEN = 'browser-acceptance-root-token';
 const BROWSER_DEVTOOLS_STARTUP_TIMEOUT_MS = 30_000;
 const BROWSER_STDERR_TAIL_MAX_CHARS = 8_000;
 const BLOCKED_BROWSER_TEST_URLS = [
@@ -806,7 +806,7 @@ function mockApiInitScript(projectRootToken) {
       });
       return jsonResponse({
         ok: true,
-        token: 'mock-root-token',
+        token: ${JSON.stringify(projectRootToken)},
         root: { id: 'R1', path: 'C:/mock/project', label: 'Mock Project' },
         roots: [{ id: 'R1', path: 'C:/mock/project', label: 'Mock Project' }],
       });
@@ -1096,7 +1096,7 @@ export async function assertRuntimeOriginFailureDoesNotBlockStartup(page) {
   assert.deepEqual(result.runtimeRequests, [{
     path: '/api/runtime-origin',
     method: 'GET',
-    token: 'mock-root-token',
+    token: BROWSER_PROJECT_ROOT_TOKEN,
     responseStatus: 503,
   }], `browser startup must exercise the unavailable runtime-origin API with the local session token; requests=${JSON.stringify(result.allRequests)}`);
   assert.equal(result.hasPublicLoader, false, 'runtime-origin loader must stay outside window.LocalChatAI.app');
