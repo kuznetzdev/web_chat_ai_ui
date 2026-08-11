@@ -253,10 +253,15 @@ async function waitForServer() {
   const deadline = Date.now() + 5000;
 
   while (Date.now() < deadline) {
+    if (serverProcess.exitCode !== null) {
+      throw new Error(`Static server exited before readiness with code ${serverProcess.exitCode} on port ${port}. stdout: ${serverOutput}; stderr: ${serverErrorOutput}`);
+    }
     try {
       const response = await fetch(`http://127.0.0.1:${port}/`, { method: 'HEAD' });
       await response.arrayBuffer();
-      return;
+      if (response.headers.get('x-web-chat-server') === 'web-chat-ai-ui') {
+        return;
+      }
     } catch {
       await new Promise((resolveTimer) => {
         setTimeout(resolveTimer, 50);
@@ -1054,12 +1059,16 @@ try {
   assert.equal(rootsResponse.status, 200);
   const rootsPayload = await rootsResponse.json();
   assert.equal(rootsPayload.ok, true);
-  const envRoot = rootsPayload.roots.find((item) => item.path === resolve(projectRoot));
-  const cliRoot = rootsPayload.roots.find((item) => item.path === resolve(cliProjectRoot));
-  const storedRoot = rootsPayload.roots.find((item) => item.path === resolve(storedProjectRoot));
-  assert.ok(envRoot, 'WEB_CHAT_PROJECT_ROOTS root must be exposed');
-  assert.ok(cliRoot, '--project-root root must be exposed');
-  assert.ok(storedRoot, 'WEB_CHAT_PROJECT_ROOTS_FILE root must be exposed');
+  const expectedEnvRoot = await realpath(projectRoot);
+  const expectedCliRoot = await realpath(cliProjectRoot);
+  const expectedStoredRoot = await realpath(storedProjectRoot);
+  const envRoot = rootsPayload.roots.find((item) => item.path === expectedEnvRoot);
+  const cliRoot = rootsPayload.roots.find((item) => item.path === expectedCliRoot);
+  const storedRoot = rootsPayload.roots.find((item) => item.path === expectedStoredRoot);
+  const rootsDiagnostic = `rootsPayload=${JSON.stringify(rootsPayload)}; serverErrorOutput=${serverErrorOutput}; port=${port}`;
+  assert.ok(envRoot, `WEB_CHAT_PROJECT_ROOTS root must be exposed; ${rootsDiagnostic}`);
+  assert.ok(cliRoot, `--project-root root must be exposed; ${rootsDiagnostic}`);
+  assert.ok(storedRoot, `WEB_CHAT_PROJECT_ROOTS_FILE root must be exposed; ${rootsDiagnostic}`);
   assert.equal(envRoot.id, 'R1');
   assert.equal(cliRoot.id, 'R2');
   assert.equal(storedRoot.id, 'R3');

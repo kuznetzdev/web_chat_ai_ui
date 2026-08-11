@@ -15,7 +15,7 @@ function requireText(source, text, label = text) {
 }
 
 const packageJson = JSON.parse(readRequired('package.json'));
-assert.equal(packageJson.version, '0.21.1');
+assert.equal(packageJson.version, '0.21.2');
 assert.equal(packageJson.scripts['test:windows_installer'], 'node tests/windows_installer.test.mjs');
 assert.match(packageJson.scripts.test, /test:windows_installer/);
 assert.match(packageJson.scripts['package:windows:installer'], /package-windows-installer\.ps1/);
@@ -76,7 +76,7 @@ for (const required of [
   'actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02',
   'actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093',
   'softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65',
-  'body_path: docs/releases/0.21.1.md',
+  'body_path: docs/releases/0.21.2.md',
 ]) {
   requireText(workflow, required);
 }
@@ -84,6 +84,10 @@ requireText(workflow, "'${{ github.ref }}' -ne \"refs/tags/$version\"", 'exact d
 assert.match(workflow, /WebChatAIUI-\$version-win-x64\.zip/);
 assert.match(workflow, /WebChatAIUI-\$version-win-x64-Setup\.exe/);
 assert.doesNotMatch(workflow, /uses:\s+[^\s]+@(v\d+|main|master)\b/);
+
+const serverTest = readRequired('tests/server.test.mjs');
+assert.match(serverTest, /const expectedEnvRoot = await realpath\(projectRoot\)/);
+assert.match(serverTest, /const rootsDiagnostic = [\s\S]*rootsPayload[\s\S]*serverErrorOutput[\s\S]*port[\s\S]*WEB_CHAT_PROJECT_ROOTS root must be exposed/);
 
 const lifecycle = readRequired('tools/test-windows-installer-lifecycle.ps1');
 for (const required of [
@@ -179,12 +183,14 @@ assert.match(lifecycle, /function Close-DiagnosticHeartbeat[\s\S]*closing[\s\S]*
 assert.match(lifecycle, /Close-DiagnosticHeartbeat[\s\S]*Wait-Condition[\s\S]*Test-ProcessIdentity/);
 assert.match(lifecycle, /finally \{[\s\S]*Write-LocalLogTails[\s\S]*Invoke-InstalledUninstaller/);
 
-const releaseNotes = readRequired('docs/releases/0.21.1.md');
-requireText(releaseNotes, '# Web Chat AI UI 0.21.1');
+const releaseNotes = readRequired('docs/releases/0.21.2.md');
+requireText(releaseNotes, '# Web Chat AI UI 0.21.2');
 requireText(releaseNotes, 'SmartScreen');
+requireText(releaseNotes, '0.21.1');
+requireText(releaseNotes, 'не были опубликованы');
 
 const changelog = readRequired('CHANGELOG.md');
-assert.match(changelog, /## Unreleased\s+### Локальные копии данных[\s\S]*## \[0\.21\.1\] - 2026-08-11/);
+assert.match(changelog, /## Unreleased[\s\S]*## \[0\.21\.2\] - 2026-08-11[\s\S]*## \[0\.21\.1\] - 2026-08-11/);
 
 for (const path of [
   'package-lock.json',
@@ -200,10 +206,11 @@ for (const path of [
   'docs/architecture.md',
   'docs/STAGE_12_16_VERIFICATION.md',
 ]) {
-  requireText(readRequired(path), '0.21.1', `${path} canonical version`);
+  requireText(readRequired(path), '0.21.2', `${path} canonical version`);
 }
 
 // Historical release notes are intentionally retained as a compatibility fixture.
+requireText(readRequired('docs/releases/0.21.1.md'), '# Web Chat AI UI 0.21.1');
 requireText(changelog, '## 0.21.0 - Native Windows launcher and idle shutdown');
 
 console.log('windows installer contract passed');
