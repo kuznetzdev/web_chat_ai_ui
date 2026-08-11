@@ -28,20 +28,59 @@ import {
 
 export async function runSuite() {
   await runBrowserAcceptanceSuite('browser chat runtime', async ({ page, origin, sessionMonitor }) => {
+    const heartbeatLifecycleTimeoutMs = 10_000;
     const step = async (name, operation) => {
       process.stdout.write(`[browser chat runtime] START ${name}\n`);
       await operation();
       process.stdout.write(`[browser chat runtime] PASS ${name}\n`);
     };
+    const heartbeatLifecycleDiagnostics = async () => {
+      let browserSnapshot;
+      try {
+        browserSnapshot = await page.evaluate(`(() => {
+          const heartbeatRequests = (window.__browserAcceptance?.requests || [])
+            .filter((request) => request.path === '/api/session-heartbeat')
+            .slice(-20);
+          return {
+            idleShutdownMs: window.LocalChatAI?.app?.state?.idleShutdownMs ?? null,
+            visibilityState: document.visibilityState,
+            heartbeatRequestCount: heartbeatRequests.length,
+            heartbeatRequests,
+          };
+        })()`);
+      } catch (error) {
+        browserSnapshot = { diagnosticError: String(error?.message || error) };
+      }
+      return { monitorSnapshot: sessionMonitor.snapshot(), browserSnapshot };
+    };
+    const throwHeartbeatFailure = async (message) => {
+      const diagnostics = await heartbeatLifecycleDiagnostics();
+      throw new Error(`${message}; diagnostics=${JSON.stringify(diagnostics)}`);
+    };
     const assertSessionHeartbeatLifecycle = async () => {
-      await page.waitFor('window.LocalChatAI?.app?.state?.idleShutdownMs === 180000');
-      const deadline = Date.now() + 5_000;
+      try {
+        await page.waitFor('window.LocalChatAI?.app?.state?.idleShutdownMs === 180000', heartbeatLifecycleTimeoutMs);
+      } catch {
+        await throwHeartbeatFailure('Browser did not receive the monitored idle shutdown configuration');
+      }
+      const deadline = Date.now() + heartbeatLifecycleTimeoutMs;
       while (sessionMonitor.activeSessions() < 1 && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 50));
-      if (sessionMonitor.activeSessions() < 1) throw new Error('Browser heartbeat did not register an active session');
+      if (sessionMonitor.activeSessions() < 1) await throwHeartbeatFailure('Browser heartbeat did not register an active session');
+      try {
+        await page.waitFor(
+          `window.__browserAcceptance?.requests?.some((request) =>
+            request.path === '/api/session-heartbeat'
+            && request.completedAt !== null
+            && request.responseStatus === 200)`,
+          heartbeatLifecycleTimeoutMs,
+        );
+      } catch {
+        await throwHeartbeatFailure('Browser heartbeat did not complete with HTTP 200');
+      }
       await page.evaluate(`window.dispatchEvent(new Event('pagehide'))`);
-      const closeDeadline = Date.now() + 5_000;
+      const closeDeadline = Date.now() + heartbeatLifecycleTimeoutMs;
       while (sessionMonitor.activeSessions() !== 0 && Date.now() < closeDeadline) await new Promise((resolve) => setTimeout(resolve, 50));
-      if (sessionMonitor.activeSessions() !== 0) throw new Error('Browser pagehide did not close its heartbeat session');
+      if (sessionMonitor.activeSessions() !== 0) await throwHeartbeatFailure('Browser pagehide did not close its heartbeat session');
     };
     await step('assertSessionHeartbeatLifecycle', assertSessionHeartbeatLifecycle);
     await step('assertParallelChatRuntime', () => assertParallelChatRuntime(page, origin));

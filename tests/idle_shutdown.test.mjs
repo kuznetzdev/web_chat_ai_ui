@@ -251,10 +251,33 @@ assert.match(
   /const BROWSER_IDLE_SHUTDOWN_MS = 180_000;[\s\S]*idleShutdownMs: \$\{BROWSER_IDLE_SHUTDOWN_MS\}[\s\S]*createSessionMonitor\(\{ idleMs: BROWSER_IDLE_SHUTDOWN_MS,/,
   'monitored browser mock must expose the same positive idle shutdown budget used by its server monitor',
 );
+assert.match(
+  browserHarnessSource,
+  /mockApiInitScript\(projectRootToken\)[\s\S]*token:\s*\$\{JSON\.stringify\(projectRootToken\)\}/,
+  'browser project-roots mock must expose the real server project token',
+);
+assert.match(
+  browserHarnessSource,
+  /createProjectRootStore\([\s\S]*token:\s*BROWSER_PROJECT_ROOT_TOKEN[\s\S]*createStaticServer\([\s\S]*projectRootStore,\s*sessionMonitor/,
+  'browser heartbeat server and project-roots mock must share one explicit token',
+);
+assert.match(
+  browserHarnessSource,
+  /url\.pathname === '\/api\/session-heartbeat'[\s\S]*requestedAt:[\s\S]*responseStatus:[\s\S]*completedAt:/,
+  'browser harness must retain bounded heartbeat request timing and response diagnostics',
+);
 const browserRuntimeSource = await readFile(resolve(root, 'tests', 'browser_chat_runtime.test.mjs'), 'utf8');
 for (const marker of ['assertSessionHeartbeatLifecycle', 'sessionMonitor.activeSessions()', "new Event('pagehide')"]) {
   assert.ok(browserRuntimeSource.includes(marker), `live browser heartbeat contract marker: ${marker}`);
 }
+for (const marker of ['sessionMonitor.snapshot()', 'idleShutdownMs', 'visibilityState', 'heartbeatRequests']) {
+  assert.ok(browserRuntimeSource.includes(marker), `live browser heartbeat failure diagnostic marker: ${marker}`);
+}
+assert.match(
+  browserRuntimeSource,
+  /page\.waitFor\([\s\S]*request\.path === '\/api\/session-heartbeat'[\s\S]*request\.completedAt !== null[\s\S]*request\.responseStatus === 200[\s\S]*new Event\('pagehide'\)/,
+  'live browser test must observe a completed HTTP 200 heartbeat before checking pagehide cleanup',
+);
 
 console.log(JSON.stringify({
   ok: true,

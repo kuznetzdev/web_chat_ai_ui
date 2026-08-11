@@ -6,10 +6,11 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
 
-import { createSessionMonitor, createStaticServer } from '../server.js';
+import { createProjectRootStore, createSessionMonitor, createStaticServer } from '../server.js';
 
 const HOST = '127.0.0.1';
 const BROWSER_IDLE_SHUTDOWN_MS = 180_000;
+const BROWSER_PROJECT_ROOT_TOKEN = 'browser-acceptance-root-token';
 const BROWSER_DEVTOOLS_STARTUP_TIMEOUT_MS = 30_000;
 const BROWSER_STDERR_TAIL_MAX_CHARS = 8_000;
 const BLOCKED_BROWSER_TEST_URLS = [
@@ -593,7 +594,7 @@ export const MOCK_MODELS = [
   'very-long-provider-name/model-with-extremely-long-name-for-layout-testing',
 ];
 
-function mockApiInitScript() {
+function mockApiInitScript(projectRootToken) {
   return String.raw`
 (() => {
   const realFetch = window.fetch.bind(window);
@@ -755,13 +756,28 @@ function mockApiInitScript() {
     }
 
     if (url.pathname === '/api/project-roots') {
-      requests.push({ path: url.pathname, method: init.method || 'GET' });
+      requests.push({ path: url.pathname, method: init.method || 'GET', requestedAt: Date.now() });
       return jsonResponse({
         ok: true,
-        token: 'mock-root-token',
+        token: ${JSON.stringify(projectRootToken)},
         roots: [{ id: 'R1', path: 'C:/mock/project', label: 'Mock Project' }],
         idleShutdownMs: ${BROWSER_IDLE_SHUTDOWN_MS},
       });
+    }
+
+    if (url.pathname === '/api/session-heartbeat') {
+      const heartbeatRequest = {
+        path: url.pathname,
+        method: init.method || 'GET',
+        requestedAt: Date.now(),
+        responseStatus: null,
+        completedAt: null,
+      };
+      requests.push(heartbeatRequest);
+      const response = await realFetch(input, init);
+      heartbeatRequest.responseStatus = response.status;
+      heartbeatRequest.completedAt = Date.now();
+      return response;
     }
 
     if (url.pathname === '/api/runtime-origin') {
@@ -1041,9 +1057,9 @@ function mockApiInitScript() {
 `;
 }
 
-export async function openApp(page, origin, viewport) {
+export async function openApp(page, origin, viewport, projectRootToken) {
   await page.setViewport(viewport);
-  await page.addInitScript(mockApiInitScript());
+  await page.addInitScript(mockApiInitScript(projectRootToken));
   await page.navigate(`${origin}/`);
   await waitForAppReady(page);
 }
@@ -1135,14 +1151,21 @@ export async function runBrowserAcceptanceSuite(suiteName, runChecks) {
   }
 
   const sessionMonitor = createSessionMonitor({ idleMs: BROWSER_IDLE_SHUTDOWN_MS, startupGraceMs: 120_000 });
-  const server = createStaticServer(resolve(import.meta.dirname, '..'), { sessionMonitor });
+  const projectRootStore = createProjectRootStore({
+    env: {},
+    argv: [],
+    cwd: resolve(import.meta.dirname, '..'),
+    localFile: join(tmpdir(), `web-chat-browser-roots-${process.pid}-${Date.now()}.json`),
+    token: BROWSER_PROJECT_ROOT_TOKEN,
+  });
+  const server = createStaticServer(resolve(import.meta.dirname, '..'), { projectRootStore, sessionMonitor });
   let browser = null;
 
   try {
     const origin = await listen(server);
     browser = await BrowserController.launch(executablePath);
     const page = await browser.newPage();
-    await openApp(page, origin, { width: 1366, height: 900, mobile: false });
+    await openApp(page, origin, { width: 1366, height: 900, mobile: false }, projectRootStore.token);
     await assertRuntimeOriginFailureDoesNotBlockStartup(page);
     await configureMockConnection(page, origin);
     const checks = await runChecks({
