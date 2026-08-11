@@ -11,6 +11,15 @@
 - **Проверки:** `npm test` включает `test:workspace_backup_disk` и `test:workspace_snapshot_client`; полный `npm test` проходил на момент коммита.
 - **Известный долг:** `tests/browser_settings_models_insights_red.test.mjs` может нестабильно падать на `backgroundInputLocked` при параллельной нагрузке браузерных suite — не связано напрямую с backup API; требует отдельной стабилизации.
 
+## 0.21.0 - Native Windows launcher and idle shutdown
+
+Дата: 2026-08-11
+
+- Пользовательский Windows-запуск переведён с VBS на нативный `Web Chat.exe`: приложение запускается двойным кликом из полностью распакованного ZIP, а повторный запуск использует уже работающий PID и URL.
+- Добавлен контроль вкладок через `POST /api/session-heartbeat`; `pagehide` сообщает о закрытии, а после закрытия всех вкладок локальный сервер автоматически завершается примерно через три минуты.
+- Скачанный дистрибутив Node.js проверяется по закреплённому SHA-256 до копирования; временный ZIP валидируется до атомарной замены итогового ZIP в `dist`.
+- `test:windows_launcher`, `test:idle_shutdown`, статические проверки и аппаратный smoke свежего ZIP прошли. Живые Chromium/a11y-проверки имеют статус **BLOCKED — HARDWARE** из-за падения GPU-процесса `0xC000001D`; полный browser PASS не заявляется.
+
 ## 0.20.1 - Visible profile actions menu
 
 Дата: 2026-07-30

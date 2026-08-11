@@ -25,9 +25,11 @@ npm test
 npm run verify
 npm run serve
 npm run test:windows_launcher
+npm run test:idle_shutdown
+npm run package:windows
 ```
 
-Windows launcher check: `Web Chat.vbs` must choose a free port, open `http://127.0.0.1:<port>/` without a terminal window and without a startup folder dialog; code folder selection is checked later through the hidden "Код" panel, and `npm run stop:windows` must stop only the recorded pid.
+Windows launcher check: полностью распакованный `Web Chat.exe` должен выбрать свободный порт, открыть `http://127.0.0.1:<порт>/` без терминала, а повторный запуск — использовать тот же PID/URL. После закрытия всех вкладок heartbeat/pagehide и idle shutdown должны остановить сервер примерно через три минуты; `npm run stop:windows` остаётся служебной остановкой разработчика.
 
 Ручную проверку выполнять через HTTP-адрес из `npm run serve`. Прямое открытие `local_chat_ui.html` допустимо только как дополнительная быстрая проверка.
 
@@ -49,8 +51,8 @@ Windows launcher check: `Web Chat.vbs` must choose a free port, open `http://127
 - [ ] `APP_VERSION` и версия в README/architecture совпадают.
 - [ ] `npm test` прошёл локально.
 - [ ] `npm run verify` прошёл локально.
-- [ ] Windows launcher check через `Web Chat.vbs` и `npm run stop:windows` выполнен.
-- [ ] Ручная проверка через `npm run serve` выполнена в Chromium-based браузере.
+- [x] Windows launcher/idle/package и аппаратный smoke свежего распакованного ZIP выполнены.
+- [ ] Живая проверка через Chromium-based браузер выполнена; текущий статус **BLOCKED — HARDWARE** (`0xC000001D`).
 - [ ] Проверены светлая и тёмная темы.
 - [ ] Проверены desktop viewport, 860 px breakpoint и мобильный viewport 360-430 px.
 - [ ] Экспорт JSON/Markdown не содержит API key.
