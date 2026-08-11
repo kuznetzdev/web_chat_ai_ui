@@ -4699,7 +4699,15 @@ body{
 }
 
 /* Mobile touch polish: preserve compact chrome while enlarging the actual tap area. */
-@media(hover:none),(pointer:coarse),(max-width:760px){
+@media(max-width:768px),(hover:none) and (pointer:coarse){
+  .top-actions{
+    padding-inline:6px;
+  }
+
+  .top-actions .local-user-pill{
+    min-height:44px;
+  }
+
   .topbar .title-line .icon-btn,
   .top-actions .icon-btn,
   .top-actions .settings-open-btn,
@@ -4719,6 +4727,15 @@ body{
     transform:translate(-50%,-50%);
   }
   .message .msg-actions .msg-btn{
+    min-height:44px;
+  }
+}
+
+@media(max-width:620px){
+  .top-actions .local-user-pill{
+    width:44px;
+    min-width:44px;
+    height:44px;
     min-height:44px;
   }
 }

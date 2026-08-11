@@ -75,6 +75,12 @@ const RESPONSIVE_STRESS_VIEWPORTS = [
   { width: 1920, height: 1080, mobile: false },
 ];
 const RESPONSIVE_STRESS_ZOOMS = [1, 1.25, 1.5];
+const LOCAL_USER_TOP_ACTION_VIEWPORTS = [
+  { width: 320, height: 740, mobile: true, deviceScaleFactor: 2 },
+  { width: 390, height: 844, mobile: true, deviceScaleFactor: 2 },
+  { width: 768, height: 1024, mobile: true, deviceScaleFactor: 2 },
+  { width: 769, height: 1024, mobile: false },
+];
 
 async function setTextZoom(page, zoom) {
   await page.evaluate(`((zoom) => {
@@ -3342,6 +3348,72 @@ async function readSidebarDataMenuDiagnostics(page, viewport) {
       },
     };
   })()`);
+}
+
+async function assertLocalUserTopActionsResponsive(page, phase) {
+  const requiredControlIds = [
+    'localUserEntryBtn',
+    'abBtn',
+    'contextInspectorBtn',
+    'insightsBtn',
+    'commandMenuBtn',
+    'openSettingsBtn',
+    'themeBtn',
+    'themeModeBtn',
+  ];
+  for (const viewport of LOCAL_USER_TOP_ACTION_VIEWPORTS) {
+    await page.setViewport(viewport);
+    const state = await page.evaluate(`(async () => {
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const touchRequired = ${viewport.mobile ? 'true' : 'false'};
+      const actions = document.querySelector('.top-actions');
+      const ids = ${JSON.stringify(requiredControlIds)};
+      const controls = ids.map((id) => document.getElementById(id));
+      const visible = (node) => {
+        if (!(node instanceof HTMLElement)) return false;
+        const rect = node.getBoundingClientRect();
+        const style = getComputedStyle(node);
+        return rect.width > 0 && rect.height > 0 && style.display !== 'none' && style.visibility !== 'hidden';
+      };
+      const accessibleName = (node) => [
+        node?.getAttribute('aria-label'),
+        node?.getAttribute('title'),
+        node?.textContent,
+      ].find((value) => typeof value === 'string' && value.trim()) || '';
+      const touchTargetPreserved = (node) => {
+        if (!(node instanceof HTMLElement) || !touchRequired) return true;
+        const rect = node.getBoundingClientRect();
+        const before = getComputedStyle(node, '::before');
+        return (rect.width >= 44 && rect.height >= 44)
+          || (parseFloat(before.width) >= 44 && parseFloat(before.height) >= 44);
+      };
+      return {
+        viewport: { width: innerWidth, height: innerHeight },
+        requiredControlsVisible: controls.every(visible),
+        topActionsNoOverflow: Boolean(actions && actions.scrollWidth <= actions.clientWidth + 1),
+        accessibleNamesPresent: controls.every((node) => accessibleName(node).trim().length > 0),
+        touchTargetsPreserved: controls.every(touchTargetPreserved),
+        actions: actions ? {
+          clientWidth: actions.clientWidth,
+          scrollWidth: actions.scrollWidth,
+          clientHeight: actions.clientHeight,
+          scrollHeight: actions.scrollHeight,
+        } : null,
+        controls: controls.map((node, index) => ({
+          id: ids[index],
+          visible: visible(node),
+          width: node?.getBoundingClientRect().width || 0,
+          height: node?.getBoundingClientRect().height || 0,
+          accessibleName: accessibleName(node),
+        })),
+      };
+    })()`);
+    const label = `${phase} ${viewport.width}x${viewport.height}`;
+    assert.equal(state.requiredControlsVisible, true, `top actions controls hidden at ${label}: ${JSON.stringify(state)}`);
+    assert.equal(state.topActionsNoOverflow, true, `top actions overflow at ${label}: ${JSON.stringify(state)}`);
+    assert.equal(state.accessibleNamesPresent, true, `top actions accessible name missing at ${label}: ${JSON.stringify(state)}`);
+    assert.equal(state.touchTargetsPreserved, true, `top actions touch target below 44px at ${label}: ${JSON.stringify(state)}`);
+  }
 }
 
 function hasCompetingSidebarUi(diagnostics) {
@@ -12409,6 +12481,20 @@ export async function assertLocalUserEntryStoryLoop(page, origin) {
   assert.equal(firstRun.localUser.onboarded, true);
   assert.equal(firstRun.localUser.visitCount >= 1, true);
 
+  await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    app.state.localUser.onboarded = false;
+    app.renderAll();
+  })()`);
+  await assertLocalUserTopActionsResponsive(page, 'onboarded: false');
+  await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    app.state.localUser.onboarded = true;
+    app.renderAll();
+  })()`);
+  await assertLocalUserTopActionsResponsive(page, 'onboarded: true');
+
+  await page.setViewport({ width: 1366, height: 900, mobile: false });
   await page.navigate(`${origin}/`);
   await waitForAppReady(page);
   const repeatRun = await page.evaluate(`(async () => {
