@@ -16,11 +16,19 @@ let connectionProfileEditorMode='view';
 let connectionProfileEditorSnapshot=null;
 let connectionProfileEditorOpener=null;
 let connectionProfilePendingSaveSnapshot=null;
+let connectionProfileSubmitPending=false;
+let connectionProfileLockedSelectValue='';
+const connectionProfileDisabledSnapshot=new Map();
+const connectionProfileInertSnapshot=new Map();
 function isConnectionProfileViewMode(){return connectionProfileEditorMode==='view'}
 function currentConnectionProfile(){return state.profiles.find(profile=>profile.id===state.currentProfileId)||null}
 function setProfileEditorStatus(message='',stateName=''){const status=dom.profileEditorStatus||(typeof document!=='undefined'&&typeof document.querySelector==='function'?document.querySelector('[data-profile-editor-status]'):null);if(!status)return;status.textContent=message;status.dataset.state=stateName}
 function setConnectionProfileCheckStatus(message='Подключение ещё не проверено.',stateName='unknown'){const status=dom.connectionProfileCheckStatus||(typeof document!=='undefined'&&typeof document.getElementById==='function'?document.getElementById('connectionProfileCheckStatus'):null);if(!status)return;status.textContent=message;status.dataset.state=stateName}
 function connectionProfileSubmitButton(){return dom.profileEditorSaveBtn||dom.checkBtn||null}
+function isConnectionProfileMutationPending(){return connectionProfileSubmitPending}
+function renderConnectionProfileMutationLock(){const pending=isConnectionProfileMutationPending();const step=dom.profileSelect?.closest('[data-profile-editor-mode]');step?.setAttribute('aria-busy',String(pending));const controls=[dom.profileName,dom.baseUrl,dom.apiKey,dom.modelInput,dom.profileSaveKeyToggle,dom.profileSelect,dom.createProfileBtn,dom.editProfileBtn,dom.renameProfileBtn,dom.deleteProfileBtn,dom.profileEditorSaveBtn,dom.profileEditorCancelBtn,dom.loadModelsBtn,dom.modelSearchLoadBtn,dom.checkSelectedModelsBtn,dom.modelSearchInput,dom.topModelSearchInput,dom.modelSelect,dom.topModelSelect,...(dom.modelSearchResults?.querySelectorAll?.('[data-model-pick]')||[]),...(dom.topModelSearchResults?.querySelectorAll?.('[data-model-pick]')||[])].filter(Boolean);for(const control of controls){if(pending){if(!connectionProfileDisabledSnapshot.has(control))connectionProfileDisabledSnapshot.set(control,Boolean(control.disabled));control.disabled=true}else if(connectionProfileDisabledSnapshot.has(control))control.disabled=connectionProfileDisabledSnapshot.get(control)}if(!pending)connectionProfileDisabledSnapshot.clear();for(const container of [dom.profileActionsMenu,dom.modelSearchResults,dom.topModelSearchResults].filter(Boolean)){if(pending){if(!connectionProfileInertSnapshot.has(container))connectionProfileInertSnapshot.set(container,Boolean(container.inert));container.inert=true}else if(connectionProfileInertSnapshot.has(container))container.inert=connectionProfileInertSnapshot.get(container);container.setAttribute?.('aria-disabled',String(pending))}if(!pending)connectionProfileInertSnapshot.clear()}
+function beginConnectionProfileMutation(){if(connectionProfileSubmitPending)return false;connectionProfileLockedSelectValue=dom.profileSelect?.value||state.currentProfileId||'';connectionProfileSubmitPending=true;renderConnectionProfileMutationLock();return true}
+function endConnectionProfileMutation(){connectionProfileSubmitPending=false;connectionProfileLockedSelectValue='';renderConnectionProfileMutationLock();renderConnectionProfileEditor();if(typeof renderModelOptions==='function')renderModelOptions(state.models);else if(typeof updateModelAvailabilityPanel==='function')updateModelAvailabilityPanel(state.models)}
 function copyConnectionProfileValue(value){if(value===undefined)return undefined;return JSON.parse(JSON.stringify(value))}
 function captureConnectionProfileTransaction(){const chat=getCurrentChat();return{profiles:copyConnectionProfileValue(state.profiles),currentProfileId:state.currentProfileId,chatSettings:copyConnectionProfileValue(chat?.settings),chatUpdatedAt:chat?.updatedAt,models:copyConnectionProfileValue(state.models),modelDetails:copyConnectionProfileValue(state.modelDetails),modelCatalog:copyConnectionProfileValue(state.modelCatalog),modelAvailability:copyConnectionProfileValue(state.modelAvailability),modelCatalogUi:copyConnectionProfileValue(state.modelCatalogUi)}}
 function restoreConnectionProfileTransaction(snapshot){if(!snapshot)return;state.profiles=snapshot.profiles;state.currentProfileId=snapshot.currentProfileId;const chat=getCurrentChat();if(chat){chat.settings=snapshot.chatSettings;chat.updatedAt=snapshot.chatUpdatedAt}state.models=snapshot.models;state.modelDetails=snapshot.modelDetails;state.modelCatalog=snapshot.modelCatalog;state.modelAvailability=snapshot.modelAvailability;state.modelCatalogUi=snapshot.modelCatalogUi}
@@ -56,10 +64,13 @@ function renderConnectionProfileEditor({focus=false}={}){
   if(dom.profileActionsMenu){dom.profileActionsMenu.hidden=mode!=='view';if(mode!=='view')dom.profileActionsMenu.open=false}
   if(dom.profileNameField)dom.profileNameField.hidden=!['create','rename'].includes(mode);
   if(dom.profileEditorActions)dom.profileEditorActions.hidden=mode==='view';
+  for(const control of [dom.profileName,dom.baseUrl,dom.apiKey,dom.modelInput,dom.profileSaveKeyToggle,dom.createProfileBtn,dom.editProfileBtn,dom.renameProfileBtn,dom.deleteProfileBtn,dom.profileEditorCancelBtn].filter(Boolean))control.disabled=false;
   const submitButton=connectionProfileSubmitButton();if(submitButton){submitButton.disabled=false;submitButton.textContent=mode==='create'?'Создать и проверить':mode==='rename'?'Сохранить название':'Сохранить и проверить'}
-  [dom.loadModelsBtn,dom.modelSearchLoadBtn,dom.checkSelectedModelsBtn].filter(Boolean).forEach(button=>{button.disabled=mode!=='view'});
+  for(const button of [dom.loadModelsBtn,dom.modelSearchLoadBtn].filter(Boolean))button.disabled=mode!=='view';
+  if(dom.checkSelectedModelsBtn){if(mode!=='view')dom.checkSelectedModelsBtn.disabled=true;else if(typeof updateModelAvailabilityPanel==='function')updateModelAvailabilityPanel(state.models)}
   if(mode==='view'&&dom.profileName)dom.profileName.value='';
   renderConnectionProfileSummary();
+  renderConnectionProfileMutationLock(mode);
   if(focus){
     const target=mode==='view'?dom.createProfileBtn:mode==='edit'?dom.baseUrl:dom.profileName;
     requestAnimationFrame(()=>target?.focus({preventScroll:true}));
@@ -87,46 +98,19 @@ async function completeLocalLogin(){state.localUser=sanitizeLocalUserForStorage(
 async function renameLocalUserFromPrompt(){const user=sanitizeLocalUserForStorage(state.localUser)||createDefaultLocalUser();const name=prompt('Имя локального пользователя:',user.name);if(name===null)return user;const next=sanitizeLocalUserForStorage({...user,name,lastSeenAt:nowIso(),onboarded:true})||user;state.localUser=next;if(typeof renderLocalUserEntry==='function')renderLocalUserEntry();await persistMeta().catch(console.warn);return next}
 async function handleLocalUserEntry(){const user=sanitizeLocalUserForStorage(state.localUser)||createDefaultLocalUser();state.localUser=user;if(!user.onboarded)return completeLocalLogin();return renameLocalUserFromPrompt()}
 async function applyProfile(id){
+  if(!beginConnectionProfileMutation()){if(dom.profileSelect&&connectionProfileLockedSelectValue)dom.profileSelect.value=connectionProfileLockedSelectValue;return false}
   const profile=state.profiles.find(item=>item.id===id);
-  if(!profile)return;
+  if(!profile){endConnectionProfileMutation();return false}
   const editorSettings=copyConnectionProfileValue(readSettingsSnapshot());
-  await persistConnectionProfileTransaction(()=>{
-    connectionProfileEditorMode='view';
-    connectionProfileEditorSnapshot=null;
-    connectionProfileEditorOpener=null;
-    connectionProfilePendingSaveSnapshot=null;
-    state.currentProfileId=profile.id;
-    fillConnectionProfileFields(profile);
-    resetModelCatalogState({status:'idle',message:'Профиль изменён. Обновите список моделей для этого подключения.'});
-  },{
-    onApplied:()=>{
-      setProfileEditorStatus();
-      renderConnectionProfileEditor();
-      setConnectionStatus('unknown','Не проверено');
-      setConnectionProfileCheckStatus();
-      syncModelSelectToInput();
-      updateTopMeta();
-      updatePayloadIndicator();
-    },
-    onRollback:()=>{
-      if(editorSettings)applySettings(editorSettings,{keepApiKey:true});
-      fillConnectionProfileFields(currentConnectionProfile());
-      renderProfileOptions();
-      if(typeof renderModelOptions==='function')renderModelOptions(state.models);
-      if(typeof renderModelCatalogUi==='function')renderModelCatalogUi();
-      setConnectionStatus('unknown','Не проверено');
-      setConnectionProfileCheckStatus();
-      syncModelSelectToInput();
-      updateTopMeta();
-      updatePayloadIndicator();
-    },
-  });
+  try{await persistConnectionProfileTransaction(()=>{
+      connectionProfileEditorMode='view';connectionProfileEditorSnapshot=null;connectionProfileEditorOpener=null;connectionProfilePendingSaveSnapshot=null;state.currentProfileId=profile.id;fillConnectionProfileFields(profile);resetModelCatalogState({status:'idle',message:'Профиль изменён. Обновите список моделей для этого подключения.'});
+    },{onApplied:()=>{setProfileEditorStatus();renderConnectionProfileEditor();setConnectionStatus('unknown','Не проверено');setConnectionProfileCheckStatus();syncModelSelectToInput();updateTopMeta();updatePayloadIndicator()},onRollback:()=>{if(editorSettings)applySettings(editorSettings,{keepApiKey:true});fillConnectionProfileFields(currentConnectionProfile());renderProfileOptions();if(typeof renderModelOptions==='function')renderModelOptions(state.models);if(typeof renderModelCatalogUi==='function')renderModelCatalogUi();setConnectionStatus('unknown','Не проверено');setConnectionProfileCheckStatus();syncModelSelectToInput();updateTopMeta();updatePayloadIndicator()}})}finally{endConnectionProfileMutation()}
 }
-function beginConnectionProfileCreate(){connectionProfileEditorOpener=dom.createProfileBtn;captureConnectionProfileEditorSnapshot();connectionProfileEditorMode='create';if(dom.profileName)dom.profileName.value='';fillConnectionProfileFields(null);setProfileEditorStatus('Укажите название и параметры нового профиля.','editing');renderConnectionProfileEditor({focus:true})}
-function beginConnectionProfileRename(){const profile=currentConnectionProfile();if(!profile)return;connectionProfileEditorOpener=dom.renameProfileBtn;captureConnectionProfileEditorSnapshot();connectionProfileEditorMode='rename';if(dom.profileName)dom.profileName.value=profile.name;setProfileEditorStatus('Изменится только название профиля.','editing');renderConnectionProfileEditor({focus:true})}
-function beginConnectionProfileEdit(){const profile=currentConnectionProfile();if(!profile)return;connectionProfileEditorOpener=dom.editProfileBtn;captureConnectionProfileEditorSnapshot();connectionProfileEditorMode='edit';if(typeof cancelModelCatalogActions==='function')cancelModelCatalogActions();setConnectionStatus('unknown','Не проверено');setConnectionProfileCheckStatus();setProfileEditorStatus('Измените параметры и сохраните профиль.','editing');renderConnectionProfileEditor({focus:true})}
-function cancelConnectionProfileEdit(){const opener=connectionProfileEditorOpener;connectionProfileEditorMode='view';restoreConnectionProfileEditorDom({resetCatalog:true});setProfileEditorStatus();renderConnectionProfileEditor();connectionProfileEditorSnapshot=null;connectionProfileEditorOpener=null;connectionProfilePendingSaveSnapshot=null;focusConnectionProfileOpener(opener)}
-async function submitConnectionProfileEdit(){const mode=connectionProfileEditorMode;if(mode==='rename')return renameConnectionProfile();if(mode==='create'){await createConnectionProfile();if(connectionProfileEditorMode==='view'){await checkConnection();focusConnectionProfileOpener(dom.editProfileBtn)}return}if(mode==='edit'){await saveEditedConnectionProfile();if(connectionProfileEditorMode==='view'){await checkConnection();focusConnectionProfileOpener(dom.editProfileBtn)}}}
+function beginConnectionProfileCreate(){if(connectionProfileSubmitPending)return;connectionProfileEditorOpener=dom.createProfileBtn;captureConnectionProfileEditorSnapshot();connectionProfileEditorMode='create';if(dom.profileName)dom.profileName.value='';fillConnectionProfileFields(null);setProfileEditorStatus('Укажите название и параметры нового профиля.','editing');renderConnectionProfileEditor({focus:true})}
+function beginConnectionProfileRename(){if(connectionProfileSubmitPending)return;const profile=currentConnectionProfile();if(!profile)return;connectionProfileEditorOpener=dom.renameProfileBtn;captureConnectionProfileEditorSnapshot();connectionProfileEditorMode='rename';if(dom.profileName)dom.profileName.value=profile.name;setProfileEditorStatus('Изменится только название профиля.','editing');renderConnectionProfileEditor({focus:true})}
+function beginConnectionProfileEdit(){if(connectionProfileSubmitPending)return;const profile=currentConnectionProfile();if(!profile)return;connectionProfileEditorOpener=dom.editProfileBtn;captureConnectionProfileEditorSnapshot();connectionProfileEditorMode='edit';if(typeof cancelModelCatalogActions==='function')cancelModelCatalogActions();setConnectionStatus('unknown','Не проверено');setConnectionProfileCheckStatus();setProfileEditorStatus('Измените параметры и сохраните профиль.','editing');renderConnectionProfileEditor({focus:true})}
+function cancelConnectionProfileEdit(){if(connectionProfileSubmitPending)return;const opener=connectionProfileEditorOpener;connectionProfileEditorMode='view';restoreConnectionProfileEditorDom({resetCatalog:true});setProfileEditorStatus();renderConnectionProfileEditor();connectionProfileEditorSnapshot=null;connectionProfileEditorOpener=null;connectionProfilePendingSaveSnapshot=null;focusConnectionProfileOpener(opener)}
+async function submitConnectionProfileEdit(){if(!beginConnectionProfileMutation())return false;const mode=connectionProfileEditorMode;try{if(mode==='rename')return await renameConnectionProfile();if(mode==='create'){await createConnectionProfile();if(connectionProfileEditorMode==='view'){await checkConnection();focusConnectionProfileOpener(dom.editProfileBtn)}return true}if(mode==='edit'){await saveEditedConnectionProfile();if(connectionProfileEditorMode==='view'){await checkConnection();focusConnectionProfileOpener(dom.editProfileBtn)}return true}return false}finally{endConnectionProfileMutation()}}
 function saveAndCheckConnectionProfile(){submitConnectionProfileEdit().catch(reportConnectionProfilePersistenceError)}
 function connectionProfileDraft(){return{baseUrl:normalizeBaseUrl(dom.baseUrl.value),modelId:dom.modelInput.value.trim(),apiKey:dom.profileSaveKeyToggle.checked?dom.apiKey.value.trim():'',saveKey:dom.profileSaveKeyToggle.checked}}
 async function createConnectionProfile(){
@@ -136,7 +120,10 @@ async function createConnectionProfile(){
   if(!name){setProfileEditorStatus('Укажите название профиля.','error');dom.profileName.focus();return}
   const profile={id:uid('profile'),name,...connectionProfileDraft(),updatedAt:nowIso()};
   const draft={name:dom.profileName.value,baseUrl:dom.baseUrl.value,modelId:dom.modelInput.value,apiKey:dom.apiKey.value,saveKey:dom.profileSaveKeyToggle.checked};
-  await persistConnectionProfileTransaction(()=>{state.profiles=[...state.profiles,profile];state.currentProfileId=profile.id},{onApplied:()=>{connectionProfileEditorMode='view';renderProfileOptions()},onRollback:()=>{connectionProfileEditorMode='create';renderProfileOptions();dom.profileName.value=draft.name;dom.baseUrl.value=draft.baseUrl;dom.modelInput.value=draft.modelId;dom.apiKey.value=draft.apiKey;dom.profileSaveKeyToggle.checked=draft.saveKey;renderConnectionProfileEditor()}});
+  setProfileEditorStatus('Сохраняю профиль…','saving');
+  try{
+    await persistConnectionProfileTransaction(()=>{state.profiles=[...state.profiles,profile];state.currentProfileId=profile.id},{onRollback:()=>{connectionProfileEditorMode='create';dom.profileName.value=draft.name;dom.baseUrl.value=draft.baseUrl;dom.modelInput.value=draft.modelId;dom.apiKey.value=draft.apiKey;dom.profileSaveKeyToggle.checked=draft.saveKey;renderConnectionProfileEditor()}});
+  }catch(error){throw error}
   connectionProfileEditorMode='view';
   renderProfileOptions();
   resetModelCatalogState({status:'idle',message:'Профиль создан. Обновите список моделей для этого подключения.'});
@@ -154,7 +141,8 @@ async function renameConnectionProfile(){
   if(!name){setProfileEditorStatus('Укажите название профиля.','error');dom.profileName.focus();return}
   const index=state.profiles.findIndex(item=>item.id===profile.id);
   const renamed={...profile,name,updatedAt:nowIso()};
-  await persistConnectionProfileTransaction(()=>{state.profiles=state.profiles.map((item,itemIndex)=>itemIndex===index?renamed:item)});
+  setProfileEditorStatus('Сохраняю название…','saving');
+  try{await persistConnectionProfileTransaction(()=>{state.profiles=state.profiles.map((item,itemIndex)=>itemIndex===index?renamed:item)})}catch(error){renderConnectionProfileEditor();throw error}
   connectionProfileEditorMode='view';
   restoreConnectionProfileEditorDom();
   renderProfileOptions();
@@ -166,9 +154,10 @@ async function saveConnectionProfile(){const profile=currentConnectionProfile();
 async function saveEditedConnectionProfile(){
   if(connectionProfileEditorMode!=='edit')return;
   const opener=connectionProfileEditorOpener;
-  connectionProfileEditorMode='view';
+  setProfileEditorStatus('Сохраняю параметры…','saving');
   try{
     await saveConnectionProfile();
+    connectionProfileEditorMode='view';
     renderProfileOptions();
     setProfileEditorStatus();
     connectionProfileEditorSnapshot=null;
@@ -181,7 +170,7 @@ async function saveEditedConnectionProfile(){
   }
 }
 function reportConnectionProfilePersistenceError(error){console.warn('Не удалось сохранить профиль подключения',error);setProfileEditorStatus('Не удалось сохранить изменения. Повторите попытку.','error');toast('Не удалось сохранить профиль','error')}
-async function deleteConnectionProfile(){const id=state.currentProfileId;if(!id||state.profiles.length<=1){toast('Нельзя удалить последний профиль. Нужен хотя бы один профиль.','warn');setProfileEditorStatus('Нельзя удалить последний профиль: нужен хотя бы один.','error');return}const ok=await confirmDialog('Удалить профиль?','Профиль и его параметры будут удалены из локального хранилища.','Удалить');if(!ok)return;const editorSnapshot={settings:copyConnectionProfileValue(readSettingsSnapshot())};const remaining=state.profiles.filter(profile=>profile.id!==id);const next=remaining[0];try{await persistConnectionProfileTransaction(()=>{state.profiles=remaining;state.currentProfileId=next.id;fillConnectionProfileFields(next)});renderProfileOptions();resetModelCatalogState({status:'idle',message:'Профиль удалён. Обновите список моделей для текущего подключения.'});setConnectionStatus('unknown','Не проверено');setConnectionProfileCheckStatus();toast('Профиль подключения удалён','success')}catch(error){if(editorSnapshot.settings)applySettings(editorSnapshot.settings,{keepApiKey:true});fillConnectionProfileFields(currentConnectionProfile());if(typeof renderModelOptions==='function')renderModelOptions(state.models);throw error}}
+async function deleteConnectionProfile(){if(!beginConnectionProfileMutation())return false;try{const id=state.currentProfileId;if(!id||state.profiles.length<=1){toast('Нельзя удалить последний профиль. Нужен хотя бы один профиль.','warn');setProfileEditorStatus('Нельзя удалить последний профиль: нужен хотя бы один.','error');return false}const ok=await confirmDialog('Удалить профиль?','Профиль и его параметры будут удалены из локального хранилища.','Удалить');if(!ok)return false;const editorSnapshot={settings:copyConnectionProfileValue(readSettingsSnapshot())};const remaining=state.profiles.filter(profile=>profile.id!==id);const next=remaining[0];try{await persistConnectionProfileTransaction(()=>{state.profiles=remaining;state.currentProfileId=next.id;fillConnectionProfileFields(next)});renderProfileOptions();resetModelCatalogState({status:'idle',message:'Профиль удалён. Обновите список моделей для текущего подключения.'});setConnectionStatus('unknown','Не проверено');setConnectionProfileCheckStatus();toast('Профиль подключения удалён','success');return true}catch(error){if(editorSnapshot.settings)applySettings(editorSnapshot.settings,{keepApiKey:true});fillConnectionProfileFields(currentConnectionProfile());if(typeof renderModelOptions==='function')renderModelOptions(state.models);throw error}}finally{endConnectionProfileMutation()}}
 
 // === ФИЧА 3: ЛИЧНОСТИ ===
 function normalizePersona(raw={}){const ts=nowIso();const id=String(raw.id||uid('persona'));const temperature=raw.temperature===null||raw.temperature===undefined?DEFAULT_PERSONA.temperature:clamp(parseFloat(raw.temperature),0,2);const parsedMaxTokens=Number(raw.maxTokens);const maxTokens=raw.maxTokens===null||raw.maxTokens===undefined||raw.maxTokens===''||!Number.isFinite(parsedMaxTokens)||parsedMaxTokens<1?null:Math.floor(parsedMaxTokens);return{...DEFAULT_PERSONA,...raw,id,name:String(raw.name||DEFAULT_PERSONA.name).trim().slice(0,80)||DEFAULT_PERSONA.name,emoji:String(raw.emoji||DEFAULT_PERSONA.emoji).trim().slice(0,8)||DEFAULT_PERSONA.emoji,systemPrompt:String(raw.systemPrompt||'').trim(),temperature,maxTokens,memoryNotes:String(raw.memoryNotes||'').trim(),createdAt:raw.createdAt||ts,updatedAt:raw.updatedAt||ts}}

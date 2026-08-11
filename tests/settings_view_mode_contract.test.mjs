@@ -49,8 +49,25 @@ assert.match(views, /dom\.profileEditorSaveBtn\.addEventListener\('click',saveAn
 assert.equal((views.match(/dom\.profileEditorSaveBtn\.addEventListener\('click'/g) || []).length, 1, 'profile save action must be bound exactly once');
 assert.doesNotMatch(views, /dom\.checkBtn\.addEventListener\('click'/, 'legacy check target must not own a click handler');
 assert.match(profileState, /function saveAndCheckConnectionProfile\(\)\{submitConnectionProfileEdit\(\)\.catch\(reportConnectionProfilePersistenceError\)\}/);
-assert.match(profileState, /function renderConnectionProfileEditor\([\s\S]*submitButton\.disabled=false/);
+assert.match(profileState, /function renderConnectionProfileEditor\([\s\S]*renderConnectionProfileMutationLock\(mode\)/);
+assert.match(html, /id="profileEditorStatus"[^>]*role="status"[^>]*aria-live="polite"[^>]*aria-atomic="true"/);
+assert.doesNotMatch(views, /\[dom\.profileEditorStatus,[^\]]*\][\s\S]*removeAttribute\('role'\)/, 'profile editor live status semantics must survive DOM normalization');
+assert.match(profileState, /function renderConnectionProfileMutationLock\([\s\S]*aria-busy/);
+assert.match(profileState, /connectionProfileDisabledSnapshot=new Map\(\)/);
+assert.doesNotMatch(profileState.slice(profileState.indexOf('function renderConnectionProfileMutationLock'), profileState.indexOf('function beginConnectionProfileMutation')), /control\.disabled=pending/, 'mutation overlay must restore exact prior disabled state');
+assert.match(profileState, /modelSearchResults[\s\S]*topModelSearchResults[\s\S]*connectionProfileInertSnapshot/);
+assert.match(profileState, /function isConnectionProfileMutationPending\(\)/);
+assert.match(profileState, /function beginConnectionProfileMutation\(\)[\s\S]*function endConnectionProfileMutation\(\)/);
+for (const controlName of ['profileSelect', 'profileName', 'baseUrl', 'apiKey', 'modelInput', 'profileSaveKeyToggle', 'createProfileBtn', 'editProfileBtn', 'renameProfileBtn', 'deleteProfileBtn', 'profileEditorSaveBtn', 'profileEditorCancelBtn', 'loadModelsBtn', 'checkSelectedModelsBtn']) {
+  assert.ok(profileState.includes(controlName), `profile mutation lock control: ${controlName}`);
+}
 assert.match(profileState, /function beginConnectionProfileEdit\(\)[\s\S]*cancelModelCatalogActions\(\)[\s\S]*setConnectionStatus\('unknown','Не проверено'\)[\s\S]*setConnectionProfileCheckStatus\(\)/);
+const createProfileSource = profileState.slice(
+  profileState.indexOf('async function createConnectionProfile()'),
+  profileState.indexOf('async function renameConnectionProfile()'),
+);
+assert.doesNotMatch(createProfileSource, /onApplied:[\s\S]*connectionProfileEditorMode='view'/, 'create must not publish view mode before persistence succeeds');
+assert.match(createProfileSource, /await persistConnectionProfileTransaction\([\s\S]*connectionProfileEditorMode='view'/, 'create must stay pending until the atomic write succeeds');
 assert.doesNotMatch(settings, /settingsViewMode|settingsMode/, 'view mode must stay outside chat settings and payload settings');
 assert.match(styles, /\[data-settings-view-mode="simple"\][^{]*\[data-settings-advanced-only\]/);
 assert.match(styles, /data-profile-editor-mode="view"[\s\S]*data-profile-editor-fields/);
@@ -62,6 +79,21 @@ assert.doesNotMatch(browserChecks, /connectionProfileSummaryText'\)\?\.getAttrib
 assert.doesNotMatch(browserChecks, /requests\.slice\(21\)/, 'settings browser checks must use an action-local request baseline');
 assert.match(browserChecks, /const beforeCheck = await page\.evaluate\('window\.__browserAcceptance\.requests\.length'\);[\s\S]*requests\.slice\(\$\{beforeCheck\}\)/);
 assert.match(browserChecks, /page\.click\('#editProfileBtn'\)[\s\S]*page\.fill\('#baseUrl'[\s\S]*page\.fill\('#modelInput'[\s\S]*const beforeCheck[\s\S]*page\.click\('#profileEditorSaveBtn'\)/);
+assert.match(browserChecks, /waitForConnectionProfileEditorMode\(page,[\s\S]*page\.click\('#editProfileBtn'\)[\s\S]*waitForConnectionProfileEditorMode\(page,[\s\S]*page\.fill\('#baseUrl'/, 'profile story must wait for view and edit readiness around one user click');
+const postUi009Checks = browserChecks.slice(browserChecks.indexOf('export async function assertSettingsFocusTrap'));
+for (const navigation of postUi009Checks.matchAll(/await page\.navigate\(`\$\{origin\}\/`\);/g)) {
+  const readinessWindow = postUi009Checks.slice(navigation.index, navigation.index + 240);
+  assert.match(readinessWindow, /await waitForAppReady\(page\);/, `post-UI-009 navigation at offset ${navigation.index} must wait for bound handlers`);
+}
+const exportSecretScenario = browserChecks.slice(
+  browserChecks.indexOf('export async function assertBrowserExportDoesNotLeakSavedApiKey'),
+  browserChecks.indexOf('export async function assertWorkspaceBackupBrowserRuntimeContract'),
+);
+assert.match(exportSecretScenario, /editProfileBtn[\s\S]*waitUntil\([\s\S]*profileEditorMode === 'edit'[\s\S]*setValue\('#baseUrl'[\s\S]*profileEditorSaveBtn[\s\S]*waitUntil\([\s\S]*profileEditorMode === 'view'[\s\S]*aria-busy/, 'export story must wait for profile editor readiness and persistence completion');
+assert.doesNotMatch(exportSecretScenario, /profileEditorSaveBtn[\s\S]{0,160}sleep\(/, 'profile save must not use a timing guess');
+for (const marker of ['panelProfileEditorMode', 'stepProfileEditorMode', 'selectedProfileId', 'currentProfileId', 'openDialogs', 'editButton', 'saveButton']) {
+  assert.ok(browserChecks.includes(marker), `profile editor wait diagnostics marker: ${marker}`);
+}
 assert.doesNotMatch(browserChecks, /page\.click\('#checkBtn'\)|querySelector\('#checkBtn'\)/);
 assert.doesNotMatch(browserChecks, /requests\.slice\(\$\{beforeCheck\}\)\.some\([\s\S]{0,220}&&[\s\S]{0,220}connectionProfileCheckStatus/, 'request, live status and focus waits must be diagnosed separately');
 assert.match(browserChecks, /requestPaths:[\s\S]*statusState:[\s\S]*statusText:[\s\S]*activeElement:[\s\S]*editProfileBtnExists:/);
@@ -98,6 +130,8 @@ const applyProfileSource = profileState.slice(
   profileState.indexOf('function beginConnectionProfileCreate('),
 );
 assert.match(applyProfileSource, /await persistConnectionProfileTransaction\(/);
+assert.match(applyProfileSource, /beginConnectionProfileMutation\(\)[\s\S]*try\{[\s\S]*finally\{endConnectionProfileMutation\(\)\}/, 'profile select must hold the shared mutation guard through persistence');
+assert.match(applyProfileSource, /connectionProfileLockedSelectValue[\s\S]*return false/, 'competing profile selection must restore the locked selection');
 assert.doesNotMatch(applyProfileSource, /saveSettingsToCurrentChat|persistMeta\(/, 'profile switch must not split profile and chat persistence');
 assert.match(views, /dom\.profileSelect\.addEventListener\('change',\(\)=>\{applyProfile\(dom\.profileSelect\.value\)\.catch\(reportConnectionProfilePersistenceError\)\}\)/);
 assert.match(profileState, /async function deleteConnectionProfile\([\s\S]*setConnectionProfileCheckStatus\(\)/);
@@ -108,8 +142,11 @@ const cancelCatalogActionsSource = views.slice(
   views.indexOf('function cancelModelCatalogActions()'),
   views.indexOf('function beginModelCatalogAction('),
 );
-assert.match(cancelCatalogActionsSource, /submitButton\.disabled=false/);
-assert.doesNotMatch(cancelCatalogActionsSource, /submitButton\.disabled=profileDraft/);
+assert.match(cancelCatalogActionsSource, /submitButton\.disabled=profileMutationPending/);
+assert.match(views, /function finishModelCatalogAction\([\s\S]*isConnectionProfileMutationPending/);
+assert.match(views, /function selectModelById\(modelId\)\{if\(typeof isConnectionProfileMutationPending/);
+assert.match(views, /function handleModelPickerKeydown\(event,container\)\{if\(typeof isConnectionProfileMutationPending/);
+assert.doesNotMatch(cancelCatalogActionsSource, /submitButton\.disabled=false/);
 assert.equal(browserChecks.includes("const competingCheckRecord = await run('deferred', { data: [] }, 'check');"), true);
 assert.equal(browserChecks.includes("const competingLoadRecord = await run('success', { data: [{ id: 'provider/load-wins' }] });"), true);
 assert.match(browserChecks, /result\.checkThenLoad = \{[\s\S]*statusAfterLate:/);
@@ -121,6 +158,7 @@ const deleteProfileSource = profileState.slice(
   profileState.indexOf('// === ФИЧА 3:'),
 );
 assert.match(deleteProfileSource, /await persistConnectionProfileTransaction\(/, 'delete must use the atomic profile and current-chat path');
+assert.match(deleteProfileSource, /beginConnectionProfileMutation\(\)[\s\S]*confirmDialog[\s\S]*finally\{endConnectionProfileMutation\(\)\}/, 'delete must acquire before confirm and always release the shared guard');
 assert.doesNotMatch(deleteProfileSource, /saveSettingsToCurrentChat|persistMeta\(/, 'delete must not perform a second non-atomic profile/chat save');
 assert.match(browserSuite, /runBrowserAcceptanceSuite\('settings simple and advanced modes'/);
 assert.match(browserSuite, /assertSettingsSimpleAdvancedModeContract\(page, origin\)/);

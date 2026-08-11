@@ -7256,6 +7256,67 @@ export async function assertProfileActionsMenuVisible(page) {
   }
 }
 
+async function readConnectionProfileEditorDiagnostics(page) {
+  return page.evaluate(`(() => {
+    const panel = document.querySelector('#settingsPanel');
+    const step = document.querySelector('[data-profile-editor-mode]');
+    const buttonState = (selector) => {
+      const button = document.querySelector(selector);
+      const rect = button?.getBoundingClientRect();
+      const style = button ? getComputedStyle(button) : null;
+      return {
+        exists: Boolean(button),
+        hidden: button?.hidden ?? null,
+        disabled: button?.disabled ?? null,
+        visible: Boolean(rect && rect.width > 0 && rect.height > 0 && style?.display !== 'none' && style?.visibility !== 'hidden'),
+      };
+    };
+    return {
+      panelOpen: panel?.classList.contains('open') ?? false,
+      panelAriaHidden: panel?.getAttribute('aria-hidden') ?? null,
+      panelInert: panel?.hasAttribute('inert') ?? null,
+      panelProfileEditorMode: panel?.dataset.profileEditorMode || '',
+      stepProfileEditorMode: step?.dataset.profileEditorMode || '',
+      selectedProfileId: document.querySelector('#profileSelect')?.value || '',
+      currentProfileId: window.LocalChatAI?.app?.state?.currentProfileId || '',
+      activeElement: document.activeElement?.id || document.activeElement?.tagName || '',
+      openDialogs: Array.from(document.querySelectorAll('dialog[open], [role="dialog"]'))
+        .filter((dialog) => dialog.matches('dialog[open]') || !dialog.classList.contains('hidden'))
+        .slice(0, 10)
+        .map((dialog) => dialog.id || dialog.getAttribute('aria-label') || dialog.tagName),
+      editButton: buttonState('#editProfileBtn'),
+      saveButton: buttonState('#profileEditorSaveBtn'),
+      cancelButton: buttonState('#profileEditorCancelBtn'),
+    };
+  })()`);
+}
+
+async function waitForConnectionProfileEditorMode(page, { mode, profileId, phase }) {
+  const actionSelector = mode === 'view' ? '#editProfileBtn' : '#profileEditorSaveBtn';
+  try {
+    await page.waitFor(`(() => {
+      const panel = document.querySelector('#settingsPanel');
+      const step = document.querySelector('[data-profile-editor-mode]');
+      const action = document.querySelector(${JSON.stringify(actionSelector)});
+      const rect = action?.getBoundingClientRect();
+      const style = action ? getComputedStyle(action) : null;
+      return panel?.classList.contains('open')
+        && panel?.dataset.profileEditorMode === ${JSON.stringify(mode)}
+        && step?.dataset.profileEditorMode === ${JSON.stringify(mode)}
+        && document.querySelector('#profileSelect')?.value === ${JSON.stringify(profileId)}
+        && window.LocalChatAI?.app?.state?.currentProfileId === ${JSON.stringify(profileId)}
+        && !action?.disabled
+        && rect?.width > 0
+        && rect?.height > 0
+        && style?.display !== 'none'
+        && style?.visibility !== 'hidden';
+    })()`, 8_000);
+  } catch (error) {
+    const diagnostics = await readConnectionProfileEditorDiagnostics(page);
+    throw new Error(`UI-009 profile editor readiness failed at ${phase}: ${JSON.stringify(diagnostics)}; ${error?.message || error}`);
+  }
+}
+
 export async function assertConnectionSettingsProfileStoryLoop(page, origin) {
   await page.setViewport({ width: 1366, height: 900, mobile: false });
   await waitForAppReady(page);
@@ -7429,11 +7490,12 @@ export async function assertConnectionSettingsProfileStoryLoop(page, origin) {
     saveKey: false,
   });
 
+  await waitForConnectionProfileEditorMode(page, { mode: 'view', profileId: savedProfile.id, phase: 'before-edit-click' });
   await page.click('#editProfileBtn');
+  await waitForConnectionProfileEditorMode(page, { mode: 'edit', profileId: savedProfile.id, phase: 'after-edit-click' });
   await page.fill('#baseUrl', origin);
   await page.fill('#apiKey', 'ui009-saved-key');
   await page.fill('#modelInput', 'browser-mock');
-  await page.waitFor(`document.querySelector('#settingsPanel')?.dataset.profileEditorMode === 'edit' && document.querySelector('#profileEditorSaveBtn')?.getClientRects().length > 0`);
   const beforeCheck = await page.evaluate('window.__browserAcceptance.requests.length');
   await page.click('#profileEditorSaveBtn');
   let waitPhase = 'request';
@@ -11973,8 +12035,7 @@ export async function assertAiCompactContext(page, origin) {
 export async function assertLocalPersistenceAfterReload(page, origin) {
   await page.setViewport({ width: 1366, height: 900, mobile: false });
   await page.navigate(`${origin}/`);
-  await page.waitFor('window.LocalChatAI?.app && document.querySelector("#messageInput")', 10_000);
-  await page.waitFor('Boolean(window.LocalChatAI.app.state.currentChatId)', 10_000);
+  await waitForAppReady(page);
   await configureMockConnection(page, origin);
 
   const before = await page.evaluate(`(async () => {
@@ -12117,7 +12178,7 @@ export async function assertLocalPersistenceAfterReload(page, origin) {
   assert.equal(before.attachmentNames.includes('persist-registry.txt'), true);
 
   await page.navigate(`${origin}/`);
-  await page.waitFor('window.LocalChatAI?.app && document.querySelector("#messageInput")', 10_000);
+  await waitForAppReady(page);
   await page.evaluate('new Promise((resolve) => setTimeout(resolve, 500))');
 
   const after = await page.evaluate(`(() => {
@@ -13330,7 +13391,7 @@ export async function assertSemanticProjectIndexControlsStoryLoop(page, origin) 
 export async function assertBrowserExportDoesNotLeakSavedApiKey(page, origin) {
   await page.setViewport({ width: 1366, height: 900, mobile: false });
   await page.navigate(`${origin}/`);
-  await page.waitFor('window.LocalChatAI?.app && document.querySelector("#messageInput")', 10_000);
+  await waitForAppReady(page);
 
   const result = await page.evaluate(`(async () => {
     const enteredKey = 'sk-proj-' + 'E'.repeat(48);
@@ -13353,8 +13414,11 @@ export async function assertBrowserExportDoesNotLeakSavedApiKey(page, origin) {
 
     if (!document.querySelector('#settingsPanel')?.classList.contains('open')) {
       document.querySelector('#openSettingsBtn')?.click();
-      await sleep(50);
+      await waitUntil(() => document.querySelector('#settingsPanel')?.classList.contains('open'));
     }
+    document.querySelector('#editProfileBtn')?.click();
+    await waitUntil(() => document.querySelector('#settingsPanel')?.dataset.profileEditorMode === 'edit'
+      && document.querySelector('#profileEditorSaveBtn')?.disabled === false);
     setValue('#profileName', 'Export secret guard');
     setValue('#baseUrl', location.origin);
     setValue('#apiKey', enteredKey);
@@ -13364,9 +13428,9 @@ export async function assertBrowserExportDoesNotLeakSavedApiKey(page, origin) {
       saveKey.checked = true;
       saveKey.dispatchEvent(new Event('change', { bubbles: true }));
     }
-    document.querySelector('#editProfileBtn')?.click();
     document.querySelector('#profileEditorSaveBtn')?.click();
-    await sleep(200);
+    await waitUntil(() => document.querySelector('#settingsPanel')?.dataset.profileEditorMode === 'view'
+      && document.querySelector('[data-profile-editor-mode]')?.getAttribute('aria-busy') === 'false');
 
     const app = window.LocalChatAI.app;
     const chat = app.state.chats.find((item) => item.id === app.state.currentChatId);
@@ -13814,8 +13878,7 @@ export async function assertWorkspaceBackupBrowserRuntimeContract(page, origin) 
 export async function assertBrowserImportJsonCreatesSanitizedChat(page, origin) {
   await page.setViewport({ width: 1366, height: 900, mobile: false });
   await page.navigate(`${origin}/`);
-  await page.waitFor('window.LocalChatAI?.app && document.querySelector("#messageInput")', 10_000);
-  await page.waitFor('Boolean(window.LocalChatAI.app.state.currentChatId)', 10_000);
+  await waitForAppReady(page);
   await closeTransientUi(page);
   await page.evaluate(`(() => {
     const input = document.querySelector('#importJsonInput');
@@ -14004,8 +14067,7 @@ export async function assertBrowserImportJsonCreatesSanitizedChat(page, origin) 
   assert.equal(before.publicStateText.includes(before.importedSecret), false);
 
   await page.navigate(`${origin}/`);
-  await page.waitFor('window.LocalChatAI?.app && document.querySelector("#messageInput")', 10_000);
-  await page.waitFor('Boolean(window.LocalChatAI.app.state.currentChatId)', 10_000);
+  await waitForAppReady(page);
   await page.evaluate('new Promise((resolve) => setTimeout(resolve, 500))');
 
   const after = await page.evaluate(`(() => {
@@ -14034,7 +14096,7 @@ export async function assertBrowserImportJsonCreatesSanitizedChat(page, origin) 
 export async function runViewportSmoke(page, origin, viewport) {
   await page.setViewport(viewport);
   await page.navigate(`${origin}/`);
-  await page.waitFor('window.LocalChatAI?.app && document.querySelector("#messageInput")', 10_000);
+  await waitForAppReady(page);
   const result = await page.evaluate(`(() => {
     const input = document.querySelector('#messageInput').getBoundingClientRect();
     const send = document.querySelector('#sendBtn').getBoundingClientRect();
@@ -14069,8 +14131,7 @@ export async function assertResponsiveInteractiveLayout(page, origin) {
   for (const viewport of viewports) {
     await page.setViewport(viewport);
     await page.navigate(`${origin}/`);
-    await page.waitFor('window.LocalChatAI?.app && document.querySelector("#messageInput")', 10_000);
-    await page.waitFor('Boolean(window.LocalChatAI.app.state.currentChatId) && document.querySelector("#appStatus")?.textContent.trim().length > 0', 10_000);
+    await waitForAppReady(page);
     const layout = await page.evaluate(`(async () => {
       const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
       const app = window.LocalChatAI.app;
@@ -14346,9 +14407,8 @@ export async function assertComposerMessageVisualStateContract(page, origin) {
     for (const viewport of viewports) {
       await page.setViewport(viewport);
       await page.navigate(`${origin}/`);
-      await page.waitFor('window.LocalChatAI?.app && document.querySelector("#messageInput")', 10_000);
+      await waitForAppReady(page);
       await page.waitFor('Boolean(document.querySelector("link[href*=styles]")?.sheet)', 10_000);
-      await page.waitFor('Boolean(window.LocalChatAI.app.state.currentChatId)', 10_000);
       for (const theme of themes) {
         await page.evaluate(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}`);
 
@@ -14641,7 +14701,7 @@ export async function assertMobileTouchTargetsAndMessageActions(page, origin) {
     for (const viewport of viewports) {
       await page.setViewport(viewport);
       await page.navigate(`${origin}/`);
-      await page.waitFor('window.LocalChatAI?.app && document.querySelector("#messageInput")', 10_000);
+      await waitForAppReady(page);
       await page.waitFor('Boolean(document.querySelector("link[href*=styles]")?.sheet)', 10_000);
       await waitForCurrentChatReadiness(page, 'Mobile touch contract');
 
@@ -14766,7 +14826,7 @@ export async function assertMobileTouchVisualThemes(page, origin) {
       for (const theme of themes) {
         await page.setViewport(viewport);
         await page.navigate(`${origin}/`);
-        await page.waitFor('window.LocalChatAI?.app && document.querySelector("#composerBox")', 10_000);
+        await waitForAppReady(page);
         await page.waitFor('Boolean(document.querySelector("link[href*=styles]")?.sheet)', 10_000);
         await waitForCurrentChatReadiness(page, 'Mobile visual theme contract');
 
@@ -14820,8 +14880,7 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
   for (const viewport of viewports) {
     await page.setViewport(viewport);
     await page.navigate(`${origin}/`);
-    await page.waitFor('window.LocalChatAI?.app && document.querySelector("#messageInput")', 10_000);
-    await page.waitFor('Boolean(window.LocalChatAI.app.state.currentChatId) && document.querySelector("#appStatus")?.textContent.trim().length > 0', 10_000);
+    await waitForAppReady(page);
     const panelState = await page.evaluate(`(async () => {
       const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
       const app = window.LocalChatAI.app;
