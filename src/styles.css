@@ -4702,10 +4702,21 @@ body{
 @media(max-width:768px),(hover:none) and (pointer:coarse){
   .top-actions{
     padding-inline:6px;
+    overflow:visible;
   }
 
   .top-actions .local-user-pill{
-    min-height:44px;
+    position:relative;
+    overflow:visible;
+  }
+  .top-actions .local-user-pill::after{
+    content:'';
+    position:absolute;
+    left:50%;
+    top:50%;
+    width:44px;
+    height:44px;
+    transform:translate(-50%,-50%);
   }
 
   .topbar .title-line .icon-btn,
@@ -4733,10 +4744,10 @@ body{
 
 @media(max-width:620px){
   .top-actions .local-user-pill{
-    width:44px;
-    min-width:44px;
-    height:44px;
-    min-height:44px;
+    width:32px;
+    min-width:32px;
+    height:32px;
+    min-height:32px;
   }
 }
 

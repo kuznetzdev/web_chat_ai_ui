@@ -16,7 +16,9 @@ assert.match(
 );
 assert.doesNotMatch(css, /@media\(hover:none\),\(pointer:coarse\),\(max-width:768px\)/);
 assert.match(css, /@media\(max-width:768px\),\(hover:none\) and \(pointer:coarse\)\{[\s\S]*?\.top-actions\{[^}]*padding-inline:\s*6px/);
-assert.match(css, /@media\(max-width:620px\)\{[\s\S]*?\.top-actions \.local-user-pill\{[^}]*width:\s*44px[^}]*height:\s*44px/);
+assert.match(css, /@media\(max-width:620px\)\{[\s\S]*?\.top-actions \.local-user-pill\{[^}]*width:\s*32px[^}]*height:\s*32px/);
+assert.match(css, /@media\(max-width:768px\),\(hover:none\) and \(pointer:coarse\)\{[\s\S]*?\.top-actions \.local-user-pill\{[^}]*position:\s*relative[\s\S]*?\.top-actions \.local-user-pill::after\{[^}]*width:\s*44px[^}]*height:\s*44px/);
+assert.doesNotMatch(css, /\.top-actions \.local-user-pill\{[^}]*min-height:\s*44px/);
 
 for (const id of ['abBtn', 'contextInspectorBtn', 'insightsBtn', 'commandMenuBtn', 'openSettingsBtn']) {
   assert.match(
@@ -31,6 +33,7 @@ assert.match(acceptance, /async function assertLocalUserTopActionsResponsive\(/)
 assert.match(acceptance, /localUser\.onboarded\s*=\s*false[\s\S]*assertLocalUserTopActionsResponsive[\s\S]*localUser\.onboarded\s*=\s*true[\s\S]*assertLocalUserTopActionsResponsive/);
 assert.match(acceptance, /requiredControlsVisible[\s\S]*topActionsNoOverflow[\s\S]*accessibleNamesPresent[\s\S]*touchTargetsPreserved/);
 assert.match(acceptance, /const touchRequired = \$\{viewport\.mobile[^}]+\}[\s\S]*!touchRequired/);
+assert.match(acceptance, /getComputedStyle\(node, '::before'\)[\s\S]*getComputedStyle\(node, '::after'\)[\s\S]*Math\.max/);
 
 assert.equal(packageJson.scripts['test:top_actions_responsive'], 'node tests/top_actions_responsive.test.mjs');
 assert.equal(packageJson.scripts['test:nonbrowser'].split(' && ').includes('npm run test:top_actions_responsive'), true);

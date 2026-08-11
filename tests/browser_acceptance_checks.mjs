@@ -3384,8 +3384,11 @@ async function assertLocalUserTopActionsResponsive(page, phase) {
         if (!(node instanceof HTMLElement) || !touchRequired) return true;
         const rect = node.getBoundingClientRect();
         const before = getComputedStyle(node, '::before');
+        const after = getComputedStyle(node, '::after');
+        const pseudoWidth = Math.max(parseFloat(before.width) || 0, parseFloat(after.width) || 0);
+        const pseudoHeight = Math.max(parseFloat(before.height) || 0, parseFloat(after.height) || 0);
         return (rect.width >= 44 && rect.height >= 44)
-          || (parseFloat(before.width) >= 44 && parseFloat(before.height) >= 44);
+          || (pseudoWidth >= 44 && pseudoHeight >= 44);
       };
       return {
         viewport: { width: innerWidth, height: innerHeight },
