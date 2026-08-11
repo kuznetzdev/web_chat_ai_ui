@@ -14,5 +14,12 @@ assert.match(dialogs, /addSafeEventListener\(document, 'wheel', containActiveBac
 assert.match(dialogs, /addSafeEventListener\(document, 'touchmove', containActiveBackdropScroll, \{ capture: true, passive: false \}\)/);
 assert.match(browserChecks, /file search open must preserve #chatScroll/);
 assert.match(browserChecks, /file search repeated open must preserve #chatScroll/);
+assert.match(browserChecks, /const surfaceDiagnostic = \(selector\) =>/);
+assert.match(browserChecks, /backgroundImageVisible[\s\S]*backgroundVisible\s*=\s*Boolean\(backgroundColorVisible\s*\|\|\s*backgroundImageVisible\)/);
+for (const marker of ['sidebarSurface', 'settingsSurface', 'commandSurface', 'registrySurface', 'compareSurface']) {
+  assert.ok(browserChecks.includes(marker), `missing interactive surface diagnostic: ${marker}`);
+}
+assert.match(browserChecks, /chatScroll\.scrollTop\s*=\s*controlledChatScrollTop[\s\S]*await twoAnimationFrames\(\)[\s\S]*settingsBackgroundBefore/);
+assert.match(browserChecks, /settingsBaselineStable[\s\S]*settingsBackgroundScrollStable/);
 
 console.log('dialog scroll containment contract: PASS');

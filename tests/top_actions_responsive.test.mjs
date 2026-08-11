@@ -34,6 +34,11 @@ assert.match(acceptance, /localUser\.onboarded\s*=\s*false[\s\S]*assertLocalUser
 assert.match(acceptance, /requiredControlsVisible[\s\S]*topActionsNoOverflow[\s\S]*accessibleNamesPresent[\s\S]*touchTargetsPreserved/);
 assert.match(acceptance, /const touchRequired = \$\{viewport\.mobile[^}]+\}[\s\S]*!touchRequired/);
 assert.match(acceptance, /getComputedStyle\(node, '::before'\)[\s\S]*getComputedStyle\(node, '::after'\)[\s\S]*Math\.max/);
+assert.match(acceptance, /favorite\?\.scrollIntoView\(\{\s*block:\s*'center',\s*inline:\s*'center'\s*\}\)[\s\S]*requestAnimationFrame\(\(\)\s*=>\s*requestAnimationFrame\(resolve\)\)/);
+assert.match(acceptance, /favoriteOwner[\s\S]*document\.elementFromPoint\(favoritePoint\.x,\s*favoritePoint\.y\)[\s\S]*favoriteOwnsPoint/);
+assert.match(acceptance, /assert\.equal\(state\.favoriteOwnsPoint,\s*true[\s\S]*Input\.dispatchTouchEvent/);
+assert.match(acceptance, /const hidden\s*=\s*node\.hidden\s*\|\|\s*style\.display\s*===\s*'none'\s*\|\|\s*style\.visibility\s*===\s*'hidden'/);
+assert.doesNotMatch(acceptance, /const hidden\s*=\s*rect\.width\s*===\s*0\s*&&\s*rect\.height\s*===\s*0/);
 
 assert.equal(packageJson.scripts['test:top_actions_responsive'], 'node tests/top_actions_responsive.test.mjs');
 assert.equal(packageJson.scripts['test:nonbrowser'].split(' && ').includes('npm run test:top_actions_responsive'), true);

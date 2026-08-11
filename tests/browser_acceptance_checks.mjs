@@ -14923,7 +14923,7 @@ export async function assertMobileTouchTargetsAndMessageActions(page, origin) {
       await page.waitFor('Boolean(document.querySelector("link[href*=styles]")?.sheet)', 10_000);
       await waitForCurrentChatReadiness(page, 'Mobile touch contract');
 
-      const state = await page.evaluate(`(() => {
+      const state = await page.evaluate(`(async () => {
         const app = window.LocalChatAI.app;
         const chat = app.state.chats.find((item) => item.id === app.state.currentChatId);
         if (!chat) {
@@ -14976,29 +14976,47 @@ export async function assertMobileTouchTargetsAndMessageActions(page, origin) {
         const composerSelectors = ['#attachBtn', '#previewToggleBtn', '#sendBtn'];
         const actions = Array.from(document.querySelectorAll('[data-message-id="mobile-touch-user"] .msg-actions .msg-btn'));
         const favorite = document.querySelector('[data-message-id="mobile-touch-user"] [data-favorite-message="mobile-touch-user"]');
+        const top = topSelectors.map(touchTarget);
+        const composer = composerSelectors.map(touchTarget);
+        const actionsVisible = actions.length > 0 && actions.every(visible);
+        const actionsTappable = actions.length > 0 && actions.every((node) => {
+          const box = node.getBoundingClientRect();
+          const hit = document.elementFromPoint(box.left + Math.min(4, box.width / 2), box.top + Math.min(4, box.height / 2));
+          return hit === node || node.contains(hit);
+        });
+        const actionTargets = actions.map((node) => {
+          const box = node.getBoundingClientRect();
+          return { width: box.width, height: box.height };
+        });
+        const userActions = document.querySelector('[data-message-id="mobile-touch-user"] .msg-actions');
+        const userActionsStyle = {
+          opacity: getComputedStyle(userActions).opacity,
+          display: getComputedStyle(userActions).display,
+          pointerEvents: getComputedStyle(userActions).pointerEvents,
+        };
+        favorite?.scrollIntoView({ block: 'center', inline: 'center' });
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         const favoriteRect = favorite?.getBoundingClientRect();
+        const favoritePoint = favoriteRect ? {
+          x: Math.min(window.innerWidth - 1, Math.max(0, favoriteRect.left + favoriteRect.width / 2)),
+          y: Math.min(window.innerHeight - 1, Math.max(0, favoriteRect.top + favoriteRect.height / 2)),
+        } : null;
+        const favoriteOwner = favoritePoint ? document.elementFromPoint(favoritePoint.x, favoritePoint.y) : null;
+        const favoriteOwnsPoint = Boolean(favorite && favoriteOwner && (favoriteOwner === favorite || favorite.contains(favoriteOwner)));
 
         return {
-          top: topSelectors.map(touchTarget),
-          composer: composerSelectors.map(touchTarget),
-          actionsVisible: actions.length > 0 && actions.every(visible),
-          actionsTappable: actions.length > 0 && actions.every((node) => {
-            const box = node.getBoundingClientRect();
-            const hit = document.elementFromPoint(box.left + Math.min(4, box.width / 2), box.top + Math.min(4, box.height / 2));
-            return hit === node || node.contains(hit);
-          }),
-          actionTargets: actions.map((node) => {
-            const box = node.getBoundingClientRect();
-            return { width: box.width, height: box.height };
-          }),
-          userActionsStyle: {
-            opacity: getComputedStyle(document.querySelector('[data-message-id="mobile-touch-user"] .msg-actions')).opacity,
-            display: getComputedStyle(document.querySelector('[data-message-id="mobile-touch-user"] .msg-actions')).display,
-            pointerEvents: getComputedStyle(document.querySelector('[data-message-id="mobile-touch-user"] .msg-actions')).pointerEvents,
-          },
-          favoritePoint: favoriteRect ? {
-            x: favoriteRect.left + favoriteRect.width / 2,
-            y: favoriteRect.top + favoriteRect.height / 2,
+          top,
+          composer,
+          actionsVisible,
+          actionsTappable,
+          actionTargets,
+          userActionsStyle,
+          favoritePoint,
+          favoriteOwnsPoint,
+          favoriteOwner: favoriteOwner ? {
+            tag: favoriteOwner.tagName.toLowerCase(),
+            id: favoriteOwner.id || null,
+            className: typeof favoriteOwner.className === 'string' ? favoriteOwner.className : null,
           } : null,
         };
       })()`);
@@ -15014,6 +15032,7 @@ export async function assertMobileTouchTargetsAndMessageActions(page, origin) {
         pointerEvents: 'auto',
       }, `ordinary user actions must be visible and interactive on touch at ${viewport.width}x${viewport.height}`);
       assert.ok(state.favoritePoint, `ordinary user favorite action must have a touch point at ${viewport.width}x${viewport.height}`);
+      assert.equal(state.favoriteOwnsPoint, true, `ordinary user favorite action must own its touch point at ${viewport.width}x${viewport.height}: ${JSON.stringify(state.favoriteOwner)}`);
       await page.connection.send('Input.dispatchTouchEvent', {
         type: 'touchStart',
         touchPoints: [{ x: state.favoritePoint.x, y: state.favoritePoint.y, radiusX: 4, radiusY: 4, id: 1 }],
@@ -15101,6 +15120,7 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
     await waitForAppReady(page);
     const panelState = await page.evaluate(`(async () => {
       const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const twoAnimationFrames = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       const app = window.LocalChatAI.app;
       app.state.models = ${JSON.stringify(MOCK_MODELS)};
       app.renderAll();
@@ -15190,15 +15210,29 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
           editorMode: document.querySelector('#settingsPanel')?.dataset.profileEditorMode || null,
         };
       };
-      const surfaceLooksInteractive = (selector) => {
+      const surfaceDiagnostic = (selector) => {
         const node = document.querySelector(selector);
-        if (!node) return false;
+        if (!node) return { selector, found: false, looksInteractive: false };
         const style = getComputedStyle(node);
-        const borderVisible = ['borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth']
-          .some((prop) => parseFloat(style[prop]) > 0);
+        const borderWidths = ['borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth']
+          .map((prop) => parseFloat(style[prop]) || 0);
+        const borderVisible = borderWidths.some((width) => width > 0);
         const shadowVisible = style.boxShadow && style.boxShadow !== 'none';
-        const backgroundVisible = style.backgroundColor && !['rgba(0, 0, 0, 0)', 'transparent'].includes(style.backgroundColor);
-        return backgroundVisible && (borderVisible || shadowVisible);
+        const backgroundColorVisible = style.backgroundColor && !['rgba(0, 0, 0, 0)', 'transparent'].includes(style.backgroundColor);
+        const backgroundImageVisible = style.backgroundImage && style.backgroundImage !== 'none';
+        const backgroundVisible = Boolean(backgroundColorVisible || backgroundImageVisible);
+        return {
+          selector,
+          found: true,
+          looksInteractive: Boolean(backgroundVisible && (borderVisible || shadowVisible)),
+          backgroundColor: style.backgroundColor,
+          backgroundImage: style.backgroundImage,
+          borderWidths,
+          boxShadow: style.boxShadow,
+          borderRadius: style.borderRadius,
+          overflowX: style.overflowX,
+          overflowY: style.overflowY,
+        };
       };
 
       if (window.innerWidth <= 860) {
@@ -15217,6 +15251,7 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
       const sidebarScrollOk = document.querySelector('.sidebar-scroll')?.scrollHeight >= document.querySelector('.sidebar-scroll')?.clientHeight;
       const sidebarControlsClickable = ['#newChatBtn', '#chatSearch', '#projectFilter', '#favoriteFilterBtn']
         .every((selector) => visible(selector) && receivesPointer(selector));
+      const sidebarSurface = surfaceDiagnostic('#sidebar');
       if (window.innerWidth <= 860) {
         document.querySelector('#closeSidebarBtn')?.click();
         await waitForClass('#sidebar', 'open', false);
@@ -15303,8 +15338,18 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
         document.documentElement.removeAttribute('data-theme');
       }
 
+      const chatScroll = document.querySelector('#chatScroll');
+      const controlledChatScrollTop = chatScroll
+        ? Math.max(0, Math.min(120, chatScroll.scrollHeight - chatScroll.clientHeight))
+        : null;
+      if (chatScroll && controlledChatScrollTop !== null) chatScroll.scrollTop = controlledChatScrollTop;
+      await twoAnimationFrames();
+      const firstStableChatScrollTop = chatScroll?.scrollTop ?? null;
+      await twoAnimationFrames();
+      const settingsBaselineStable = firstStableChatScrollTop === controlledChatScrollTop &&
+        firstStableChatScrollTop === (chatScroll?.scrollTop ?? null);
       const settingsBackgroundBefore = {
-        chatScrollTop: document.querySelector('#chatScroll')?.scrollTop ?? null,
+        chatScrollTop: chatScroll?.scrollTop ?? null,
         windowScrollX: window.scrollX,
         windowScrollY: window.scrollY,
         rootScrollLeft: document.documentElement.scrollLeft,
@@ -15392,6 +15437,7 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
         settingsPanelBox.right <= window.innerWidth + 1 &&
         settingsPanelBox.bottom <= window.innerHeight + 1
       );
+      const settingsSurface = surfaceDiagnostic('#settingsPanel');
       const settingsControlDiagnostics = [];
       const captureSettingsControl = async (selector, block = 'center') => {
         document.querySelector(selector)?.scrollIntoView({ block });
@@ -15419,7 +15465,7 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
         bodyScrollLeft: document.body.scrollLeft,
         bodyScrollTop: document.body.scrollTop,
       };
-      const settingsBackgroundScrollStable = Object.keys(settingsBackgroundBefore)
+      const settingsBackgroundScrollStable = settingsBaselineStable && Object.keys(settingsBackgroundBefore)
         .every((key) => settingsBackgroundBefore[key] === settingsBackgroundAfter[key]);
       const settingsOverflowContract = settingsContentRequiresScroll
         ? Boolean(settingsScrollContainer && settingsScroller.scrollHeight > settingsScroller.clientHeight + 1)
@@ -15438,6 +15484,8 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
         settingsOverflowContract,
         settingsBackgroundBefore,
         settingsBackgroundAfter,
+        controlledChatScrollTop,
+        settingsBaselineStable,
         settingsBackgroundScrollStable,
       };
       document.querySelector('#closeSettingsBtn')?.click();
@@ -15463,6 +15511,7 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
         return box.width >= 38 && box.height >= 38 && Math.abs(box.width - box.height) <= 2;
       });
       const commandHasTones = new Set(commandIcons.map((node) => node.getAttribute('data-tone')).filter(Boolean)).size >= 4;
+      const commandSurface = surfaceDiagnostic('#commandBackdrop .command-menu');
       document.querySelector('#commandSearch')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
       await sleep(80);
 
@@ -15473,6 +15522,7 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
       const registryScrollContain = registryList ? registryList.scrollHeight >= registryList.clientHeight && getComputedStyle(registryList).overflowY !== 'visible' : false;
       const registryControlsClickable = ['#fileRegistrySearchInput', '#fileRegistryCloseBtn']
         .every((selector) => visible(selector) && receivesPointer(selector));
+      const registrySurface = surfaceDiagnostic('#fileRegistryBox');
       document.querySelector('#fileRegistryCloseBtn')?.click();
       await sleep(80);
 
@@ -15498,6 +15548,7 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
       const compareHasAbLabels = Array.from(document.querySelectorAll('#compareBox .compare-model-badge')).map((node) => node.textContent.trim()).join('');
       const compareNoAutoWinner = !/РїРѕР±РµРґРёС‚РµР»[СЊСЏ]:|winner:/i.test(compareSummaryText);
       const compareCloseClickable = visible('#compareCloseBtn') && receivesPointer('#compareCloseBtn');
+      const compareSurface = surfaceDiagnostic('#compareBox');
       document.querySelector('#compareCloseBtn')?.click();
       await sleep(80);
 
@@ -15522,14 +15573,16 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
         sidebarOpen,
         sidebarFits: sidebarReady && fits(sidebarBox),
         sidebarDiagnostics,
-        sidebarLooksInteractive: surfaceLooksInteractive('#sidebar'),
+        sidebarLooksInteractive: sidebarSurface.looksInteractive,
+        sidebarSurface,
         sidebarScrollOk,
         sidebarControlsClickable,
         themeContrastStates: lightThemeSurface.converged && darkThemeSurface.converged && lightThemeSurface.luminance !== null && darkThemeSurface.luminance !== null && lightThemeSurface.luminance > 0.55 && darkThemeSurface.luminance < 0.25,
         themeSurfaces: { light: lightThemeSurface, dark: darkThemeSurface },
         settingsFits: fits(settingsBox),
         settingsOpened,
-        settingsLooksInteractive: surfaceLooksInteractive('#settingsPanel'),
+        settingsLooksInteractive: settingsSurface.looksInteractive,
+        settingsSurface,
         settingsOpenTransformReset,
         settingsContentRequiresScroll,
         settingsContentFullyFits,
@@ -15545,7 +15598,8 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
         settingsControlDiagnostics,
         settingsClosedState,
         commandFits: fits(commandBox),
-        commandLooksInteractive: surfaceLooksInteractive('#commandBackdrop .command-menu'),
+        commandLooksInteractive: commandSurface.looksInteractive,
+        commandSurface,
         commandInputClickable,
         commandCentered,
         commandHasCategories,
@@ -15554,11 +15608,13 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
         commandHasIcons,
         commandHasTones,
         registryFits: fits(registryBox),
-        registryLooksInteractive: surfaceLooksInteractive('#fileRegistryBox'),
+        registryLooksInteractive: registrySurface.looksInteractive,
+        registrySurface,
         registryScrollContain,
         registryControlsClickable,
         compareFits: fits(compareBox),
-        compareLooksInteractive: surfaceLooksInteractive('#compareBox'),
+        compareLooksInteractive: compareSurface.looksInteractive,
+        compareSurface,
         compareColumnsScroll,
         compareHasAbLabels,
         compareNoAutoWinner,
@@ -15578,13 +15634,13 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
     assert.equal(panelState.quickPromptsStraight, true, `quick prompts are visually shifted at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.sidebarOpen, true, `sidebar not open/available at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.sidebarFits, true, `sidebar overflow at ${viewport.width}x${viewport.height}: ${JSON.stringify(panelState.sidebarDiagnostics)}`);
-    assert.equal(panelState.sidebarLooksInteractive, true, `sidebar surface weak at ${viewport.width}x${viewport.height}`);
+    assert.equal(panelState.sidebarLooksInteractive, true, `sidebar surface weak at ${viewport.width}x${viewport.height}: ${JSON.stringify(panelState.sidebarSurface)}`);
     assert.equal(panelState.sidebarScrollOk, true, `sidebar scroll weak at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.sidebarControlsClickable, true, `sidebar controls blocked at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.themeContrastStates, true, `light and dark themes should keep distinct readable surfaces at ${viewport.width}x${viewport.height}: ${JSON.stringify(panelState.themeSurfaces)}`);
     assert.equal(panelState.settingsOpened, true, `settings panel did not open at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.settingsFits, true, `settings panel overflow at ${viewport.width}x${viewport.height}`);
-    assert.equal(panelState.settingsLooksInteractive, true, `settings surface weak at ${viewport.width}x${viewport.height}`);
+    assert.equal(panelState.settingsLooksInteractive, true, `settings surface weak at ${viewport.width}x${viewport.height}: ${JSON.stringify(panelState.settingsSurface)}`);
     assert.equal(panelState.settingsOpenTransformReset, true, `settings open transform not reset at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.settingsOverflowContract, true, `settings content is clipped or lacks its own scroll range at ${viewport.width}x${viewport.height}: ${JSON.stringify(panelState.settingsScrollDiagnostics)}`);
     assert.equal(panelState.settingsBackgroundScrollStable, true, `settings interaction moved page/chat background at ${viewport.width}x${viewport.height}: ${JSON.stringify(panelState.settingsScrollDiagnostics)}`);
@@ -15596,7 +15652,7 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
     assert.equal(panelState.settingsControlsClickable, true, `settings controls blocked at ${viewport.width}x${viewport.height}: ${JSON.stringify(panelState.settingsControlDiagnostics)}`);
     assert.deepEqual(panelState.settingsClosedState, { hidden: true, inert: true }, `settings closed aria/inert broken at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.commandFits, true, `command menu overflow at ${viewport.width}x${viewport.height}`);
-    assert.equal(panelState.commandLooksInteractive, true, `command menu surface weak at ${viewport.width}x${viewport.height}`);
+    assert.equal(panelState.commandLooksInteractive, true, `command menu surface weak at ${viewport.width}x${viewport.height}: ${JSON.stringify(panelState.commandSurface)}`);
     assert.equal(panelState.commandInputClickable, true, `command search blocked at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.commandCentered, true, `command menu not centered at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.commandHasCategories, true, `command categories missing at ${viewport.width}x${viewport.height}`);
@@ -15605,11 +15661,11 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
     assert.equal(panelState.commandHasIcons, true, `command icons missing or not square at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.commandHasTones, true, `command tones missing at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.registryFits, true, `file registry overflow at ${viewport.width}x${viewport.height}`);
-    assert.equal(panelState.registryLooksInteractive, true, `file registry surface weak at ${viewport.width}x${viewport.height}`);
+    assert.equal(panelState.registryLooksInteractive, true, `file registry surface weak at ${viewport.width}x${viewport.height}: ${JSON.stringify(panelState.registrySurface)}`);
     assert.equal(panelState.registryScrollContain, true, `file registry scroll weak at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.registryControlsClickable, true, `file registry controls blocked at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.compareFits, true, `compare panel overflow at ${viewport.width}x${viewport.height}`);
-    assert.equal(panelState.compareLooksInteractive, true, `compare panel surface weak at ${viewport.width}x${viewport.height}`);
+    assert.equal(panelState.compareLooksInteractive, true, `compare panel surface weak at ${viewport.width}x${viewport.height}: ${JSON.stringify(panelState.compareSurface)}`);
     assert.equal(panelState.compareColumnsScroll, true, `compare columns overflow at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.compareHasAbLabels.includes('AB'), true, `compare A/B labels missing at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.compareNoAutoWinner, true, `compare summary implies auto winner at ${viewport.width}x${viewport.height}`);
@@ -19028,7 +19084,8 @@ async function measureLongTextLayout(page, target, value) {
     const rect = node.getBoundingClientRect();
     const containerRect = container.getBoundingClientRect();
     // Some chrome is intentionally hidden on narrow viewports; only layout containment is required there.
-    const hidden = rect.width === 0 && rect.height === 0;
+    const style = getComputedStyle(node);
+    const hidden = node.hidden || style.display === 'none' || style.visibility === 'hidden';
     const measurement = {
       present: true,
       hidden,
