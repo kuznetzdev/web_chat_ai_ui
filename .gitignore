@@ -7,6 +7,10 @@ Thumbs.db
 dist/
 coverage/
 
+# Built desktop launcher artifacts
+Web Chat.exe
+assets/web-chat.ico
+
 # Local browser review artifacts
 .playwright-mcp/
 sidebar-data-menu-*.png

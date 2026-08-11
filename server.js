@@ -145,6 +145,11 @@ const BLOCKED_STATIC_FILE_EXTENSIONS = new Set(['.key', '.pem', '.p12', '.pfx', 
 
 const MAX_JSON_BODY_BYTES = 64 * 1024;
 const MAX_WEB_SEARCH_BODY_BYTES = 16 * 1024;
+const MAX_SESSION_HEARTBEAT_BODY_BYTES = 4 * 1024;
+const DEFAULT_IDLE_SHUTDOWN_MS = 180000;
+const DEFAULT_IDLE_STARTUP_GRACE_MS = 120000;
+const SESSION_SHUTDOWN_POLL_MS = 15000;
+const MAX_SESSION_ID_CHARS = 200;
 const DEFAULT_WORKSPACE_BACKUP_DIR = '.local/backups';
 const MAX_WORKSPACE_BACKUP_BODY_BYTES = 24 * 1024 * 1024;
 const WORKSPACE_BACKUP_RETENTION = 10;
@@ -637,9 +642,22 @@ function hasValidProjectRootToken(req, token) {
     return false;
   }
 
+  return matchesSessionToken(value, token);
+}
+
+function matchesSessionToken(value, token) {
+  if (typeof value !== 'string' || typeof token !== 'string' || !token) {
+    return false;
+  }
+
   const actual = Buffer.from(value, 'utf8');
   const expected = Buffer.from(token, 'utf8');
   return actual.length === expected.length && timingSafeEqual(actual, expected);
+}
+
+// navigator.sendBeacon cannot attach request headers, so the heartbeat also accepts a body token.
+function hasValidHeartbeatToken(req, token, bodyToken) {
+  return hasValidProjectRootToken(req, token) || matchesSessionToken(bodyToken, token);
 }
 
 export function normalizeRuntimeOrigin(rawOrigin) {
@@ -755,7 +773,7 @@ export function createRuntimeOriginStore({
   };
 }
 
-async function handleProjectApi(req, res, projectRootStore) {
+async function handleProjectApi(req, res, projectRootStore, sessionMonitor = null) {
   const rawTarget = req.url ?? '/';
   const routePath = rawTarget.split(/[?#]/, 1)[0] || '/';
 
@@ -773,7 +791,12 @@ async function handleProjectApi(req, res, projectRootStore) {
       }
 
       const roots = await projectRootStore.getRoots();
-      sendJson(res, 200, { ok: true, roots: publicRoots(roots), token: projectRootStore.token }, req.method);
+      sendJson(res, 200, {
+        ok: true,
+        roots: publicRoots(roots),
+        token: projectRootStore.token,
+        idleShutdownMs: sessionMonitor ? sessionMonitor.snapshot().idleMs : 0,
+      }, req.method);
       return;
     }
 
@@ -1075,6 +1098,128 @@ async function handleRuntimeOriginApi(req, res, runtimeOriginStore, token) {
     console.error('Runtime origin status failed', error);
     sendJson(res, 500, { ok: false, error: { code: 'internal_error', message: 'Internal Server Error' } }, req.method);
   }
+}
+
+export function createSessionMonitor({
+  idleMs = DEFAULT_IDLE_SHUTDOWN_MS,
+  startupGraceMs = DEFAULT_IDLE_STARTUP_GRACE_MS,
+  now = () => Date.now(),
+} = {}) {
+  const sessions = new Map();
+  const startedAt = now();
+  let lastActivityAt = startedAt;
+  let sawSession = false;
+
+  // A tab that stops sending heartbeats is treated as gone after one idle budget.
+  function dropExpiredSessions(current) {
+    for (const [sessionId, seenAt] of sessions) {
+      if (current - seenAt > idleMs) {
+        sessions.delete(sessionId);
+      }
+    }
+  }
+
+  function activeSessions() {
+    dropExpiredSessions(now());
+    return sessions.size;
+  }
+
+  return {
+    heartbeat(sessionId) {
+      const current = now();
+      dropExpiredSessions(current);
+      sessions.set(String(sessionId), current);
+      sawSession = true;
+      lastActivityAt = current;
+      return sessions.size;
+    },
+    close(sessionId) {
+      const current = now();
+      dropExpiredSessions(current);
+      sessions.delete(String(sessionId));
+      sawSession = true;
+      lastActivityAt = current;
+      return sessions.size;
+    },
+    activeSessions,
+    shouldShutdown() {
+      const current = now();
+      dropExpiredSessions(current);
+      if (sessions.size > 0) {
+        return false;
+      }
+      if (!sawSession) {
+        return current - startedAt > startupGraceMs;
+      }
+      return current - lastActivityAt > idleMs;
+    },
+    snapshot() {
+      return {
+        idleMs,
+        startupGraceMs,
+        startedAt,
+        lastActivityAt,
+        activeSessions: activeSessions(),
+      };
+    },
+  };
+}
+
+async function handleSessionHeartbeatApi(req, res, sessionMonitor, token) {
+  if (req.method !== 'POST') {
+    sendMethodNotAllowed(res, 'POST', req.method);
+    return;
+  }
+
+  if (!sessionMonitor) {
+    sendJson(res, 503, {
+      ok: false,
+      error: {
+        code: 'idle_shutdown_disabled',
+        message: 'Idle shutdown is not enabled for this server process',
+      },
+    }, req.method);
+    return;
+  }
+
+  const guardError = validateLocalJsonPostRequest(req);
+  if (guardError) {
+    sendJson(res, guardError.status, { ok: false, error: { code: guardError.code, message: guardError.message } }, req.method);
+    return;
+  }
+
+  let body;
+  try {
+    body = await readJsonBody(req, { maxBytes: MAX_SESSION_HEARTBEAT_BODY_BYTES });
+  } catch (error) {
+    const status = error instanceof ProjectFileError ? error.status : 400;
+    const code = error instanceof ProjectFileError ? error.code : 'invalid_json';
+    sendJson(res, status, { ok: false, error: { code, message: 'request body must be valid JSON' } }, req.method);
+    return;
+  }
+
+  if (!hasValidHeartbeatToken(req, token, body?.token)) {
+    sendJson(res, 403, {
+      ok: false,
+      error: { code: 'bad_token', message: `${WEB_CHAT_TOKEN_HEADER} is missing or invalid` },
+    }, req.method);
+    return;
+  }
+
+  const sessionId = typeof body?.sessionId === 'string' ? body.sessionId.trim() : '';
+  if (!sessionId || sessionId.length > MAX_SESSION_ID_CHARS) {
+    sendJson(res, 400, {
+      ok: false,
+      error: { code: 'invalid_session', message: 'sessionId must be a non-empty short string' },
+    }, req.method);
+    return;
+  }
+
+  const activeSessions = body?.closing === true
+    ? sessionMonitor.close(sessionId)
+    : sessionMonitor.heartbeat(sessionId);
+
+  sendJson(res, 200, { ok: true, activeSessions }, req.method);
 }
 
 async function handleWorkspaceBackupApi(req, res, backupStore, token) {
@@ -1622,6 +1767,14 @@ export function createStaticServer(root = __dirname, options = {}) {
       void handleRuntimeOriginApi(req, res, runtimeOriginStore, projectRootStore.token);
       return;
     }
+    if (rawPath === '/api/session-heartbeat') {
+      if (!isLoopbackRequest(req)) {
+        sendJson(res, 403, { ok: false, error: { code: 'loopback_required', message: 'Session heartbeat API is available only from loopback.' } }, req.method);
+        return;
+      }
+      void handleSessionHeartbeatApi(req, res, options.sessionMonitor ?? null, projectRootStore.token);
+      return;
+    }
     if (rawPath === '/api/workspace-backup' || rawPath === '/api/workspace-backup/read') {
       if (!isLoopbackRequest(req)) {
         sendJson(res, 403, { ok: false, error: { code: 'loopback_required', message: 'Workspace backup API is available only from loopback.' } }, req.method);
@@ -1635,7 +1788,7 @@ export function createStaticServer(root = __dirname, options = {}) {
         sendJson(res, 403, { ok: false, error: { code: 'loopback_required', message: 'Project API is available only from loopback.' } }, req.method);
         return;
       }
-      void handleProjectApi(req, res, projectRootStore);
+      void handleProjectApi(req, res, projectRootStore, options.sessionMonitor ?? null);
       return;
     }
     if (rawPath === '/api/web-search') {
@@ -1667,13 +1820,54 @@ function readPort(value) {
   return port;
 }
 
+function readDurationMs(value, fallback) {
+  if (value === undefined || value === '') {
+    return fallback;
+  }
+
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    return fallback;
+  }
+
+  return Math.floor(parsed);
+}
+
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const port = readPort(process.env.PORT);
+  // Idle shutdown is opt-in: the desktop launcher enables it, plain `npm run serve` keeps running.
+  const idleShutdownMs = readDurationMs(process.env.WEB_CHAT_IDLE_SHUTDOWN_MS, 0);
+  const sessionMonitor = idleShutdownMs > 0
+    ? createSessionMonitor({
+      idleMs: idleShutdownMs,
+      startupGraceMs: readDurationMs(process.env.WEB_CHAT_IDLE_STARTUP_GRACE_MS, DEFAULT_IDLE_STARTUP_GRACE_MS),
+    })
+    : null;
+
   const server = createStaticServer(__dirname, {
     runtimeOrigin: process.env.WEB_CHAT_RUNTIME_ORIGIN || `http://${HOST}:${port}`,
+    sessionMonitor,
   });
 
   server.listen(port, HOST, () => {
     console.log(`Static server listening on http://${HOST}:${port}`);
   });
+
+  if (sessionMonitor) {
+    const shutdownTimer = setInterval(() => {
+      if (!sessionMonitor.shouldShutdown()) {
+        return;
+      }
+
+      clearInterval(shutdownTimer);
+      console.log('No active Web Chat tabs; shutting down.');
+      server.close(() => {
+        process.exit(0);
+      });
+      setTimeout(() => {
+        process.exit(0);
+      }, 5000).unref();
+    }, SESSION_SHUTDOWN_POLL_MS);
+    shutdownTimer.unref();
+  }
 }

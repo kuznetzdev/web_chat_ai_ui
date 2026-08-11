@@ -20,7 +20,8 @@ function loadStorageHelpers() {
       },
     },
   };
-  const context = vm.createContext({ window, setTimeout, clearTimeout });
+  // src/db.js reads the settings view mode from src/app_views.js, which this fixture does not load.
+  const context = vm.createContext({ window, setTimeout, clearTimeout, getSettingsViewMode: () => 'simple' });
   new vm.Script(readFileSync(resolve(root, 'src/constants.js'), 'utf8'), { filename: 'src/constants.js' }).runInContext(context);
   new vm.Script(readFileSync(resolve(root, 'src/core.js'), 'utf8'), { filename: 'src/core.js' }).runInContext(context);
   new vm.Script(readFileSync(resolve(root, 'src/db.js'), 'utf8'), { filename: 'src/db.js' }).runInContext(context);
@@ -51,6 +52,8 @@ function listFilesRecursive(dir, limit = 300) {
 
 function assertFilesDoNotContain(needle, files, label) {
   for (const file of files) {
+    // git ls-files still reports paths deleted in the working tree.
+    if (!existsSync(file)) continue;
     const size = statSync(file).size;
     if (size > 512 * 1024) continue;
     assert.equal(readFileSync(file, 'utf8').includes(needle), false, `${label} must not contain API key: ${file}`);
@@ -476,6 +479,8 @@ assert.doesNotMatch(JSON.stringify(singleChatBackup), /single-key/);
   assert.match(downloads[0], /"policy": "redacted"/);
 
   downloads.length = 0;
+  // exportCurrentChat keeps a 1500 ms per-chat/format cooldown against duplicate downloads.
+  await new Promise((resolveWait) => { setTimeout(resolveWait, 1600); });
   await exportController.exportCurrentChat({ includeImageData: true });
   assert.equal(downloads.length, 1);
   assert.equal(downloads[0].includes(enteredKey), false, 'full image export must still strip API keys');

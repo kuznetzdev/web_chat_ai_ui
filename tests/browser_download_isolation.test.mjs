@@ -5,6 +5,9 @@ const harnessSource = await readFile(new URL('./browser_harness.mjs', import.met
 const acceptanceSource = await readFile(new URL('./browser_acceptance_checks.mjs', import.meta.url), 'utf8');
 const liveIsolationSource = await readFile(new URL('./browser_download_isolation_live.test.mjs', import.meta.url), 'utf8');
 const packageJson = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+for (const marker of ['raceBrowserExit', 'DevTools version endpoint timed out', 'DevTools WebSocket connection timed out', 'createSessionMonitor']) {
+  assert.ok(harnessSource.includes(marker), `browser harness must include bounded lifecycle marker: ${marker}`);
+}
 
 assert.match(
   harnessSource,

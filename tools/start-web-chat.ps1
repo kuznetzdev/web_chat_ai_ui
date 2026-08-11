@@ -1,5 +1,6 @@
 ﻿Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
+$diagnosticLauncher = $args -contains '--diagnostic'
 
 $scriptRoot = $PSScriptRoot
 $sourceAppRoot = Split-Path -Parent $scriptRoot
@@ -28,6 +29,12 @@ $nodeModulesDir = Join-Path $appRoot 'node_modules'
 $installedPackageLockFile = Join-Path $appRoot 'node_modules\.package-lock.json'
 $hostName = '127.0.0.1'
 $startPort = 4173
+$idleShutdownMs = 180000
+$idleStartupGraceMs = 120000
+if ($diagnosticLauncher) {
+  $idleShutdownMs = 3000
+  $idleStartupGraceMs = 5000
+}
 $webChatServerHeader = 'X-Web-Chat-Server'
 $webChatServerMarker = 'web-chat-ai-ui'
 
@@ -502,6 +509,11 @@ function Show-WebChatPopup {
     [int]$Icon = 64
   )
 
+  if ($diagnosticLauncher) {
+    Write-Error -Message $Message -ErrorAction Continue
+    return
+  }
+
   try {
     $shell = New-Object -ComObject WScript.Shell
     [void]$shell.Popup($Message, $Seconds, $Title, $Icon)
@@ -737,6 +749,26 @@ function Test-WebChatProcess {
   }
 }
 
+function Test-WebChatProcessIdentity {
+  param(
+    [Parameter(Mandatory = $true)][int]$ProcessId,
+    $Metadata
+  )
+
+  if (-not (Test-WebChatMetadata -Metadata $Metadata)) {
+    return $false
+  }
+  try {
+    $process = Get-Process -Id $ProcessId -ErrorAction Stop
+    $metadataNodePath = Get-WebChatMetadataValue -Metadata $Metadata -Name 'nodePath'
+    return $process.ProcessName -match '^node' `
+      -and (Test-WebChatProcessStart -Process $process -Metadata $Metadata) `
+      -and (Test-WebChatPathEqual -Left ([string]$process.Path) -Right $metadataNodePath)
+  } catch {
+    return $false
+  }
+}
+
 function Clear-WebChatRunState {
   Remove-Item -LiteralPath $pidFile -Force -ErrorAction SilentlyContinue
   Remove-Item -LiteralPath $urlFile -Force -ErrorAction SilentlyContinue
@@ -755,10 +787,10 @@ function Get-WebChatOccupiedPortMessage {
   }
 
   if ($SuggestedPort -gt 0 -and $SuggestedPort -ne $startPort) {
-    return "$prefix`n`nБудет использован свободный порт $SuggestedPort.`nЧаты IndexedDB привязаны к адресу — на другом порту история будет пустой.`n`nЕсли это ваш старый Web Chat, сначала запустите Stop Web Chat.vbs."
+    return "$prefix`n`nБудет использован свободный порт $SuggestedPort.`nЧаты IndexedDB привязаны к адресу — на другом порту история будет пустой.`n`nЕсли это ваш старый Web Chat, закройте его вкладки: сервер остановится сам примерно через 3 минуты."
   }
 
-  return "$prefix`n`nЗапустите Stop Web Chat.vbs и затем Web Chat.vbs снова.`n`nЕсли порт занят чужой программой, launcher её не остановит."
+  return "$prefix`n`nЗакройте вкладки старого Web Chat и подождите около 3 минут — он остановится сам, затем запустите Web Chat.exe снова.`n`nЕсли порт занят чужой программой, launcher её не остановит."
 }
 
 function Get-WebChatContentFingerprint {
@@ -846,6 +878,11 @@ function Stop-WebChatOwnedProcess {
 
 function Open-WebChatUrl {
   param([Parameter(Mandatory = $true)][string]$Url)
+
+  if ($diagnosticLauncher) {
+    Write-Output ("WEB_CHAT_URL=" + $Url)
+    return
+  }
 
   try {
     Start-Process -FilePath $Url
@@ -1150,6 +1187,9 @@ if ($null -ne $existingPid) {
   $existingMetadata = Read-WebChatMetadata
   $existingProcessVerified = Test-WebChatProcess -ProcessId $existingPid -Metadata $existingMetadata
   if (-not $existingProcessVerified) {
+    $existingProcessVerified = Test-WebChatProcessIdentity -ProcessId $existingPid -Metadata $existingMetadata
+  }
+  if (-not $existingProcessVerified) {
     $existingProcessVerified = Test-WebChatLegacyProcess -ProcessId $existingPid -Metadata $existingMetadata
   }
 
@@ -1183,7 +1223,7 @@ if ($null -ne $existingPid) {
 
 $nodeCommand = Resolve-WebChatNodeCommand
 if ($null -eq $nodeCommand) {
-  Show-WebChatPopup -Message 'Node.js не найден. Для обычного запуска используйте переносимую сборку Web Chat с папкой runtime\node рядом с Web Chat.vbs. Если вы запускаете исходники для разработки, установите Node.js LTS.' -Seconds 0 -Icon 16
+  Show-WebChatPopup -Message 'Node.js не найден. Для обычного запуска используйте переносимую сборку Web Chat с папкой runtime\node рядом с Web Chat.exe. Если вы запускаете исходники для разработки, установите Node.js LTS.' -Seconds 0 -Icon 16
   exit 1
 }
 
@@ -1254,12 +1294,17 @@ $oldPort = [System.Environment]::GetEnvironmentVariable('PORT', 'Process')
 $oldProjectRootsFile = [System.Environment]::GetEnvironmentVariable('WEB_CHAT_PROJECT_ROOTS_FILE', 'Process')
 $oldRuntimeOrigin = [System.Environment]::GetEnvironmentVariable('WEB_CHAT_RUNTIME_ORIGIN', 'Process')
 $oldRuntimeOriginFile = [System.Environment]::GetEnvironmentVariable('WEB_CHAT_RUNTIME_ORIGIN_FILE', 'Process')
+$oldIdleShutdown = [System.Environment]::GetEnvironmentVariable('WEB_CHAT_IDLE_SHUTDOWN_MS', 'Process')
+$oldIdleStartupGrace = [System.Environment]::GetEnvironmentVariable('WEB_CHAT_IDLE_STARTUP_GRACE_MS', 'Process')
 
 try {
   [System.Environment]::SetEnvironmentVariable('PORT', [string]$port, 'Process')
   [System.Environment]::SetEnvironmentVariable('WEB_CHAT_PROJECT_ROOTS_FILE', $projectRootsFile, 'Process')
   [System.Environment]::SetEnvironmentVariable('WEB_CHAT_RUNTIME_ORIGIN', $url, 'Process')
   [System.Environment]::SetEnvironmentVariable('WEB_CHAT_RUNTIME_ORIGIN_FILE', $originStateFile, 'Process')
+  # The desktop launcher owns the server lifetime: it stops itself once the last tab is gone.
+  [System.Environment]::SetEnvironmentVariable('WEB_CHAT_IDLE_SHUTDOWN_MS', [string]$idleShutdownMs, 'Process')
+  [System.Environment]::SetEnvironmentVariable('WEB_CHAT_IDLE_STARTUP_GRACE_MS', [string]$idleStartupGraceMs, 'Process')
   $serverProcess = Start-Process `
     -FilePath $nodeCommand.Source `
     -ArgumentList @('server.js') `
@@ -1276,6 +1321,8 @@ try {
   [System.Environment]::SetEnvironmentVariable('WEB_CHAT_PROJECT_ROOTS_FILE', $oldProjectRootsFile, 'Process')
   [System.Environment]::SetEnvironmentVariable('WEB_CHAT_RUNTIME_ORIGIN', $oldRuntimeOrigin, 'Process')
   [System.Environment]::SetEnvironmentVariable('WEB_CHAT_RUNTIME_ORIGIN_FILE', $oldRuntimeOriginFile, 'Process')
+  [System.Environment]::SetEnvironmentVariable('WEB_CHAT_IDLE_SHUTDOWN_MS', $oldIdleShutdown, 'Process')
+  [System.Environment]::SetEnvironmentVariable('WEB_CHAT_IDLE_STARTUP_GRACE_MS', $oldIdleStartupGrace, 'Process')
 }
 
 Set-Content -LiteralPath $pidFile -Value ([string]$serverProcess.Id) -Encoding ASCII

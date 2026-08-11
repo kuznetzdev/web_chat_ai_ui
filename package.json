@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "start": "powershell -NoProfile -ExecutionPolicy Bypass -STA -File tools/start-web-chat.ps1",
-    "test": "npm run test:smoke && npm run test:stage10 && npm run test:markdown && npm run test:insights && npm run test:feature_audit && npm run test:favorite_hints && npm run test:server && npm run test:windows_launcher && npm run test:file_parsers && npm run test:ai_builder && npm run test:context_inspector_ux && npm run test:image_input_override && npm run test:compare_vision_columns && npm run test:model_name_display && npm run test:avif_heic_convert && npm run test:open_local_source && npm run test:composer_mobile_density && npm run test:cache_bust_restart && npm run test:retrieval && npm run test:semantic_index && npm run test:storage_migration && npm run test:workspace_backup_disk && npm run test:workspace_snapshot_client && npm run test:api_compat && npm run test:chat_search_cache && npm run test:data_menu_browser_actions && npm run test:settings_view_mode_contract && npm run test:dialog_scroll_containment_contract && npm run test:profile_switch_atomic && npm run test:browser_download_isolation && npm run test:browser_download_isolation_live && npm run test:browser_settings_view_mode && npm run test:browser_acceptance",
+    "test": "npm run test:smoke && npm run test:stage10 && npm run test:markdown && npm run test:insights && npm run test:feature_audit && npm run test:favorite_hints && npm run test:server && npm run test:windows_launcher && npm run test:idle_shutdown && npm run test:file_parsers && npm run test:ai_builder && npm run test:context_inspector_ux && npm run test:image_input_override && npm run test:compare_vision_columns && npm run test:model_name_display && npm run test:avif_heic_convert && npm run test:open_local_source && npm run test:composer_mobile_density && npm run test:cache_bust_restart && npm run test:retrieval && npm run test:semantic_index && npm run test:storage_migration && npm run test:workspace_backup_disk && npm run test:workspace_backup_restore && npm run test:export_download_guard && npm run test:workspace_snapshot_client && npm run test:api_compat && npm run test:chat_search_cache && npm run test:data_menu_browser_actions && npm run test:settings_view_mode_contract && npm run test:dialog_scroll_containment_contract && npm run test:profile_switch_atomic && npm run test:browser_download_isolation && npm run test:browser_download_isolation_live && npm run test:browser_settings_view_mode && npm run test:browser_acceptance",
     "test:smoke": "node tests/smoke.test.mjs",
     "test:stage10": "node tests/stage10.test.mjs",
     "test:markdown": "node tests/markdown.test.mjs",
@@ -15,6 +15,7 @@
     "test:favorite_hints": "node tests/favorite_hints.test.mjs",
     "test:server": "node tests/server.test.mjs",
     "test:windows_launcher": "node tests/windows_launcher.test.mjs",
+    "test:idle_shutdown": "node tests/idle_shutdown.test.mjs",
     "test:file_parsers": "node tests/file_parsers.test.mjs",
     "test:ai_builder": "node tests/ai_builder.test.mjs",
     "test:context_inspector_ux": "node tests/context_inspector_ux.test.mjs",
@@ -29,6 +30,8 @@
     "test:semantic_index": "node tests/semantic_index.test.mjs",
     "test:storage_migration": "node tests/storage_migration.test.mjs",
     "test:workspace_backup_disk": "node tests/workspace_backup_disk.test.mjs",
+    "test:workspace_backup_restore": "node tests/workspace_backup_restore_red.test.mjs",
+    "test:export_download_guard": "node tests/export_download_guard.test.mjs",
     "test:workspace_snapshot_client": "node tests/workspace_snapshot_client.test.mjs",
     "test:api_compat": "node tests/api_compat.test.mjs",
     "test:chat_search_cache": "node tests/chat_search_cache.test.mjs",
@@ -45,7 +48,9 @@
     "serve": "node server.js",
     "serve:windows": "powershell -NoProfile -ExecutionPolicy Bypass -STA -File tools/start-web-chat.ps1",
     "stop:windows": "powershell -NoProfile -ExecutionPolicy Bypass -STA -File tools/stop-web-chat.ps1",
-    "package:windows": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/package-windows-app.ps1"
+    "package:windows": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/package-windows-app.ps1",
+    "build:icon": "node tools/build-app-icon.mjs",
+    "build:launcher": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/build-launcher.ps1"
   },
   "keywords": [
     "local",

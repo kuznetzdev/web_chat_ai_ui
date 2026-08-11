@@ -36,6 +36,8 @@ import {
   assertMobileTouchTargetsAndMessageActions,
   assertMobileTouchVisualThemes,
   assertSidebarDataMenuContract,
+  assertLongTextLayoutStress,
+  assertTogglesStoryLoop,
 } from './browser_acceptance_checks.mjs';
 
 export async function runSuite() {
@@ -66,6 +68,8 @@ export async function runSuite() {
     await assertMobileTouchTargetsAndMessageActions(page, origin);
     await assertMobileTouchVisualThemes(page, origin);
     await assertSidebarDataMenuContract(page, origin);
+    await assertLongTextLayoutStress(page, origin);
+    await assertTogglesStoryLoop(page, origin);
     await assertChatSelectionToolbarResponsive(page, origin);
     await assertPayloadIndicatorResponsiveCompactStatus(page, origin);
     await assertAgentDialogResponsiveSections(page, origin);
@@ -106,6 +110,8 @@ export async function runSuite() {
       'assertMobileTouchTargetsAndMessageActions',
       'assertMobileTouchVisualThemes',
       'assertSidebarDataMenuContract',
+      'assertLongTextLayoutStress',
+      'assertTogglesStoryLoop',
       'assertChatSelectionToolbarResponsive',
       'assertPayloadIndicatorResponsiveCompactStatus',
       'assertAgentDialogResponsiveSections',

@@ -625,6 +625,9 @@ assert.equal(sanitizedCatalog.authFingerprint, appContext.modelAuthFingerprint({
     };
     appContext.readSettingsSnapshot = () => ({ ...runtimeSettings, profileId: appState.currentProfileId });
     appContext.setTheme = () => {};
+    // initStorage restores the theme mode and the settings view mode, both of which touch real DOM controls.
+    appContext.setThemeMode = () => {};
+    appContext.setSettingsViewMode = () => {};
     appContext.migrateLegacyAttachments = () => false;
     appContext.restoreDraft = () => {};
     appContext.loadAgents = async () => {};
@@ -709,6 +712,9 @@ assert.equal(sanitizedCatalog.authFingerprint, appContext.modelAuthFingerprint({
     };
     appContext.readSettingsSnapshot = () => ({ ...runtimeSettings, profileId: appState.currentProfileId });
     appContext.setTheme = () => {};
+    // initStorage restores the theme mode and the settings view mode, both of which touch real DOM controls.
+    appContext.setThemeMode = () => {};
+    appContext.setSettingsViewMode = () => {};
     appContext.migrateLegacyAttachments = () => false;
     appContext.restoreDraft = () => {};
     appContext.loadAgents = async () => {};

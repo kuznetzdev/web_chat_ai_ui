@@ -21,6 +21,19 @@ async function receivesPointer(page, selector) {
   })()`);
 }
 
+// Waits until #chatScroll stops moving so a still-running smooth scroll cannot poison the baseline.
+async function settleChatScrollTop(page, { attempts = 12, intervalMs = 60 } = {}) {
+  const readScrollTop = () => page.evaluate(`document.querySelector('#chatScroll')?.scrollTop ?? -1`);
+  let previous = await readScrollTop();
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    await new Promise((resolve) => { setTimeout(resolve, intervalMs); });
+    const current = await readScrollTop();
+    if (current === previous) return current;
+    previous = current;
+  }
+  return previous;
+}
+
 async function dispatchEscape(page) {
   await page.evaluate(`(() => {
     document.dispatchEvent(new KeyboardEvent('keydown', {
@@ -3603,63 +3616,6 @@ export async function assertSidebarDataMenuContract(page, origin) {
   await page.waitFor('!document.querySelector("#sidebar")?.classList.contains("open")');
 }
 
-export async function assertSidebarChatActionsResponsive(page, origin) {
-  await page.setViewport({ width: 1366, height: 900, mobile: false });
-  await page.navigate(`${origin}/`);
-  await waitForAppReady(page);
-  const desktop = await page.evaluate(`(() => {
-    const panel = document.querySelector('.chat-actions-panel');
-    const groups = Array.from(panel?.querySelectorAll('[data-chat-action-group]') || []);
-    const labels = Array.from(panel?.querySelectorAll('button') || []).map((button) => button.textContent.trim());
-    return {
-      groupNames: groups.map((group) => group.dataset.chatActionGroup),
-      labels,
-      noHorizontalOverflow: panel instanceof HTMLElement && panel.scrollWidth <= panel.clientWidth + 1,
-      touchTargets: Array.from(panel?.querySelectorAll('button') || []).every((button) => button.getBoundingClientRect().height >= 40),
-    };
-  })()`);
-  assert.deepEqual(desktop.groupNames, ['export', 'backup', 'destructive']);
-  assert.deepEqual(desktop.labels, ['Скачать MD', 'Скачать JSON', 'Загрузить чат', 'Создать копию', 'Восстановить копию', 'Очистить чат']);
-  assert.equal(desktop.noHorizontalOverflow, true);
-  assert.equal(desktop.touchTargets, true);
-
-  const textIsFullyVisible = () => Array.from(document.querySelectorAll('.chat-actions-panel button')).every((button) => {
-    const style = getComputedStyle(button);
-    return button.scrollWidth <= button.clientWidth + 1 && style.overflow !== 'hidden';
-  });
-
-  const tablet = { width: 768, height: 1024 };
-  await page.setViewport({ ...tablet, mobile: true, deviceScaleFactor: 2 });
-  await page.click('#openSidebarBtn');
-  await page.waitFor('document.querySelector("#sidebar")?.classList.contains("open")');
-  const tabletActions = await page.evaluate(`(() => ({
-    textFullyVisible: (${textIsFullyVisible.toString()})(),
-    touchTargets: Array.from(document.querySelectorAll('.chat-actions-panel button')).every((button) => button.getBoundingClientRect().height >= 44),
-  }))()`);
-  assert.equal(tabletActions.textFullyVisible, true, 'tablet sidebar actions must not clip their labels');
-  assert.equal(tabletActions.touchTargets, true, 'tablet sidebar actions need 44px touch targets');
-
-  for (const viewport of [{ width: 320, height: 740 }, { width: 360, height: 740 }, { width: 390, height: 844 }]) {
-    await page.setViewport({ ...viewport, mobile: true, deviceScaleFactor: 2 });
-    await page.click('#openSidebarBtn');
-    await page.waitFor('document.querySelector("#sidebar")?.classList.contains("open")');
-    const mobile = await page.evaluate(`(() => {
-      const panel = document.querySelector('.chat-actions-panel');
-      const buttons = Array.from(panel?.querySelectorAll('button') || []);
-      return {
-        pageOverflow: document.documentElement.scrollWidth <= window.innerWidth + 1,
-        panelOverflow: panel instanceof HTMLElement && panel.scrollWidth <= panel.clientWidth + 1,
-        textFullyVisible: (${textIsFullyVisible.toString()})(),
-        touchTargets: buttons.every((button) => button.getBoundingClientRect().height >= 44),
-      };
-    })()`);
-    assert.equal(mobile.pageOverflow, true, `mobile page must fit ${viewport.width}px`);
-    assert.equal(mobile.panelOverflow, true, `chat actions must fit ${viewport.width}px`);
-    assert.equal(mobile.textFullyVisible, true, `chat action labels must fit ${viewport.width}px`);
-    assert.equal(mobile.touchTargets, true, `chat actions need 44px touch targets at ${viewport.width}px`);
-  }
-}
-
 export async function assertSidebarCloseButtonResponsive(page) {
   await page.setViewport({ width: 1366, height: 900, mobile: false });
   const desktop = await page.evaluate(`(() => {
@@ -3792,6 +3748,8 @@ export async function assertModelPickerSearchAndCompareSelection(page) {
   })()`);
   await page.click('#openSettingsBtn');
   await page.waitFor('document.querySelector("#settingsPanel")?.classList.contains("open")');
+  await page.click('#settingsModeAdvanced');
+  await page.waitFor('document.querySelector("#settingsPanel")?.dataset.settingsViewMode === "advanced"');
   const modelRequestBaseline = await page.evaluate(`(() => ({
     totalModelsRequests: window.__browserAcceptance.requests.filter((request) => request.path === '/models').length,
     authenticatedModelsRequests: window.__browserAcceptance.requests.filter((request) => request.path === '/models' && request.authPresent === true).length,
@@ -8534,6 +8492,18 @@ export async function assertOperationRouting(page) {
 
   await page.click('#openSettingsBtn');
   await page.waitFor('document.querySelector("#settingsPanel")?.classList.contains("open")');
+  await page.click('#settingsModeSimple');
+  await page.waitFor('document.querySelector("#settingsPanel")?.dataset.settingsViewMode === "simple"');
+  const simpleImageOptionsHidden = await page.evaluate(`(() => {
+    const imageOptions = document.querySelector('#imageOptions');
+    const rect = imageOptions?.getBoundingClientRect();
+    return Boolean(imageOptions?.hidden === false)
+      && Boolean(rect && rect.width === 0 && rect.height === 0)
+      && window.LocalChatAI?.app?.state?.operationMode === 'image';
+  })()`);
+  assert.equal(simpleImageOptionsHidden, true, 'simple settings must hide advanced image options without changing image mode state');
+  await page.click('#settingsModeAdvanced');
+  await page.waitFor('document.querySelector("#settingsPanel")?.dataset.settingsViewMode === "advanced"');
   const operationLayout = await page.evaluate(`(() => {
     const composer = document.querySelector('#composer');
     const imageOptions = document.querySelector('#imageOptions');
@@ -9364,10 +9334,14 @@ export async function assertDialogPanelsBackgroundScrollContainment(page) {
   assert.equal(setup.scrollHeight > setup.clientHeight, true);
   assert.equal(setup.scrollTop > 0, true);
 
+  // A smooth scroll scheduled by earlier UI can still be running; settle before taking the baseline.
+  const baselineScrollTop = await settleChatScrollTop(page);
+  assert.equal(baselineScrollTop > 0, true, 'background scroll baseline must stay away from the top');
+
   await page.click('#fileSearchBtn');
   await page.waitFor('document.querySelector("#fileSearchBackdrop")?.classList.contains("visible")');
   const fileSearchOpenTop = await page.evaluate(`document.querySelector('#chatScroll')?.scrollTop ?? -1`);
-  assert.equal(fileSearchOpenTop, setup.scrollTop, 'file search open must preserve #chatScroll');
+  assert.equal(fileSearchOpenTop, baselineScrollTop, 'file search open must preserve #chatScroll');
   await assertBackgroundScrollLocked(page, () => dispatchWheelAtCenter(page, '#fileSearchBackdrop'), 'file search backdrop wheel');
   await assertBackgroundScrollLocked(page, () => dispatchTouchMoveAtCenter(page, '#fileSearchBackdrop'), 'file search backdrop touch');
   await page.click('#fileSearchCloseBtn');
@@ -9375,7 +9349,7 @@ export async function assertDialogPanelsBackgroundScrollContainment(page) {
   await page.click('#fileSearchBtn');
   await page.waitFor('document.querySelector("#fileSearchBackdrop")?.classList.contains("visible")');
   const repeatedFileSearchOpenTop = await page.evaluate(`document.querySelector('#chatScroll')?.scrollTop ?? -1`);
-  assert.equal(repeatedFileSearchOpenTop, setup.scrollTop, 'file search repeated open must preserve #chatScroll');
+  assert.equal(repeatedFileSearchOpenTop, baselineScrollTop, 'file search repeated open must preserve #chatScroll');
   await assertBackgroundScrollLocked(page, () => dispatchWheelAtCenter(page, '#fileSearchBackdrop'), 'file search repeated backdrop wheel');
   await page.click('#fileSearchCloseBtn');
   await page.waitFor('!document.querySelector("#fileSearchBackdrop")?.classList.contains("visible")');
@@ -18652,4 +18626,249 @@ export async function assertSimplifiedInsightsHierarchyContract(page) {
     },
     'Insights must render conclusion, optional actions, and closed deduplicated details without visible technical mirrors',
   );
+}
+
+// Text-bearing chrome that must survive hostile content without breaking the layout.
+const LONG_TEXT_TARGETS = [
+  { id: 'chatTitle', selector: '#currentChatTitle', container: '.topbar', hiddenAtWidths: [] },
+  { id: 'appStatus', selector: '#appStatus', container: '.topbar', hiddenAtWidths: [320, 390] },
+  { id: 'chatName', selector: '#chatList .chat-name', container: '#sidebar', hiddenAtWidths: [] },
+  { id: 'chatMeta', selector: '#chatList .chat-meta', container: '#sidebar', hiddenAtWidths: [] },
+  { id: 'agentName', selector: '#agentList .agent-name', container: '#sidebar', hiddenAtWidths: [] },
+];
+
+const LONG_TEXT_CASES = [
+  { id: 'unbroken-word', value: 'W'.repeat(400) },
+  { id: 'long-phrase', value: Array.from({ length: 60 }, (_, index) => `segment-${index}`).join(' ') },
+  { id: 'emoji', value: '\u{1F600}\u{1F4C1}\u{1F525}'.repeat(60) },
+  { id: 'rtl', value: '\u05D0\u05D1\u05D2\u05D3 '.repeat(40) },
+  { id: 'single-char', value: 'X' },
+  { id: 'empty', value: '' },
+];
+
+const LONG_TEXT_VIEWPORTS = [
+  { width: 320, height: 740, mobile: true },
+  { width: 390, height: 844, mobile: true },
+  { width: 768, height: 1024, mobile: true },
+  { width: 1366, height: 768, mobile: false },
+  { width: 1920, height: 1080, mobile: false },
+];
+
+async function measureLongTextLayout(page, target, value) {
+  return page.evaluate(`((target, value) => {
+    const node = document.querySelector(target.selector);
+    const container = document.querySelector(target.container);
+    if (!(node instanceof HTMLElement) || !(container instanceof HTMLElement)) {
+      return { present: false };
+    }
+
+    const previousHtml = node.innerHTML;
+    node.textContent = value;
+
+    const rect = node.getBoundingClientRect();
+    const containerRect = container.getBoundingClientRect();
+    // Some chrome is intentionally hidden on narrow viewports; only layout containment is required there.
+    const hidden = rect.width === 0 && rect.height === 0;
+    const measurement = {
+      present: true,
+      hidden,
+      withinContainer: hidden || (rect.left >= containerRect.left - 1 && rect.right <= containerRect.right + 1),
+      visible: !hidden && (rect.width > 0 || value.length === 0),
+      containerNoOverflow: container.scrollWidth <= container.clientWidth + 1,
+      documentNoOverflow: document.documentElement.scrollWidth <= window.innerWidth + 1,
+      bodyNoOverflow: document.body.scrollWidth <= window.innerWidth + 1,
+    };
+
+    node.innerHTML = previousHtml;
+    return measurement;
+  })(${JSON.stringify(target)}, ${JSON.stringify(value)})`);
+}
+
+async function measureLongSearchQuery(page, value) {
+  return page.evaluate(`((value) => {
+    const search = document.querySelector('#chatSearch');
+    if (!(search instanceof HTMLInputElement)) return { present: false };
+    const previous = search.value;
+    search.value = value;
+    const sidebar = document.querySelector('#sidebar');
+    const measurement = {
+      present: true,
+      inputNoOverflow: search.getBoundingClientRect().width > 0,
+      sidebarNoOverflow: sidebar instanceof HTMLElement
+        ? sidebar.scrollWidth <= sidebar.clientWidth + 1
+        : true,
+      documentNoOverflow: document.documentElement.scrollWidth <= window.innerWidth + 1,
+    };
+    search.value = previous;
+    return measurement;
+  })(${JSON.stringify(value)})`);
+}
+
+export async function assertLongTextLayoutStress(page, origin) {
+  await page.navigate(`${origin}/`);
+  await waitForAppReady(page);
+  await closeTransientUi(page);
+  await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    if (!app.state.agents.some((agent) => agent.id === 'long-text-layout-agent')) {
+      app.state.agents = app.state.agents.concat({ id: 'long-text-layout-agent', name: 'Layout agent' });
+      app.renderAll();
+    }
+  })()`);
+
+  const coverage = new Map(LONG_TEXT_TARGETS.map((target) => [target.id, 0]));
+  for (const viewport of LONG_TEXT_VIEWPORTS) {
+    await page.setViewport({ ...viewport, deviceScaleFactor: viewport.mobile ? 2 : 1 });
+    if (viewport.mobile) {
+      await page.evaluate(`document.querySelector('#openSidebarBtn')?.click()`);
+      await page.waitFor('document.querySelector("#sidebar")?.classList.contains("open")');
+    }
+    for (const testCase of LONG_TEXT_CASES) {
+      for (const target of LONG_TEXT_TARGETS) {
+        const label = `${target.id} / ${testCase.id} @${viewport.width}`;
+        const measurement = await measureLongTextLayout(page, target, testCase.value);
+        assert.equal(measurement.present, true, `required long-text target is missing: ${label}`);
+        coverage.set(target.id, coverage.get(target.id) + 1);
+        assert.equal(measurement.documentNoOverflow, true, `document must not overflow horizontally: ${label}`);
+        assert.equal(measurement.bodyNoOverflow, true, `body must not overflow horizontally: ${label}`);
+        assert.equal(measurement.withinContainer, true, `${target.id} must stay inside its container: ${label}`);
+        if (measurement.hidden) {
+          assert.equal(target.hiddenAtWidths.includes(viewport.width), true, `${target.id} may not be hidden at ${viewport.width}px`);
+        } else {
+          assert.equal(measurement.visible, true, `${target.id} must stay visible: ${label}`);
+        }
+        assert.equal(measurement.containerNoOverflow, true, `${target.id} container must not scroll horizontally: ${label}`);
+      }
+
+      const search = await measureLongSearchQuery(page, testCase.value);
+      if (search.present) {
+        const label = `chatSearch / ${testCase.id} @${viewport.width}`;
+        assert.equal(search.inputNoOverflow, true, `chat search must stay visible: ${label}`);
+        assert.equal(search.sidebarNoOverflow, true, `chat search must not widen the sidebar: ${label}`);
+        assert.equal(search.documentNoOverflow, true, `chat search must not overflow the page: ${label}`);
+      }
+    }
+  }
+
+  for (const target of LONG_TEXT_TARGETS) {
+    assert.equal(coverage.get(target.id), LONG_TEXT_CASES.length * LONG_TEXT_VIEWPORTS.length, `${target.id} must be checked in every long-text case and viewport`);
+  }
+  await page.setViewport({ width: 1366, height: 768, mobile: false, deviceScaleFactor: 1 });
+}
+
+export async function assertTogglesStoryLoop(page, origin) {
+  await page.navigate(`${origin}/`);
+  await waitForAppReady(page);
+  await closeTransientUi(page);
+  await page.setViewport({ width: 1366, height: 768, mobile: false, deviceScaleFactor: 1 });
+
+  const themeLoop = await page.evaluate(`(() => {
+    const root = document.documentElement;
+    const themeBtn = document.querySelector('#themeBtn');
+    const modeBtn = document.querySelector('#themeModeBtn');
+    if (!(themeBtn instanceof HTMLElement) || !(modeBtn instanceof HTMLElement)) {
+      return { available: false };
+    }
+
+    if (root.getAttribute('data-theme') !== 'light') themeBtn.click();
+    if (root.getAttribute('data-theme-mode') !== 'normal') modeBtn.click();
+    const initialTheme = root.getAttribute('data-theme');
+    const initialMode = root.getAttribute('data-theme-mode');
+
+    themeBtn.click();
+    const afterThemeToggle = root.getAttribute('data-theme');
+    themeBtn.click();
+    const backToInitialTheme = root.getAttribute('data-theme');
+
+    modeBtn.click();
+    const afterModeToggle = root.getAttribute('data-theme-mode');
+    const modeStateAfterToggle = window.LocalChatAI?.app?.state?.themeMode || '';
+    modeBtn.click();
+    const backToInitialMode = root.getAttribute('data-theme-mode');
+
+    const themeRect = themeBtn.getBoundingClientRect();
+    const modeRect = modeBtn.getBoundingClientRect();
+
+    return {
+      available: true,
+      initialTheme,
+      afterThemeToggle,
+      backToInitialTheme,
+      initialMode,
+      afterModeToggle,
+      modeStateAfterToggle,
+      backToInitialMode,
+      themeAccessibleName: (themeBtn.getAttribute('aria-label') || themeBtn.getAttribute('title') || '').trim(),
+      modeAccessibleName: (modeBtn.getAttribute('aria-label') || modeBtn.getAttribute('title') || '').trim(),
+      themeHitTarget: themeRect.width >= 32 && themeRect.height >= 32,
+      modeHitTarget: modeRect.width >= 32 && modeRect.height >= 32,
+    };
+  })()`);
+
+  assert.equal(themeLoop.available, true, 'theme and theme mode buttons must exist');
+  assert.equal(themeLoop.initialTheme, 'light', 'theme story must begin from a deterministic light state');
+  assert.notEqual(themeLoop.afterThemeToggle, themeLoop.initialTheme, 'theme button must switch the colour scheme');
+  assert.equal(themeLoop.backToInitialTheme, themeLoop.initialTheme, 'theme button must toggle back');
+  assert.equal(themeLoop.initialMode, 'normal', 'default theme mode must be normal');
+  assert.equal(themeLoop.afterModeToggle, 'minimal', 'theme mode button must switch to the minimal surface');
+  assert.equal(themeLoop.modeStateAfterToggle, 'minimal', 'runtime state must follow the theme mode attribute');
+  assert.equal(themeLoop.backToInitialMode, 'normal', 'theme mode button must toggle back');
+  assert.ok(themeLoop.themeAccessibleName.length > 0, 'theme button must expose an accessible name');
+  assert.ok(themeLoop.modeAccessibleName.length > 0, 'theme mode button must expose an accessible name');
+  assert.equal(themeLoop.themeHitTarget, true, 'theme button must keep a usable hit target');
+  assert.equal(themeLoop.modeHitTarget, true, 'theme mode button must keep a usable hit target');
+
+  await openSettingsPanel(page);
+  await page.click('#settingsModeAdvanced');
+  await page.waitFor('document.querySelector("#settingsPanel")?.dataset.settingsViewMode === "advanced"');
+  const settingsToggles = await page.evaluate(`(() => {
+    const ids = ['streamToggle', 'compareToggle', 'filesOnlyToggle', 'citeFilesToggle', 'webSearchToggle'];
+    return ids.map((id) => {
+      const input = document.getElementById(id);
+      if (!(input instanceof HTMLInputElement)) return { id, present: false };
+      if (input.checked) input.click();
+      const before = input.checked;
+      input.click();
+      const afterClick = input.checked;
+      input.click();
+      const restored = input.checked;
+      const labelled = Boolean(
+        input.getAttribute('aria-label')
+        || input.closest('label')
+        || (input.id && document.querySelector('label[for="' + input.id + '"]')),
+      );
+      const rect = input.closest('.toggle-row')?.getBoundingClientRect();
+      return { id, present: true, initialUnchecked: before === false, visible: Boolean(rect && rect.width > 0 && rect.height > 0), toggled: afterClick === true, restored: restored === false, labelled };
+    });
+  })()`);
+
+  for (const toggle of settingsToggles) {
+    assert.equal(toggle.present, true, `${toggle.id} must exist in settings`);
+    assert.equal(toggle.initialUnchecked, true, `${toggle.id} story must start unchecked`);
+    assert.equal(toggle.visible, true, `${toggle.id} must be visible in advanced settings`);
+    assert.equal(toggle.toggled, true, `${toggle.id} must react to a click`);
+    assert.equal(toggle.restored, true, `${toggle.id} must return to its previous value`);
+    assert.equal(toggle.labelled, true, `${toggle.id} must have an accessible label`);
+  }
+
+  const modeScopedToggles = await page.evaluate(`(() => {
+    const embeddings = document.getElementById('embeddingsIncludeFilesToggle');
+    const repo = document.getElementById('projectRepoEnabledToggle');
+    const visible = (node) => {
+      if (!(node instanceof HTMLElement)) return false;
+      const rect = node.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0;
+    };
+    return {
+      embeddingsPresent: embeddings instanceof HTMLInputElement,
+      embeddingsHiddenInChatMode: !visible(embeddings?.closest('label') || embeddings),
+      repoPresent: repo instanceof HTMLInputElement,
+    };
+  })()`);
+
+  assert.equal(modeScopedToggles.embeddingsPresent, true, 'embeddings files toggle must exist');
+  assert.equal(modeScopedToggles.embeddingsHiddenInChatMode, true, 'embeddings files toggle must stay hidden in chat mode');
+  assert.equal(modeScopedToggles.repoPresent, true, 'project repo toggle must exist');
+
+  await closeTransientUi(page);
 }

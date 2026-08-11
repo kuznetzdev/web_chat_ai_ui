@@ -6,9 +6,10 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
 
-import { createStaticServer } from '../server.js';
+import { createSessionMonitor, createStaticServer } from '../server.js';
 
 const HOST = '127.0.0.1';
+const BROWSER_IDLE_SHUTDOWN_MS = 180_000;
 const BLOCKED_BROWSER_TEST_URLS = [
   'https://fonts.googleapis.com/*',
   'https://fonts.gstatic.com/*',
@@ -55,6 +56,7 @@ export async function closeServer(server) {
       if (error) rejectClose(error);
       else resolveClose();
     });
+    server.closeAllConnections?.();
   });
 }
 
@@ -65,7 +67,7 @@ function sleep(ms) {
 }
 
 async function waitForBrowserProcessExit(browserProcess, timeoutMs = 2_000) {
-  if (!browserProcess || browserProcess.exitCode !== null) return true;
+  if (!browserProcess || browserProcess.exitCode !== null || browserProcess.signalCode !== null) return true;
   return Promise.race([
     new Promise((resolveExit) => {
       browserProcess.once('exit', () => resolveExit(true));
@@ -75,10 +77,10 @@ async function waitForBrowserProcessExit(browserProcess, timeoutMs = 2_000) {
 }
 
 async function terminateBrowserProcess(browserProcess) {
-  if (!browserProcess || browserProcess.exitCode !== null) return;
+  if (!browserProcess || browserProcess.exitCode !== null || browserProcess.signalCode !== null) return;
   browserProcess.kill();
   const exited = await waitForBrowserProcessExit(browserProcess);
-  if (!exited && browserProcess.exitCode === null) {
+  if (!exited && browserProcess.exitCode === null && browserProcess.signalCode === null) {
     browserProcess.kill('SIGKILL');
     await waitForBrowserProcessExit(browserProcess);
   }
@@ -141,8 +143,24 @@ async function readDevToolsPort(userDataDir, browserProcess) {
   throw new Error('Timed out waiting for browser DevTools port');
 }
 
-async function fetchBrowserWebSocketUrl(port) {
-  const response = await fetch(`http://${HOST}:${port}/json/version`);
+function raceBrowserExit(operation, browserProcess, timeoutMs, timeoutMessage) {
+  return new Promise((resolveRace, rejectRace) => {
+    let settled = false;
+    const finish = (callback, value) => { if (settled) return; settled = true; clearTimeout(timer); browserProcess?.off('exit', onExit); callback(value); };
+    const onExit = (code, signal) => finish(rejectRace, new Error(`Browser exited during ${timeoutMessage}: ${code ?? signal ?? 'unknown'}`));
+    const timer = setTimeout(() => finish(rejectRace, new Error(timeoutMessage)), timeoutMs);
+    browserProcess?.once('exit', onExit);
+    Promise.resolve(operation).then((value) => finish(resolveRace, value), (error) => finish(rejectRace, error));
+  });
+}
+
+async function fetchBrowserWebSocketUrl(port, browserProcess) {
+  const controller = new AbortController();
+  const abortTimer = setTimeout(() => controller.abort(), 5_000);
+  let response;
+  try {
+    response = await raceBrowserExit(fetch(`http://${HOST}:${port}/json/version`, { signal: controller.signal }), browserProcess, 5_000, 'DevTools version endpoint timed out');
+  } finally { clearTimeout(abortTimer); }
   assert.equal(response.ok, true, `DevTools version endpoint failed: ${response.status}`);
   const version = await response.json();
   assert.equal(typeof version.webSocketDebuggerUrl, 'string');
@@ -161,26 +179,27 @@ export class CdpConnection extends EventEmitter {
     this.socket = socket;
     this.nextId = 1;
     this.pending = new Map();
+    this.closing = false;
 
     socket.addEventListener('message', (event) => {
       void this.handleMessage(event.data);
     });
     socket.addEventListener('close', () => {
       for (const { reject } of this.pending.values()) {
-        reject(new Error('CDP socket closed'));
+        reject(new Error(this.closing ? 'CDP socket closed during cleanup' : 'CDP socket closed unexpectedly'));
       }
       this.pending.clear();
     });
   }
 
-  static async connect(url) {
+  static async connect(url, browserProcess) {
     assert.equal(typeof WebSocket, 'function', 'Node.js WebSocket is required for browser acceptance tests');
 
     const socket = new WebSocket(url);
-    await new Promise((resolveOpen, rejectOpen) => {
+    await raceBrowserExit(new Promise((resolveOpen, rejectOpen) => {
       socket.addEventListener('open', resolveOpen, { once: true });
       socket.addEventListener('error', rejectOpen, { once: true });
-    });
+    }), browserProcess, 5_000, 'DevTools WebSocket connection timed out');
 
     return new CdpConnection(socket);
   }
@@ -217,18 +236,43 @@ export class CdpConnection extends EventEmitter {
   }
 
   send(method, params = {}, sessionId = undefined) {
+    if (this.socket.readyState !== WebSocket.OPEN) {
+      return Promise.reject(new Error(`CDP socket is not open for ${method}`));
+    }
     const id = this.nextId++;
     const payload = { id, method, params };
     if (sessionId) payload.sessionId = sessionId;
 
     return new Promise((resolveSend, rejectSend) => {
-      this.pending.set(id, { resolve: resolveSend, reject: rejectSend });
-      this.socket.send(JSON.stringify(payload));
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        rejectSend(new Error(`CDP command timed out: ${method}`));
+      }, 15_000);
+      const resolve = (value) => {
+        clearTimeout(timer);
+        resolveSend(value);
+      };
+      const reject = (error) => {
+        clearTimeout(timer);
+        rejectSend(error);
+      };
+      this.pending.set(id, { resolve, reject });
+      try {
+        this.socket.send(JSON.stringify(payload));
+      } catch (error) {
+        this.pending.delete(id);
+        reject(error);
+      }
     });
   }
 
   close() {
+    this.closing = true;
     this.socket.close();
+  }
+
+  beginClose() {
+    this.closing = true;
   }
 }
 
@@ -453,10 +497,15 @@ export class BrowserController {
       browserProcess.stderr.on('data', (chunk) => {
         stderr += chunk;
       });
+      browserProcess.once('exit', (code, signal) => {
+        if (code && signal === null) {
+          console.warn(`Browser exited with code ${code}: ${stderr.slice(-2000)}`);
+        }
+      });
 
       const port = await readDevToolsPort(userDataDir, browserProcess);
-      const webSocketUrl = await fetchBrowserWebSocketUrl(port);
-      connection = await CdpConnection.connect(webSocketUrl);
+      const webSocketUrl = await fetchBrowserWebSocketUrl(port, browserProcess);
+      connection = await CdpConnection.connect(webSocketUrl, browserProcess);
       await connection.send('Browser.setDownloadBehavior', {
         behavior: 'allow',
         downloadPath: downloadDir,
@@ -492,15 +541,18 @@ export class BrowserController {
   }
 
   async close() {
-    try {
-      await this.connection.send('Browser.close');
-    } catch (error) {
-      console.warn(`Browser.close failed: ${error.message}`);
-    }
-
+    this.connection.beginClose();
+    const closeRequest = this.connection.send('Browser.close').then(
+      () => true,
+      (error) => {
+        console.warn(`Browser.close failed: ${error.message}`);
+        return false;
+      },
+    );
+    await Promise.race([closeRequest, sleep(1_500).then(() => false)]);
+    this.connection.close();
     const exited = await waitForBrowserProcessExit(this.browserProcess, 1_500);
     if (!exited) await terminateBrowserProcess(this.browserProcess);
-    this.connection.close();
     await removeBrowserTemporaryDirectories(this.userDataDir, this.downloadDir);
   }
 }
@@ -683,7 +735,12 @@ function mockApiInitScript() {
 
     if (url.pathname === '/api/project-roots') {
       requests.push({ path: url.pathname, method: init.method || 'GET' });
-      return jsonResponse({ ok: true, token: 'mock-root-token', roots: [{ id: 'R1', path: 'C:/mock/project', label: 'Mock Project' }] });
+      return jsonResponse({
+        ok: true,
+        token: 'mock-root-token',
+        roots: [{ id: 'R1', path: 'C:/mock/project', label: 'Mock Project' }],
+        idleShutdownMs: ${BROWSER_IDLE_SHUTDOWN_MS},
+      });
     }
 
     if (url.pathname === '/api/runtime-origin') {
@@ -1050,7 +1107,8 @@ export async function runBrowserAcceptanceSuite(suiteName, runChecks) {
     return;
   }
 
-  const server = createStaticServer(resolve(import.meta.dirname, '..'));
+  const sessionMonitor = createSessionMonitor({ idleMs: BROWSER_IDLE_SHUTDOWN_MS, startupGraceMs: 120_000 });
+  const server = createStaticServer(resolve(import.meta.dirname, '..'), { sessionMonitor });
   let browser = null;
 
   try {
@@ -1065,6 +1123,7 @@ export async function runBrowserAcceptanceSuite(suiteName, runChecks) {
       origin,
       executablePath,
       downloadDir: browser.downloadDir,
+      sessionMonitor,
     });
     page.assertNoBrowserErrors();
     console.log(JSON.stringify({

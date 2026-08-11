@@ -1,6 +1,7 @@
 param(
   [string]$NodeVersion = 'v22.21.1',
   [string]$Architecture = 'x64',
+  [string]$NodeSha256 = '3C624E9FBE07E3217552EC52A0F84E2BDC2E6FFA7348F3FDFB9FBF8F42E23FCF',
   [string]$OutputRoot = ''
 )
 
@@ -33,6 +34,20 @@ $nodeZipName = "$nodeFolderName.zip"
 $nodeZipPath = Join-Path $cacheRoot $nodeZipName
 $nodeDownloadUrl = "https://nodejs.org/dist/$NodeVersion/$nodeZipName"
 $archivePath = Join-Path $OutputRoot "WebChatAIUI-$appVersion-win-$Architecture.zip"
+$archiveTempPath = "$archivePath.tmp-$PID"
+$archiveBackupPath = "$archivePath.bak-$PID"
+
+if ($NodeVersion -ne 'v22.21.1' -or $Architecture -ne 'x64') {
+  throw 'A custom NodeVersion or Architecture requires a reviewed pinned checksum and packaging script update.'
+}
+
+function Assert-NodeZipChecksum {
+  param([Parameter(Mandatory = $true)][string]$Path)
+  $actual = (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToUpperInvariant()
+  if ($actual -ne $NodeSha256.ToUpperInvariant()) {
+    throw "Node.js ZIP checksum mismatch: $Path"
+  }
+}
 
 function Assert-PathInside {
   param(
@@ -77,13 +92,22 @@ if (Test-Path -LiteralPath $distRoot) {
 }
 New-Item -ItemType Directory -Force -Path $distRoot | Out-Null
 
-foreach ($directory in @('src', 'tools')) {
+$iconScript = Join-Path $scriptRoot 'build-app-icon.mjs'
+$iconPath = Join-Path $sourceRoot 'assets\web-chat.ico'
+$nodeCommand = Get-Command node.exe -ErrorAction SilentlyContinue
+if ($null -eq $nodeCommand) {
+  throw 'Node.js was not found. Packaging needs Node.js to build the application icon.'
+}
+& $nodeCommand.Source $iconScript '--out' $iconPath
+if ($LASTEXITCODE -ne 0) {
+  throw 'Failed to build the application icon.'
+}
+
+foreach ($directory in @('src', 'tools', 'assets')) {
   Copy-WebChatItem -RelativePath $directory -Directory
 }
 
 foreach ($file in @(
-  'Web Chat.vbs',
-  'Stop Web Chat.vbs',
   'server.js',
   'local_chat_ui.html',
   'package.json',
@@ -96,30 +120,70 @@ foreach ($file in @(
   Copy-WebChatItem -RelativePath $file
 }
 
+$launcherScript = Join-Path $scriptRoot 'build-launcher.ps1'
+& $launcherScript -OutputPath (Join-Path $distRoot 'Web Chat.exe') -IconPath $iconPath | Out-Null
+
+$firstRunNotes = @(
+  'Web Chat AI UI',
+  '',
+  'How to start:',
+  '1. Extract the complete folder to a local directory.',
+  '2. Double-click Web Chat.exe.',
+  '3. The chat opens at http://127.0.0.1:4173/',
+  '',
+  'How to stop:',
+  'Close every Web Chat browser tab. The local server stops after about 3 minutes.',
+  '',
+  'Important:',
+  '- Run Web Chat.exe from the extracted folder, never from inside the ZIP archive.',
+  '- Chat history stays in the browser and is bound to 127.0.0.1:4173.',
+  '- The API key is sent only to the provider selected in the application settings.'
+) -join "`r`n"
+Set-Content -LiteralPath (Join-Path $distRoot 'GETTING_STARTED.txt') -Value $firstRunNotes -Encoding UTF8
+
 New-Item -ItemType Directory -Force -Path $cacheRoot | Out-Null
 if (-not (Test-Path -LiteralPath $nodeZipPath -PathType Leaf)) {
-  Invoke-WebRequest -Uri $nodeDownloadUrl -OutFile $nodeZipPath -UseBasicParsing
+  $downloadTempPath = "$nodeZipPath.download-$PID"
+  try {
+    Invoke-WebRequest -Uri $nodeDownloadUrl -OutFile $downloadTempPath -UseBasicParsing
+    Assert-NodeZipChecksum -Path $downloadTempPath
+    [System.IO.File]::Move($downloadTempPath, $nodeZipPath)
+  } finally {
+    if (Test-Path -LiteralPath $downloadTempPath) { Remove-Item -LiteralPath $downloadTempPath -Force }
+  }
 }
+Assert-NodeZipChecksum -Path $nodeZipPath
 
 $extractRoot = Join-Path $cacheRoot 'extract'
 if (Test-Path -LiteralPath $extractRoot) {
   Remove-Item -LiteralPath $extractRoot -Recurse -Force
 }
-New-Item -ItemType Directory -Force -Path $extractRoot | Out-Null
-Expand-Archive -LiteralPath $nodeZipPath -DestinationPath $extractRoot -Force
-
-$extractedNodeRoot = Join-Path $extractRoot $nodeFolderName
-if (-not (Test-Path -LiteralPath (Join-Path $extractedNodeRoot 'node.exe') -PathType Leaf)) {
-  throw "node.exe was not found in Node.js archive: $nodeZipPath"
+try {
+  New-Item -ItemType Directory -Force -Path $extractRoot | Out-Null
+  Expand-Archive -LiteralPath $nodeZipPath -DestinationPath $extractRoot -Force
+  $extractedNodeRoot = Join-Path $extractRoot $nodeFolderName
+  if (-not (Test-Path -LiteralPath (Join-Path $extractedNodeRoot 'node.exe') -PathType Leaf)) { throw "node.exe was not found in Node.js archive: $nodeZipPath" }
+  New-Item -ItemType Directory -Force -Path (Split-Path -Parent $runtimeNodeRoot) | Out-Null
+  Copy-Item -LiteralPath $extractedNodeRoot -Destination $runtimeNodeRoot -Recurse -Force
+} finally {
+  if (Test-Path -LiteralPath $extractRoot) { Remove-Item -LiteralPath $extractRoot -Recurse -Force }
 }
 
-New-Item -ItemType Directory -Force -Path (Split-Path -Parent $runtimeNodeRoot) | Out-Null
-Copy-Item -LiteralPath $extractedNodeRoot -Destination $runtimeNodeRoot -Recurse -Force
-
-if (Test-Path -LiteralPath $archivePath) {
-  Remove-Item -LiteralPath $archivePath -Force
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+try {
+  [System.IO.Compression.ZipFile]::CreateFromDirectory($distRoot, $archiveTempPath, [System.IO.Compression.CompressionLevel]::Optimal, $false)
+  $archive = [System.IO.Compression.ZipFile]::OpenRead($archiveTempPath)
+  try {
+    $entries = @($archive.Entries | ForEach-Object { $_.FullName.Replace('/', '\') })
+    foreach ($required in @('Web Chat.exe', 'runtime\node\node.exe', 'GETTING_STARTED.txt')) {
+      if ($entries -notcontains $required) { throw "Package validation failed; missing entry: $required" }
+    }
+  } finally { $archive.Dispose() }
+  if (Test-Path -LiteralPath $archivePath) { [System.IO.File]::Replace($archiveTempPath, $archivePath, $archiveBackupPath, $true) } else { [System.IO.File]::Move($archiveTempPath, $archivePath) }
+} finally {
+  if (Test-Path -LiteralPath $archiveTempPath) { Remove-Item -LiteralPath $archiveTempPath -Force }
+  if (Test-Path -LiteralPath $archiveBackupPath) { Remove-Item -LiteralPath $archiveBackupPath -Force }
 }
-Compress-Archive -Path (Join-Path $distRoot '*') -DestinationPath $archivePath -Force
 
 [pscustomobject]@{
   ok = $true
@@ -127,4 +191,6 @@ Compress-Archive -Path (Join-Path $distRoot '*') -DestinationPath $archivePath -
   appFolder = $distRoot
   archive = $archivePath
   node = Join-Path $runtimeNodeRoot 'node.exe'
+  launcher = Join-Path $distRoot 'Web Chat.exe'
+  icon = Join-Path $distRoot 'assets\web-chat.ico'
 }

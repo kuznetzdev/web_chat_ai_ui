@@ -54,8 +54,8 @@ function assertNoWritableReservedPowerShellVariables(source, label) {
   }
 }
 
-function assertStopNoPopupVbsEncodingContract(source) {
-  requirePattern(source, /if \(\$NoPopup\) \{[\s\S]*\[Console\]::OutputEncoding = \[System\.Text\.Encoding\]::Default[\s\S]*\}/, 'stop NoPopup output must use the default ANSI console encoding expected by VBS MsgBox');
+function assertStopNoPopupEncodingContract(source) {
+  requirePattern(source, /if \(\$NoPopup\) \{[\s\S]*\[Console\]::OutputEncoding = \[System\.Text\.Encoding\]::Default[\s\S]*\}/, 'stop NoPopup output must use the default ANSI console encoding so captured text stays readable');
   const noPopupEncodingIndex = source.indexOf('[Console]::OutputEncoding = [System.Text.Encoding]::Default');
   const firstWriteOutputIndex = source.indexOf('Write-Output $Message');
   assert.ok(noPopupEncodingIndex > 0 && noPopupEncodingIndex < firstWriteOutputIndex, 'stop NoPopup encoding must be configured before captured output is written');
@@ -85,16 +85,22 @@ function assertStopPortOwnerFallbackContract(source) {
 }
 
 const packageJson = JSON.parse(readRequired('package.json'));
-const appVbs = readRequired('Web Chat.vbs');
-const stopVbs = readRequired('Stop Web Chat.vbs');
+const launcherSource = readRequired('tools/launcher/WebChatLauncher.cs');
+const buildLauncherPs = readRequired('tools/build-launcher.ps1');
+const buildIconMjs = readRequired('tools/build-app-icon.mjs');
 const startPs = readRequired('tools/start-web-chat.ps1');
 const stopPs = readRequired('tools/stop-web-chat.ps1');
 const packageWindowsPs = readRequired('tools/package-windows-app.ps1');
 const gitignore = readRequired('.gitignore');
 const rootVbsLaunchers = readdirSync(root).filter((name) => name.toLowerCase().endsWith('.vbs')).sort();
-assert.deepEqual(rootVbsLaunchers, ['Stop Web Chat.vbs', 'Web Chat.vbs'], 'root must contain start and stop production VBS launchers');
+assert.deepEqual(rootVbsLaunchers, [], 'VBS launchers are replaced by the native Web Chat.exe entry point');
 assertNoWritableReservedPowerShellVariables(startPs, 'start script');
 assertNoWritableReservedPowerShellVariables(stopPs, 'stop script');
+assert.doesNotMatch(
+  packageWindowsPs,
+  /[^\x00-\x7F]/,
+  'package script must remain ASCII so Windows PowerShell 5 parses it without a UTF-8 BOM',
+);
 
 assert.equal(packageJson.scripts['test:windows_launcher'], 'node tests/windows_launcher.test.mjs');
 assert.ok(packageJson.scripts.test.includes('test:windows_launcher'), 'npm test must include Windows launcher checks');
@@ -104,26 +110,63 @@ assert.ok(packageJson.scripts['stop:windows'].includes('tools/stop-web-chat.ps1'
 assert.ok(packageJson.scripts['package:windows'].includes('tools/package-windows-app.ps1'), 'package:windows must build a portable Windows app');
 assert.deepEqual(packageJson.dependencies ?? {}, {}, 'user startup must not require npm packages');
 
-for (const launcher of [appVbs, stopVbs]) {
-  requireText(launcher, 'WScript.Shell', 'VBS must use WScript.Shell');
-  requireText(launcher, 'powershell.exe', 'VBS must launch PowerShell');
-  requireText(launcher, '-NoProfile', 'VBS must avoid profile scripts');
-  requireText(launcher, '-ExecutionPolicy Bypass', 'VBS must bypass local execution policy for this script');
-  requireText(launcher, '-STA', 'VBS must use STA for Windows folder dialogs');
+assert.equal(packageJson.scripts['build:launcher'], 'powershell -NoProfile -ExecutionPolicy Bypass -File tools/build-launcher.ps1');
+assert.equal(packageJson.scripts['build:icon'], 'node tools/build-app-icon.mjs');
+assert.equal(packageJson.scripts['test:idle_shutdown'], 'node tests/idle_shutdown.test.mjs');
+assert.ok(packageJson.scripts.test.includes('test:idle_shutdown'), 'npm test must include idle shutdown checks');
+
+for (const marker of [
+  'powershell.exe',
+  '-NoProfile',
+  '-ExecutionPolicy Bypass',
+  '-STA',
+  'start-web-chat.ps1',
+  'UseShellExecute = false',
+  'CreateNoWindow = true',
+  'RedirectStandardError = true',
+  'MessageBox.Show',
+  'Mutex',
+]) {
+  requireText(launcherSource, marker, `native launcher marker ${marker}`);
 }
-requirePattern(appVbs, /\.Run\s+.*,\s*0\s*,\s*False/is, 'start VBS must run without visible terminal window');
-requireText(appVbs, 'tools\\start-web-chat.ps1');
-requireText(stopVbs, 'tools\\stop-web-chat.ps1');
-requireText(stopVbs, '-NoPopup', 'stop VBS must let PowerShell return text instead of showing its own popup');
-requireText(stopVbs, '-WindowStyle Hidden', 'stop VBS must keep the PowerShell terminal hidden while waiting');
-requirePattern(stopVbs, /\.Exec\(\s*command\s*\)/is, 'stop VBS must execute PowerShell with captured output');
-requirePattern(stopVbs, /\.StdOut\.ReadAll\(\)/is, 'stop VBS must read stdout from the stop script');
-requirePattern(stopVbs, /\.StdErr\.ReadAll\(\)/is, 'stop VBS must read stderr from the stop script');
-requirePattern(stopVbs, /\.ExitCode\b/is, 'stop VBS must inspect the stop script exit code');
-requirePattern(stopVbs, /MsgBox\s+message,\s*icon,\s*"Web Chat"/is, 'stop VBS must show the user a result message');
-assert.doesNotMatch(stopVbs, /\.Run\s+command,\s*0\s*,\s*False/is, 'stop VBS must not silently fire-and-forget hidden PowerShell');
-assert.doesNotMatch(stopVbs, /cmd(?:\.exe)?|taskkill/i, 'stop VBS must not use cmd or taskkill');
-assertStopNoPopupVbsEncodingContract(stopPs);
+requirePattern(launcherSource, /\[STAThread\]/, 'native launcher must use STA for Windows folder dialogs started downstream');
+requirePattern(launcherSource, /BuildMutexName\(Application\.ExecutablePath\)/, 'native launcher mutex must be derived from the executable location');
+requirePattern(launcherSource, /WindowsIdentity\.GetCurrent\(\)[\s\S]*SHA256/, 'native launcher mutex must include the current Windows user and a stable path hash');
+requirePattern(launcherSource, /new Mutex\(true, mutexName, out createdNew\)[\s\S]*if \(!createdNew\)[\s\S]*return 0;/, 'native launcher must ignore a second double click for the same app copy while the first start is running');
+assert.doesNotMatch(launcherSource, /Global\\WebChatAiUiLauncher/, 'launcher mutex must not block unrelated app copies or users');
+requirePattern(launcherSource, /NormalizeCurrentProcessEnvironment\(\)[\s\S]*GetEnvironmentVariables\(EnvironmentVariableTarget\.Process\)[\s\S]*new Dictionary<string, string>\(StringComparer\.OrdinalIgnoreCase\)[\s\S]*SetEnvironmentVariable\(key, null, EnvironmentVariableTarget\.Process\)/s, 'launcher must remove case-duplicate Path/PATH keys from its own inherited environment before starting PowerShell');
+assert.doesNotMatch(launcherSource, /startInfo\.EnvironmentVariables/, 'launcher must not materialize duplicate Path/PATH keys through ProcessStartInfo');
+requirePattern(launcherSource, /Main\(string\[\] args\)[\s\S]*--diagnostic[\s\S]*Launch\(diagnostic\)/, 'launcher must expose a non-interactive diagnostic mode that executes the real startup path');
+requirePattern(launcherSource, /diagnostic[\s\S]*--diagnostic/, 'launcher diagnostic mode must disable startup popups and browser opening');
+requirePattern(launcherSource, /if \(diagnostic\)[\s\S]*Console\.Error\.WriteLine[\s\S]*else[\s\S]*ShowError/s, 'launcher diagnostic failures must reach stderr without a hidden MessageBox');
+for (const marker of ['CreateJobObject', 'SetInformationJobObject', 'AssignProcessToJobObject', 'JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE']) {
+  requireText(launcherSource, marker, `launcher process-tree guard marker ${marker}`);
+}
+requirePattern(launcherSource, /bool jobAssigned = job\.TryAssign\(process\)[\s\S]*jobAssigned[\s\S]*TerminateVerifiedProcessTree/s, 'launcher must fall back to its verified PowerShell descendant tree when nested Job assignment is unavailable');
+requireText(buildLauncherPs, '/reference:System.Management.dll', 'launcher build must reference the scoped descendant process query API');
+requirePattern(launcherSource, /if \(!process\.WaitForExit\(StartupWaitMs\)\)[\s\S]*job\.Dispose\(\)[\s\S]*process\.WaitForExit/s, 'launcher timeout must terminate its assigned PowerShell tree before releasing the mutex');
+requirePattern(launcherSource, /Application\.ExecutablePath/, 'native launcher must resolve the app root from its own location');
+assert.doesNotMatch(launcherSource, /taskkill|cmd\.exe/i, 'native launcher must not shell out to cmd or taskkill');
+assert.doesNotMatch(launcherSource, /GetProcesses\(|Win32_Process(?! WHERE ParentProcessId)/i, 'launcher fallback must never enumerate or terminate unrelated processes');
+requirePattern(launcherSource, /SELECT ProcessId FROM Win32_Process WHERE ParentProcessId = [^\r\n]+[\s\S]*Process\.GetProcessById\(childId\)[\s\S]*process\.Kill\(\)/, 'launcher fallback may terminate only descendants verified by parent PID');
+
+for (const marker of [
+  'csc.exe',
+  '/target:winexe',
+  '/win32icon:',
+  'Web Chat.exe',
+  'build-app-icon.mjs',
+  'launcher\\WebChatLauncher.cs',
+]) {
+  requireText(buildLauncherPs, marker, `launcher build marker ${marker}`);
+}
+requirePattern(buildLauncherPs, /Microsoft\.NET\\Framework64\\v4\.0\.30319\\csc\.exe/, 'launcher build must locate the in-box .NET Framework compiler');
+
+for (const marker of ['encodeIco', 'encodePng', 'node:zlib', 'web-chat.ico']) {
+  requireText(buildIconMjs, marker, `icon build marker ${marker}`);
+}
+
+assertStopNoPopupEncodingContract(stopPs);
 
 for (const marker of [
   '$PSScriptRoot',
@@ -221,7 +264,7 @@ requirePattern(startPs, /Invoke-WebRequest -Uri \$Url -Method Head[\s\S]*\$respo
 requirePattern(startPs, /Open-WebChatCanonicalUrlIfAvailable[\s\S]*Test-WebChatRunningServerIsFresh[\s\S]*exit 0|Test-WebChatRunningServerIsFresh[\s\S]*Open-WebChatCanonicalUrlIfAvailable[\s\S]*exit 0/s, 'start script must reuse an already-running canonical app server only when it is fresh');
 requirePattern(startPs, /Stop-WebChatCanonicalPortOwnerIfOwned[\s\S]*Get-WebChatCanonicalPortOwnerPid[\s\S]*Test-WebChatPortOwnerProcess/s, 'start script must safely stop own stale process on the canonical port');
 requirePattern(startPs, /Test-WebChatMetadataIsCurrentRelease[\s\S]*contentFingerprint[\s\S]*Test-WebChatRunningServerIsFresh/s, 'start script must require current version, fingerprint and asset stamp before reuse');
-requirePattern(startPs, /Get-WebChatOccupiedPortMessage[\s\S]*127\.0\.0\.1:4173[\s\S]*Stop Web Chat\.vbs[\s\S]*IndexedDB|Get-WebChatOccupiedPortMessage[\s\S]*127\.0\.0\.1:4173[\s\S]*Stop Web Chat\.vbs[\s\S]*launcher её не остановит/s, 'start script occupied-port message must explain Stop Web Chat.vbs and IndexedDB/port fallback');
+requirePattern(startPs, /Get-WebChatOccupiedPortMessage[\s\S]*127\.0\.0\.1:4173[\s\S]*IndexedDB[\s\S]*остановится сам|Get-WebChatOccupiedPortMessage[\s\S]*127\.0\.0\.1:4173[\s\S]*Web Chat\.exe[\s\S]*launcher её не остановит/s, 'start script occupied-port message must explain idle shutdown and the IndexedDB/port fallback');
 requirePattern(startPs, /if \(-not \(Test-WebChatCanonicalPortAvailable\)\)[\s\S]*Get-FreeLocalPort|if \(-not \(Test-WebChatCanonicalPortAvailable\)\)[\s\S]*Show-WebChatPopup -Message \(Get-WebChatOccupiedPortMessage/s, 'start script must handle an occupied canonical port with stop-or-free-port fallback');
 requirePattern(startPs, /Get-FreeLocalPort[\s\S]*for \(\$candidatePort = \$FromPort; \$candidatePort -le 65535; \$candidatePort \+= 1\)/s, 'start script may choose a free port only after own Web Chat stop attempts fail against a foreign occupant');
 requirePattern(startPs, /IndexedDB|пустой|другой порт|свободный порт/i, 'start script must warn that a non-canonical port creates a separate IndexedDB origin');
@@ -231,9 +274,12 @@ assert.doesNotMatch(startPs, /FolderBrowserDialog|Select-ProjectRoot|ShowDialog\
 assert.doesNotMatch(startPs, /WEB_CHAT_PROJECT_ROOTS(?!_FILE)|SetEnvironmentVariable\('WEB_CHAT_PROJECT_ROOTS'(?!_FILE)/, 'start script must not mutate project root environment at startup');
 requirePattern(startPs, /Start-Process\s+-FilePath\s+\$url/i, 'start script must open saved or new local URL');
 requirePattern(startPs, /\$existingProcessVerified = Test-WebChatProcess -ProcessId \$existingPid -Metadata \$existingMetadata[\s\S]*Test-WebChatLegacyProcess -ProcessId \$existingPid -Metadata \$existingMetadata[\s\S]*if \(\$existingProcessVerified\) \{[\s\S]*Test-WebChatMetadataIsCurrentRelease[\s\S]*Test-WebChatRunningServerIsFresh[\s\S]*Open-WebChatUrl -Url \(Build-WebChatLaunchUrl/, 'start script must validate metadata, process, freshness and saved URL marker before opening saved URL');
+requirePattern(startPs, /Test-WebChatProcessIdentity[\s\S]*ProcessName -match '\^node'[\s\S]*Test-WebChatProcessStart[\s\S]*process\.Path[\s\S]*metadataNodePath/s, 'reuse fallback must verify PID start time and node executable path when CIM command-line access is unavailable');
 assert.doesNotMatch(startPs, /Open-WebChatUrl -Url \$savedUrl\s+Show-WebChatPopup -Message 'Web Chat [^']*'/, 'already-running branch must open URL without success popup');
 assert.doesNotMatch(startPs, /if \(\$ready\) \{[\s\S]*Show-WebChatPopup -Message 'Web Chat [^']*'/, 'successful fresh start must open URL without success popup');
 requirePattern(startPs, /Show-WebChatPopup -Message 'Node\.js/, 'start script must still show popup for Node.js errors');
+requirePattern(startPs, /\$args -contains '--diagnostic'[\s\S]*function Show-WebChatPopup[\s\S]*if \(\$diagnosticLauncher\)[\s\S]*Write-Error/s, 'non-interactive startup must report popup text through stderr');
+requirePattern(startPs, /function Open-WebChatUrl[\s\S]*if \(\$diagnosticLauncher\)[\s\S]*Write-Output \("WEB_CHAT_URL=/s, 'non-interactive startup must report the URL without opening a browser');
 requirePattern(startPs, /Resolve-WebChatNodeCommand[\s\S]*runtime\\node\\node\.exe[\s\S]*Get-Command node\.exe/s, 'start script must prefer bundled portable Node.js and keep system Node.js as a developer fallback');
 requirePattern(startPs, /Show-WebChatPopup -Message 'npm/, 'start script must show popup for npm errors');
 requirePattern(startPs, /Get-WebChatContentFingerprint[\s\S]*Build-WebChatLaunchUrl[\s\S]*Stop-WebChatOwnedProcess/s, 'start script must fingerprint sources, build versioned launch URL, and restart on stale content');
@@ -345,18 +391,26 @@ for (const marker of [
   'NodeVersion',
   'nodejs.org/dist',
   'runtime\\node',
-  'Web Chat.vbs',
+  'Web Chat.exe',
+  'build-launcher.ps1',
+  'build-app-icon.mjs',
+  'GETTING_STARTED.txt',
   'Expand-Archive',
-  'Compress-Archive',
+  'System.IO.Compression.ZipFile',
   'WebChatAIUI-',
   'Assert-PathInside',
 ]) {
   requireText(packageWindowsPs, marker, `windows package marker ${marker}`);
 }
-requirePattern(packageWindowsPs, /Copy-WebChatItem[\s\S]*'src'[\s\S]*'tools'[\s\S]*'Web Chat\.vbs'[\s\S]*'server\.js'[\s\S]*'local_chat_ui\.html'/s, 'package script must copy the app entry point and runtime files');
-requirePattern(packageWindowsPs, /Copy-WebChatItem[\s\S]*'Web Chat\.vbs'[\s\S]*'Stop Web Chat\.vbs'/s, 'package script must copy start and stop root VBS launchers');
+requirePattern(packageWindowsPs, /Copy-WebChatItem[\s\S]*'src'[\s\S]*'tools'[\s\S]*'assets'[\s\S]*'server\.js'[\s\S]*'local_chat_ui\.html'/s, 'package script must copy the app entry point and runtime files');
+requirePattern(packageWindowsPs, /build-launcher\.ps1[\s\S]*-OutputPath \(Join-Path \$distRoot 'Web Chat\.exe'\)/s, 'package script must build the native launcher into the distribution');
 requirePattern(packageWindowsPs, /nodejs\.org\/dist[\s\S]*Invoke-WebRequest[\s\S]*Expand-Archive[\s\S]*node\.exe[\s\S]*runtimeNodeRoot/s, 'package script must download and embed portable Node.js');
-assert.doesNotMatch(packageWindowsPs, /'Start Web Chat\.vbs'/, 'portable package must not include legacy start VBS launchers');
+assert.doesNotMatch(packageWindowsPs, /Compress-Archive/, 'package script must avoid the slow PowerShell archive pipeline for the embedded Node.js tree');
+requireText(packageWindowsPs, '3C624E9FBE07E3217552EC52A0F84E2BDC2E6FFA7348F3FDFB9FBF8F42E23FCF', 'package script must pin the official Node.js ZIP SHA-256');
+requirePattern(packageWindowsPs, /Get-FileHash[\s\S]*SHA256[\s\S]*checksum/i, 'package script must verify cached and downloaded Node.js bytes');
+requirePattern(packageWindowsPs, /archiveTempPath[\s\S]*CreateFromDirectory[\s\S]*OpenRead[\s\S]*(?:File\]::Replace|File\]::Move)/s, 'package script must validate a temporary ZIP before atomically publishing it');
+requirePattern(packageWindowsPs, /finally[\s\S]*extractRoot[\s\S]*Remove-Item/s, 'package script must clean extraction scratch data in a finally block');
+assert.doesNotMatch(packageWindowsPs, /\.vbs'/, 'portable package must not include legacy VBS launchers');
 
 for (const forbiddenPattern of [
   /Stop-Process\s+-Name\s+node/i,
@@ -370,7 +424,8 @@ for (const forbiddenPattern of [
 console.log(JSON.stringify({
   ok: true,
   checks: [
-    'VBS launchers use hidden PowerShell STA',
+    'native Web Chat.exe launcher starts hidden PowerShell with a single instance guard',
+    'launcher and icon build scripts produce the branded entry point',
     'start script does not select a project folder or mutate WEB_CHAT_PROJECT_ROOTS',
     'start script chooses local PORT from 4173 and opens 127.0.0.1 URL',
     'start script persists pid/url/log files under .local',
