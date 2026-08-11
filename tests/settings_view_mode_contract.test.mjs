@@ -117,11 +117,16 @@ const exportSecretScenario = browserChecks.slice(
 );
 assert.match(exportSecretScenario, /editProfileBtn[\s\S]*waitUntil\([\s\S]*profileEditorMode === 'edit'[\s\S]*setValue\('#baseUrl'[\s\S]*profileEditorSaveBtn[\s\S]*waitForExportSecurityPrecondition/, 'export story must wait for profile editor readiness and the persisted security precondition');
 assert.doesNotMatch(exportSecretScenario, /profileEditorSaveBtn[\s\S]{0,160}sleep\(/, 'profile save must not use a timing guess');
-for (const marker of ['waitForExportSecurityPrecondition', '10_000', 'isConnectionProfileMutationPending', "idbGet(META_STORE, 'app')", 'fieldBaseUrlMatches', 'fieldModelMatches', 'fieldSaveKeyMatches', 'fieldKeyMatches', 'persistedProfileFound', 'persistedSaveKeyMatches', 'persistedKeyMatches', 'actionsEnabled']) {
+for (const marker of ['waitForExportSecurityPrecondition', '10_000', 'isConnectionProfileMutationPending', "idbGet(META_STORE, 'app')", 'currentKeyMatches', 'fieldBaseUrlMatches', 'fieldModelMatches', 'fieldSaveKeyMatches', 'fieldKeyMatches', 'persistedProfileFound', 'persistedSaveKeyMatches', 'persistedKeyMatches', 'actionsEnabled']) {
   assert.ok(exportSecretScenario.includes(marker), `export security precondition marker: ${marker}`);
 }
 assert.match(exportSecretScenario, /getAttribute\('aria-busy'\) !== 'true'/, 'export security barrier must accept absent or false aria-busy');
 assert.doesNotMatch(exportSecretScenario, /profileEditorMode === 'view'[\s\S]{0,180}getAttribute\('aria-busy'\) === 'false'/, 'export security barrier must not require a serialized false aria-busy value');
+assert.equal(
+  exportSecretScenario.indexOf("await idbGet(META_STORE, 'app')") < exportSecretScenario.indexOf('const profile = app.state.profiles.find'),
+  true,
+  'the security barrier must read the current in-memory profile after the asynchronous IndexedDB observation',
+);
 const exportWaitDiagnostics = exportSecretScenario.slice(
   exportSecretScenario.indexOf("throw new Error('Timed out waiting for export assertion"),
   exportSecretScenario.indexOf('const setValue ='),

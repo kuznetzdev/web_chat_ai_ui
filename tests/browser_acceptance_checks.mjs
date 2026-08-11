@@ -13578,8 +13578,8 @@ export async function assertBrowserExportDoesNotLeakSavedApiKey(page, origin) {
       let diagnostics = null;
       while (Date.now() < deadline) {
         const app = window.LocalChatAI.app;
-        const profile = app.state.profiles.find((item) => item.id === app.state.currentProfileId);
         const persistedMeta = await idbGet(META_STORE, 'app');
+        const profile = app.state.profiles.find((item) => item.id === app.state.currentProfileId);
         const persistedProfile = persistedMeta?.profiles?.find((item) => item.id === app.state.currentProfileId);
         const step = document.querySelector('[data-profile-editor-mode]');
         const create = document.querySelector('#createProfileBtn');
