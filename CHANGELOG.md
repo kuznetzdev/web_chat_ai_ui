@@ -11,6 +11,12 @@
 - **Проверки:** `npm test` включает `test:workspace_backup_disk` и `test:workspace_snapshot_client`; полный `npm test` проходил на момент коммита.
 - **Известный долг:** `tests/browser_settings_models_insights_red.test.mjs` может нестабильно падать на `backgroundInputLocked` при параллельной нагрузке браузерных suite — не связано напрямую с backup API; требует отдельной стабилизации.
 
+## [0.21.3] - 2026-08-11
+
+- Release CI разделён на полный `npm test` с живыми браузерными проверками на Ubuntu и детерминированный небраузерный Windows-гейт перед сборкой установщика.
+- Windows job запускает общий `test:nonbrowser`, затем собирает ZIP/Setup и выполняет реальный installer lifecycle; публикация зависит от обоих гейтов.
+- Тег `0.21.2` опубликован, но run `31527519235` завершился на запуске Chromium DevTools в Windows до сборки; GitHub Release и файлы `0.21.2` не были опубликованы.
+
 ## [0.21.2] - 2026-08-11
 
 - Исправлена Windows-проверка корней проекта в release CI: ожидаемые пути теперь канонизируются через `realpath`, как и значения API сервера.

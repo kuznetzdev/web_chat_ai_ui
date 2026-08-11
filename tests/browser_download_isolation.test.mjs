@@ -8,6 +8,11 @@ const packageJson = JSON.parse(await readFile(new URL('../package.json', import.
 for (const marker of ['raceBrowserExit', 'DevTools version endpoint timed out', 'DevTools WebSocket connection timed out', 'createSessionMonitor']) {
   assert.ok(harnessSource.includes(marker), `browser harness must include bounded lifecycle marker: ${marker}`);
 }
+assert.match(
+  harnessSource,
+  /if \(!executablePath\)[\s\S]*REQUIRE_BROWSER[\s\S]*throw new Error[\s\S]*skipped: true/,
+  'REQUIRE_BROWSER=1 must fail closed when no executable browser is available',
+);
 
 assert.match(
   harnessSource,
@@ -86,7 +91,8 @@ const expectedBrowserPipeline = [
   'npm run test:browser_acceptance',
 ];
 assert.deepEqual(packageJson.scripts['test:browser'].split(' && '), expectedBrowserPipeline, 'test:browser must run the complete isolated browser pipeline');
-assert.equal(packageJson.scripts.test.split(' && ').includes('npm run test:browser_download_isolation'), true, 'download isolation contract must be part of npm test');
+assert.equal(packageJson.scripts.test, 'npm run test:nonbrowser && npm run test:browser:live');
+assert.equal(packageJson.scripts['test:nonbrowser'].split(' && ').includes('npm run test:browser_download_isolation'), true);
 assert.equal(
   packageJson.scripts.verify.split(' && ').includes('npm run test:browser_download_isolation'),
   true,

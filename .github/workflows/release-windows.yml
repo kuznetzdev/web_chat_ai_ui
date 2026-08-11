@@ -12,7 +12,34 @@ permissions:
   contents: read
 
 jobs:
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+
+      - name: Locate executable browser
+        shell: bash
+        run: |
+          browser_path="$(command -v google-chrome || command -v chromium || command -v chromium-browser || true)"
+          if [ -z "$browser_path" ] || ! test -x "$browser_path"; then
+            echo 'Executable Chrome or Chromium was not found.' >&2
+            exit 1
+          fi
+          echo "BROWSER_EXECUTABLE_PATH=$browser_path" >> "$GITHUB_ENV"
+
+      - name: Run full test suite
+        env:
+          REQUIRE_BROWSER: '1'
+        run: npm test
+
   package:
+    needs: quality
     runs-on: windows-latest
     steps:
       - name: Checkout
@@ -32,8 +59,8 @@ jobs:
             throw "Tag ${{ github.ref_name }} does not match package version $version"
           }
 
-      - name: Run full test suite
-        run: npm.cmd test
+      - name: Run deterministic Windows non-browser suite
+        run: npm.cmd run test:nonbrowser
 
       - name: Download pinned Inno Setup
         shell: pwsh
@@ -77,7 +104,7 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/0.')
-    needs: package
+    needs: [quality, package]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -94,7 +121,7 @@ jobs:
       - name: Publish GitHub Release assets
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65
         with:
-          body_path: docs/releases/0.21.2.md
+          body_path: docs/releases/0.21.3.md
           files: |
             dist/WebChatAIUI-*-win-x64.zip
             dist/WebChatAIUI-*-win-x64-Setup.exe

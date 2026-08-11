@@ -127,8 +127,8 @@ assert.match(browserSuite, /assertSettingsSimpleAdvancedModeContract\(page, orig
 
 assert.equal(packageJson.scripts['test:settings_view_mode_contract'], 'node tests/settings_view_mode_contract.test.mjs');
 assert.equal(packageJson.scripts['test:browser_settings_view_mode'], 'node tests/browser_settings_view_mode.test.mjs');
-assert.equal(packageJson.scripts.test.split(' && ').includes('npm run test:settings_view_mode_contract'), true);
-assert.equal(packageJson.scripts.test.split(' && ').includes('npm run test:browser_settings_view_mode'), true);
+assert.equal(packageJson.scripts['test:nonbrowser'].split(' && ').includes('npm run test:settings_view_mode_contract'), true);
+assert.equal(packageJson.scripts['test:browser:live'].split(' && ').includes('npm run test:browser_settings_view_mode'), true);
 assert.equal(packageJson.scripts.verify.split(' && ').includes('npm run test:settings_view_mode_contract'), true);
 assert.equal(packageJson.scripts['test:browser'].split(' && ').includes('npm run test:browser_settings_view_mode'), true);
 

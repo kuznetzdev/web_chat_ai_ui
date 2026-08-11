@@ -103,7 +103,7 @@ assert.doesNotMatch(
 );
 
 assert.equal(packageJson.scripts['test:windows_launcher'], 'node tests/windows_launcher.test.mjs');
-assert.ok(packageJson.scripts.test.includes('test:windows_launcher'), 'npm test must include Windows launcher checks');
+assert.ok(packageJson.scripts['test:nonbrowser'].includes('test:windows_launcher'), 'non-browser tests must include Windows launcher checks');
 assert.ok(packageJson.scripts.start.includes('tools/start-web-chat.ps1'), 'npm start must call the Windows start script');
 assert.ok(packageJson.scripts['serve:windows'].includes('tools/start-web-chat.ps1'), 'serve:windows must call start script');
 assert.ok(packageJson.scripts['stop:windows'].includes('tools/stop-web-chat.ps1'), 'stop:windows must call stop script');
@@ -113,7 +113,7 @@ assert.deepEqual(packageJson.dependencies ?? {}, {}, 'user startup must not requ
 assert.equal(packageJson.scripts['build:launcher'], 'powershell -NoProfile -ExecutionPolicy Bypass -File tools/build-launcher.ps1');
 assert.equal(packageJson.scripts['build:icon'], 'node tools/build-app-icon.mjs');
 assert.equal(packageJson.scripts['test:idle_shutdown'], 'node tests/idle_shutdown.test.mjs');
-assert.ok(packageJson.scripts.test.includes('test:idle_shutdown'), 'npm test must include idle shutdown checks');
+assert.ok(packageJson.scripts['test:nonbrowser'].includes('test:idle_shutdown'), 'non-browser tests must include idle shutdown checks');
 
 for (const marker of [
   'powershell.exe',

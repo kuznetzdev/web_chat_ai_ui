@@ -1098,6 +1098,9 @@ export async function configureMockConnection(page, origin) {
 export async function runBrowserAcceptanceSuite(suiteName, runChecks) {
   const executablePath = findBrowserExecutable();
   if (!executablePath) {
+    if (process.env.REQUIRE_BROWSER === '1') {
+      throw new Error('REQUIRE_BROWSER=1 but no Chromium-compatible browser executable was found');
+    }
     console.log(JSON.stringify({
       ok: true,
       skipped: true,
