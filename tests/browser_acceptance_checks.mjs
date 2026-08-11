@@ -13541,13 +13541,30 @@ export async function assertBrowserExportDoesNotLeakSavedApiKey(page, origin) {
   const result = await page.evaluate(`(async () => {
     const enteredKey = 'sk-proj-' + 'E'.repeat(48);
     const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-    const waitUntil = async (fn, timeout = 5000) => {
+    const waitUntil = async (fn, phase, timeout = 5000) => {
       const deadline = Date.now() + timeout;
       while (Date.now() < deadline) {
         if (fn()) return true;
         await sleep(25);
       }
-      throw new Error('Timed out waiting for export assertion');
+      throw new Error('Timed out waiting for export assertion: ' + JSON.stringify({
+        phase,
+        panelProfileEditorMode: document.querySelector('#settingsPanel')?.dataset.profileEditorMode || '',
+        stepProfileEditorMode: document.querySelector('[data-profile-editor-mode]')?.dataset.profileEditorMode || '',
+        stepAriaBusy: document.querySelector('[data-profile-editor-mode]')?.getAttribute('aria-busy'),
+        selectedProfileId: document.querySelector('#profileSelect')?.value || '',
+        currentProfileId: window.LocalChatAI?.app?.state?.currentProfileId || '',
+        saveDisabled: document.querySelector('#profileEditorSaveBtn')?.disabled,
+        downloads: (window.__ui032Downloads || []).slice(-8).map((item) => ({
+          phase: String(item?.phase || '').slice(0, 32),
+          download: String(item?.download || '').slice(0, 160),
+          type: String(item?.type || '').slice(0, 100),
+          size: Number(item?.size) || 0,
+          hasText: typeof item?.text === 'string' && item.text.length > 0,
+          textLength: typeof item?.text === 'string' ? item.text.length : 0,
+          containsEnteredKey: typeof item?.text === 'string' && item.text.includes(enteredKey),
+        })),
+      }));
     };
     const setValue = (selector, value) => {
       const element = document.querySelector(selector);
@@ -13556,14 +13573,68 @@ export async function assertBrowserExportDoesNotLeakSavedApiKey(page, origin) {
       element.dispatchEvent(new Event('input', { bubbles: true }));
       element.dispatchEvent(new Event('change', { bubbles: true }));
     };
+    const waitForExportSecurityPrecondition = async (expected, timeout = 10_000) => {
+      const deadline = Date.now() + timeout;
+      let diagnostics = null;
+      while (Date.now() < deadline) {
+        const app = window.LocalChatAI.app;
+        const profile = app.state.profiles.find((item) => item.id === app.state.currentProfileId);
+        const persistedMeta = await idbGet(META_STORE, 'app');
+        const persistedProfile = persistedMeta?.profiles?.find((item) => item.id === app.state.currentProfileId);
+        const step = document.querySelector('[data-profile-editor-mode]');
+        const create = document.querySelector('#createProfileBtn');
+        const edit = document.querySelector('#editProfileBtn');
+        diagnostics = {
+          viewMode: document.querySelector('#settingsPanel')?.dataset.profileEditorMode === 'view',
+          ariaBusyReleased: step?.getAttribute('aria-busy') !== 'true',
+          mutationPending: typeof isConnectionProfileMutationPending === 'function' && isConnectionProfileMutationPending(),
+          currentProfileFound: Boolean(profile),
+          currentBaseUrlMatches: profile?.baseUrl === expected.baseUrl,
+          currentModelMatches: profile?.modelId === expected.modelId,
+          currentSaveKeyMatches: profile?.saveKey === true,
+          currentKeyMatches: profile?.apiKey === expected.apiKey,
+          fieldBaseUrlMatches: document.querySelector('#baseUrl')?.value === expected.baseUrl,
+          fieldModelMatches: document.querySelector('#modelInput')?.value === expected.modelId,
+          fieldSaveKeyMatches: document.querySelector('#profileSaveKeyToggle')?.checked === true,
+          fieldKeyMatches: document.querySelector('#apiKey')?.value === expected.apiKey,
+          persistedProfileFound: Boolean(persistedProfile),
+          persistedBaseUrlMatches: persistedProfile?.baseUrl === expected.baseUrl,
+          persistedModelMatches: persistedProfile?.modelId === expected.modelId,
+          persistedSaveKeyMatches: persistedProfile?.saveKey === true,
+          persistedKeyMatches: persistedProfile?.apiKey === expected.apiKey,
+          actionsEnabled: create instanceof HTMLButtonElement && !create.disabled
+            && edit instanceof HTMLButtonElement && !edit.disabled,
+        };
+        if (diagnostics.viewMode
+          && diagnostics.ariaBusyReleased
+          && diagnostics.mutationPending === false
+          && diagnostics.currentProfileFound
+          && diagnostics.currentBaseUrlMatches
+          && diagnostics.currentModelMatches
+          && diagnostics.currentSaveKeyMatches
+          && diagnostics.currentKeyMatches
+          && diagnostics.fieldBaseUrlMatches
+          && diagnostics.fieldModelMatches
+          && diagnostics.fieldSaveKeyMatches
+          && diagnostics.fieldKeyMatches
+          && diagnostics.persistedProfileFound
+          && diagnostics.persistedBaseUrlMatches
+          && diagnostics.persistedModelMatches
+          && diagnostics.persistedSaveKeyMatches
+          && diagnostics.persistedKeyMatches
+          && diagnostics.actionsEnabled) return diagnostics;
+        await sleep(25);
+      }
+      throw new Error('Export security precondition failed: ' + JSON.stringify(diagnostics));
+    };
 
     if (!document.querySelector('#settingsPanel')?.classList.contains('open')) {
       document.querySelector('#openSettingsBtn')?.click();
-      await waitUntil(() => document.querySelector('#settingsPanel')?.classList.contains('open'));
+      await waitUntil(() => document.querySelector('#settingsPanel')?.classList.contains('open'), 'settings-open');
     }
     document.querySelector('#editProfileBtn')?.click();
     await waitUntil(() => document.querySelector('#settingsPanel')?.dataset.profileEditorMode === 'edit'
-      && document.querySelector('#profileEditorSaveBtn')?.disabled === false);
+      && document.querySelector('#profileEditorSaveBtn')?.disabled === false, 'profile-edit-ready');
     setValue('#profileName', 'Export secret guard');
     setValue('#baseUrl', location.origin);
     setValue('#apiKey', enteredKey);
@@ -13574,8 +13645,7 @@ export async function assertBrowserExportDoesNotLeakSavedApiKey(page, origin) {
       saveKey.dispatchEvent(new Event('change', { bubbles: true }));
     }
     document.querySelector('#profileEditorSaveBtn')?.click();
-    await waitUntil(() => document.querySelector('#settingsPanel')?.dataset.profileEditorMode === 'view'
-      && document.querySelector('[data-profile-editor-mode]')?.getAttribute('aria-busy') === 'false');
+    await waitForExportSecurityPrecondition({ baseUrl: location.origin, modelId: 'browser-mock', apiKey: enteredKey });
 
     const app = window.LocalChatAI.app;
     const chat = app.state.chats.find((item) => item.id === app.state.currentChatId);
@@ -13659,9 +13729,9 @@ export async function assertBrowserExportDoesNotLeakSavedApiKey(page, origin) {
     }
 
     document.querySelector('#exportJsonBtn')?.click();
-    await waitUntil(() => window.__ui032Downloads.some((item) => item.download.endsWith('.json') && item.text));
+    await waitUntil(() => window.__ui032Downloads.some((item) => item.download.endsWith('.json') && item.text), 'json-download-captured');
     document.querySelector('#exportMdBtn')?.click();
-    await waitUntil(() => window.__ui032Downloads.some((item) => item.download.endsWith('.md') && item.text));
+    await waitUntil(() => window.__ui032Downloads.some((item) => item.download.endsWith('.md') && item.text), 'markdown-download-captured');
     const uiJsonDownload = window.__ui032Downloads.find((item) => item.download.endsWith('.json')) || {};
     const uiMarkdownDownload = window.__ui032Downloads.find((item) => item.download.endsWith('.md')) || {};
 

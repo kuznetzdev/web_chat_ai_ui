@@ -115,8 +115,23 @@ const exportSecretScenario = browserChecks.slice(
   browserChecks.indexOf('export async function assertBrowserExportDoesNotLeakSavedApiKey'),
   browserChecks.indexOf('export async function assertWorkspaceBackupBrowserRuntimeContract'),
 );
-assert.match(exportSecretScenario, /editProfileBtn[\s\S]*waitUntil\([\s\S]*profileEditorMode === 'edit'[\s\S]*setValue\('#baseUrl'[\s\S]*profileEditorSaveBtn[\s\S]*waitUntil\([\s\S]*profileEditorMode === 'view'[\s\S]*aria-busy/, 'export story must wait for profile editor readiness and persistence completion');
+assert.match(exportSecretScenario, /editProfileBtn[\s\S]*waitUntil\([\s\S]*profileEditorMode === 'edit'[\s\S]*setValue\('#baseUrl'[\s\S]*profileEditorSaveBtn[\s\S]*waitForExportSecurityPrecondition/, 'export story must wait for profile editor readiness and the persisted security precondition');
 assert.doesNotMatch(exportSecretScenario, /profileEditorSaveBtn[\s\S]{0,160}sleep\(/, 'profile save must not use a timing guess');
+for (const marker of ['waitForExportSecurityPrecondition', '10_000', 'isConnectionProfileMutationPending', "idbGet(META_STORE, 'app')", 'fieldBaseUrlMatches', 'fieldModelMatches', 'fieldSaveKeyMatches', 'fieldKeyMatches', 'persistedProfileFound', 'persistedSaveKeyMatches', 'persistedKeyMatches', 'actionsEnabled']) {
+  assert.ok(exportSecretScenario.includes(marker), `export security precondition marker: ${marker}`);
+}
+assert.match(exportSecretScenario, /getAttribute\('aria-busy'\) !== 'true'/, 'export security barrier must accept absent or false aria-busy');
+assert.doesNotMatch(exportSecretScenario, /profileEditorMode === 'view'[\s\S]{0,180}getAttribute\('aria-busy'\) === 'false'/, 'export security barrier must not require a serialized false aria-busy value');
+const exportWaitDiagnostics = exportSecretScenario.slice(
+  exportSecretScenario.indexOf("throw new Error('Timed out waiting for export assertion"),
+  exportSecretScenario.indexOf('const setValue ='),
+);
+for (const marker of ['slice(-8)', 'phase:', 'download:', 'type:', 'size:', 'hasText:', 'textLength:', 'containsEnteredKey:']) {
+  assert.ok(exportWaitDiagnostics.includes(marker), `safe export wait diagnostic marker: ${marker}`);
+}
+assert.doesNotMatch(exportWaitDiagnostics, /downloads:\s*window\.__ui032Downloads/, 'export diagnostics must not expose the raw download records');
+assert.doesNotMatch(exportWaitDiagnostics, /\burl\s*:/, 'export diagnostics must not expose object URLs');
+assert.doesNotMatch(exportWaitDiagnostics, /\btext\s*:/, 'export diagnostics must not expose downloaded text');
 for (const marker of ['panelProfileEditorMode', 'stepProfileEditorMode', 'selectedProfileId', 'currentProfileId', 'openDialogs', 'editButton', 'saveButton']) {
   assert.ok(browserChecks.includes(marker), `profile editor wait diagnostics marker: ${marker}`);
 }
