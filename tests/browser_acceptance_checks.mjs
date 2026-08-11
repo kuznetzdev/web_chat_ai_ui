@@ -7277,14 +7277,21 @@ async function readConnectionProfileEditorDiagnostics(page) {
       panelInert: panel?.hasAttribute('inert') ?? null,
       panelProfileEditorMode: panel?.dataset.profileEditorMode || '',
       stepProfileEditorMode: step?.dataset.profileEditorMode || '',
+      stepAriaBusy: step?.getAttribute('aria-busy') || '',
+      mutationPending: typeof isConnectionProfileMutationPending === 'function' ? isConnectionProfileMutationPending() : null,
       selectedProfileId: document.querySelector('#profileSelect')?.value || '',
       currentProfileId: window.LocalChatAI?.app?.state?.currentProfileId || '',
+      profileCount: window.LocalChatAI?.app?.state?.profiles?.length ?? null,
+      profileOptionCount: document.querySelector('#profileSelect')?.options?.length ?? null,
+      profileStatusState: document.querySelector('#profileEditorStatus')?.dataset.state || '',
+      profileStatusText: document.querySelector('#profileEditorStatus')?.textContent || '',
       activeElement: document.activeElement?.id || document.activeElement?.tagName || '',
       openDialogs: Array.from(document.querySelectorAll('dialog[open], [role="dialog"]'))
         .filter((dialog) => dialog.matches('dialog[open]') || !dialog.classList.contains('hidden'))
         .slice(0, 10)
         .map((dialog) => dialog.id || dialog.getAttribute('aria-label') || dialog.tagName),
       editButton: buttonState('#editProfileBtn'),
+      createButton: buttonState('#createProfileBtn'),
       saveButton: buttonState('#profileEditorSaveBtn'),
       cancelButton: buttonState('#profileEditorCancelBtn'),
     };
@@ -7314,6 +7321,36 @@ async function waitForConnectionProfileEditorMode(page, { mode, profileId, phase
   } catch (error) {
     const diagnostics = await readConnectionProfileEditorDiagnostics(page);
     throw new Error(`UI-009 profile editor readiness failed at ${phase}: ${JSON.stringify(diagnostics)}; ${error?.message || error}`);
+  }
+}
+
+async function waitForCreatedConnectionProfileReady(page, { profileId, phase }) {
+  try {
+    await page.waitFor(`(() => {
+      const panel = document.querySelector('#settingsPanel');
+      const step = document.querySelector('[data-profile-editor-mode]');
+      const create = document.querySelector('#createProfileBtn');
+      const edit = document.querySelector('#editProfileBtn');
+      const visibleAndEnabled = (button) => {
+        const rect = button?.getBoundingClientRect();
+        const style = button ? getComputedStyle(button) : null;
+        return button?.disabled === false
+          && rect?.width > 0
+          && rect?.height > 0
+          && style?.display !== 'none'
+          && style?.visibility !== 'hidden';
+      };
+      return panel?.dataset.profileEditorMode === 'view'
+        && step?.dataset.profileEditorMode === 'view'
+        && step.getAttribute('aria-busy') === 'false'
+        && document.querySelector('#profileSelect')?.value === ${JSON.stringify(profileId)}
+        && window.LocalChatAI?.app?.state?.currentProfileId === ${JSON.stringify(profileId)}
+        && visibleAndEnabled(create)
+        && visibleAndEnabled(edit);
+    })()`, 8_000);
+  } catch (error) {
+    const diagnostics = await readConnectionProfileEditorDiagnostics(page);
+    throw new Error(`UI-009 profile mutation completion failed at ${phase}: ${JSON.stringify(diagnostics)}; ${error?.message || error}`);
   }
 }
 
@@ -7381,6 +7418,7 @@ export async function assertConnectionSettingsProfileStoryLoop(page, origin) {
       selected: document.querySelector('#profileSelect')?.value === profile.id,
     };
   })()`);
+  await waitForCreatedConnectionProfileReady(page, { profileId: savedProfile.id, phase: 'saved-profile' });
 
   assert.deepEqual(savedProfile, {
     id: savedProfile.id,
@@ -7395,6 +7433,11 @@ export async function assertConnectionSettingsProfileStoryLoop(page, origin) {
     const app = window.LocalChatAI.app;
     const waitForProfile = (name) => new Promise((resolve, reject) => {
       const find = () => app.state.profiles.toReversed().find((item) => item.name === name) || null;
+      const ready = find();
+      if (ready) {
+        resolve(ready);
+        return;
+      }
       const select = document.querySelector('#profileSelect');
       const observer = new MutationObserver(() => {
         const profile = find();
@@ -7440,6 +7483,7 @@ export async function assertConnectionSettingsProfileStoryLoop(page, origin) {
       selected: document.querySelector('#profileSelect')?.value === profile.id,
     };
   })()`);
+  await waitForCreatedConnectionProfileReady(page, { profileId: unsavedProfile.id, phase: 'unsaved-profile' });
 
   assert.deepEqual(unsavedProfile, {
     id: unsavedProfile.id,

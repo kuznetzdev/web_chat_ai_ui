@@ -80,6 +80,16 @@ assert.doesNotMatch(browserChecks, /requests\.slice\(21\)/, 'settings browser ch
 assert.match(browserChecks, /const beforeCheck = await page\.evaluate\('window\.__browserAcceptance\.requests\.length'\);[\s\S]*requests\.slice\(\$\{beforeCheck\}\)/);
 assert.match(browserChecks, /page\.click\('#editProfileBtn'\)[\s\S]*page\.fill\('#baseUrl'[\s\S]*page\.fill\('#modelInput'[\s\S]*const beforeCheck[\s\S]*page\.click\('#profileEditorSaveBtn'\)/);
 assert.match(browserChecks, /waitForConnectionProfileEditorMode\(page,[\s\S]*page\.click\('#editProfileBtn'\)[\s\S]*waitForConnectionProfileEditorMode\(page,[\s\S]*page\.fill\('#baseUrl'/, 'profile story must wait for view and edit readiness around one user click');
+const ui009ProfileStory = browserChecks.slice(
+  browserChecks.indexOf('export async function assertConnectionSettingsProfileStoryLoop'),
+  browserChecks.indexOf('export async function assertSettingsFocusTrap'),
+);
+assert.match(browserChecks, /async function waitForCreatedConnectionProfileReady[\s\S]*profileEditorMode === 'view'[\s\S]*aria-busy'\) === 'false'[\s\S]*profileSelect[\s\S]*currentProfileId[\s\S]*visibleAndEnabled\(create\)[\s\S]*visibleAndEnabled\(edit\)/, 'UI-009 creation barrier must wait for the complete stable profile state');
+assert.equal((ui009ProfileStory.match(/await waitForCreatedConnectionProfileReady\(page,/g) || []).length, 2, 'both UI-009 creates must cross the shared completion barrier');
+assert.match(ui009ProfileStory, /profileId: savedProfile\.id, phase: 'saved-profile'[\s\S]*const unsavedProfile/, 'the first create must finish before the second create starts');
+for (const marker of ['stepAriaBusy', 'mutationPending', 'profileCount', 'profileOptionCount', 'profileStatusState', 'profileStatusText', 'createButton']) {
+  assert.ok(browserChecks.includes(marker), `UI-009 persistence diagnostics marker: ${marker}`);
+}
 const postUi009Checks = browserChecks.slice(browserChecks.indexOf('export async function assertSettingsFocusTrap'));
 for (const navigation of postUi009Checks.matchAll(/await page\.navigate\(`\$\{origin\}\/`\);/g)) {
   const readinessWindow = postUi009Checks.slice(navigation.index, navigation.index + 240);
