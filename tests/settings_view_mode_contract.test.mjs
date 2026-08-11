@@ -84,7 +84,8 @@ const ui009ProfileStory = browserChecks.slice(
   browserChecks.indexOf('export async function assertConnectionSettingsProfileStoryLoop'),
   browserChecks.indexOf('export async function assertSettingsFocusTrap'),
 );
-assert.match(browserChecks, /async function waitForCreatedConnectionProfileReady[\s\S]*profileEditorMode === 'view'[\s\S]*aria-busy'\) === 'false'[\s\S]*profileSelect[\s\S]*currentProfileId[\s\S]*visibleAndEnabled\(create\)[\s\S]*visibleAndEnabled\(edit\)/, 'UI-009 creation barrier must wait for the complete stable profile state');
+assert.match(browserChecks, /async function waitForCreatedConnectionProfileReady[\s\S]*profileEditorMode === 'view'[\s\S]*aria-busy'\) !== 'true'[\s\S]*profileSelect[\s\S]*currentProfileId[\s\S]*visibleAndEnabled\(create\)[\s\S]*visibleAndEnabled\(edit\)/, 'UI-009 creation barrier must reject only the explicit ARIA busy state');
+assert.doesNotMatch(browserChecks, /waitForCreatedConnectionProfileReady[\s\S]{0,1200}aria-busy'\) === 'false'/, 'stable readiness must accept an omitted aria-busy attribute');
 assert.equal((ui009ProfileStory.match(/await waitForCreatedConnectionProfileReady\(page,/g) || []).length, 2, 'both UI-009 creates must cross the shared completion barrier');
 assert.match(ui009ProfileStory, /profileId: savedProfile\.id, phase: 'saved-profile'[\s\S]*const unsavedProfile/, 'the first create must finish before the second create starts');
 for (const marker of ['stepAriaBusy', 'mutationPending', 'profileCount', 'profileOptionCount', 'profileStatusState', 'profileStatusText', 'createButton']) {

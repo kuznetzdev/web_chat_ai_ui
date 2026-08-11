@@ -7342,7 +7342,7 @@ async function waitForCreatedConnectionProfileReady(page, { profileId, phase }) 
       };
       return panel?.dataset.profileEditorMode === 'view'
         && step?.dataset.profileEditorMode === 'view'
-        && step.getAttribute('aria-busy') === 'false'
+        && step.getAttribute('aria-busy') !== 'true'
         && document.querySelector('#profileSelect')?.value === ${JSON.stringify(profileId)}
         && window.LocalChatAI?.app?.state?.currentProfileId === ${JSON.stringify(profileId)}
         && visibleAndEnabled(create)
@@ -7350,7 +7350,7 @@ async function waitForCreatedConnectionProfileReady(page, { profileId, phase }) 
     })()`, 8_000);
   } catch (error) {
     const diagnostics = await readConnectionProfileEditorDiagnostics(page);
-    throw new Error(`UI-009 profile mutation completion failed at ${phase}: ${JSON.stringify(diagnostics)}; ${error?.message || error}`);
+    throw new Error(`UI-009 profile mutation remained busy or unstable at ${phase}: ${JSON.stringify(diagnostics)}; ${error?.message || error}`);
   }
 }
 
