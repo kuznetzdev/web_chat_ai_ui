@@ -135,6 +135,17 @@ assert.doesNotMatch(fullTestJob, /if:\s*startsWith\(github\.ref, 'refs\/tags\/0\
 assert.doesNotMatch(packageJob, /if:\s*startsWith\(github\.ref, 'refs\/tags\/0\.'\)/);
 assert.match(releaseJob, /if: startsWith\(github\.ref, 'refs\/tags\/0\.'\)/);
 assert.doesNotMatch(workflow, /continue-on-error:\s*true/);
+const innoSetupDownloadStep = workflow.slice(
+  workflow.indexOf('      - name: Download pinned Inno Setup'),
+  workflow.indexOf('      - name: Build ZIP and installer'),
+);
+assert.match(innoSetupDownloadStep, /\$installerPath\s*=\s*"\$env:RUNNER_TEMP\\innosetup-6\.7\.3\.exe"/);
+assert.match(
+  innoSetupDownloadStep,
+  /Start-Process\s+-FilePath\s+\$installerPath\s+-ArgumentList\s+@\('\/VERYSILENT',\s*'\/SUPPRESSMSGBOXES',\s*'\/NORESTART',\s*'\/CURRENTUSER'\)\s+-Wait\s+-PassThru/,
+);
+assert.match(innoSetupDownloadStep, /\[int\]\$installerExitCode\s*=\s*\[int\]\$installProcess\.ExitCode/);
+assert.doesNotMatch(innoSetupDownloadStep, /^\s*&\s+|\$LASTEXITCODE/m);
 const nonBrowserPipeline = packageJson.scripts['test:nonbrowser'].split(' && ');
 assert.equal(nonBrowserPipeline.includes('npm run test:browser_download_isolation'), true);
 for (const browserTest of packageJson.scripts['test:browser:live'].split(' && ')) {
