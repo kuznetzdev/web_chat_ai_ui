@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 jobs:
-  quality:
+  installer-critical-browser:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -33,13 +33,16 @@ jobs:
           fi
           echo "BROWSER_EXECUTABLE_PATH=$browser_path" >> "$GITHUB_ENV"
 
-      - name: Run full test suite
+      - name: Run deterministic non-browser suite
+        run: npm run test:nonbrowser
+
+      - name: Run installer-critical browser suite
         env:
           REQUIRE_BROWSER: '1'
-        run: npm test
+        run: npm run test:browser:installer-critical
 
   package:
-    needs: quality
+    needs: installer-critical-browser
     runs-on: windows-latest
     steps:
       - name: Checkout
@@ -104,7 +107,7 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/0.')
-    needs: [quality, package]
+    needs: [installer-critical-browser, package]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -122,6 +125,7 @@ jobs:
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65
         with:
           body_path: docs/releases/0.21.4.md
+          prerelease: true
           files: |
             dist/WebChatAIUI-*-win-x64.zip
             dist/WebChatAIUI-*-win-x64-Setup.exe

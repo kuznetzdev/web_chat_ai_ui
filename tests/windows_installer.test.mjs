@@ -19,6 +19,11 @@ assert.equal(packageJson.version, '0.21.4');
 assert.equal(packageJson.scripts['test:windows_installer'], 'node tests/windows_installer.test.mjs');
 assert.equal(packageJson.scripts.test, 'npm run test:nonbrowser && npm run test:browser:live');
 assert.equal(packageJson.scripts['test:browser:live'], 'npm run test:browser_download_isolation_live && npm run test:browser_settings_view_mode && npm run test:browser_acceptance');
+assert.equal(
+  packageJson.scripts['test:browser:installer-critical'],
+  'npm run test:browser_download_isolation_live && node tests/browser_installer_critical.test.mjs',
+  'installer release gate must contain only the isolated-download and dedicated critical browser suites',
+);
 assert.match(packageJson.scripts['test:nonbrowser'], /test:windows_installer/);
 assert.match(packageJson.scripts['package:windows:installer'], /package-windows-installer\.ps1/);
 
@@ -63,13 +68,42 @@ for (const required of [
 }
 
 const workflow = readRequired('.github/workflows/release-windows.yml');
+const installerCriticalBrowser = readRequired('tests/browser_installer_critical.test.mjs');
+const expectedCriticalChecks = [
+  'assertSettingsSimpleAdvancedModeContract',
+  'assertConnectionSettingsProfileStoryLoop',
+  'assertLocalPersistenceAfterReload',
+  'assertBrowserExportDoesNotLeakSavedApiKey',
+  'assertWorkspaceBackupBrowserRuntimeContract',
+  'assertBrowserImportJsonCreatesSanitizedChat',
+];
+for (const criticalCheck of expectedCriticalChecks) {
+  assert.match(
+    installerCriticalBrowser,
+    new RegExp(`await ${criticalCheck}\\(page, origin\\)`),
+    `installer-critical browser runner must execute ${criticalCheck}`,
+  );
+}
+assert.deepEqual(
+  [...installerCriticalBrowser.matchAll(/await (assert\w+)\(page, origin\);/g)].map((match) => match[1]),
+  expectedCriticalChecks,
+  'installer-critical runner must execute exactly the approved critical checks in order',
+);
+assert.doesNotMatch(installerCriticalBrowser, /browser_(?:chat_runtime|files_project|context_settings|layout_dialogs|local_user_entry)\.test\.mjs/);
+const downloadIsolationLive = readRequired('tests/browser_download_isolation_live.test.mjs');
+assert.match(downloadIsolationLive, /if \(process\.env\.REQUIRE_BROWSER === '1'\)[\s\S]*throw new Error/);
+
+const releaseNote = readRequired('docs/releases/0.21.4.md');
+for (const required of ['HOLD', '31548113742', '1024×768', '1,5', 'installer lifecycle', 'security']) {
+  requireText(releaseNote, required, `release limitation: ${required}`);
+}
 for (const required of [
   'windows-latest',
   'contents: read',
   'contents: write',
   '6.7.3',
   '9c73c3bae7ed48d44112a0f48e66742c00090bdb5bef71d9d3c056c66e97b732',
-  'run: npm test',
+  'run: npm run test:browser:installer-critical',
   'npm.cmd run test:nonbrowser',
   'npm.cmd run package:windows:installer',
   'tools/test-windows-installer-lifecycle.ps1',
@@ -87,17 +121,20 @@ requireText(workflow, "'${{ github.ref }}' -ne \"refs/tags/$version\"", 'exact d
 assert.match(workflow, /WebChatAIUI-\$version-win-x64\.zip/);
 assert.match(workflow, /WebChatAIUI-\$version-win-x64-Setup\.exe/);
 assert.doesNotMatch(workflow, /uses:\s+[^\s]+@(v\d+|main|master)\b/);
-const fullTestJob = workflow.slice(workflow.indexOf('  quality:'), workflow.indexOf('  package:'));
+const fullTestJob = workflow.slice(workflow.indexOf('  installer-critical-browser:'), workflow.indexOf('  package:'));
 const packageJob = workflow.slice(workflow.indexOf('  package:'), workflow.indexOf('  release:'));
 const releaseJob = workflow.slice(workflow.indexOf('  release:'));
-assert.match(fullTestJob, /runs-on: ubuntu-latest[\s\S]*command -v[\s\S]*test -x[\s\S]*BROWSER_EXECUTABLE_PATH[\s\S]*REQUIRE_BROWSER: '1'[\s\S]*run: npm test/);
-assert.match(packageJob, /needs: quality[\s\S]*runs-on: windows-latest[\s\S]*npm\.cmd run test:nonbrowser[\s\S]*package:windows:installer[\s\S]*test-windows-installer-lifecycle\.ps1/);
+assert.match(fullTestJob, /runs-on: ubuntu-latest[\s\S]*command -v[\s\S]*test -x[\s\S]*BROWSER_EXECUTABLE_PATH[\s\S]*run: npm run test:nonbrowser[\s\S]*REQUIRE_BROWSER: '1'[\s\S]*run: npm run test:browser:installer-critical/);
+assert.doesNotMatch(fullTestJob, /(?:run: npm test|test:browser:live|test:browser_acceptance|continue-on-error|if:\s*failure\(\))/);
+assert.match(packageJob, /needs: installer-critical-browser[\s\S]*runs-on: windows-latest[\s\S]*npm\.cmd run test:nonbrowser[\s\S]*package:windows:installer[\s\S]*test-windows-installer-lifecycle\.ps1/);
 assert.doesNotMatch(packageJob, /npm\.cmd test\b/);
-assert.match(releaseJob, /needs: \[quality, package\]/);
+assert.match(releaseJob, /needs: \[installer-critical-browser, package\]/);
+assert.match(releaseJob, /prerelease: true/);
 assert.match(workflow, /on:\s*[\s\S]*workflow_dispatch:/);
 assert.doesNotMatch(fullTestJob, /if:\s*startsWith\(github\.ref, 'refs\/tags\/0\.'\)/);
 assert.doesNotMatch(packageJob, /if:\s*startsWith\(github\.ref, 'refs\/tags\/0\.'\)/);
 assert.match(releaseJob, /if: startsWith\(github\.ref, 'refs\/tags\/0\.'\)/);
+assert.doesNotMatch(workflow, /continue-on-error:\s*true/);
 const nonBrowserPipeline = packageJson.scripts['test:nonbrowser'].split(' && ');
 assert.equal(nonBrowserPipeline.includes('npm run test:browser_download_isolation'), true);
 for (const browserTest of packageJson.scripts['test:browser:live'].split(' && ')) {

@@ -7,6 +7,9 @@ import { findBrowserExecutable, runBrowserAcceptanceSuite } from './browser_harn
 
 const executablePath = findBrowserExecutable();
 if (!executablePath) {
+  if (process.env.REQUIRE_BROWSER === '1') {
+    throw new Error('REQUIRE_BROWSER=1 but no Chromium-compatible browser executable was found');
+  }
   console.log('browser download isolation live: SKIP (browser not found)');
   process.exit(0);
 }
