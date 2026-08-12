@@ -70,11 +70,13 @@ jobs:
         run: |
           $url = 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_3/innosetup-6.7.3.exe'
           $expected = '9c73c3bae7ed48d44112a0f48e66742c00090bdb5bef71d9d3c056c66e97b732'
-          Invoke-WebRequest -Uri $url -OutFile "$env:RUNNER_TEMP\innosetup-6.7.3.exe"
-          $actual = (Get-FileHash "$env:RUNNER_TEMP\innosetup-6.7.3.exe" -Algorithm SHA256).Hash.ToLowerInvariant()
+          $installerPath = "$env:RUNNER_TEMP\innosetup-6.7.3.exe"
+          Invoke-WebRequest -Uri $url -OutFile $installerPath
+          $actual = (Get-FileHash $installerPath -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($actual -ne $expected) { throw "Inno Setup checksum mismatch: $actual" }
-          & "$env:RUNNER_TEMP\innosetup-6.7.3.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER
-          if ($LASTEXITCODE -ne 0) { throw "Inno Setup installation failed: $LASTEXITCODE" }
+          $installProcess = Start-Process -FilePath $installerPath -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER') -Wait -PassThru
+          [int]$installerExitCode = [int]$installProcess.ExitCode
+          if ($installerExitCode -ne 0) { throw "Inno Setup installation failed: $installerExitCode" }
 
       - name: Build ZIP and installer
         shell: pwsh
