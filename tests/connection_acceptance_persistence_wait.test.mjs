@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+const source = await readFile(new URL('./browser_acceptance_checks.mjs', import.meta.url), 'utf8');
+const start = source.indexOf('const persistedProfileKeys = await page.evaluate');
+const end = source.indexOf('assert.equal(after.storageEnabled', start);
+assert.ok(start > 0 && end > start, 'Persistence scenario must remain reachable');
+const scenario = source.slice(start, end);
+assert.match(scenario, /await waitForProfilePersistence\(id\)/, 'Profile switch must await the requested persisted profile');
+assert.match(scenario, /idbGet\(META_STORE, 'app'\)/, 'Profile completion must observe IndexedDB');
+assert.match(scenario, /app\.state\.currentProfileId === id/, 'Profile completion must observe active profile identity');
+assert.match(scenario, /select\.value === id/, 'Profile completion must observe visible profile identity');
+assert.doesNotMatch(scenario, /requestAnimationFrame/, 'Animation frames do not prove profile persistence');
+console.log('connection acceptance persistence wait contract: PASS');

@@ -48,7 +48,7 @@ assert.match(db, /persistProfileAndCurrentChatAtomically[\s\S]*idbTransaction\(\
 assert.match(views, /dom\.profileEditorSaveBtn\.addEventListener\('click',saveAndCheckConnectionProfile\)/);
 assert.equal((views.match(/dom\.profileEditorSaveBtn\.addEventListener\('click'/g) || []).length, 1, 'profile save action must be bound exactly once');
 assert.doesNotMatch(views, /dom\.checkBtn\.addEventListener\('click'/, 'legacy check target must not own a click handler');
-assert.match(profileState, /function saveAndCheckConnectionProfile\(\)\{submitConnectionProfileEdit\(\)\.catch\(reportConnectionProfilePersistenceError\)\}/);
+assert.match(profileState, /function saveAndCheckConnectionProfile\(\)\{return submitConnectionProfileEdit\(\)\.catch\(reportConnectionProfilePersistenceError\)\}/);
 assert.match(profileState, /function renderConnectionProfileEditor\([\s\S]*renderConnectionProfileMutationLock\(mode\)/);
 assert.match(html, /id="profileEditorStatus"[^>]*role="status"[^>]*aria-live="polite"[^>]*aria-atomic="true"/);
 assert.doesNotMatch(views, /\[dom\.profileEditorStatus,[^\]]*\][\s\S]*removeAttribute\('role'\)/, 'profile editor live status semantics must survive DOM normalization');
@@ -182,8 +182,9 @@ assert.doesNotMatch(applyProfileSource, /saveSettingsToCurrentChat|persistMeta\(
 assert.match(views, /dom\.profileSelect\.addEventListener\('change',\(\)=>\{applyProfile\(dom\.profileSelect\.value\)\.catch\(reportConnectionProfilePersistenceError\)\}\)/);
 assert.match(profileState, /async function deleteConnectionProfile\([\s\S]*setConnectionProfileCheckStatus\(\)/);
 assert.match(browserChecks, /checkingStatus:[\s\S]*statusAfterSwitch:[\s\S]*statusAfterLate:/);
-assert.match(views, /const ownsProfileStatus=\(\)=>state\.currentProfileId===profileId&&action\.token===modelCatalogActionEpoch/);
-assert.match(views, /async function loadModels\(\)[\s\S]*resetModelCatalogState\([\s\S]*setConnectionProfileCheckStatus\(\);const action=beginModelCatalogAction/);
+assert.match(views, /async function refreshModelCatalog[\s\S]*modelCatalogScopeMatches\(scope\)/, 'catalog completion must retain scoped ownership');
+assert.match(views, /async function loadModels\(\)[\s\S]*refreshModelCatalog\(true\)/, 'manual refresh forces a fresh catalog request');
+assert.doesNotMatch(views.split('\n').find(line=>line.startsWith('async function loadModels(')), /resetModelCatalogState|checkModelAvailabilityOnce/, 'refresh preserves the prior catalog and never generates');
 const cancelCatalogActionsSource = views.slice(
   views.indexOf('function cancelModelCatalogActions()'),
   views.indexOf('function beginModelCatalogAction('),

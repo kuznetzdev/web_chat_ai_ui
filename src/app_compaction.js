@@ -15,7 +15,7 @@ async function maybeUpdateCompactMemory(chat,settings){
   if(!eligible||isCompacting(live.id))return;
   const compactSettings=compactSettingsForChat(live);
   const support=getOperationSupport('chat',compactSettings);
-  if(!compactSettings.baseUrl||!compactSettings.apiKey||!compactSettings.modelId||!support.supported){
+  if(!compactSettings.baseUrl||(compactSettings.authMode!=='none'&&!compactSettings.apiKey)||!compactSettings.modelId||!support.supported){
     setLegacyCompactFailure(live,{sourceCount:eligible.older.length,model:compactSettings.modelId||'',warning:'Автосжатие не запущено: заполните Base URL, API key и Model ID для chat-модели. Позже можно запустить «Сжать контекст» вручную в меню чата.'});
     live.updatedAt=nowIso();
     if(live.id===state.currentChatId)renderMessages();

@@ -1126,9 +1126,14 @@ export async function openSettingsPanel(page) {
 
 export async function configureMockConnection(page, origin) {
   await openSettingsPanel(page);
+  await page.click('#createProfileBtn');
+  await page.fill('#profileName', 'Browser acceptance connection');
   await page.fill('#baseUrl', origin);
   await page.fill('#apiKey', 'test-key');
   await page.fill('#modelInput', 'browser-mock');
+  await page.click('#profileEditorSaveBtn');
+  await page.waitFor(`!document.querySelector('#profileSelect').disabled && document.querySelector('#settingsPanel').dataset.profileEditorMode === 'view' && window.LocalChatAI.app.state.profiles.some(profile => profile.id === window.LocalChatAI.app.state.currentProfileId && profile.name === 'Browser acceptance connection')`);
+  assert.equal(await page.evaluate(`(async () => { const stored = await idbGet(META_STORE, 'app'); return stored?.currentProfileId === window.LocalChatAI.app.state.currentProfileId; })()`), true, 'Mock connection must be committed to IndexedDB');
   await page.click('#loadModelsBtn');
   await page.waitFor('Array.from(document.querySelector("#modelSelect").options).some((option) => option.value === "browser-mock")');
   await page.setChecked('#thinkingToggle', true);

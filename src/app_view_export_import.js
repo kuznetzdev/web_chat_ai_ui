@@ -199,6 +199,10 @@ function createExportImportController(deps) {
     } : { summary: '', throughMessageId: null, updatedAt: null, sourceCount: 0 };
     const chat = {
       id: uid('chat'),
+      connectionProfileId: null,
+      connectionBindingStatus: 'choice-required',
+      connectionBindingVersion: 1,
+      connectionRevision: 0,
       title: String(src.title || 'Импортированный чат').slice(0, 90),
       projectId: state.projects.some(project => project.id === src.projectId) ? src.projectId : 'inbox',
       pinned: false,
@@ -215,6 +219,7 @@ function createExportImportController(deps) {
   }
 
   async function importJsonChat(file) {
+    if(state.storage?.loading){toast('Локальные данные ещё загружаются.','warn');return}
     if (!file) return;
     try {
       const raw = JSON.parse(await file.text());
@@ -224,7 +229,8 @@ function createExportImportController(deps) {
       state.chats.unshift(chat);
       state.currentChatId = chat.id;
       state.favoriteOnly = false;
-      if (chat.settings) applySettings(chat.settings, { keepApiKey: true });
+      if (chat.settings) applySettings(chat.settings, { keepApiKey: false });
+      if(typeof syncCurrentChatConnection==='function')syncCurrentChatConnection();
       restoreDraft(chat.id);
       renderAll();
       await persistChat(chat).catch(console.warn);
@@ -284,6 +290,7 @@ function createExportImportController(deps) {
   }
 
   async function importWorkspace(file) {
+    if(state.storage?.loading){toast('Локальные данные ещё загружаются.','warn');return}
     try {
     if (!file) return null;
     if (typeof normalizeWorkspaceBackup !== 'function' || typeof replaceWorkspaceAtomically !== 'function') {

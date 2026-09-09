@@ -119,7 +119,7 @@ export async function assertParallelChatRuntime(page, origin) {
       systemPromptEnabled: false,
       systemPrompt: '',
       temperature: 0.2,
-      maxTokens: 0,
+      maxTokens: null,
     });
     const makeChat = async (title, prompt, switchTo = true) => {
       const chat = await app.createChat({ switchTo });
@@ -382,7 +382,7 @@ export async function assertCurrentStreamComposerDraftAndBlockCopy(page, origin)
       systemPromptEnabled: false,
       systemPrompt: '',
       temperature: 0.2,
-      maxTokens: 0,
+      maxTokens: null,
     };
     const chat = await app.createChat({ switchTo: true });
     chat.title = 'Stream Draft Persistence';
@@ -674,7 +674,7 @@ export async function assertMessageActionsStoryLoop(page, origin) {
       systemPromptEnabled: false,
       systemPrompt: '',
       temperature: 0.2,
-      maxTokens: 0,
+      maxTokens: null,
     };
     const applyRuntimeSettings = () => {
       app.applySettings(settings, { keepApiKey: false });
@@ -1075,7 +1075,7 @@ export async function assertStopChatButtonStopsStreamingRequest(page, origin) {
       systemPromptEnabled: false,
       systemPrompt: '',
       temperature: 0.2,
-      maxTokens: 0,
+      maxTokens: null,
     };
     try {
       const chat = await app.createChat({ switchTo: true });
@@ -1458,7 +1458,7 @@ export async function assertAbRegenerationCreatesTwoVariants(page, origin) {
       systemPromptEnabled: false,
       systemPrompt: '',
       temperature: 0.3,
-      maxTokens: 0,
+      maxTokens: null,
     };
     const chat = await app.createChat({ switchTo: true });
     chat.title = 'A/B Regression';
@@ -1634,7 +1634,7 @@ export async function assertPartialStreamFailureKeepsSourceManifest(page, origin
         systemPromptEnabled: false,
         systemPrompt: '',
         temperature: 0.2,
-        maxTokens: 0,
+        maxTokens: null,
       };
       const chat = await app.createChat({ switchTo: true });
       chat.title = 'Partial stream source manifest ' + mode;
@@ -1702,7 +1702,7 @@ export async function assertPartialStreamFailureKeepsSourceManifest(page, origin
       const codeSettings = {
         ...(app.state.chats[0]?.settings || {}), baseUrl: location.origin, apiKey: 'stream-code-key', modelId: 'browser-mock',
         operationMode: 'chat', stream: true, compareMode: false, filesOnly: false, citeFiles: false, thinkingMode: false,
-        autoCompact: false, systemPromptEnabled: false, systemPrompt: '', temperature: 0.2, maxTokens: 0,
+        autoCompact: false, systemPromptEnabled: false, systemPrompt: '', temperature: 0.2, maxTokens: null,
       };
       const codeChat = await app.createChat({ switchTo: true });
       codeChat.settings = codeSettings;
@@ -12358,14 +12358,23 @@ export async function assertLocalPersistenceAfterReload(page, origin) {
     const app = window.LocalChatAI.app;
     const select = document.querySelector('#profileSelect');
     if (!select) throw new Error('Missing persisted profile selector');
-    const frame = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const waitForProfilePersistence = async (id) => {
+      const deadline = performance.now() + 5000;
+      while (performance.now() < deadline) {
+        const stored = await idbGet(META_STORE, 'app');
+        if (!select.disabled && app.state.currentProfileId === id && select.value === id && stored?.currentProfileId === id) return;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      throw new Error('Profile persistence timeout: ' + JSON.stringify({ expected: id, active: app.state.currentProfileId, selected: select.value, busy: select.disabled }));
+    };
     const idByName = (name) => app.state.profiles.find((profile) => profile.name === name)?.id || '';
     const switchByName = async (name) => {
       const id = idByName(name);
       if (!id) throw new Error('Persisted profile missing after reload: ' + name);
+      await waitForProfilePersistence(app.state.currentProfileId);
       select.value = id;
       select.dispatchEvent(new Event('change', { bubbles: true }));
-      await frame();
+      await waitForProfilePersistence(id);
       return {
         id,
         key: document.querySelector('#apiKey')?.value || '',
@@ -12378,7 +12387,7 @@ export async function assertLocalPersistenceAfterReload(page, origin) {
     if (originalId && app.state.profiles.some((profile) => profile.id === originalId)) {
       select.value = originalId;
       select.dispatchEvent(new Event('change', { bubbles: true }));
-      await frame();
+      await waitForProfilePersistence(originalId);
     }
     return {
       savedKey: saved.key,

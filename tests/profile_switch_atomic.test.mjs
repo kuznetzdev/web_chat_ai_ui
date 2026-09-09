@@ -85,7 +85,7 @@ const context = vm.createContext({
 new vm.Script(source, { filename: 'src/app_state.js' }).runInContext(context);
 const pickerFunctions = viewsSource.slice(
   viewsSource.indexOf('function setPickerActive('),
-  viewsSource.indexOf('function renderTopModelSearchResults('),
+  viewsSource.indexOf('function formatCapabilities(', viewsSource.indexOf('function setPickerActive(')),
 );
 new vm.Script(pickerFunctions, { filename: 'src/app_views.js#model-picker' }).runInContext(context);
 

@@ -526,7 +526,9 @@ assert.doesNotMatch(html, /Загрузить модели|кнопками «П
     availabilitySignal = init.signal;
     return new Promise((resolveResponse) => { resolveAvailability = resolveResponse; });
   };
-  const checkPromise = appContext.checkConnection();
+  // Explicit model checks retain cancellation ownership; catalog refresh never generates.
+  const action = appContext.beginModelCatalogAction(scopedDom.checkBtn, 'Проверка');
+  const checkPromise = appContext.requestModelAvailability('abort-model', settings, 'chat', { signal: action.controller.signal });
   for (let i = 0; i < 20 && !availabilitySignal; i += 1) await new Promise((resolveWait) => setTimeout(resolveWait, 0));
   appContext.invalidateModelCatalogForConnectionChange();
   const abortedWithScope = Boolean(availabilitySignal?.aborted);
@@ -564,9 +566,9 @@ assert.deepEqual(JSON.parse(JSON.stringify(refetchedCatalog.models)), ['model-fo
 const sanitizedCatalog = appContext.sanitizeModelCatalogForStorage(appContext.window.LocalChatAI.app.state.modelCatalog);
 assert.equal(JSON.stringify(sanitizedCatalog).includes('good-catalog-key'), false);
 assert.equal(JSON.stringify(sanitizedCatalog).includes('bad-catalog-key'), false);
-assert.match(String(sanitizedCatalog.authFingerprint || ''), /^auth:[a-z0-9]+$/, 'sanitized modelCatalog must persist auth fingerprint hash');
+assert.match(String(sanitizedCatalog.authFingerprint || ''), /^auth:[a-z0-9]+$/, 'sanitized modelCatalog must persist an opaque authorization revision');
 assert.equal(JSON.stringify(sanitizedCatalog).includes('good-catalog-key'), false, 'auth fingerprint must not embed raw API key');
-assert.equal(sanitizedCatalog.authFingerprint, appContext.modelAuthFingerprint({ apiKey: 'good-catalog-key' }));
+assert.equal(sanitizedCatalog.authFingerprint, appContext.modelAuthFingerprint(appContext.readSettingsSnapshot()));
 
 {
   const appState = appContext.window.LocalChatAI.app.state;
