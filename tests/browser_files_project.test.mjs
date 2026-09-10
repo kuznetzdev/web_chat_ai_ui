@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
 
-import { runBrowserAcceptanceSuite } from './browser_harness.mjs';
+import { configureMockConnection, runBrowserAcceptanceSuite } from './browser_harness.mjs';
 import {
   assertProjectFilesPanelToggleUx,
   assertProjectRootSelectAndAutoSearch,
@@ -43,6 +43,7 @@ export async function runSuite() {
     await assertFileRegistryNoMatchState(page);
     await assertWebSearchSourcesStoryLoop(page, origin);
     await assertFilesOnlySourceBoundaryStoryLoop(page, origin);
+    await configureMockConnection(page, origin);
     await assertGeneratedImagePreviewsAndLightbox(page);
     await assertMarkdownImagePreviewSafety(page);
     await assertDropOverlayRecovery(page);

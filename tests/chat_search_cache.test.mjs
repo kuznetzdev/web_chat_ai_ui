@@ -125,6 +125,9 @@ function loadApp() {
     requestAnimationFrame(callback) {
       return setTimeout(callback, 0);
     },
+    cancelAnimationFrame(handle) {
+      clearTimeout(handle);
+    },
     matchMedia() {
       return { matches: false };
     },

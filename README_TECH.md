@@ -2,7 +2,7 @@
 
 Техническая документация для разработчика Local Chat Adapter AI.
 
-Текущая версия интерфейса: `0.21.4`.
+Текущая версия интерфейса: `0.21.5`.
 
 ## Архитектурная модель
 
@@ -22,7 +22,7 @@ flowchart LR
   APP --> API[OpenAI-compatible API]
 ```
 
-`server.js` нужен для локальной статической раздачи и, начиная с релиза `0.14.0`, для доступа к локальной кодовой базе из allowlist корней `WEB_CHAT_PROJECT_ROOTS`. В `0.14.6` Windows-запускатель двойным кликом открывает чат сразу, а кодовая база подключается позже через скрытую панель; в `0.14.7` вложения и индекс дополнительно покрывают современные кодовые форматы; в `0.14.9` пользовательский интерфейс переименован в "Кодовую папку", а ручной путь и пробный поиск спрятаны в дополнительные блоки. Все `POST`-действия с кодовой папкой доступны только с loopback-адреса, требуют same-origin `Origin`, `Content-Type: application/json` и служебный `X-Web-Chat-Token`; выбранные корни сохраняются в `.local/web-chat-roots.json`, но `.local` закрыта для статической раздачи. Сервер не проксирует запросы к моделям, не хранит API key и не должен принимать секреты как входные данные.
+`server.js` нужен для локальной статической раздачи и, начиная с релиза `0.14.0`, для доступа к локальной кодовой базе из allowlist корней `WEB_CHAT_PROJECT_ROOTS`. В `0.14.6` Windows-запускатель двойным кликом открывает чат сразу, а кодовая база подключается позже через скрытую панель; в `0.14.7` вложения и индекс дополнительно покрывают современные кодовые форматы; в `0.14.9` пользовательский интерфейс переименован в "Кодовую папку", а ручной путь и пробный поиск спрятаны в дополнительные блоки. Пользовательский пункт «Код» в composer сейчас скрыт, но серверный и внутренний контракты сохранены. Все `POST`-действия с кодовой папкой доступны только с loopback-адреса, требуют same-origin `Origin`, `Content-Type: application/json` и служебный `X-Web-Chat-Token`; выбранные корни сохраняются в `.local/web-chat-roots.json`, но `.local` закрыта для статической раздачи. Сервер не проксирует запросы к моделям, не хранит API key и не должен принимать секреты как входные данные.
 
 ## Ключевые файлы
 
@@ -37,9 +37,14 @@ flowchart LR
 | `src/file_parsers.js` | извлечение текста из файлов, лимиты, предупреждения, normalizing metadata |
 | `src/retrieval.js` | чанки файлов агента, отбор источников и форматирование retrieval-контекста |
 | `src/provider_adapter.js` | определение provider, capabilities, payload для image/embeddings, разбор ответов |
+| `src/app_connections.js`, `src/app_settings.js` | connection binding текущего чата, чтение/сохранение настроек, effective-настройки агента |
+| `src/app_state.js`, `src/app_requests.js`, `src/app_compaction.js` | per-chat состояние агента, запросы, compact и сборка payload |
+| `src/app_project_sources.js`, `src/app_semantic_sources.js` | проектные и агентные источники с явным chat scope |
+| `src/app_views.js` | composer, меню контекста, create/edit/select агента и UI-персистентность |
+| `src/app_motion.js`, `assets/vendor/anime.umd.min.js` | локальная короткая motion-система; поддерживается reduced-motion |
 | `src/app.js` | состояние UI, события, отправка запросов, чаты, проекты, файлы, compare, lightbox, AI Builder |
 | `server.js` | локальная HTTP-раздача приложения и файлов кодовой папки из разрешённых корней с проверкой путей |
-| `Web Chat.exe` | нативная пользовательская Windows-точка входа без видимого терминала; повторный запуск использует действующий экземпляр |
+| `Web Chat.exe`, `Запустить Web Chat.cmd` | нативная и резервная пользовательские Windows-точки входа; обе вызывают штатный PowerShell-сценарий |
 | `tools/start-web-chat.ps1`, `tools/stop-web-chat.ps1` | запуск без выбора папки при старте, свободный порт, запуск/остановка `node server.js`, pid/url/log files в `.local` |
 | `tools/verify_ui.mjs` | статическая проверка DOM, порядка скриптов, маркеров версии и запрещённого storage |
 | `tests/*.test.mjs` | модульные, статические и браузерные проверки |
@@ -56,6 +61,25 @@ src/markdown.js
 src/file_parsers.js
 src/retrieval.js
 src/provider_adapter.js
+src/app_connections.js
+src/app_settings.js
+src/app_project_sources.js
+src/app_web_sources.js
+src/app_state.js
+src/app_files.js
+src/app_compaction.js
+src/app_semantic_sources.js
+src/app_source_manifest.js
+src/app_requests.js
+src/app_view_markdown_preview.js
+src/app_view_dialogs.js
+src/app_insights.js
+src/app_view_export_import.js
+src/app_view_stream_blocks.js
+src/app_view_scroll.js
+src/app_views.js
+assets/vendor/anime.umd.min.js
+src/app_motion.js
 src/app.js
 ```
 
@@ -79,6 +103,8 @@ src/app.js
 - состояние command menu, edit mode и отложенного сохранения.
 
 Состояние отражается в DOM через функции `renderAll`, `renderChatList`, `renderMessages`, `renderProjects`, `renderFileRegistry`, `renderComparePanel` и другие узкие render-функции.
+
+Рабочая область агента имеет per-chat scope: `chat.agentId` — источник истины, а `state.activeAgentId` хранится только как совместимое зеркало выбранного чата. Переключение чата синхронизирует зеркало и UI; выбор `Без агента` записывает пустую ссылку только в текущий чат. Старые чаты без `agentId` мигрируют к валидному `meta.activeAgentId`, после чего ссылка сохраняется явно.
 
 ## Per-chat runtime запросов
 
@@ -108,7 +134,9 @@ Compact context использует отдельные `state.compactingChats` 
 - версия схемы: `3`;
 - stores: `chats`, `meta`, `agents`, `agentfiles`, `agentchunks`, `files`.
 
-`meta` хранит настройки, профили, проекты, активные фильтры, тему, выбранного агента, память проектов и параметры compact summary. Чаты сохраняются отдельно в `chats`, чтобы не перезаписывать весь workspace при каждом изменении сообщения.
+`meta` хранит настройки, профили, проекты, активные фильтры, тему, совместимое зеркало выбранного агента, память проектов и параметры compact summary. В `chats` отдельно сохраняются сообщения, вложения, draft, compact и `agentId`; это позволяет менять агент и контекст проекта только для текущего чата.
+
+Удаление агента выполняется через `idbDeleteAgent` одной readwrite-транзакцией: очищается запись агента, ссылки затронутых чатов, `agentfiles`, `agentchunks` и META. Ошибка транзакции не считается успешным удалением. Импорт workspace вызывает ту же legacy-миграцию до атомарной замены stores.
 
 `localStorage` и `sessionStorage` не используются. Это закреплено в `tools/verify_ui.mjs` и `tests/stage10.test.mjs`.
 
@@ -118,7 +146,7 @@ Compact context использует отдельные `state.compactingChats` 
 
 Файлы кодовой папки обслуживаются через `server.js`, но только при явном allowlist корней:
 
-Для обычного Windows-запуска полностью распакуйте ZIP и используйте `Web Chat.exe`: он скрыто запускает штатный PowerShell-сценарий, проверяет встроенный Node.js, выбирает свободный `PORT` начиная с `4173`, записывает pid/url/log files в `.local` и открывает `http://127.0.0.1:<порт>/`. Повторный запуск использует действующий PID/URL. Кодовая папка выбирается позже через кнопку "Код" и защищённый серверный маршрут.
+Для обычного Windows-запуска полностью распакуйте ZIP и используйте `Web Chat.exe`; если EXE удалён политикой безопасности, запустите `Запустить Web Chat.cmd`. Обе точки входа вызывают штатный PowerShell-сценарий, проверяют встроенный Node.js и начинают поиск свободного `PORT` с `4173`. Явно заданный `PORT` строгий: занятый порт приводит к ошибке. PID/URL/metadata записываются и браузер открывается только после ответа нового процесса с точными `X-Web-Chat-Server` и `X-Web-Chat-Asset-Stamp`. Повторный запуск использует только валидированный собственный PID/URL. Пользовательский пункт «Код» в composer скрыт; серверный маршрут кодовой папки и его проверки остаются отдельным внутренним контрактом.
 
 При launcher-запуске сервер включает монитор вкладок. Клиент отправляет heartbeat в `POST /api/session-heartbeat`, а обработчик `pagehide` — сигнал закрытия через `sendBeacon` или `fetch(..., { keepalive: true })`. После закрытия всех вкладок и примерно трёх минут простоя сервер завершает принадлежащий запуску процесс. Разработчик может остановить его явно: `npm.cmd run stop:windows`.
 
@@ -231,12 +259,14 @@ Compare mode читает базовую модель из `modelInput` и до�
 Центральный путь сборки запроса находится в `buildPayloadMessages` и `buildPayload`:
 
 1. system prompt, если он включён;
-2. project context, если включён для чата;
+2. project context, если он включён для текущего чата;
 3. compact summary, если есть и режим не files-only;
-4. источники файлов и retrieval-источники агента;
+4. источники файлов и retrieval-источники агента текущего чата;
 5. источники кодовой папки `[P*]`, если она включена для текущего чата и автоматический поиск перед текущим запросом нашёл релевантные файлы;
-6. последние сообщения чата;
+6. последние сообщения и вложения текущего чата;
 7. draft-сообщение пользователя.
+
+`Контекст чата` и `Контекст проекта` — разные области. История/вложения принадлежат `chat`, память принадлежит `projectId` и попадает в запрос только при `chat.useProjectMemory`. `buildPayload` получает целевой chat явно, поэтому выбор другого чата или агента не подменяет проектную память.
 
 Context Inspector использует тот же путь, поэтому его вывод можно применять для проверки фактического payload перед отправкой.
 
@@ -246,7 +276,9 @@ Context Inspector использует тот же путь, поэтому ег
 
 ## AI Builder и агенты
 
-Агент - локальная конфигурация: имя, system prompt, generation params, режимы, retrieval, retry policy, output style и файлы. Конфиг хранится в IndexedDB и не должен содержать API key.
+Агент - локальная конфигурация: имя, system prompt, generation params, режимы, retrieval, retry policy, output style и файлы. Конфиг хранится в IndexedDB и не должен содержать API key. В composer доступны `Без агента`, создание и редактирование агента; это быстрые действия для текущего чата.
+
+`resolveAgentEffectiveSettings` создаёт замороженную копию базовых настроек и накладывает на неё режимы, prompt и параметры агента. Базовый объект настроек не мутируется. `providerOverride` допускает только `modelId`; `baseUrl`, `apiKey` и `authMode` остаются привязаны к connection profile текущего чата. При выключенном `systemPromptEnabled` базовый prompt не добавляется сам по себе.
 
 AI Builder отправляет служебный чат с `AGENT_BUILDER_SYSTEM_PROMPT`, ждёт блок `<agent-config>`, разбирает JSON через `parseAgentConfigBlock`, проверяет через `validateAgentConfig` и открывает редактор агента с подготовленными полями.
 
@@ -263,13 +295,16 @@ npm.cmd test
 - `verify` - порядок скриптов, DOM ids, синтаксис JS, запрет `localStorage`/`sessionStorage`, маркеры версии;
 - `test:stage10` - статические маркеры ключевых функций, DOM и endpoint;
 - `test:windows_launcher` - нативный EXE/PowerShell запуск, повторное использование экземпляра, hidden PowerShell, pid/url/log files и адресная очистка процессов;
+- `test:windows_launcher_concurrency` - живой параллельный запуск CMD и PowerShell в изолированной portable-копии: один PID/URL, readiness, повторное использование, ограничение ожидания и освобождение блокировки; Windows PowerShell 5.1, на других ОС — SKIP;
 - `test:idle_shutdown` - HTTP-контракт heartbeat, клиентский `pagehide` и завершение сервера после простоя;
 - `test:file_parsers` - расширения, fallback и лимиты разбора файлов;
 - `test:api_compat` - provider detection, thinking policy, payload;
 - `test:storage_migration` - IndexedDB schema, blocked fallback, очистка секретов;
 - `test:browser_acceptance` - реальный браузерный сценарий, если найден Chromium-compatible executable.
 
-Для `0.21.0` целевые launcher/idle/packaging-проверки и аппаратный smoke распакованного ZIP прошли. Живые Chromium/a11y-наборы — **BLOCKED — HARDWARE** из-за GPU crash `0xC000001D`; статические проверки не заменяют живой browser PASS.
+Общая блокировка запуска находится в `tools/start-web-chat.ps1`: эксклюзивный `FileStream` (`FileShare.None`) в `.local/web-chat-launch-<SID>.lock`. Файл общий для одной установки и пользователя; файловая система обеспечивает исключение также для альтернативных путей к этой папке. Блокировка захватывается до чтения PID/metadata, ожидается максимум 60 секунд и освобождается в `finally`. Пустой lock-файл сохраняется после закрытия: его удаление создало бы гонку между ожидающими процессами.
+
+Для `0.21.5` прошли полный `test:nonbrowser`, живой `test:browser:live`, `verify`, visual polish и smoke точной распаковки ZIP. Исторический Chromium/GPU-блокер `0.21.0` к текущему окружению не относится; installer lifecycle остаётся отдельным незаявленным гейтом.
 
 ## Release workflow
 

@@ -10,7 +10,7 @@ const requestDiagnosticSecrets=new Set();
 /** @param {string} key */
 function rememberRequestDiagnosticKey(key){if(!key)return;requestDiagnosticSecrets.add(String(key));while(requestDiagnosticSecrets.size>256)requestDiagnosticSecrets.delete(requestDiagnosticSecrets.values().next().value)}
 /** @param {unknown} value @returns {string} */
-function redactConnectionDiagnosticText(value){let text=String(value||'');const keys=new Set(requestDiagnosticSecrets);for(const credential of sessionConnectionKeys.values())if(credential.key)keys.add(credential.key);for(const profile of state.profiles||[])if(profile.apiKey)keys.add(String(profile.apiKey));for(const key of keys)if(text.includes(key))text=text.split(key).join('[скрытый ключ]');return text}
+function redactConnectionDiagnosticText(value){let text=String(value||'');const keys=[...new Set([...requestDiagnosticSecrets,...[...sessionConnectionKeys.values()].map(credential=>credential.key),...(state.profiles||[]).map(profile=>profile.apiKey)])].map(rawKey=>String(rawKey||'')).filter(Boolean).sort((left,right)=>right.length-left.length);for(const key of keys){if(key.length>=2){text=text.split(key).join('[скрытый ключ]');continue}const escaped=key.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');const boundary='(?<![\\p{L}\\p{N}_])';const trailing='(?![\\p{L}\\p{N}_])';text=text.replace(new RegExp(`${boundary}${escaped}${trailing}`,'gu'),(match,offset,whole)=>{const index=Number(offset);const segment=String(whole).slice(String(whole).lastIndexOf(' ',index-1)+1,index);return segment.includes('://')?match:'[скрытый ключ]'})}return text}
 
 /** @param {unknown} value @returns {string} */
 function normalizeConnectionBaseUrl(value){

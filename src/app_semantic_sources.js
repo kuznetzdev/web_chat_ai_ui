@@ -210,7 +210,7 @@ function collectSemanticSourceGroups(chat,settings){
   const attached=typeof normalizeAttachedRetrievalFiles==='function'?normalizeAttachedRetrievalFiles(chat):[];
   const attachedSelection=attached.length&&typeof selectAttachedFileSources==='function'?selectAttachedFileSources(chat,settings,{filesOnly:Boolean(settings?.filesOnly)}):{mode:'none',sources:[]};
   if(attached.length&&(settings?.filesOnly||attachedSelection.mode==='search'))groups.push({sourceKind:'attachment',prefix:'S',files:attached});
-  const agent=typeof getActiveAgent==='function'?getActiveAgent():null;
+  const agent=typeof getActiveAgent==='function'?getActiveAgent(chat):null;
   const agentFiles=agent?.retrieval?.enabled&&Array.isArray(agent.files)?agent.files:[];
   if(agentFiles.length)groups.push({sourceKind:'agent_file',prefix:'S',files:agentFiles});
   const projectFiles=[...projectSemanticFiles(chat,settings),...transientProjectReadSemanticFiles(settings)];
@@ -279,6 +279,7 @@ function semanticSourceDisplayId(record,index){
   return `S${index+1}`;
 }
 let semanticProjectIndexJob=null;
+function semanticProjectIndexJobIsCurrent(job){if(!job?.chat||job.chat.projectId!==job.projectId)return false;return !job.storedAtStart||getChat(job.chat.id)===job.chat}
 function semanticProjectStatusPatch(job,patch={}){
   const total=Math.max(0,Number(job?.totalFiles)||0);
   const indexed=Math.max(0,Number(job?.indexedCount)||0);
@@ -288,6 +289,7 @@ function semanticProjectStatusPatch(job,patch={}){
   return{operation:'project_index',model:job?.modelId||'',totalFiles:total,pendingCount:pending,indexedCount:indexed,reusedCount:reused,retryCount:Number(job?.retryCount)||0,progress:total?Math.round(done/total*100):0,cache:job?.cache||{recordCount:0,evictedCount:0},...patch};
 }
 function publishSemanticProjectIndexStatus(job,patch={}){
+  if(!semanticProjectIndexJobIsCurrent(job))return semanticSearchStatusSnapshot();
   const status=emptySemanticSearchStatus(semanticProjectStatusPatch(job,patch));
   if(job?.chat){
     const semanticIndex={...(job.chat.projectIndex?.semanticIndex||{}),...status,updatedAt:status.updatedAt||nowIso()};
@@ -298,7 +300,7 @@ function publishSemanticProjectIndexStatus(job,patch={}){
   }
   return publishSemanticSearchStatus(status);
 }
-async function evictSemanticCache(records,{maxRecords=SEMANTIC_SOURCE_DEFAULTS.maxCacheRecords,protectedIds=new Set()}={}){
+async function evictSemanticCache(records,{maxRecords=SEMANTIC_SOURCE_DEFAULTS.maxCacheRecords,protectedIds=new Set(),isCurrent=()=>true}={}){
   const list=Array.isArray(records)?records:[];
   const initialCount=list.length;
   const limit=Math.max(1,protectedIds.size,Math.floor(Number(maxRecords)||SEMANTIC_SOURCE_DEFAULTS.maxCacheRecords));
@@ -306,7 +308,7 @@ async function evictSemanticCache(records,{maxRecords=SEMANTIC_SOURCE_DEFAULTS.m
   const removable=list.filter(record=>!protectedIds.has(record?.id)).sort((a,b)=>String(a?.updatedAt||'').localeCompare(String(b?.updatedAt||''))||String(a?.id||'').localeCompare(String(b?.id||'')));
   const deleteCount=Math.min(removable.length,list.length-limit);
   const doomed=removable.slice(0,deleteCount);
-  for(const record of doomed)await idbDeleteSemanticChunk(record.id);
+  for(const record of doomed){if(!isCurrent())return{recordCount:initialCount,evictedCount:0,retainedCount:initialCount};await idbDeleteSemanticChunk(record.id)}
   const retainedCount=Math.max(0,initialCount-doomed.length);
   return{recordCount:retainedCount,evictedCount:doomed.length,retainedCount};
 }
@@ -339,7 +341,7 @@ async function startSemanticProjectIndex(chat=getCurrentChat(),settings=readSett
     return[];
   }
   const controller=signal?null:new AbortController();
-  const job={chat,settings:{...settings},modelId,totalFiles:files.length,indexedCount:0,reusedCount:0,retryCount:0,paused:false,canceled:false,signal:signal||controller.signal,controller,cache:{recordCount:0,evictedCount:0}};
+  const job={chat,projectId:chat.projectId,storedAtStart:getChat(chat.id),settings:{...settings},modelId,totalFiles:files.length,indexedCount:0,reusedCount:0,retryCount:0,paused:false,canceled:false,signal:signal||controller.signal,controller,cache:{recordCount:0,evictedCount:0}};
   semanticProjectIndexJob=job;
   publishSemanticProjectIndexStatus(job,{status:'running',message:'Запускаю фоновый semantic index проекта.',limits:options});
   try{
@@ -347,9 +349,10 @@ async function startSemanticProjectIndex(chat=getCurrentChat(),settings=readSett
     const semanticNamespace=projectSemanticNamespace(chat);
     const chunks=retrieval.chunkAgentFiles(files,backgroundOptions).map(chunk=>({...chunk,semanticNamespace}));
     const allRecords=await idbAllSemanticChunks();
+    if(!semanticProjectIndexJobIsCurrent(job))return[];
     const relevantRecords=allRecords.filter(record=>record?.sourceKind==='project_file'&&record?.embeddingModel===modelId&&record?.sourceNamespace===semanticNamespace);
     const plan=semantic.planSemanticIndexing(chunks,relevantRecords,{sourceKind:'project_file',embeddingModel:modelId});
-    if(plan.staleRecordIds?.length)for(const id of plan.staleRecordIds)await idbDeleteSemanticChunk(id);
+    if(plan.staleRecordIds?.length)for(const id of plan.staleRecordIds){if(!semanticProjectIndexJobIsCurrent(job))return[];await idbDeleteSemanticChunk(id)}
     job.reusedCount=plan.reusedRecords.length;
     const protectedIds=new Set(plan.reusedRecords.map(record=>record.id).filter(Boolean));
     const pending=[...plan.sourcesToIndex];
@@ -363,17 +366,21 @@ async function startSemanticProjectIndex(chat=getCurrentChat(),settings=readSett
       const batch=pending.splice(0,options.maxIndexBatch);
       const input=batch.map(chunk=>String(chunk.text||''));
       const result=await requestSemanticEmbeddingsWithRetry(settings,input,{signal:job.signal,context:'/embeddings semantic project index',attempts:options.indexRetryAttempts,job});
+      if(!semanticProjectIndexJobIsCurrent(job))return[];
       const nextRecords=semantic.createSemanticChunkRecords({sourceKind:'project_file',embeddingModel:modelId,dimensions:result.dimensions,chunks:batch,vectors:result.vectors,updatedAt:nowIso()});
-      for(const record of nextRecords){await idbPutSemanticChunk(record);protectedIds.add(record.id)}
+      for(const record of nextRecords){if(!semanticProjectIndexJobIsCurrent(job))return[];await idbPutSemanticChunk(record);protectedIds.add(record.id)}
       indexedRecords.push(...nextRecords);
       job.indexedCount+=nextRecords.length;
       publishSemanticProjectIndexStatus(job,{status:'running',message:`Индексирую проект: ${job.indexedCount+job.reusedCount}/${job.totalFiles}.`,limits:options});
     }
     const afterRecords=await idbAllSemanticChunks();
-    job.cache=await evictSemanticCache(afterRecords,{maxRecords:options.maxCacheRecords,protectedIds});
+    if(!semanticProjectIndexJobIsCurrent(job))return[];
+    job.cache=await evictSemanticCache(afterRecords,{maxRecords:options.maxCacheRecords,protectedIds,isCurrent:()=>semanticProjectIndexJobIsCurrent(job)});
+    if(!semanticProjectIndexJobIsCurrent(job))return[];
     publishSemanticProjectIndexStatus(job,{status:'ready',message:`Фоновый semantic index готов: ${job.indexedCount} новых, ${job.reusedCount} reused.`,limits:options});
     return indexedRecords;
   }catch(error){
+    if(!semanticProjectIndexJobIsCurrent(job))return[];
     const normalized=typeof normalizeThrown==='function'?normalizeThrown(error,'semantic project index'):error;
     if(normalized?.kind==='abort'){
       publishSemanticProjectIndexStatus(job,{status:'cancelled',message:'Фоновый semantic index отменен.',limits:options});

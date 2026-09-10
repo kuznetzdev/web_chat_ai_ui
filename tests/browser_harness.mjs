@@ -1092,7 +1092,7 @@ export async function assertRuntimeOriginFailureDoesNotBlockStartup(page) {
   })()`);
 
   assert.ok(result.currentChatId, 'runtime-origin failure must not block storage/chat startup');
-  assert.equal(result.appStatus, 'Готово', 'runtime-origin failure must not block ready app status');
+  assert.equal(result.appStatus, 'Выберите модель', 'runtime-origin failure must not replace the preflight readiness state');
   assert.deepEqual(result.runtimeRequests, [{
     path: '/api/runtime-origin',
     method: 'GET',
@@ -1134,8 +1134,9 @@ export async function configureMockConnection(page, origin) {
   await page.click('#profileEditorSaveBtn');
   await page.waitFor(`!document.querySelector('#profileSelect').disabled && document.querySelector('#settingsPanel').dataset.profileEditorMode === 'view' && window.LocalChatAI.app.state.profiles.some(profile => profile.id === window.LocalChatAI.app.state.currentProfileId && profile.name === 'Browser acceptance connection')`);
   assert.equal(await page.evaluate(`(async () => { const stored = await idbGet(META_STORE, 'app'); return stored?.currentProfileId === window.LocalChatAI.app.state.currentProfileId; })()`), true, 'Mock connection must be committed to IndexedDB');
+  await page.waitFor('document.querySelector("#loadModelsBtn")?.disabled === false');
   await page.click('#loadModelsBtn');
-  await page.waitFor('Array.from(document.querySelector("#modelSelect").options).some((option) => option.value === "browser-mock")');
+  await page.waitFor(`window.LocalChatAI.app.state.modelCatalog?.models?.length === ${MOCK_MODELS.length} && window.LocalChatAI.app.state.models.length === ${MOCK_MODELS.length}`);
   await page.setChecked('#thinkingToggle', true);
 }
 

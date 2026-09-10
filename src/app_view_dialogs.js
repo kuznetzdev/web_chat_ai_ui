@@ -198,6 +198,7 @@ function createDialogController({dom, document}) {
     const label = String(alt || 'Изображение').trim() || 'Изображение';
     dom.imageLightboxImage.src = src;
     dom.imageLightboxImage.alt = label;
+    dom.imageLightboxImage.hidden = false;
     if (dom.imageLightboxTitle) dom.imageLightboxTitle.textContent = label;
     showBackdrop(dom.imageLightboxBackdrop, { focusTarget: dom.imageLightboxCloseBtn, opener });
   }
@@ -205,7 +206,10 @@ function createDialogController({dom, document}) {
   function closeImageLightbox() {
     if (!dom.imageLightboxBackdrop) return;
     hideBackdrop(dom.imageLightboxBackdrop);
-    if (dom.imageLightboxImage) dom.imageLightboxImage.removeAttribute('src');
+    if (dom.imageLightboxImage) {
+      dom.imageLightboxImage.hidden = true;
+      dom.imageLightboxImage.removeAttribute('src');
+    }
   }
 
   addSafeEventListener(document, 'pointerdown', rememberPotentialOpener, true);

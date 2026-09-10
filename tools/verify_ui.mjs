@@ -26,6 +26,7 @@ const expectedScriptSources = [
   'src/retrieval.js',
   'src/semantic_index.js',
   'src/provider_adapter.js',
+  'src/app_connections.js',
   'src/app_settings.js',
   'src/app_project_sources.js',
   'src/app_web_sources.js',
@@ -42,6 +43,8 @@ const expectedScriptSources = [
   'src/app_view_stream_blocks.js',
   'src/app_view_scroll.js',
   'src/app_views.js',
+  'assets/vendor/anime.umd.min.js',
+  'src/app_motion.js',
   'src/app.js',
 ];
 if (JSON.stringify(scriptSources) !== JSON.stringify(expectedScriptSources)) {
@@ -198,7 +201,7 @@ const requiredLifecycleFragments = [
 for (const fragment of requiredLifecycleFragments) requireText(fragment, fragment);
 
 const stage11Fragments = [
-  "APP_VERSION='0.21.4'",
+  "APP_VERSION='0.21.5'",
   'FILE_STORE',
   'DEFAULT_SETTINGS_STAGE11',
   'AGENT_BUILDER_SYSTEM_PROMPT',
@@ -248,7 +251,7 @@ const uiAlignmentFragments = [
   'modelSearchResults',
   'model-availability-dot',
   'topModelSearchResults',
-  'topList=filteredModels(state.models,current,q)',
+  "modelPickerMatches(q,top?'all':modelAvailabilityFilterValue())",
 ];
 for (const fragment of uiAlignmentFragments) requireText(fragment, `UI alignment marker ${fragment}`);
 

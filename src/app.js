@@ -21,7 +21,7 @@ async function initStorage(){
     state.fileRegistry=(files||[]).map(file=>normalizeFileRecord(file,file));
     state.localUser=hydrateLocalUser(meta?.localUser);state.activeProjectId=meta?.activeProjectId||'inbox';state.projectFilterId=meta?.projectFilterId||'all';state.activeTagFilter=meta?.activeTagFilter||'';state.favoriteOnly=Boolean(meta?.favoriteOnly);state.favoriteHintsHidden=Boolean(meta?.favoriteHintsHidden);
     state.currentProfileId=state.profiles.some(profile=>profile.id===meta?.currentProfileId)?meta.currentProfileId:(state.profiles[0]?.id||'');
-    state.activeAgentId=meta?.activeAgentId||'';state.personas=normalizePersonas(meta?.personas);state.activePersonaId=state.personas.some(persona=>persona.id===meta?.activePersonaId)?meta.activePersonaId:null;
+    const legacyActiveAgentId=String(meta?.activeAgentId||'').trim();state.activeAgentId=legacyActiveAgentId;state.personas=normalizePersonas(meta?.personas);state.activePersonaId=state.personas.some(persona=>persona.id===meta?.activePersonaId)?meta.activePersonaId:null;
     state.globalSystemPrompt=String(meta?.globalSystemPrompt||DEFAULT_GLOBAL_SYSTEM_PROMPT);state.globalSystemPromptEnabled=meta?.globalSystemPromptEnabled!==false;state.promptProfiles=Array.isArray(meta?.promptProfiles)?meta.promptProfiles:[];state.projectMemories={...(meta?.projectMemories||{})};state.compactionSettings=normalizeCompactionSettings(meta?.compactionSettings||{});
     state.modelCatalog=typeof normalizeModelCatalog==='function'?normalizeModelCatalog(meta?.modelCatalog):null;state.modelCheckCache=meta?.modelCheckCache&&typeof meta.modelCheckCache==='object'&&!Array.isArray(meta.modelCheckCache)?redactWorkspaceSecrets(meta.modelCheckCache):{};state.models=[];state.modelDetails={};
     applyCompactionSettingsToControls(state.compactionSettings);applySettings(meta?.settings||DEFAULT_SETTINGS,{keepApiKey:false});
@@ -33,15 +33,16 @@ async function initStorage(){
     state.currentChatId=state.chats.some(chat=>chat.id===meta?.currentChatId)?meta.currentChatId:state.chats[0].id;
     if(getCurrentChat()?.settings)applySettings(getCurrentChat().settings,{keepApiKey:false});if(typeof syncCurrentChatConnection==='function')syncCurrentChatConnection();restoreDraft(state.currentChatId);
     const catalog=typeof validModelCatalog==='function'?validModelCatalog(readSettingsSnapshot()):null;if(catalog?.models?.length){state.models=catalog.models;state.modelDetails=catalog.detailsById||{}}
-    phase='migration';if(bindingChanged||legacyChanged)await persistConnectionMigration(state.chats);
-    await loadAgents();state.storage.failedReason='';
+    await loadAgents();const agentScopeChanged=migrateLegacyChatAgentScope(state.chats,legacyActiveAgentId,state.agents);syncActiveAgentForCurrentChat();
+    phase='migration';if(bindingChanged||legacyChanged||agentScopeChanged.length)await persistConnectionMigration(state.chats);
+    state.storage.failedReason='';
   }catch(error){
     state.storage.enabled=false;state.storage.failedReason=String(error?.message||error);state.storage.failureKind=error?.name==='QuotaExceededError'?'quota':phase==='normalize'?'corrupt-record':phase==='migration'?'migration':/blocked|другой вклад/i.test(state.storage.failedReason)?'blocked':phase;
     console.warn('Local data initialization failed',state.storage.failureKind);
     const recoverable=Array.isArray(state.chats)?state.chats:[];state.storage.recoveryChats=recoverable.filter(chat=>!chat||typeof chat!=='object'||!chat.id||!Array.isArray(chat.messages));state.chats=recoverable.filter(chat=>chat&&typeof chat==='object'&&chat.id&&Array.isArray(chat.messages));
     if(!state.profiles?.length)state.profiles=normalizeCollection(undefined,BUILTIN_PROFILES);if(!state.projects?.length)state.projects=normalizeCollection(undefined,BUILTIN_PROJECTS);
     if(!state.localUser)state.localUser=createDefaultLocalUser();if(!state.currentProfileId)state.currentProfileId=state.profiles[0]?.id||'';
-    if(!state.chats?.length)state.chats=[createEmptyChat()];if(!getCurrentChat())state.currentChatId=state.chats.find(chat=>chat?.id)?.id||null;
+    if(!state.chats?.length)state.chats=[createEmptyChat()];if(!getCurrentChat())state.currentChatId=state.chats.find(chat=>chat?.id)?.id||null;syncActiveAgentForCurrentChat();
     if(getCurrentChat()?.settings)applySettings(getCurrentChat().settings,{keepApiKey:false});if(typeof syncCurrentChatConnection==='function')syncCurrentChatConnection();
     toast('Сохранение недоступно. Доступные данные оставлены в памяти. Экспортируйте резервную копию перед закрытием.','warn',9000);
   }finally{state.storage.loading=false}

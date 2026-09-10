@@ -27,6 +27,7 @@ import {
   assertResponsiveInteractiveLayout,
   assertInteractivePanelsResponsivePolish,
   assertChatSelectionToolbarResponsive,
+  assertChatSelectionRowClickBehavior,
   assertPayloadIndicatorResponsiveCompactStatus,
   assertAgentDialogResponsiveSections,
   runViewportSmoke,
@@ -71,6 +72,7 @@ export async function runSuite() {
     await assertLongTextLayoutStress(page, origin);
     await assertTogglesStoryLoop(page, origin);
     await assertChatSelectionToolbarResponsive(page, origin);
+    await assertChatSelectionRowClickBehavior(page, origin);
     await assertPayloadIndicatorResponsiveCompactStatus(page, origin);
     await assertAgentDialogResponsiveSections(page, origin);
     await assertJumpToLatestMessage(page);
@@ -113,6 +115,7 @@ export async function runSuite() {
       'assertLongTextLayoutStress',
       'assertTogglesStoryLoop',
       'assertChatSelectionToolbarResponsive',
+      'assertChatSelectionRowClickBehavior',
       'assertPayloadIndicatorResponsiveCompactStatus',
       'assertAgentDialogResponsiveSections',
       'assertJumpToLatestMessage',

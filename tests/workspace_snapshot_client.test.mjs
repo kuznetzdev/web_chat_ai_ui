@@ -51,6 +51,12 @@ check(
   'topbar must expose #storageSafetyStatus as a polite live status',
 );
 check(
+  'origin-change status has a dismiss control',
+  /id="storageSafetyStatus"[^>]*aria-live="polite"[^>]*>[\s\S]*?<\/span>\s*<button[^>]*id="storageSafetyDismissBtn"[^>]*type="button"[^>]*aria-label="Скрыть предупреждение о смене адреса"[^>]*hidden/.test(html)
+    && /id="storageSafetyDismissBtn"[\s\S]*?<svg[^>]*aria-hidden="true"/.test(html),
+  'origin-change warning must have a hidden-by-default accessible dismiss button with a decorative icon',
+);
+check(
   'snapshot card warns before origin or site-data changes',
   html.includes('Перед очисткой данных сайта или сменой адреса сначала создайте и скачайте копию.')
     && html.includes('Ключи API в копию не входят.'),
@@ -159,6 +165,14 @@ check(
     && views.includes('только в памяти до перезагрузки')
     && views.includes('previousOrigin'),
   'storage status must explain memory-only mode and the previous origin',
+);
+check(
+  'origin-change warning dismissal is local and wired',
+  /'storageSafetyStatus','storageSafetyDismissBtn'/.test(views)
+    && views.includes('originChangedWarningDismissed')
+    && views.includes("dom.storageSafetyDismissBtn.addEventListener('click'")
+    && views.includes("mobileSafety==='origin-changed'"),
+  'origin-change warning must use a local dismissed flag and a dedicated click handler',
 );
 
 // Снимок никогда не отправляет ключи: клиент не собирает payload вручную.

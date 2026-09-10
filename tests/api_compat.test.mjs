@@ -38,7 +38,9 @@ function loadApp() {
   };
   const context = vm.createContext({
     window,
-    document: { getElementById() { return null; } },
+    document: {
+      getElementById() { return null; },
+    },
     console,
     Blob,
     URL,
@@ -47,9 +49,12 @@ function loadApp() {
     TextDecoder,
     setTimeout,
     clearTimeout,
+    requestAnimationFrame(callback) { return setTimeout(() => callback(Date.now()), 0); },
+    cancelAnimationFrame(handle) { clearTimeout(handle); },
     matchMedia() { return { matches: false }; },
   });
   for (const file of externalScriptSources()) {
+    if (!file.startsWith('src/')) continue;
     new vm.Script(readFileSync(resolve(root, file), 'utf8'), { filename: file }).runInContext(context);
   }
   return context;
@@ -60,6 +65,30 @@ function loadProviderAdapter() {
   const context = vm.createContext({ window });
   new vm.Script(readFileSync(resolve(root, 'src/provider_adapter.js'), 'utf8'), { filename: 'src/provider_adapter.js' }).runInContext(context);
   return window.LocalChatAI.providerAdapter;
+}
+
+const toastDomMockScript = `(() => {
+  window.__toastNodes = [];
+  document.createElement = () => {
+    const node = {
+      style: {},
+      dataset: {},
+      className: '',
+      innerHTML: '',
+      isConnected: true,
+      offsetWidth: 0,
+      classList: { add() {}, remove() {} },
+      setAttribute() {},
+      addEventListener() {},
+      remove() { this.isConnected = false; },
+    };
+    return node;
+  };
+  dom.toastBox = { appendChild(node) { window.__toastNodes.push(node); } };
+})()`;
+
+function installToastDomMock(context) {
+  vm.runInContext(toastDomMockScript, context);
 }
 
 const core = loadCore();
@@ -227,7 +256,7 @@ assert.equal(cachedCatalog.detailsById['catalog-model'].context_window, 8192);
   try {
     Object.assign(appState, { models: [], modelDetails: {}, modelCatalog: null });
     appState.currentProfileId = 'manual-force-profile';
-    appDom.checkBtn = { disabled: false };
+    appDom.checkBtn = { disabled: false, setAttribute() {} };
     appDom.loadModelsBtn = { disabled: false, textContent: '' };
     appDom.modelSearchLoadBtn = { disabled: false };
     appContext.renderModelOptions = () => {};
@@ -338,7 +367,7 @@ assert.equal(cachedCatalog.detailsById['catalog-model'].context_window, 8192);
   };
   const renderedCatalogs = [];
   Object.assign(scopedDom, {
-    checkBtn: { disabled: false, textContent: '' },
+    checkBtn: { disabled: false, textContent: '', setAttribute() {} },
     loadModelsBtn: { disabled: false, textContent: '' },
     modelSearchLoadBtn: { disabled: false, textContent: '' },
     modelSearchStatus: { textContent: '', dataset: {} },
@@ -470,7 +499,7 @@ assert.doesNotMatch(html, /Загрузить модели|кнопками «П
   const pending = new Map();
   Object.assign(scopedDom, {
     loadModelsBtn: { disabled: false, textContent: '' },
-    checkBtn: { disabled: false, textContent: '' },
+    checkBtn: { disabled: false, textContent: '', setAttribute() {} },
     modelInput: { value: 'a-model' },
   });
   appContext.readSettingsSnapshot = () => activeSettings;
@@ -513,7 +542,7 @@ assert.doesNotMatch(html, /Загрузить модели|кнопками «П
   const settings = { ...modelTestBaseSettings, baseUrl: 'https://availability-abort.example/v1', apiKey: 'abort-key', modelId: 'abort-model', operationMode: 'chat' };
   let availabilitySignal = null;
   let resolveAvailability = null;
-  Object.assign(scopedDom, { checkBtn: { disabled: false, textContent: '' }, loadModelsBtn: { disabled: false, textContent: '' }, modelInput: { value: 'abort-model' } });
+  Object.assign(scopedDom, { checkBtn: { disabled: false, textContent: '', setAttribute() {} }, loadModelsBtn: { disabled: false, textContent: '' }, modelInput: { value: 'abort-model' } });
   scopedState.currentProfileId = 'availability-abort';
   appContext.readSettingsSnapshot = () => settings;
   appContext.renderModelOptions = () => {};
@@ -616,7 +645,15 @@ assert.equal(sanitizedCatalog.authFingerprint, appContext.modelAuthFingerprint(a
     fetch: appContext.fetch,
   };
   try {
-    Object.assign(appState, { models: [], modelDetails: {}, modelCatalog: null, modelCheckCache: {}, chats: [], fileRegistry: [] });
+    Object.assign(appState, {
+      models: [],
+      modelDetails: {},
+      modelCatalog: null,
+      modelCatalogUi: { status: 'idle', scopeKey: '', profileId: '', profileName: '', message: '', updatedAt: '' },
+      modelCheckCache: {},
+      chats: [],
+      fileRegistry: [],
+    });
     appContext.openDb = async () => ({});
     appContext.idbAll = async (store) => (store === 'chats' ? [reloadChat] : []);
     appContext.idbGet = async () => persistedMeta;
@@ -627,6 +664,7 @@ assert.equal(sanitizedCatalog.authFingerprint, appContext.modelAuthFingerprint(a
     };
     appContext.readSettingsSnapshot = () => ({ ...runtimeSettings, profileId: appState.currentProfileId });
     appContext.setTheme = () => {};
+    installToastDomMock(appContext);
     // initStorage restores the theme mode and the settings view mode, both of which touch real DOM controls.
     appContext.setThemeMode = () => {};
     appContext.setSettingsViewMode = () => {};
@@ -634,6 +672,12 @@ assert.equal(sanitizedCatalog.authFingerprint, appContext.modelAuthFingerprint(a
     appContext.restoreDraft = () => {};
     appContext.loadAgents = async () => {};
     await vm.runInContext('initStorage()', appContext);
+    vm.runInContext('window.__toastNodes.length = 0', appContext);
+    appContext.toast('same message', 'error', 1000);
+    const firstToastNode = appContext.window.__toastNodes[0];
+    appContext.toast(' same message ', 'error', 2000);
+    assert.equal(appContext.window.__toastNodes.length, 1, 'duplicate toast must reuse one DOM node');
+    assert.equal(appContext.window.__toastNodes[0], firstToastNode, 'duplicate toast must preserve the DOM node');
     appState.storage.enabled = false;
     assert.deepEqual(JSON.parse(JSON.stringify(appState.models)), [], 'persisted modelCatalog without authFingerprint must not hydrate state.models');
     assert.equal(appContext.validModelCatalog(appContext.readSettingsSnapshot()), null, 'persisted modelCatalog without authFingerprint must be invalid after reload');
@@ -659,7 +703,8 @@ assert.equal(sanitizedCatalog.authFingerprint, appContext.modelAuthFingerprint(a
   const reloadBaseUrl = 'https://catalog-fingerprint.example/v1';
   const reloadProfileId = 'catalog-fingerprint-profile';
   const runtimeKey = 'stable-catalog-key';
-  const fingerprint = appContext.modelAuthFingerprint({ apiKey: runtimeKey });
+  const savedAuthRevision = `${reloadProfileId}:0:saved`;
+  const fingerprint = appContext.modelAuthFingerprint({ authRevision: savedAuthRevision });
   const persistedCatalog = {
     providerKey: `${reloadBaseUrl}|${reloadProfileId}`,
     authFingerprint: fingerprint,
@@ -679,11 +724,11 @@ assert.equal(sanitizedCatalog.authFingerprint, appContext.modelAuthFingerprint(a
     key: 'app',
     currentChatId: reloadChat.id,
     currentProfileId: reloadProfileId,
-    profiles: [{ id: reloadProfileId, name: 'Fingerprint profile', baseUrl: reloadBaseUrl, modelId: 'manual-model', saveKey: false, apiKey: '' }],
+    profiles: [{ id: reloadProfileId, name: 'Fingerprint profile', baseUrl: reloadBaseUrl, modelId: 'manual-model', saveKey: true, apiKey: runtimeKey }],
     settings: { baseUrl: reloadBaseUrl, modelId: 'manual-model', operationMode: 'chat' },
     modelCatalog: persistedCatalog,
   };
-  let runtimeSettings = { ...modelTestBaseSettings, baseUrl: reloadBaseUrl, apiKey: runtimeKey, modelId: 'manual-model' };
+  let runtimeSettings = { ...modelTestBaseSettings, baseUrl: reloadBaseUrl, apiKey: runtimeKey, authRevision: savedAuthRevision, modelId: 'manual-model' };
   let reloadModelFetches = 0;
   const originals = {
     openDb: appContext.openDb,
@@ -703,7 +748,15 @@ assert.equal(sanitizedCatalog.authFingerprint, appContext.modelAuthFingerprint(a
     fetch: appContext.fetch,
   };
   try {
-    Object.assign(appState, { models: [], modelDetails: {}, modelCatalog: null, modelCheckCache: {}, chats: [], fileRegistry: [] });
+    Object.assign(appState, {
+      models: [],
+      modelDetails: {},
+      modelCatalog: null,
+      modelCatalogUi: { status: 'idle', scopeKey: '', profileId: '', profileName: '', message: '', updatedAt: '' },
+      modelCheckCache: {},
+      chats: [],
+      fileRegistry: [],
+    });
     appContext.openDb = async () => ({});
     appContext.idbAll = async (store) => (store === 'chats' ? [reloadChat] : []);
     appContext.idbGet = async () => persistedMeta;
@@ -714,6 +767,7 @@ assert.equal(sanitizedCatalog.authFingerprint, appContext.modelAuthFingerprint(a
     };
     appContext.readSettingsSnapshot = () => ({ ...runtimeSettings, profileId: appState.currentProfileId });
     appContext.setTheme = () => {};
+    installToastDomMock(appContext);
     // initStorage restores the theme mode and the settings view mode, both of which touch real DOM controls.
     appContext.setThemeMode = () => {};
     appContext.setSettingsViewMode = () => {};
@@ -737,6 +791,44 @@ assert.equal(sanitizedCatalog.authFingerprint, appContext.modelAuthFingerprint(a
   } finally {
     Object.assign(appContext, originals);
   }
+}
+
+{
+  const appState = appContext.window.LocalChatAI.app.state;
+  const reloadBaseUrl = 'https://catalog-session-only.example/v1';
+  const reloadProfileId = 'catalog-session-only-profile';
+  const sessionFingerprint = appContext.modelAuthFingerprint({ authRevision: 'session-key-revision' });
+  const persistedMeta = {
+    key: 'app',
+    currentChatId: 'session-only-chat',
+    currentProfileId: reloadProfileId,
+    profiles: [{ id: reloadProfileId, name: 'Session-only profile', baseUrl: reloadBaseUrl, modelId: 'manual-model', saveKey: false, apiKey: '', revision: 7 }],
+    settings: { baseUrl: reloadBaseUrl, modelId: 'manual-model', operationMode: 'chat' },
+    modelCatalog: {
+      providerKey: `${reloadBaseUrl}|${reloadProfileId}`,
+      authFingerprint: sessionFingerprint,
+      fetchedAt: '2026-05-26T00:00:00.000Z',
+      expiresAt: new Date(Date.now() + 60000).toISOString(),
+      models: ['session-only-model'],
+      detailsById: { 'session-only-model': { owned_by: 'session' } },
+    },
+  };
+  const reloadChat = { id: 'session-only-chat', title: 'Session-only', messages: [], settings: { baseUrl: reloadBaseUrl, modelId: 'manual-model', operationMode: 'chat' }, draft: { text: '', pendingFiles: [], operationMode: 'chat' } };
+  const originals = { openDb: appContext.openDb, idbAll: appContext.idbAll, idbGet: appContext.idbGet, idbAllFiles: appContext.idbAllFiles, applyCompactionSettingsToControls: appContext.applyCompactionSettingsToControls, applySettings: appContext.applySettings, readSettingsSnapshot: appContext.readSettingsSnapshot, setTheme: appContext.setTheme, migrateLegacyAttachments: appContext.migrateLegacyAttachments, restoreDraft: appContext.restoreDraft, loadAgents: appContext.loadAgents, fetch: appContext.fetch, setModelSearchStatus: appContext.setModelSearchStatus, setConnectionStatus: appContext.setConnectionStatus, renderModelOptions: appContext.renderModelOptions };
+  let runtimeSettings = { ...modelTestBaseSettings, baseUrl: reloadBaseUrl, apiKey: '', authRevision: 'saved-profile-revision', modelId: 'manual-model', profileId: reloadProfileId };
+  let reloadModelFetches = 0;
+  try {
+    Object.assign(appState, { models: [], modelDetails: {}, modelCatalog: null, modelCatalogUi: { status: 'idle', scopeKey: '', profileId: '', profileName: '', message: '', updatedAt: '' }, modelCheckCache: {}, chats: [], fileRegistry: [] });
+    appContext.openDb = async () => ({}); appContext.idbAll = async (store) => (store === 'chats' ? [reloadChat] : []); appContext.idbGet = async () => persistedMeta; appContext.idbAllFiles = async () => [];
+    appContext.applyCompactionSettingsToControls = () => {}; appContext.applySettings = (settings = {}) => { runtimeSettings = { ...runtimeSettings, ...settings, apiKey: '' }; }; appContext.readSettingsSnapshot = () => ({ ...runtimeSettings, profileId: reloadProfileId }); appContext.setTheme = () => {};
+    installToastDomMock(appContext); appContext.setThemeMode = () => {}; appContext.setSettingsViewMode = () => {}; appContext.migrateLegacyAttachments = () => false; appContext.restoreDraft = () => {}; appContext.loadAgents = async () => {};
+    appContext.fetch = async () => { reloadModelFetches += 1; return { ok: true, async text() { return JSON.stringify({ data: [{ id: 'fresh-after-session' }] }); } }; };
+    await vm.runInContext('initStorage()', appContext);
+    appState.storage.enabled = false;
+    assert.deepEqual(JSON.parse(JSON.stringify(appState.models)), [], 'session-key catalog must not hydrate after reload without session key');
+    assert.ok(['stale', 'idle'].includes(appState.modelCatalogUi?.status), `session-key catalog must be stale or idle after reload: ${JSON.stringify(appState.modelCatalogUi)}`);
+    assert.equal(appContext.validModelCatalog(appContext.readSettingsSnapshot()), null, 'session-key catalog must be invalid without the runtime session key');
+  } finally { Object.assign(appContext, originals); }
 }
 
 const checkPaths = [];
@@ -839,14 +931,24 @@ appContext.fetch = async (url, init = {}) => {
 await appContext.loadModels();
 assert.deepEqual(
   loadModelCheckRequests.filter((request) => request.path.endsWith('/chat/completions')).map((request) => request.body.model),
-  ['current-chat-model'],
-  'loadModels must only auto-check the current model, not every compare model',
+  [],
+  'loadModels must only refresh the catalog; availability checks require an explicit user action',
 );
 
 const userAbort = appContext.normalizeThrown(new DOMException('Aborted by user', 'AbortError'), '/chat/completions');
 const timeoutAbort = appContext.normalizeThrown(Object.assign(new Error('Request timed out'), { name: 'TimeoutError' }), '/chat/completions');
 assert.equal(userAbort.kind, 'abort');
 assert.equal(timeoutAbort.kind, 'timeout');
+const projectUnavailable = appContext.apiError({
+  kind: 'project_api_unavailable',
+  message: 'Не удалось обратиться к /api/project-index: сеть недоступна.',
+});
+const renormalizedProjectUnavailable = appContext.normalizeThrown(projectUnavailable, '/api/project-index');
+assert.equal(renormalizedProjectUnavailable.kind, 'project_api_unavailable');
+assert.equal(renormalizedProjectUnavailable.message, 'Не удалось обратиться к /api/project-index: сеть недоступна.');
+appContext.window.LocalChatAI.app.state.profiles = [{ id: 'redaction-test', apiKey: 'x' }];
+const redactedDiagnostic = appContext.redactConnectionDiagnosticText('x /api/project-index Web Chat.exe');
+assert.equal(redactedDiagnostic, '[скрытый ключ] /api/project-index Web Chat.exe');
 
 let idleTimerMs = null;
 let idleAbortFired = false;
@@ -1917,6 +2019,7 @@ assert.ok(appContext.approxTokens(semanticAttachmentPayloadText) < 900, 'semanti
   const chatRequests = [];
   const agentChat = {
     id: 'semantic_agent_file_retrieval',
+    agentId: 'semantic_agent_files',
     projectId: 'inbox',
     messages: [{ id: 'safu1', role: 'user', content: 'Which cache ttl should the agent use after checkout?', status: 'complete' }],
     compact: { summary: '', throughMessageId: null },
@@ -2730,6 +2833,7 @@ assert.equal(tinyReservePayloadText.includes('TINY_OLD_HISTORY_SHOULD_BE_TRIMMED
 
 const filesOnlySourceChat = {
   id: 'files_only_sources',
+  agentId: 'agent_files_only',
   projectId: 'code',
   useProjectMemory: true,
   messages: [
@@ -2873,6 +2977,7 @@ appContext.window.LocalChatAI.app.state.agents = [];
   appState.agents = [folderRagAgent];
   const folderRagChat = {
     id: 'folder_rag_payload',
+    agentId: folderRagAgent.id,
     projectId: 'code',
     messages: [{ id: 'fru1', role: 'user', content: 'Which Redis cart ttl policy should we use?', status: 'complete' }],
     compact: { summary: '', throughMessageId: null },
@@ -2961,6 +3066,7 @@ appContext.window.LocalChatAI.app.state.agents = [];
   const strictIndexOnlyChat = {
     ...folderRagChat,
     id: 'folder_rag_strict_index_only',
+    agentId: 'agent_folder_rag_strict',
     projectIndex: {
       ...folderRagChat.projectIndex,
       fileResults: [],
@@ -3197,7 +3303,21 @@ appContext.window.LocalChatAI.app.state.personas = [
   { id: 'persona_1', name: 'Analyst', systemPrompt: 'Use concise analysis.', memoryNotes: 'User prefers decision tables.', temperature: 0.4 },
 ];
 appContext.window.LocalChatAI.app.state.activePersonaId = 'persona_1';
-const personaPayload = appContext.buildPayload(chat, {
+const unscopedPersonaPayload = appContext.buildPayload(chat, {
+  baseUrl: 'https://api.openai.com/v1',
+  modelId: 'gpt-4o-mini',
+  temperature: 0.2,
+  systemPromptEnabled: true,
+  systemPrompt: 'Use concise analysis.',
+  stream: false,
+}, false);
+assert.equal(
+  unscopedPersonaPayload.messages[0].content,
+  'Use concise analysis.',
+  'global active persona memory must not enter an unscoped chat payload',
+);
+appContext.window.LocalChatAI.app.state.agents = [{ id: 'persona-agent', personaId: 'persona_1' }];
+const personaPayload = appContext.buildPayload({ ...chat, agentId: 'persona-agent' }, {
   baseUrl: 'https://api.openai.com/v1',
   modelId: 'gpt-4o-mini',
   temperature: 0.2,
@@ -3209,8 +3329,9 @@ assert.equal(personaPayload.messages[0].role, 'system');
 assert.equal(
   personaPayload.messages[0].content,
   'Use concise analysis.\n\nКонтекст пользователя: User prefers decision tables.',
-  'active persona memoryNotes must extend the active system prompt in payload messages',
+  'scoped agent persona memory must extend the system prompt in payload messages',
 );
+appContext.window.LocalChatAI.app.state.agents = [];
 
 let appliedSettings = null;
 appContext.window.LocalChatAI.app.state.personas = [

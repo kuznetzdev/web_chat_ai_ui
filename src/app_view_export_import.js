@@ -205,6 +205,7 @@ function createExportImportController(deps) {
       connectionRevision: 0,
       title: String(src.title || 'Импортированный чат').slice(0, 90),
       projectId: state.projects.some(project => project.id === src.projectId) ? src.projectId : 'inbox',
+      agentId: '',
       pinned: false,
       createdAt: src.createdAt || ts,
       updatedAt: ts,
@@ -228,6 +229,7 @@ function createExportImportController(deps) {
       chat.draft = normalizeChatDraft(chat.draft || {}, chat);
       state.chats.unshift(chat);
       state.currentChatId = chat.id;
+      if(typeof syncActiveAgentForCurrentChat==='function')syncActiveAgentForCurrentChat();
       state.favoriteOnly = false;
       if (chat.settings) applySettings(chat.settings, { keepApiKey: false });
       if(typeof syncCurrentChatConnection==='function')syncCurrentChatConnection();

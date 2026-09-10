@@ -99,6 +99,7 @@ const expectedMimeTypes = new Map([
   ['photo.jpeg', 'image/jpeg'],
   ['picture.webp', 'image/webp'],
   ['favicon.ico', 'image/x-icon'],
+  ['font.woff2', 'font/woff2'],
   ['notes.txt', 'text/plain; charset=utf-8'],
   ['app.js.map', 'application/json; charset=utf-8'],
   ['archive.bin', 'application/octet-stream'],
@@ -1023,6 +1024,11 @@ try {
   assert.equal(getRootBody.includes('<!DOCTYPE html>') || getRootBody.includes('<!doctype html>'), true);
   assert.equal(getRootBody.includes('<title>Local Chat AI UI</title>'), true);
   assert.equal(getRootBody.includes('id="app"'), true);
+
+  const fontResponse = await fetch(`http://127.0.0.1:${port}/assets/fonts/onest-cyrillic-wght-normal.woff2`);
+  assert.equal(fontResponse.status, 200);
+  assert.equal(fontResponse.headers.get('content-type'), 'font/woff2');
+  assert.equal((await fontResponse.arrayBuffer()).byteLength, 15860);
 
   const headResponse = await fetch(`http://127.0.0.1:${port}/`, { method: 'HEAD' });
   assert.equal(headResponse.status, 200);

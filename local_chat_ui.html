@@ -1,25 +1,23 @@
 <!DOCTYPE html>
-<html lang="ru" data-theme="light" data-theme-mode="normal">
+<html lang="ru" data-theme="dark" data-theme-mode="normal">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Local Chat AI UI</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="src/styles.css?v=0.20.1-profile-actions-menu-r1">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="src/fonts.css?v=0.21.5-onest-local-r1">
+  <link rel="stylesheet" href="src/styles.css?v=0.21.5-artifact-redesign-r2">
 </head>
 <body>
 <div class="app" id="app">
   <aside class="sidebar" id="sidebar" aria-label="Список чатов и проектов">
     <div class="sidebar-head">
-      <div class="brand"><span class="brand-mark" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 10h.01M12 10h.01M16 10h.01"/></svg></span><span><span class="brand-title">Личный AI ЦТЭ</span><span class="brand-sub">by Kuznetz</span></span></div>
-      <button class="icon-btn" id="closeSidebarBtn" type="button" aria-label="Закрыть список чатов и проектов"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+      <div class="brand"><span class="brand-mark" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 10h.01M12 10h.01M16 10h.01"/></svg></span><span><span class="brand-title">Local Chat</span><span class="brand-sub">Личное рабочее пространство</span></span></div>
+      <button class="icon-btn" id="closeSidebarBtn" type="button" aria-label="Закрыть список чатов и проектов"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
     </div>
     <div class="sidebar-actions">
-      <button class="btn btn-primary" id="newChatBtn" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>Новый чат</button>
-      <div class="search-wrap"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><label class="sr-only" for="chatSearch">Поиск по чатам</label><input id="chatSearch" class="search-input" type="search" placeholder="Поиск по всем чатам и файлам" autocomplete="off"></div>
-      <div class="grid-3"><select class="select" id="projectFilter" aria-label="Фильтр проекта"></select><button class="btn btn-secondary btn-sm" id="newProjectBtn" type="button" title="Создать проект" aria-label="Создать проект"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><button class="icon-btn" id="deleteProjectBtn" type="button" title="Удалить текущий проект" aria-label="Удалить текущий проект"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M10 11v6M14 11v6M6 6l1 15h10l1-15"/></svg></button></div>
+      <button class="btn btn-secondary" id="newChatBtn" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>Новый чат</button>
+      <div class="search-wrap"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><label class="sr-only" for="chatSearch">Поиск по чатам и файлам</label><input id="chatSearch" class="search-input" type="search" placeholder="Чаты и файлы" autocomplete="off"></div>
       <button class="btn btn-secondary btn-sm favorite-filter" id="favoriteFilterBtn" type="button" aria-pressed="false"><span>Избранное</span><span class="count-pill" id="favoriteCount">0</span></button>
       <div class="favorite-help-popover" id="favoriteHelpPopover" role="note" aria-labelledby="favoriteHelpText">
         <p class="sidebar-hint" id="favoriteHelpText">Звёздочка у сообщения добавляет его в избранное. Эта кнопка покажет только чаты со звёздочками.</p>
@@ -28,17 +26,18 @@
       <div class="chat-tag-filter-bar" id="chatTagFilterBar" aria-label="Фильтр по тегам"></div>
     </div>
     <div class="sidebar-scroll">
+      <section class="sidebar-projects">
+        <div class="section-heading-row"><div class="section-title">Проекты</div><button class="icon-btn" id="newProjectBtn" type="button" title="Создать проект" aria-label="Создать проект"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></div>
+        <div class="project-nav-row"><select class="select" id="projectFilter" aria-label="Выбрать проект"></select><button class="icon-btn" id="deleteProjectBtn" type="button" title="Удалить текущий проект" aria-label="Удалить текущий проект"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M10 11v6M14 11v6M6 6l1 15h10l1-15"/></svg></button></div>
+      </section>
       <section>
         <div class="section-title">Чаты</div>
         <div id="chatList" class="chat-list" role="list"></div>
       </section>
-      <section style="margin-top:.6rem">
-        <div class="section-title">Агенты <span id="activeAgentBadge" class="count-pill active-agent-marker" style="color:var(--primary)" hidden></span></div>
+      <section class="sidebar-agents">
+        <div class="section-heading-row"><div class="section-title">Агенты <span id="activeAgentBadge" class="count-pill active-agent-marker" style="color:var(--primary)" hidden></span></div><button class="icon-btn" id="newAgentBtn" type="button" title="Создать агента" aria-label="Создать агента"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></div>
         <div id="agentList" class="chat-list" role="list"></div>
-        <div class="grid-2">
-          <button class="btn btn-secondary btn-sm" id="newAgentBtn" type="button" style="width:100%;margin-top:.4rem">+ Новый агент</button>
-          <button class="btn btn-secondary btn-sm" id="agentBuilderBtn" type="button" style="width:100%;margin-top:.4rem">Конструктор ИИ</button>
-        </div>
+        <button class="btn btn-ghost btn-sm agent-builder-link" id="agentBuilderBtn" type="button">Конструктор агентов</button>
       </section>
       <section class="persona-panel hidden" id="personaPanel" aria-hidden="true">
         <details open>
@@ -49,21 +48,22 @@
       </section>
     </div>
     <div class="sidebar-foot data-menu-footer">
+      <button class="settings-open-btn sidebar-settings-link" id="openSettingsBtn" aria-label="Открыть настройки" type="button" aria-controls="settingsPanel" aria-expanded="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1a1.7 1.7 0 0 0 1.9.3A1.7 1.7 0 0 0 10 3V2.8h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1Z"/></svg><span>Настройки</span></button>
       <button class="btn btn-secondary data-menu-trigger" id="dataMenuTrigger" type="button" aria-haspopup="menu" aria-controls="dataMenuDropdown" aria-expanded="false">Данные и копии</button>
     </div>
   </aside>
 
   <aside class="settings-panel" id="settingsPanel" aria-label="Настройки API и генерации" aria-hidden="true" inert>
-    <div class="settings-head"><div><div class="settings-title">Настройки</div><div class="settings-subtitle">Подключение, модель и поведение ответов</div></div><fieldset class="settings-mode-switch" aria-label="Режим настроек"><legend class="sr-only">Режим настроек</legend><label><input id="settingsModeSimple" name="settingsViewMode" type="radio" value="simple" checked><span>Простой</span></label><label><input id="settingsModeAdvanced" name="settingsViewMode" type="radio" value="advanced"><span>Расширенный</span></label></fieldset><button class="icon-btn" id="closeSettingsBtn" type="button" aria-label="Закрыть настройки"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
+    <div class="settings-head"><div><div class="settings-title">Настройки</div><div class="settings-subtitle">Подключение и модель</div></div><fieldset class="settings-mode-switch" aria-label="Режим настроек"><legend class="sr-only">Режим настроек</legend><label><input id="settingsModeSimple" name="settingsViewMode" type="radio" value="simple" checked><span>Простой</span></label><label><input id="settingsModeAdvanced" name="settingsViewMode" type="radio" value="advanced"><span>Расширенный</span></label></fieldset><button class="icon-btn" id="closeSettingsBtn" type="button" aria-label="Закрыть настройки"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
     <section class="settings-box">
       <section class="settings-group" data-settings-group="connection" aria-labelledby="settingsConnectionHeading"><h2 class="settings-group-heading" id="settingsConnectionHeading">Подключение</h2>
       <div class="card connection-workflow-card"><div class="card-title"><span>Подключение</span><span id="storageBadge">DB</span></div><p class="mini-help">Выберите профиль, укажите доступ к API и проверьте модель.</p><div class="fields connection-workflow">
         <section class="connection-step" aria-labelledby="connectionProfileStepTitle" aria-busy="false" data-profile-editor-mode="view"><div class="connection-step-head"><span class="connection-step-index" aria-hidden="true">1</span><div><strong id="connectionProfileStepTitle">Профиль подключения</strong><small>Хранит адрес, выбранную модель и, по желанию, ключ.</small></div></div>
-          <div class="connection-profile-summary" id="connectionProfileSummary"><div class="connection-profile-summary-copy"><span id="connectionProfileSummaryText">Профиль ещё не выбран.</span><span class="connection-profile-check-status" id="connectionProfileCheckStatus" role="status" aria-live="polite" aria-atomic="true" data-state="unknown">Подключение ещё не проверено.</span></div><button class="btn btn-secondary btn-sm" id="editProfileBtn" type="button" data-profile-action="edit">Изменить</button></div>
+          <div class="connection-profile-summary" id="connectionProfileSummary"><div class="connection-profile-summary-copy"><span class="profile-summary-name" id="connectionProfileSummaryText" data-profile-summary="name">Профиль ещё не выбран</span><span class="profile-summary-endpoint" data-profile-summary="endpoint">Адрес не указан</span><span class="profile-summary-model" data-profile-summary="model">Модель не выбрана</span><span class="connection-profile-check-status" id="connectionProfileCheckStatus" role="status" aria-live="polite" aria-atomic="true" data-state="unknown">Подключение ещё не проверено.</span></div><button class="btn btn-secondary btn-sm" id="editProfileBtn" type="button" data-profile-action="edit">Изменить</button></div>
           <div class="profile-selector-row">
             <div class="field"><label for="profileSelect">Профиль</label><select class="select" id="profileSelect"></select></div>
-            <button class="btn btn-secondary btn-sm" id="createProfileBtn" type="button">Создать</button>
-            <details class="profile-actions-menu" id="profileActionsMenu"><summary class="btn btn-secondary btn-sm" aria-label="Действия с текущим профилем">Действия</summary><div class="profile-actions-menu-list"><button class="btn btn-ghost btn-sm" id="renameProfileBtn" type="button" data-profile-action="rename">Переименовать</button><button class="btn btn-danger btn-sm" id="deleteProfileBtn" type="button" data-profile-action="delete">Удалить</button></div></details>
+            <button class="btn btn-secondary btn-sm" id="createProfileBtn" type="button">Новый профиль</button>
+            <details class="profile-actions-menu" id="profileActionsMenu"><summary class="btn btn-secondary btn-sm" aria-label="Действия с текущим профилем">•••</summary><div class="profile-actions-menu-list"><button class="btn btn-ghost btn-sm" id="renameProfileBtn" type="button" data-profile-action="rename">Переименовать</button><button class="btn btn-danger btn-sm" id="deleteProfileBtn" type="button" data-profile-action="delete">Удалить</button></div></details>
           </div>
           <div class="field" id="profileNameField" hidden><label for="profileName">Название профиля</label><input class="input" id="profileName" placeholder="MWS / OpenRouter / Local" maxlength="64" autocomplete="off"></div>
         </section>
@@ -87,7 +87,7 @@
         <div class="field" data-settings-advanced-only><label for="compareModelSearchInput">Удобный выбор моделей</label><input class="input" id="compareModelSearchInput" type="search" placeholder="Фильтр моделей для сравнения" autocomplete="off" spellcheck="false"><div class="model-picker" id="modelChecklist"></div><div class="chip-row" id="compareModelChips"></div></div>
         <div class="field" data-settings-advanced-only><label for="compareModels">Дополнительные модели вручную</label><textarea class="textarea" id="compareModels" rows="3" placeholder="model-a&#10;model-b"></textarea></div>
         <div class="profile-editor-status" id="profileEditorStatus" role="status" aria-live="polite" aria-atomic="true" data-profile-editor-status></div>
-        <div class="profile-editor-actions" id="profileEditorActions" data-profile-editor-actions hidden><button class="btn btn-secondary" id="profileEditorCancelBtn" type="button" data-profile-action="cancel">Отмена</button><button class="btn btn-primary settings-primary-action" id="profileEditorSaveBtn" type="button" data-profile-submit="save" data-settings-primary-action>Сохранить подключение</button><span id="checkBtn" hidden></span><span id="profileCreateSubmitBtn" hidden></span><span id="saveProfileBtn" hidden></span></div>
+        <div class="profile-editor-actions" id="profileEditorActions" data-profile-editor-actions hidden><button class="btn btn-secondary" id="profileEditorCancelBtn" type="button" data-profile-action="cancel">Отмена</button><button class="btn btn-primary settings-primary-action" id="profileEditorSaveBtn" type="button" data-profile-submit="save" data-settings-primary-action aria-label="Сохранить и проверить подключение">Сохранить и проверить</button><span id="checkBtn" hidden></span><span id="profileCreateSubmitBtn" hidden></span><span id="saveProfileBtn" hidden></span></div>
       </div></div>
       <div class="card capability-card" data-settings-advanced-only><div class="card-title"><span>Совместимость модели</span><span id="capabilityHelp" class="card-note" aria-live="polite">auto</span></div><div class="capability-grid" id="capabilityGrid" aria-live="polite"></div><div class="field"><label for="imageInputOverrideSelect">Vision input (image_url)</label><select class="select" id="imageInputOverrideSelect"><option value="auto" selected>Авто по модели</option><option value="true">Принудительно включить</option><option value="false">Принудительно выключить</option></select><div class="field-desc">Для совместимых OpenAI-compatible провайдеров можно явно подтвердить или запретить отправку изображений, если эвристика модели ошибается.</div></div><p class="mini-help">Совместимость считается по Base URL и Model ID. Зелёный режим можно отправлять сразу, предупреждение означает, что лучше сменить модель или профиль.</p></div>
       <div class="card operation-settings-card" data-settings-advanced-only><div class="card-title"><span>Режим запроса</span><span class="card-note">изображения и векторы</span></div><p class="mini-help">Переключатель рядом с полем ввода меняет маршрут API. Здесь видно, поддерживает ли выбранная модель режим, и какие параметры уйдут в запрос.</p><div class="fields">
@@ -204,20 +204,19 @@
 
   <main class="main">
     <header class="topbar">
-      <button class="icon-btn hamburger" id="openSidebarBtn" aria-label="Открыть список чатов" aria-controls="sidebar" aria-expanded="false"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+      <button class="icon-btn hamburger" id="openSidebarBtn" aria-label="Открыть список чатов" aria-controls="sidebar" aria-expanded="false"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
       <div class="top-main">
-        <div class="title-line"><span class="chat-title" id="currentChatTitle">Новый чат</span><span class="model-capability-badge" id="modelCapabilityBadge" aria-live="polite">Чат</span><button class="icon-btn" id="renameTopBtn" title="Переименовать чат" aria-label="Переименовать чат"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg></button><button class="icon-btn chat-tags-btn" id="chatTagsBtn" type="button" title="Теги" aria-label="Теги чата">🏷️</button><div class="top-model-picker" id="topModelPicker"><label class="sr-only" for="topModelSearchInput">Поиск и выбор модели</label><input id="topModelSearchInput" class="top-model-input" type="search" role="combobox" placeholder="Модель" autocomplete="off" spellcheck="false" aria-autocomplete="list" aria-haspopup="listbox" aria-controls="topModelSearchResults" aria-expanded="false" aria-activedescendant=""><div class="top-model-results" id="topModelSearchResults" role="listbox" aria-label="Найденные модели" hidden></div><select id="topModelSelect" class="top-model-select hidden" aria-label="Выбор модели"><option value="">— модель —</option></select></div></div>
+        <div class="title-line"><span class="chat-title" id="currentChatTitle">Новый чат</span><span class="model-capability-badge" id="modelCapabilityBadge" aria-live="polite">Чат</span><button class="icon-btn" id="renameTopBtn" title="Переименовать чат" aria-label="Переименовать чат"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg></button><button class="icon-btn chat-tags-btn" id="chatTagsBtn" type="button" title="Теги" aria-label="Теги чата"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20.6 13.6 11 23.2 1.8 14V2.8H13Z"/><circle cx="7.2" cy="8.2" r="1.5"/></svg></button></div>
         <div class="chat-tag-editor hidden" id="chatTagEditor" aria-label="Редактор тегов"><div class="chat-tag-chip-row" id="chatTagChipRow"></div><input class="input" id="chatTagInput" type="text" placeholder="Добавить тег и нажать Enter" autocomplete="off"></div>
         <div class="subline" id="topMeta">Выберите модель и отправьте сообщение</div>
       </div>
-      <div class="top-actions">
-        <span class="storage-safety-status" id="storageSafetyStatus" role="status" aria-live="polite">Хранилище проверяется…</span>
+      <div class="top-actions"><div class="top-model-picker" id="topModelPicker"><label class="sr-only" for="topModelSearchInput">Поиск и выбор модели</label><input id="topModelSearchInput" class="top-model-input" type="search" role="combobox" placeholder="Выбрать модель" autocomplete="off" spellcheck="false" aria-autocomplete="list" aria-haspopup="listbox" aria-controls="topModelSearchResults" aria-expanded="false" aria-activedescendant=""><svg class="top-model-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg><div class="top-model-results" id="topModelSearchResults" role="listbox" aria-label="Найденные модели" hidden></div><select id="topModelSelect" class="top-model-select hidden" aria-label="Выбор модели"><option value="">— модель —</option></select></div>
+        <span class="storage-safety-status" id="storageSafetyStatus" role="status" aria-live="polite">Хранилище проверяется…</span><button class="icon-btn storage-safety-dismiss-btn" id="storageSafetyDismissBtn" type="button" aria-label="Скрыть предупреждение о смене адреса" title="Скрыть предупреждение о смене адреса" hidden><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
         <span class="payload-pill" id="payloadIndicator">≈0 ток · 0 KB</span>
-        <button class="settings-open-btn" id="abBtn" aria-label="A/B-сравнение ответов" type="button" title="A/B regeneration"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h8M4 17h8M16 5l4 2-4 2M16 15l4 2-4 2"/></svg><span>A/B</span></button>
-        <button class="settings-open-btn" id="contextInspectorBtn" aria-label="Открыть контекст" type="button"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h16M4 12h16M4 19h10"/></svg><span>Контекст</span></button>
+        <button class="settings-open-btn" id="abBtn" aria-label="A/B-сравнение ответов" type="button" title="A/B regeneration"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 7h8M4 17h8M16 5l4 2-4 2M16 15l4 2-4 2"/></svg><span>A/B</span></button>
+        <button class="settings-open-btn" id="contextInspectorBtn" aria-label="Открыть контекст" type="button"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 5h16M4 12h16M4 19h10"/></svg><span>Контекст</span></button>
         <button class="settings-open-btn" id="insightsBtn" aria-label="Открыть инсайты" type="button" aria-controls="insightsPanel" aria-expanded="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19V5"/><path d="M8 17V9"/><path d="M12 19v-7"/><path d="M16 15V7"/><path d="M20 19V11"/></svg><span>Инсайты</span></button>
-        <button class="settings-open-btn" id="commandMenuBtn" aria-label="Открыть команды" type="button" aria-controls="commandBackdrop" aria-expanded="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h10M4 17h7"/></svg><span>Команды</span></button>
-        <button class="settings-open-btn" id="openSettingsBtn" aria-label="Открыть настройки" type="button" aria-controls="settingsPanel" aria-expanded="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4"/></svg><span>Настройки</span></button>
+        <button class="settings-open-btn" id="commandMenuBtn" title="Ещё" aria-label="Открыть меню" type="button" aria-controls="commandBackdrop" aria-expanded="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="5" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1" fill="currentColor" stroke="none"/></svg></button>
         <div class="status-pill"><span class="dot" id="appDot"></span><span id="appStatus">Готово</span></div>
         <button class="icon-btn" id="themeBtn" type="button" title="Тема" aria-label="Переключить тему"><svg id="themeIcon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg></button>
         <button class="icon-btn theme-mode-btn" id="themeModeBtn" type="button" title="Минимальный режим" aria-label="Переключить минимальный режим" aria-pressed="false">◌</button>
@@ -228,15 +227,11 @@
       <div class="chat-inner">
         <div class="empty-state" id="emptyState">
           <div class="empty-icon"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 10h.01M12 10h.01M16 10h.01"/></svg></div>
-          <h1>Начните диалог</h1>
-          <p>Локальный клиент для OpenAI-compatible API: чаты, файлы, citations, режим только по файлам, A/B, сравнение моделей и контроль контекста.</p>
+          <h1>С чего начнём?</h1>
           <div class="quick-prompts" role="list">
-            <button class="quick-btn" data-prompt="Кратко объясни, что ты умеешь и как лучше формулировать запросы."><div class="quick-title">Возможности</div><div class="quick-desc">Проверить подключение и стиль.</div></button>
-            <button class="quick-btn" data-prompt="Проанализируй загруженные файлы. Дай выводы с цитатами [F1], [F2]."><div class="quick-title">Файлы с цитатами</div><div class="quick-desc">Режим источников.</div></button>
-            <button class="quick-btn" data-prompt="Сделай code review: баги, риски, архитектура, тесты."><div class="quick-title">Код-ревью</div><div class="quick-desc">Для JS/Python/SQL.</div></button>
-            <button class="quick-btn" data-prompt="Извлеки требования: функциональные, нефункциональные, интеграционные, критерии приемки."><div class="quick-title">Требования</div><div class="quick-desc">Структура требований.</div></button>
-            <button class="quick-btn" data-prompt="Сравни потоковый и обычный режимы LLM API простым языком."><div class="quick-title">Потоковый ответ</div><div class="quick-desc">Сценарии и риски.</div></button>
-            <button class="quick-btn" data-prompt="Составь чек-лист production readiness для локального LLM-клиента."><div class="quick-title">Production checklist</div><div class="quick-desc">Надёжность и UX.</div></button>
+            <button class="quick-btn" data-prompt="Помоги составить ясный план работы по шагам."><div class="quick-title">Составить план</div></button>
+            <button class="quick-btn" data-prompt="Проанализируй прикреплённый документ и кратко выдели главное."><div class="quick-title">Разобрать документ</div></button>
+            <button class="quick-btn" data-prompt="Проверь код: найди ошибки, риски и недостающие тесты."><div class="quick-title">Проверить код</div></button>
           </div>
         </div>
         <div id="messageList"></div>
@@ -246,30 +241,59 @@
 
     <footer class="composer" id="composer">
       <div class="composer-inner">
+        <div class="composer-box" id="composerBox">
+          <button class="round-btn" id="attachBtn" type="button" title="Добавить файлы" aria-label="Добавить файлы"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.44 11.05 12.25 20.24a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66L9.64 17.2a2 2 0 0 1-2.83-2.83l8.49-8.49"/></svg></button>
+          <input class="hidden" id="fileInput" type="file" multiple>
+          <textarea id="messageInput" rows="1" placeholder="Сообщение…" aria-label="Введите сообщение"></textarea>
+          <div class="composer-actions">
+            <button class="round-btn preview-toggle-btn" id="previewToggleBtn" type="button" title="Предпросмотр" aria-label="Показать предпросмотр Markdown"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>
+            <button class="round-btn stop-btn hidden" id="stopBtn" type="button" title="Остановить" aria-label="Остановить текущий запрос"><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2"/></svg></button>
+            <button class="round-btn send-btn" id="sendBtn" type="button" title="Отправить" aria-label="Отправить сообщение" disabled><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25"><path d="m22 2-7 20-4-9-9-4 20-7Z"/><path d="M22 2 11 13"/></svg></button>
+          </div>
+        </div>
         <div class="toggle-row composer-toolbar">
-          <div class="composer-toolbar-left">
-            <label class="project-context-toggle" data-ui-align="project-context-toolbar">
-              <span class="toggle-title">Контекст проекта</span>
-              <span class="toggle"><input id="chatUseProjectMemoryToggle" type="checkbox"><span></span></span>
-            </label>
-            <label class="web-search-quick-toggle" data-ui-align="web-search-toolbar">
-              <span class="toggle-title" id="webSearchQuickToggleTitle">Интернет-поиск</span>
-              <span class="toggle"><input id="webSearchQuickToggle" type="checkbox" aria-labelledby="webSearchQuickToggleTitle"><span></span></span>
-              <span id="webSearchQuickToggleStatus" class="web-search-quick-toggle-status" aria-live="polite">Выключен</span>
-            </label>
-          </div>
-          <div class="composer-toolbar-right">
-            <fieldset class="operation-modes composer-mode-switch" data-ui-align="operation-mode-switcher" aria-label="Режим запроса">
-              <label class="operation-choice"><input id="operationChatRadio" name="operationMode" type="radio" value="chat" checked><span>Чат</span></label>
-              <label class="operation-choice"><input id="operationImageRadio" name="operationMode" type="radio" value="image"><span>Изображение</span></label>
-              <label class="operation-choice"><input id="operationEmbeddingsRadio" name="operationMode" type="radio" value="embeddings"><span>Векторы</span></label>
-            </fieldset>
-            <div class="composer-file-actions">
-              <button class="btn btn-secondary btn-sm project-files-toggle" id="projectFilesToggleBtn" type="button" title="Кодовая папка" aria-label="Открыть кодовую папку для ИИ" aria-expanded="false" aria-controls="projectFilesPanel"><span class="project-files-toggle-text">Код</span> <span class="project-files-toggle-badge" id="projectFilesToggleCount" hidden></span></button>
-              <button class="btn btn-secondary btn-sm" id="fileSearchBtn" type="button" title="Файлы в текущих чатах и вложениях" aria-label="Файлы: поиск по вложениям текущих чатов">Файлы</button>
-              <button class="btn btn-secondary btn-sm" id="fileRegistryBtn" type="button" title="Библиотека: сохранённый реестр для повторного прикрепления" aria-label="Библиотека: сохранённые файлы для повторного прикрепления">Библиотека</button>
+          <div class="composer-toolbar-left"></div>
+          <details class="composer-tools-menu">
+            <summary class="btn btn-ghost btn-sm" aria-controls="composerToolsPopover" aria-expanded="false">Контекст и инструменты</summary>
+            <div class="composer-tools-popover" id="composerToolsPopover">
+              <div class="composer-tools-section-label" role="heading" aria-level="3">Контекст</div>
+              <div class="composer-context-zones">
+                <div class="composer-context-zone" role="status"><span class="toggle-title">Контекст чата</span><span class="toggle-desc">История и вложения принадлежат только этому чату; объём зависит от режима и лимита модели.</span></div>
+                <label class="project-context-toggle" data-ui-align="project-context-toolbar" title="Контекст проекта">
+                  <span class="toggle-copy"><span class="toggle-title">Контекст проекта</span><span class="toggle-desc">Память выбранного проекта для текущего чата.</span></span>
+                  <span class="toggle"><input id="chatUseProjectMemoryToggle" type="checkbox" aria-label="Контекст проекта"><span></span></span>
+                </label>
+              </div>
+              <div class="composer-tools-section-label" role="heading" aria-level="3">Агент текущего чата</div>
+              <div class="composer-chat-agent-control">
+                <label class="sr-only" for="chatAgentSelect">Агент текущего чата</label>
+                <select class="select" id="chatAgentSelect" aria-label="Агент текущего чата"><option value="">Без агента</option></select>
+                <div class="composer-chat-agent-actions">
+                  <button class="btn btn-secondary btn-sm" id="chatAgentCreateBtn" type="button">Создать</button>
+                  <button class="btn btn-secondary btn-sm" id="chatAgentEditBtn" type="button" disabled aria-disabled="true">Изменить</button>
+                </div>
+              </div>
+              <div class="composer-toolbar-right">
+                <div class="composer-tools-section-label" role="heading" aria-level="3">Режим</div>
+                <fieldset class="operation-modes composer-mode-switch" data-ui-align="operation-mode-switcher" aria-label="Режим запроса">
+                  <label class="operation-choice"><input id="operationChatRadio" name="operationMode" type="radio" value="chat" checked><span>Чат</span></label>
+                  <label class="operation-choice"><input id="operationImageRadio" name="operationMode" type="radio" value="image"><span>Изображение</span></label>
+                  <label class="operation-choice"><input id="operationEmbeddingsRadio" name="operationMode" type="radio" value="embeddings"><span>Векторы</span></label>
+                </fieldset>
+                <div class="composer-tools-section-label" role="heading" aria-level="3">Источники</div>
+                <label class="web-search-quick-toggle" data-ui-align="web-search-toolbar">
+                  <span class="toggle-title" id="webSearchQuickToggleTitle">Интернет-поиск</span>
+                  <span class="toggle"><input id="webSearchQuickToggle" type="checkbox" aria-labelledby="webSearchQuickToggleTitle"><span></span></span>
+                  <span id="webSearchQuickToggleStatus" class="web-search-quick-toggle-status" aria-live="polite">Выключен</span>
+                </label>
+                <div class="composer-file-actions">
+                  <button class="btn btn-secondary btn-sm project-files-toggle" id="projectFilesToggleBtn" type="button" title="Кодовая папка" aria-label="Открыть кодовую папку для ИИ" aria-expanded="false" aria-controls="projectFilesPanel" aria-hidden="true" tabindex="-1" hidden><span class="project-files-toggle-text">Кодовая папка</span> <span class="project-files-toggle-badge" id="projectFilesToggleCount" hidden></span></button>
+                  <button class="btn btn-secondary btn-sm" id="fileSearchBtn" type="button" title="Файлы в текущих чатах и вложениях" aria-label="Файлы: поиск по вложениям текущих чатов">Файлы чатов</button>
+                  <button class="btn btn-secondary btn-sm" id="fileRegistryBtn" type="button" title="Библиотека: сохранённый реестр для повторного прикрепления" aria-label="Библиотека: сохранённые файлы для повторного прикрепления">Библиотека</button>
+                </div>
+              </div>
             </div>
-          </div>
+          </details>
         </div>
         <section class="project-files-panel" id="projectFilesPanel" data-project-files-panel data-ui-marker="project-files" hidden aria-hidden="true">
           <div class="project-files-head">
@@ -309,16 +333,6 @@
           <div class="project-source-list" id="projectSourcesList" data-project-sources-list></div>
         </section>
         <div class="pending-files" id="pendingFiles"></div>
-        <div class="composer-box" id="composerBox">
-          <button class="round-btn" id="attachBtn" type="button" title="Добавить файлы" aria-label="Добавить файлы"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.44 11.05 12.25 20.24a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66L9.64 17.2a2 2 0 0 1-2.83-2.83l8.49-8.49"/></svg></button>
-          <input class="hidden" id="fileInput" type="file" multiple>
-          <textarea id="messageInput" rows="1" placeholder="Сообщение…" aria-label="Введите сообщение"></textarea>
-          <div class="composer-actions">
-            <button class="round-btn preview-toggle-btn" id="previewToggleBtn" type="button" title="Предпросмотр" aria-label="Показать предпросмотр Markdown"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>
-            <button class="round-btn stop-btn hidden" id="stopBtn" type="button" title="Остановить" aria-label="Остановить текущий запрос"><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2"/></svg></button>
-            <button class="round-btn send-btn" id="sendBtn" type="button" title="Отправить" aria-label="Отправить сообщение" disabled><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25"><path d="m22 2-7 20-4-9-9-4 20-7Z"/><path d="M22 2 11 13"/></svg></button>
-          </div>
-        </div>
         <div class="edit-banner hidden" id="editBanner">
           <span>Редактирование сообщения</span>
           <div style="display:flex;gap:.35rem">
@@ -366,17 +380,17 @@
     <div class="fields">
       <div class="grid-2">
         <div class="field"><label for="agentNameInput">Название</label><input class="input" id="agentNameInput" placeholder="My Agent"></div>
-        <div class="field"><label for="agentTemperature">t° <span id="agentTemperatureValue" class="value-chip">0.20°</span></label><input id="agentTemperature" class="input" type="range" min="0" max="2" step="0.05" value="0.2"></div>
+        <div class="field"><span class="field-label-with-help"><label for="agentTemperature">Креативность <span id="agentTemperatureValue" class="value-chip">0,2</span></label><button class="agent-field-help" type="button" aria-label="Подсказка: Креативность" aria-describedby="agentTemperatureHelp" data-tooltip="Ниже — точнее и стабильнее; выше — свободнее и разнообразнее.">?</button><span class="sr-only" id="agentTemperatureHelp">Ниже — точнее и стабильнее; выше — свободнее и разнообразнее.</span></span><input id="agentTemperature" class="input" type="range" min="0" max="2" step="0.05" value="0.2"></div>
       </div>
-      <div class="field"><label for="agentSystemPrompt">Системный запрос</label><textarea class="textarea" id="agentSystemPrompt" rows="4"></textarea></div>
+      <div class="field"><span class="field-label-with-help"><label for="agentSystemPrompt">Системный запрос</label><button class="agent-field-help" type="button" aria-label="Подсказка: Системный запрос" aria-describedby="agentSystemPromptHelp" data-tooltip="Главная инструкция агента: роль, правила, ограничения и формат ответа.">?</button><span class="sr-only" id="agentSystemPromptHelp">Главная инструкция агента: роль, правила, ограничения и формат ответа.</span></span><textarea class="textarea" id="agentSystemPrompt" rows="4"></textarea></div>
       <div class="agent-persona-card" id="agentPersonaSection">
         <div class="agent-persona-head">
-          <div><div class="field-label">Личность агента</div><div class="field-desc" id="agentPersonaSummary">Выберите личность, которая будет сохранена в агенте.</div></div>
+          <div><div class="field-label-with-help"><div class="field-label">Личность агента</div><button class="agent-field-help" type="button" aria-label="Подсказка: Личность агента" aria-describedby="agentPersonaHelp" data-tooltip="Добавляет агенту тон, память пользователя и стартовые параметры; хранится внутри агента.">?</button><span class="sr-only" id="agentPersonaHelp">Добавляет агенту тон, память пользователя и стартовые параметры; хранится внутри агента.</span></div><div class="field-desc" id="agentPersonaSummary">Выберите личность, которая будет сохранена в агенте.</div></div>
           <button class="btn btn-secondary btn-sm" id="agentPersonaResetBtn" type="button">Сбросить</button>
         </div>
         <div class="agent-persona-controls">
           <select class="select" id="agentPersonaSelect" aria-label="Личность агента"></select>
-          <button class="btn btn-secondary btn-sm" id="agentPersonaCreateBtn" type="button">Создать</button>
+          <button class="btn btn-secondary btn-sm" id="agentPersonaCreateBtn" type="button">Новая личность</button>
           <button class="btn btn-secondary btn-sm" id="agentPersonaEditBtn" type="button">Редактировать</button>
           <button class="btn btn-secondary btn-sm" id="agentPersonaDeleteBtn" type="button">Удалить</button>
         </div>
@@ -384,7 +398,7 @@
       <div class="agent-modes-block" id="agentModesBlock">
         <div class="field-label">Режимы при активации</div>
         <div class="field-desc">Эти переключатели применятся к текущему чату, когда агент станет активным.</div>
-        <div class="toggle-row"><div class="toggle-copy"><span class="toggle-title">Потоковый ответ</span><span class="toggle-desc">stream</span></div><label class="toggle"><input id="agentModeStreamToggle" type="checkbox"><span></span></label></div>
+        <div class="toggle-row"><div class="toggle-copy"><span class="toggle-title">Показывать ответ по мере генерации</span><span class="toggle-desc">Текст появляется сразу, пока модель отвечает.</span></div><label class="toggle"><input id="agentModeStreamToggle" type="checkbox"><span></span></label></div>
         <div class="toggle-row"><div class="toggle-copy"><span class="toggle-title">Только по файлам</span><span class="toggle-desc">не использовать внешний контекст сверх файлов</span></div><label class="toggle"><input id="agentModeFilesOnlyToggle" type="checkbox"><span></span></label></div>
         <div class="toggle-row"><div class="toggle-copy"><span class="toggle-title">Цитировать источники</span><span class="toggle-desc">просить ссылки на файлы в ответе</span></div><label class="toggle"><input id="agentModeCiteFilesToggle" type="checkbox"><span></span></label></div>
         <div class="toggle-row"><div class="toggle-copy"><span class="toggle-title">Автосжатие контекста</span><span class="toggle-desc">сжимать историю при переполнении</span></div><label class="toggle"><input id="agentModeAutoCompactToggle" type="checkbox"><span></span></label></div>
@@ -392,12 +406,12 @@
       <div class="toggle-row"><div class="toggle-copy"><span class="toggle-title">Расширенный режим</span></div><label class="toggle"><input id="agentAdvancedToggle" type="checkbox" aria-controls="agentAdvancedBlock" aria-expanded="false"><span></span></label></div>
       <div id="agentAdvancedBlock" class="hidden">
         <div class="grid-2">
-          <div class="field"><label for="agentTopP">top_p</label><input class="input" id="agentTopP" type="number" min="0" max="1" step="0.01" placeholder="auto"></div>
-          <div class="field"><label for="agentMaxOutputTokens">Лимит ответа</label><input class="input" id="agentMaxOutputTokens" type="number" min="1" step="128" placeholder="auto"></div>
+          <div class="field"><span class="field-label-with-help"><label for="agentTopP">top_p</label><button class="agent-field-help" type="button" aria-label="Подсказка: top_p" aria-describedby="agentTopPHelp" data-tooltip="Ограничивает выбор токенов по вероятности. Обычно меняйте либо top_p, либо креативность.">?</button><span class="sr-only" id="agentTopPHelp">Ограничивает выбор токенов по вероятности. Обычно меняйте либо top_p, либо креативность.</span></span><input class="input" id="agentTopP" type="number" min="0" max="1" step="0.01" placeholder="auto"></div>
+          <div class="field"><span class="field-label-with-help"><label for="agentMaxOutputTokens">Лимит ответа</label><button class="agent-field-help" type="button" aria-label="Подсказка: Лимит ответа" aria-describedby="agentMaxOutputTokensHelp" data-tooltip="Максимум токенов в одном ответе; auto использует лимит профиля или модели.">?</button><span class="sr-only" id="agentMaxOutputTokensHelp">Максимум токенов в одном ответе; auto использует лимит профиля или модели.</span></span><input class="input" id="agentMaxOutputTokens" type="number" min="1" step="128" placeholder="auto"></div>
         </div>
         <div class="grid-2">
-          <div class="field"><label for="agentPresencePenalty">Штраф за новые темы</label><input class="input" id="agentPresencePenalty" type="number" min="-2" max="2" step="0.1" placeholder="auto"></div>
-          <div class="field"><label for="agentFrequencyPenalty">Штраф за повторы</label><input class="input" id="agentFrequencyPenalty" type="number" min="-2" max="2" step="0.1" placeholder="auto"></div>
+          <div class="field"><span class="field-label-with-help"><label for="agentPresencePenalty">Штраф за новые темы</label><button class="agent-field-help" type="button" aria-label="Подсказка: Штраф за новые темы" aria-describedby="agentPresencePenaltyHelp" data-tooltip="Положительное значение чаще уводит ответ к новым темам; отрицательное удерживает текущую.">?</button><span class="sr-only" id="agentPresencePenaltyHelp">Положительное значение чаще уводит ответ к новым темам; отрицательное удерживает текущую.</span></span><input class="input" id="agentPresencePenalty" type="number" min="-2" max="2" step="0.1" placeholder="auto"></div>
+          <div class="field"><span class="field-label-with-help"><label for="agentFrequencyPenalty">Штраф за повторы</label><button class="agent-field-help" type="button" aria-label="Подсказка: Штраф за повторы" aria-describedby="agentFrequencyPenaltyHelp" data-tooltip="Положительное значение уменьшает повторы слов и фраз; отрицательное допускает их чаще.">?</button><span class="sr-only" id="agentFrequencyPenaltyHelp">Положительное значение уменьшает повторы слов и фраз; отрицательное допускает их чаще.</span></span><input class="input" id="agentFrequencyPenalty" type="number" min="-2" max="2" step="0.1" placeholder="auto"></div>
         </div>
         <div class="grid-2">
           <div class="field"><label for="agentTimeoutMs">Таймаут, мс</label><input class="input" id="agentTimeoutMs" type="number" min="1000" step="500" value="120000"></div>
@@ -410,6 +424,7 @@
       </div>
       <div class="toggle-row"><div class="toggle-copy"><span class="toggle-title">Поиск по файлам</span><span class="toggle-desc">Искать релевантные фрагменты в файлах агента перед ответом.</span></div><label class="toggle"><input id="agentRetrievalToggle" type="checkbox" aria-controls="agentRetrievalParams" aria-expanded="false"><span></span></label></div>
       <div class="field" id="agentRetrievalParams" style="display:none">
+        <div class="field-label-with-help"><span class="field-label">Параметры поиска</span><button class="agent-field-help" type="button" aria-label="Подсказка: Параметры поиска" aria-describedby="agentRetrievalHelp" data-tooltip="Управляют количеством и точностью фрагментов из файлов агента, добавляемых перед ответом.">?</button><span class="sr-only" id="agentRetrievalHelp">Управляют количеством и точностью фрагментов из файлов агента, добавляемых перед ответом.</span></div>
         <div class="grid-2">
           <div class="field"><label for="agentTopK">Фрагментов в ответ</label><input class="input" id="agentTopK" type="number" min="1" max="20" value="5"></div>
           <div class="field"><label for="agentChunkSize">Размер фрагмента</label><input class="input" id="agentChunkSize" type="number" min="100" max="2000" value="500"></div>
@@ -499,7 +514,7 @@
       <button class="icon-btn" id="imageLightboxCloseBtn" type="button" aria-label="Закрыть просмотр изображения">×</button>
     </div>
     <div class="image-lightbox-body">
-      <img id="imageLightboxImage" alt="">
+      <img id="imageLightboxImage" alt="" hidden>
     </div>
   </div>
 </div>
@@ -569,31 +584,33 @@
   <div class="chat-menu-sep" role="separator"></div>
   <button class="chat-menu-item chat-menu-item-danger" id="clearChatBtn" type="button" role="menuitem" tabindex="-1">Очистить текущий чат</button>
 </div>
-<script src="src/constants.js?v=0.20.1"></script>
-<script src="src/core.js?v=0.20.1-model-catalog"></script>
-<script src="src/db.js?v=0.20.1-profile-atomic-r2"></script>
-<script src="src/markdown.js?v=0.20.1"></script>
-<script src="src/file_parsers.js?v=0.20.1"></script>
-<script src="src/retrieval.js?v=0.20.1"></script>
-<script src="src/semantic_index.js?v=0.20.1"></script>
-<script src="src/provider_adapter.js?v=0.20.1"></script>
-<script src="src/app_connections.js"></script>
-<script src="src/app_settings.js?v=0.20.1"></script>
-<script src="src/app_project_sources.js?v=0.20.1"></script>
-<script src="src/app_web_sources.js?v=0.20.1"></script>
-<script src="src/app_state.js?v=0.20.1-profile-switch-atomic-r1"></script>
-<script src="src/app_files.js?v=0.20.1"></script>
-<script src="src/app_compaction.js?v=0.20.1"></script>
-<script src="src/app_semantic_sources.js?v=0.20.1"></script>
-<script src="src/app_source_manifest.js?v=0.20.1"></script>
-<script src="src/app_requests.js?v=0.20.1-model-catalog-r3"></script>
-<script src="src/app_view_markdown_preview.js?v=0.20.1"></script>
-<script src="src/app_view_dialogs.js?v=0.20.1"></script>
-<script src="src/app_insights.js?v=0.20.1-panel-owner-r1"></script>
-<script src="src/app_view_export_import.js?v=0.20.1-download-guard-r1"></script>
-<script src="src/app_view_stream_blocks.js?v=0.20.1"></script>
-<script src="src/app_view_scroll.js?v=0.20.1"></script>
-<script src="src/app_views.js?v=0.20.1-profile-switch-atomic-r1"></script>
-<script src="src/app.js?v=0.20.1-settings-mode-r1"></script>
+<script src="src/constants.js?v=0.21.5"></script>
+<script src="src/core.js?v=0.21.5-model-catalog"></script>
+<script src="src/db.js?v=0.21.5-profile-atomic-r2"></script>
+<script src="src/markdown.js?v=0.21.5"></script>
+<script src="src/file_parsers.js?v=0.21.5"></script>
+<script src="src/retrieval.js?v=0.21.5"></script>
+<script src="src/semantic_index.js?v=0.21.5"></script>
+<script src="src/provider_adapter.js?v=0.21.5"></script>
+<script src="src/app_connections.js?v=0.21.5"></script>
+<script src="src/app_settings.js?v=0.21.5"></script>
+<script src="src/app_project_sources.js?v=0.21.5"></script>
+<script src="src/app_web_sources.js?v=0.21.5"></script>
+<script src="src/app_state.js?v=0.21.5-profile-switch-atomic-r1"></script>
+<script src="src/app_files.js?v=0.21.5"></script>
+<script src="src/app_compaction.js?v=0.21.5"></script>
+<script src="src/app_semantic_sources.js?v=0.21.5"></script>
+<script src="src/app_source_manifest.js?v=0.21.5"></script>
+<script src="src/app_requests.js?v=0.21.5-model-catalog-r3"></script>
+<script src="src/app_view_markdown_preview.js?v=0.21.5"></script>
+<script src="src/app_view_dialogs.js?v=0.21.5"></script>
+<script src="src/app_insights.js?v=0.21.5-panel-owner-r1"></script>
+<script src="src/app_view_export_import.js?v=0.21.5-download-guard-r1"></script>
+<script src="src/app_view_stream_blocks.js?v=0.21.5"></script>
+<script src="src/app_view_scroll.js?v=0.21.5"></script>
+<script src="src/app_views.js?v=0.21.5-profile-switch-atomic-r1"></script>
+<script src="assets/vendor/anime.umd.min.js?v=4.5.0"></script>
+<script src="src/app_motion.js?v=0.21.5-motion-r1"></script>
+<script src="src/app.js?v=0.21.5-settings-mode-r1"></script>
 </body>
 </html>

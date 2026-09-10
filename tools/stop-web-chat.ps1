@@ -159,12 +159,21 @@ function Test-WebChatMetadata {
   $metadataRuntimeAppRoot = Get-WebChatMetadataValue -Metadata $Metadata -Name 'runtimeAppRoot'
   $metadataNodePath = Get-WebChatMetadataValue -Metadata $Metadata -Name 'nodePath'
   $metadataProcessStartedAt = Get-WebChatMetadataValue -Metadata $Metadata -Name 'processStartedAt'
+  $metadataUrl = Get-WebChatMetadataValue -Metadata $Metadata -Name 'url'
+  $metadataPort = Get-WebChatMetadataValue -Metadata $Metadata -Name 'port'
+  $metadataPackageVersion = Get-WebChatMetadataValue -Metadata $Metadata -Name 'packageVersion'
+  $metadataFingerprint = Get-WebChatMetadataValue -Metadata $Metadata -Name 'contentFingerprint'
+  $metadataUsingRuntimeCopy = Get-WebChatMetadataValue -Metadata $Metadata -Name 'usingRuntimeCopy'
 
   if (
     [string]::IsNullOrWhiteSpace($metadataAppRoot) `
     -or [string]::IsNullOrWhiteSpace($metadataServerScript) `
     -or [string]::IsNullOrWhiteSpace($metadataNodePath) `
-    -or [string]::IsNullOrWhiteSpace($metadataProcessStartedAt)
+    -or [string]::IsNullOrWhiteSpace($metadataProcessStartedAt) `
+    -or [string]::IsNullOrWhiteSpace($metadataUrl) `
+    -or [string]::IsNullOrWhiteSpace($metadataPort) `
+    -or [string]::IsNullOrWhiteSpace($metadataPackageVersion) `
+    -or [string]::IsNullOrWhiteSpace($metadataFingerprint)
   ) {
     return $false
   }
@@ -177,7 +186,7 @@ function Test-WebChatMetadata {
     return $false
   }
 
-  if (-not [string]::IsNullOrWhiteSpace($metadataRuntimeAppRoot)) {
+  if ($metadataUsingRuntimeCopy -eq 'True' -and -not [string]::IsNullOrWhiteSpace($metadataRuntimeAppRoot)) {
     if (-not (Test-WebChatRuntimePath -Path $metadataRuntimeAppRoot)) {
       return $false
     }
@@ -189,7 +198,69 @@ function Test-WebChatMetadata {
     return $false
   }
 
+  $parsedPort = 0
+  $parsedUri = $null
+  if (
+    -not [int]::TryParse($metadataPort, [ref]$parsedPort) `
+    -or $parsedPort -lt 1 `
+    -or $parsedPort -gt 65535 `
+    -or -not [uri]::TryCreate($metadataUrl, [System.UriKind]::Absolute, [ref]$parsedUri) `
+    -or $parsedUri.Scheme -ne 'http' `
+    -or $parsedUri.Host -ne $hostName `
+    -or $parsedUri.Port -ne $parsedPort
+  ) {
+    return $false
+  }
+
   return $true
+}
+
+function Get-WebChatExpectedAssetStamp {
+  param(
+    [Parameter(Mandatory = $true)][string]$PackageVersion,
+    [Parameter(Mandatory = $true)][string]$Root
+  )
+
+  $stampFiles = @(
+    (Join-Path $Root 'local_chat_ui.html'),
+    (Join-Path $Root 'src\styles.css'),
+    (Join-Path $Root 'src\constants.js'),
+    (Join-Path $Root 'src\app_views.js'),
+    (Join-Path $Root 'src\app.js')
+  )
+  $parts = @($PackageVersion)
+  foreach ($stampFile in $stampFiles) {
+    if (Test-Path -LiteralPath $stampFile -PathType Leaf) {
+      $item = Get-Item -LiteralPath $stampFile
+      $parts += [string][int64]([DateTimeOffset]$item.LastWriteTimeUtc).ToUnixTimeMilliseconds()
+    } else {
+      $parts += '0'
+    }
+  }
+  return ($parts -join '-')
+}
+
+function Test-WebChatMetadataServer {
+  param($Metadata)
+
+  $metadataUrl = Get-WebChatMetadataValue -Metadata $Metadata -Name 'url'
+  $metadataPackageVersion = Get-WebChatMetadataValue -Metadata $Metadata -Name 'packageVersion'
+  $metadataRuntimeAppRoot = Get-WebChatMetadataValue -Metadata $Metadata -Name 'runtimeAppRoot'
+  if ([string]::IsNullOrWhiteSpace($metadataUrl) -or [string]::IsNullOrWhiteSpace($metadataPackageVersion) -or [string]::IsNullOrWhiteSpace($metadataRuntimeAppRoot)) {
+    return $false
+  }
+
+  try {
+    $response = Invoke-WebRequest -Uri $metadataUrl -Method Head -UseBasicParsing -TimeoutSec 2
+    $marker = [string]$response.Headers['X-Web-Chat-Server']
+    $assetStamp = [string]$response.Headers['X-Web-Chat-Asset-Stamp']
+    $expectedStamp = Get-WebChatExpectedAssetStamp -PackageVersion $metadataPackageVersion -Root $metadataRuntimeAppRoot
+    return $response.StatusCode -eq 200 `
+      -and $marker -eq 'web-chat-ai-ui' `
+      -and [string]::Equals($assetStamp, $expectedStamp, [System.StringComparison]::Ordinal)
+  } catch {
+    return $false
+  }
 }
 
 function Test-WebChatLegacyMetadata {
@@ -347,7 +418,7 @@ function Test-WebChatLegacyProcess {
       return $false
     }
 
-    if (-not (Test-WebChatCommandLineServerScript -CommandLine ([string]$cimProcess.CommandLine) -ServerScript $serverScript -AllowRelativeServerScript)) {
+    if (-not (Test-WebChatCommandLineServerScript -CommandLine ([string]$cimProcess.CommandLine) -ServerScript $serverScript)) {
       return $false
     }
 
@@ -358,10 +429,17 @@ function Test-WebChatLegacyProcess {
 }
 
 function Get-WebChatCanonicalPortOwnerPid {
+  # Canonical compatibility path: Get-NetTCPConnection -LocalAddress $hostName -LocalPort $startPort -State Listen -Property OwningProcess; $endpoint = "$hostName`:$startPort"; netstat -ano -p tcp; LISTENING.
+  return Get-WebChatPortOwnerPid -Port $startPort
+}
+
+function Get-WebChatPortOwnerPid {
+  param([Parameter(Mandatory = $true)][int]$Port)
+
   try {
     $connection = Get-NetTCPConnection `
       -LocalAddress $hostName `
-      -LocalPort $startPort `
+      -LocalPort $Port `
       -State Listen `
       -ErrorAction Stop |
       Select-Object -First 1
@@ -373,7 +451,7 @@ function Get-WebChatCanonicalPortOwnerPid {
     # Older Windows/PowerShell hosts may not expose Get-NetTCPConnection.
   }
 
-  $endpoint = "$hostName`:$startPort"
+  $endpoint = "$hostName`:$Port"
   $escapedEndpoint = [regex]::Escape($endpoint)
   try {
     $netstatLines = & netstat -ano -p tcp 2>$null
@@ -396,7 +474,7 @@ function Get-WebChatCanonicalPortOwnerPid {
 }
 
 function Test-WebChatPortOwnerProcess {
-  param($ProcessId)
+  param($ProcessId, $Metadata = $null)
 
   if ($null -eq $ProcessId) {
     return $false
@@ -424,12 +502,24 @@ function Test-WebChatPortOwnerProcess {
     }
 
     $commandLine = [string]$cimProcess.CommandLine
-    if (Test-WebChatCommandLineServerScript -CommandLine $commandLine -ServerScript $serverScript) {
+    $expectedServerScript = $serverScript
+    if ($null -ne $Metadata) {
+      $expectedServerScript = Get-WebChatMetadataValue -Metadata $Metadata -Name 'serverScript'
+      if (-not (Test-WebChatProcessStart -Process $process -Metadata $Metadata)) {
+        return $false
+      }
+      if (-not (Test-WebChatCommandLine -CommandLine $commandLine -CimProcess $cimProcess -Metadata $Metadata)) {
+        return $false
+      }
+      return Test-WebChatMetadataServer -Metadata $Metadata
+    }
+
+    if (Test-WebChatCommandLineServerScript -CommandLine $commandLine -ServerScript $expectedServerScript) {
       return $true
     }
 
     # Launcher starts "node server.js" with a relative path; confirm via canonical server marker.
-    if (-not (Test-WebChatCommandLineServerScript -CommandLine $commandLine -ServerScript $serverScript -AllowRelativeServerScript)) {
+    if (-not (Test-WebChatCommandLineServerScript -CommandLine $commandLine -ServerScript $expectedServerScript -AllowRelativeServerScript)) {
       return $false
     }
 
@@ -455,6 +545,7 @@ function Clear-WebChatRunState {
 $verifiedStopPid = $null
 $savedPidIsStaleOrMissing = $false
 $webChatPid = Read-WebChatPid
+$metadata = Read-WebChatMetadata
 if ($null -eq $webChatPid) {
   $savedPidIsStaleOrMissing = $true
 } else {
@@ -466,9 +557,7 @@ if ($null -eq $webChatPid) {
   }
 
   if (-not $savedPidIsStaleOrMissing) {
-    $metadata = Read-WebChatMetadata
     if ($null -eq $metadata) {
-      # Keep pid for port-owner fallback; do not stop an unverified pid blindly.
       $savedPidIsStaleOrMissing = $true
     } elseif (Test-WebChatMetadata -Metadata $metadata) {
       $processVerified = Test-WebChatProcess -ProcessId $webChatPid -Metadata $metadata
@@ -491,18 +580,25 @@ if ($null -eq $webChatPid) {
   }
 }
 
-if ($null -eq $verifiedStopPid) {
-  $portOwnerPid = Get-WebChatCanonicalPortOwnerPid
-  if (Test-WebChatPortOwnerProcess -ProcessId $portOwnerPid) {
-    $verifiedStopPid = $portOwnerPid
-  } elseif (-not [string]::IsNullOrWhiteSpace([string]$webChatPid) -and (Test-WebChatPortOwnerProcess -ProcessId $webChatPid)) {
-    $verifiedStopPid = [int]$webChatPid
+if ($null -eq $verifiedStopPid -and $null -ne $metadata -and (Test-WebChatMetadata -Metadata $metadata)) {
+  $metadataPort = Get-WebChatMetadataValue -Metadata $metadata -Name 'port'
+  $metadataPid = 0
+  $metadataPidValue = Get-WebChatMetadataValue -Metadata $metadata -Name 'pid'
+  if ([int]::TryParse($metadataPidValue, [ref]$metadataPid) -and $metadataPid -gt 0 -and (Test-WebChatProcess -ProcessId $metadataPid -Metadata $metadata)) {
+    $verifiedStopPid = $metadataPid
+  }
+  $metadataPortValue = 0
+  if ($null -eq $verifiedStopPid -and [int]::TryParse($metadataPort, [ref]$metadataPortValue) -and $metadataPortValue -gt 0) {
+    $portOwnerPid = Get-WebChatPortOwnerPid -Port $metadataPortValue
+    if (Test-WebChatPortOwnerProcess -ProcessId $portOwnerPid -Metadata $metadata) {
+      $verifiedStopPid = $portOwnerPid
+    }
   }
 }
 
 if ($null -eq $verifiedStopPid) {
   Clear-WebChatRunState
-  Show-WebChatPopup -Message 'Web Chat сейчас не запущен или порт 127.0.0.1:4173 занят чужим процессом. Чужие процессы не затронуты.' -Seconds 5 -Icon 64
+  Show-WebChatPopup -Message 'Web Chat сейчас не запущен или metadata запуска не прошла проверку. Чужие процессы не затронуты.' -Seconds 5 -Icon 64
   exit 0
 }
 

@@ -45,7 +45,34 @@ async function maybeUpdateCompactMemory(chat,settings){
     if(live.id===state.currentChatId)renderMessages();
     await persistChat(live).catch(console.warn);
   }finally{setCompactStatus(live.id,null)}
-}function getActiveAgent(){return state.activeAgentId?state.agents.find(a=>a.id===state.activeAgentId)||null:null}
+}function getActiveAgent(chat=getCurrentChat()){const id=typeof chatAgentId==='function'?chatAgentId(chat):String(chat?.agentId||'').trim();return id?state.agents.find(agent=>agent.id===id)||null:null}
+function resolveAgentEffectiveSettings(baseSettings={},agent=null,personas=[]){
+  const next={...(baseSettings||{})};
+  if(!agent||(next.operationMode&&next.operationMode!=='chat'))return Object.freeze(next);
+  const persona=(Array.isArray(personas)?personas:[]).find(item=>item?.id===agent.personaId)||null;
+  const agentPrompt=String(agent.systemPrompt||'').trim();
+  const basePrompt=String(next.systemPrompt||'').trim();
+  const promptParts=[String(persona?.systemPrompt||'').trim(),agentPrompt||(next.systemPromptEnabled!==false?basePrompt:'')].filter(Boolean);
+  const modes=agent.modes&&typeof agent.modes==='object'?agent.modes:{};
+  for(const key of['stream','filesOnly','citeFiles','autoCompact'])if(typeof modes[key]==='boolean')next[key]=modes[key];
+  if(Number.isFinite(persona?.temperature))next.temperature=persona.temperature;
+  if(Number.isInteger(persona?.maxTokens)&&persona.maxTokens>0)next.maxTokens=persona.maxTokens;
+  const generation=agent.generationParams&&typeof agent.generationParams==='object'?agent.generationParams:{};
+  for(const key of['temperature','topP','presencePenalty','frequencyPenalty'])if(Number.isFinite(generation[key]))next[key]=generation[key];
+  if(Number.isInteger(generation.maxTokens)&&generation.maxTokens>0)next.maxTokens=generation.maxTokens;
+  for(const key of['jsonMode','structuredMode'])if(typeof generation[key]==='boolean')next[key]=generation[key];
+  if(typeof generation.jsonSchema==='string'&&generation.jsonSchema.trim())next.jsonSchema=generation.jsonSchema;
+  const provider=agent.providerOverride&&typeof agent.providerOverride==='object'?agent.providerOverride:{};
+  if(typeof provider.modelId==='string'&&provider.modelId.trim())next.modelId=provider.modelId.trim();
+  const output=agent.outputStyle&&typeof agent.outputStyle==='object'?agent.outputStyle:{};
+  if(output.format==='json'){next.jsonMode=true;next.structuredMode=false}
+  if(output.format==='markdown')promptParts.push('Формат ответа: Markdown.');
+  if(output.language&&output.language!=='auto')promptParts.push(`Отвечай на языке: ${output.language}.`);
+  if(output.verbosity)promptParts.push(`Краткость: ${output.verbosity}.`);
+  next.systemPrompt=promptParts.join('\n\n');
+  next.systemPromptEnabled=Boolean(next.systemPrompt);
+  return Object.freeze(next);
+}
 const RETRIEVAL_CHUNK_CACHE=new Map();
 function retrievalCacheSignature(files,options,namespace){const params=[namespace,options?.chunkSize||'',options?.chunkOverlap||''].join(':');const fileSig=(Array.isArray(files)?files:[]).map(f=>{const text=String(f?.text||f?.content||'');return[String(f?.id||f?.fileId||f?.sourceId||''),String(f?.name||f?.fileName||''),String(f?.fingerprint||''),text.length,text.slice(0,80),text.slice(-80)].join('\u001e')}).join('\u001f');return`${params}\u001d${fileSig}`}
 function chunkRetrievalFilesCached(files,options,namespace){const retrieval=window.LocalChatAI?.retrieval;if(!retrieval?.chunkAgentFiles)return[];const key=retrievalCacheSignature(files,options,namespace);if(RETRIEVAL_CHUNK_CACHE.has(key))return RETRIEVAL_CHUNK_CACHE.get(key);const chunks=retrieval.chunkAgentFiles(files,options);RETRIEVAL_CHUNK_CACHE.set(key,chunks);if(RETRIEVAL_CHUNK_CACHE.size>24)RETRIEVAL_CHUNK_CACHE.delete(RETRIEVAL_CHUNK_CACHE.keys().next().value);return chunks}
@@ -59,7 +86,7 @@ function retrievalOptionsWithBudget(options,budget,{perFileLimit=2,minCoverage=0
 function trimTextToTokenBudget(text,tokenBudget){const original=String(text||'');const budget=Math.max(1,Math.floor(Number(tokenBudget)||0));if(sourceTokenEstimate(original)<=budget)return{text:original,truncated:false};let sliced=original.slice(0,Math.max(80,Math.floor(budget*4)-96)).trimEnd();const note='\n\n[Truncated to fit the source token budget.]';while(sourceTokenEstimate(sliced+note)>budget&&sliced.length>80)sliced=sliced.slice(0,Math.floor(sliced.length*.82)).trimEnd();return{text:sliced+note,truncated:true}}
 function safeSourceContentForModel(value){return String(value||'').replace(/^\s*(\[(?:End\s+)?(?:attached file search sources|attached file sources|file sources|workspace file sources|repository sources|repository file reads|agent retrieval sources|semantic file search sources|web search sources)[^\]]*\]|---\s*(?:SOURCE|REPOSITORY SOURCE|REPOSITORY FILE READ|SEMANTIC SOURCE|WEB SOURCE)\s*\[[^\]]+\][^\n]*)/gim,'[escaped source delimiter]')}
 function safeSourceLabelForModel(value){return String(value||'').replace(/[\r\n]+/g,' ').replace(/\[(?:End\s+)?(?:attached file search sources|attached file sources|file sources|workspace file sources|repository sources|repository file reads|agent retrieval sources|semantic file search sources|web search sources)[^\]]*\]/gi,'[escaped source delimiter]').replace(/---\s*(?:SOURCE|REPOSITORY SOURCE|REPOSITORY FILE READ|SEMANTIC SOURCE|WEB SOURCE)\s*\[[^\]]+\][^-]*/gi,'[escaped source delimiter]').trim()}
-function selectAgentRetrievalSources(chat,settings){const agent=getActiveAgent();const retrieval=window.LocalChatAI?.retrieval;if(!agent?.retrieval?.enabled||!retrieval)return[];const files=Array.isArray(agent.files)?agent.files:[];if(!files.length)return[];const lastUser=[...(chat?.messages||[])].reverse().find(m=>m.role==='user');const query=[lastUser?.content||'',settings?.systemPrompt||''].join(' ').trim();if(!query)return[];const budget=splitSourceTokenBudget(settings,{filesOnly:Boolean(settings?.filesOnly)}).agent;const chunks=chunkRetrievalFilesCached(files,agent.retrieval,`agent:${agent.id||''}`);return retrieval.selectAgentChunks(query,chunks,retrievalOptionsWithBudget(agent.retrieval,budget,{perFileLimit:2,minCoverage:0}))}
+function selectAgentRetrievalSources(chat,settings){const agent=getActiveAgent(chat);const retrieval=window.LocalChatAI?.retrieval;if(!agent?.retrieval?.enabled||!retrieval)return[];const files=Array.isArray(agent.files)?agent.files:[];if(!files.length)return[];const lastUser=[...(chat?.messages||[])].reverse().find(m=>m.role==='user');const query=[lastUser?.content||'',settings?.systemPrompt||''].join(' ').trim();if(!query)return[];const budget=splitSourceTokenBudget(settings,{filesOnly:Boolean(settings?.filesOnly)}).agent;const chunks=chunkRetrievalFilesCached(files,agent.retrieval,`agent:${agent.id||''}`);return retrieval.selectAgentChunks(query,chunks,retrievalOptionsWithBudget(agent.retrieval,budget,{perFileLimit:2,minCoverage:0}))}
 function formatAgentSourcesForModel(chunks){return window.LocalChatAI?.retrieval?.formatAgentSourcesForModel?window.LocalChatAI.retrieval.formatAgentSourcesForModel(chunks):''}
 const ATTACHED_FILE_RETRIEVAL=Object.freeze({topK:6,chunkSize:900,chunkOverlap:120,threshold:0.35,perFileLimit:2,wholeFileChars:12000,totalChars:32000});
 function payloadQuery(chat,settings){const lastUser=[...(chat?.messages||[])].reverse().find(m=>m.role==='user');return[lastUser?.content||'',settings?.systemPrompt||''].join(' ').trim()}
@@ -98,7 +125,7 @@ function buildSourceStrategyDiagnostics(chat,settings,{projectSources=null,agent
   const resolvedWebStatus=webStatus||(typeof webSearchStatusSnapshot==='function'?webSearchStatusSnapshot():null);
   const hasFull=attachedSelection.mode==='whole'||attachedSelection.mode==='fallback'||projectReadSources.length>0;
   const hasFocused=attachedSelection.mode==='search'||resolvedProjectSources.length>0||resolvedAgentSources.length>0||Number(semanticStatus?.selectedCount)>0||webEnabled;
-  const activeAgent=getActiveAgent();
+  const activeAgent=getActiveAgent(chat);
   return{
     mode:filesOnly?'files_only':hasFull?'full_context_budgeted':hasFocused?'focused_retrieval':'conversation_only',
     sourceContextMode:modeControl,
@@ -153,7 +180,9 @@ function buildPayloadMessages(chat,settings){
   const semanticSources=Array.isArray(settings?.transientSemanticSources)?settings.transientSemanticSources:[];
   const semanticKinds=new Set(semanticSources.map(source=>String(source?.sourceKind||'')));
   const semanticSourcesContext=semanticSources.length&&typeof formatSemanticSourcesForModel==='function'?formatSemanticSourcesForModel(semanticSources):'';
-  const personaMemory=String((typeof getActivePersona==='function'?getActivePersona():null)?.memoryNotes||'').trim();
+  const scopedAgent=getActiveAgent(chat);
+  const scopedPersona=typeof agentPersona==='function'?agentPersona(scopedAgent):null;
+  const personaMemory=String(scopedPersona?.memoryNotes||'').trim();
   if(settings.systemPromptEnabled!==false&&settings.systemPrompt){
     let systemPrompt=settings.systemPrompt;
     if(personaMemory)systemPrompt+='\n\nКонтекст пользователя: '+personaMemory;
@@ -229,7 +258,7 @@ function buildPayloadMessages(chat,settings){
   return finalizePayloadMessages(systemMessages,contextMessages,historyMessages,settings);
 }
 function buildJsonSchemaResponseFormat(s){const raw=String(s.jsonSchema||'').trim();if(!raw)throw new Error('JSON Schema пустая.');let schema;try{schema=JSON.parse(raw)}catch(e){throw new Error(`JSON Schema невалидна: ${e.message||e}`)}if(!schema||typeof schema!=='object'||Array.isArray(schema))throw new Error('JSON Schema должна быть объектом.');if(schema.type!=='object')throw new Error('Корневая schema должна иметь type: object.');const name=String(schema.title||'structured_result').toLowerCase().replace(/[^a-z0-9_]+/g,'_').replace(/^_+|_+$/g,'').slice(0,48)||'structured_result';return{type:'json_schema',json_schema:{name,strict:true,schema}}}
-function buildPayload(chat,settings,useStream){const messages=buildPayloadMessages(chat,settings);const p={model:settings.modelId,messages,temperature:settings.temperature,stream:Boolean(useStream)};attachPayloadBudgetDiagnostics(p,payloadBudgetDiagnosticsForPayload(messages));if(Number.isInteger(settings.maxTokens)&&settings.maxTokens>0)p.max_tokens=settings.maxTokens;const policy=window.LocalChatAI?.core?.thinkingPayloadPolicy?window.LocalChatAI.core.thinkingPayloadPolicy(settings,settings):{enabled:false};if(policy.enabled&&policy.field)p[policy.field]=policy.payload;if(settings.structuredMode)p.response_format=buildJsonSchemaResponseFormat(settings);else if(settings.jsonMode)p.response_format={type:'json_object'};return p}
+function buildPayload(chat,settings,useStream){const messages=buildPayloadMessages(chat,settings);const p={model:settings.modelId,messages,temperature:settings.temperature,stream:Boolean(useStream)};attachPayloadBudgetDiagnostics(p,payloadBudgetDiagnosticsForPayload(messages));if(Number.isInteger(settings.maxTokens)&&settings.maxTokens>0)p.max_tokens=settings.maxTokens;if(Number.isFinite(settings.topP))p.top_p=settings.topP;if(Number.isFinite(settings.presencePenalty))p.presence_penalty=settings.presencePenalty;if(Number.isFinite(settings.frequencyPenalty))p.frequency_penalty=settings.frequencyPenalty;const policy=window.LocalChatAI?.core?.thinkingPayloadPolicy?window.LocalChatAI.core.thinkingPayloadPolicy(settings,settings):{enabled:false};if(policy.enabled&&policy.field)p[policy.field]=policy.payload;if(settings.structuredMode)p.response_format=buildJsonSchemaResponseFormat(settings);else if(settings.jsonMode)p.response_format={type:'json_object'};return p}
 function parseCompareModels(s){const raw=`${s.modelId||''}\n${s.compareModels||''}`;return[...new Set(raw.split(/[\n,;]+/).map(x=>x.trim()).filter(Boolean))]}
 function buildDraftChatForPayload(){const c=getCurrentChat()?clone(getCurrentChat()):createEmptyChat();const text=dom.messageInput.value.trim();let files=cloneAttachments(state.pendingFiles);files=assignSourceIds(c,files);if(text||files.length)c.messages.push({id:'draft',role:'user',content:text||'Проанализируй прикреплённые файлы.',attachments:files,createdAt:nowIso(),status:'complete'});return c}
 function estimatePayloadBytes(p){return new Blob([JSON.stringify(p)]).size}

@@ -22,6 +22,7 @@ const coreScriptOrder = [
   'src/provider_adapter.js',
 ];
 const appScriptOrder = [
+  'src/app_connections.js',
   'src/app_settings.js',
     'src/app_project_sources.js',
     'src/app_web_sources.js',
@@ -38,6 +39,8 @@ const appScriptOrder = [
   'src/app_view_stream_blocks.js',
   'src/app_view_scroll.js',
   'src/app_views.js',
+  'assets/vendor/anime.umd.min.js',
+  'src/app_motion.js',
   'src/app.js',
 ];
 
@@ -149,7 +152,7 @@ const requiredSnippets = [
   'response_format',
   'Ctrl+Shift+K — команды',
   'MAX_FILES=15',
-  "APP_VERSION='0.21.4'",
+  "APP_VERSION='0.21.5'",
   'Продуктовый аналитик',
   'Новый чат: код-ревью',
   // Stage 10

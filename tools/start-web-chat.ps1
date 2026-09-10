@@ -29,6 +29,10 @@ $nodeModulesDir = Join-Path $appRoot 'node_modules'
 $installedPackageLockFile = Join-Path $appRoot 'node_modules\.package-lock.json'
 $hostName = '127.0.0.1'
 $startPort = 4173
+$requestedPortText = [System.Environment]::GetEnvironmentVariable('PORT', 'Process')
+$explicitPortRequested = -not [string]::IsNullOrWhiteSpace($requestedPortText)
+$requestedPort = 0
+$maxAutoPortAttempts = 5
 $idleShutdownMs = 180000
 $idleStartupGraceMs = 120000
 if ($diagnosticLauncher) {
@@ -816,6 +820,31 @@ function Get-WebChatContentFingerprint {
   return ($parts -join '-')
 }
 
+function Get-WebChatExpectedAssetStamp {
+  param(
+    [Parameter(Mandatory = $true)][string]$PackageVersion,
+    [Parameter(Mandatory = $true)][string]$Root
+  )
+
+  $stampFiles = @(
+    (Join-Path $Root 'local_chat_ui.html'),
+    (Join-Path $Root 'src\styles.css'),
+    (Join-Path $Root 'src\constants.js'),
+    (Join-Path $Root 'src\app_views.js'),
+    (Join-Path $Root 'src\app.js')
+  )
+  $parts = @($PackageVersion)
+  foreach ($stampFile in $stampFiles) {
+    if (Test-Path -LiteralPath $stampFile -PathType Leaf) {
+      $item = Get-Item -LiteralPath $stampFile
+      $parts += [string][int64]([DateTimeOffset]$item.LastWriteTimeUtc).ToUnixTimeMilliseconds()
+    } else {
+      $parts += '0'
+    }
+  }
+  return ($parts -join '-')
+}
+
 function Build-WebChatLaunchUrl {
   param(
     [Parameter(Mandatory = $true)][string]$BaseUrl,
@@ -970,8 +999,8 @@ function Test-WebChatRunningServerIsFresh {
     return $false
   }
 
-  $prefix = $PackageVersion + '-'
-  return $stamp.StartsWith($prefix, [System.StringComparison]::Ordinal)
+  $expectedStamp = Get-WebChatExpectedAssetStamp -PackageVersion $PackageVersion -Root $runtimeAppRoot
+  return [string]::Equals($stamp, $expectedStamp, [System.StringComparison]::Ordinal)
 }
 
 function Get-WebChatCanonicalPortOwnerPid {
@@ -1044,12 +1073,7 @@ function Test-WebChatPortOwnerProcess {
     if (Test-WebChatCommandLineServerScript -CommandLine $commandLine -ServerScript $serverScript) {
       return $true
     }
-
-    if (-not (Test-WebChatCommandLineServerScript -CommandLine $commandLine -ServerScript $serverScript -AllowRelativeServerScript)) {
-      return $false
-    }
-
-    return Test-WebChatCanonicalAppServer -Url "http://$hostName`:$startPort/"
+    return $false
   } catch {
     return $false
   }
@@ -1134,39 +1158,166 @@ function Test-WebChatLegacyProcess {
   }
 }
 
-function Open-WebChatCanonicalUrlIfAvailable {
-  $canonicalUrl = "http://$hostName`:$startPort/"
-  if (-not (Test-WebChatCanonicalAppServer -Url $canonicalUrl)) {
-    return $false
-  }
-
-  if (-not (Test-WebChatRunningServerIsFresh -Url $canonicalUrl -PackageVersion $currentPackageVersion)) {
-    return $false
-  }
-
-  Open-WebChatUrl -Url (Build-WebChatLaunchUrl -BaseUrl $canonicalUrl -PackageVersion $currentPackageVersion)
-  return $true
-}
-
 function Wait-WebChatServer {
-  param([Parameter(Mandatory = $true)][string]$Url)
+  param(
+    [Parameter(Mandatory = $true)][string]$Url,
+    [Parameter(Mandatory = $true)]$ServerProcess,
+    [Parameter(Mandatory = $true)][string]$ExpectedAssetStamp
+  )
 
   $deadline = (Get-Date).AddSeconds(10)
   while ((Get-Date) -lt $deadline) {
     try {
-      $response = Invoke-WebRequest -Uri $Url -Method Head -UseBasicParsing -TimeoutSec 1
-      if ($response.StatusCode -ge 200 -and $response.StatusCode -lt 500) {
-        return $true
+      $ServerProcess.Refresh()
+      if ($ServerProcess.HasExited) {
+        return $false
       }
     } catch {
-      Start-Sleep -Milliseconds 150
+      return $false
     }
+
+    try {
+      $response = Invoke-WebRequest -Uri $Url -Method Head -UseBasicParsing -TimeoutSec 1
+      $marker = [string]$response.Headers[$webChatServerHeader]
+      $assetStamp = [string]$response.Headers['X-Web-Chat-Asset-Stamp']
+      if (
+        $response.StatusCode -eq 200 `
+        -and $marker -eq $webChatServerMarker `
+        -and [string]::Equals($assetStamp, $ExpectedAssetStamp, [System.StringComparison]::Ordinal)
+      ) {
+        $ServerProcess.Refresh()
+        return -not $ServerProcess.HasExited
+      }
+    } catch {
+      # The child can need a few iterations before accepting requests.
+    }
+    Start-Sleep -Milliseconds 150
   }
 
   return $false
 }
 
+function Test-WebChatBindRace {
+  param([Parameter(Mandatory = $true)]$ServerProcess)
+
+  try {
+    $ServerProcess.Refresh()
+    if (-not $ServerProcess.HasExited) {
+      return $false
+    }
+  } catch {
+    return $false
+  }
+
+  if (-not (Test-Path -LiteralPath $stderrLog -PathType Leaf)) {
+    return $false
+  }
+
+  try {
+    $stderrText = Get-Content -LiteralPath $stderrLog -Raw -ErrorAction Stop
+    return $stderrText -match 'EADDRINUSE'
+  } catch {
+    return $false
+  }
+}
+
+function Stop-WebChatStartedProcess {
+  param($ServerProcess)
+
+  if ($null -eq $ServerProcess) {
+    return
+  }
+
+  try {
+    $ServerProcess.Refresh()
+    if (-not $ServerProcess.HasExited) {
+      Stop-Process -Id $ServerProcess.Id -ErrorAction Stop
+      Wait-Process -Id $ServerProcess.Id -Timeout 5 -ErrorAction SilentlyContinue
+    }
+  } catch {
+    # The exact child may already have exited between readiness checks.
+  }
+}
+
+function Start-WebChatServerAttempt {
+  param([Parameter(Mandatory = $true)][int]$Port)
+
+  $url = "http://$hostName`:$Port/"
+  $oldPort = [System.Environment]::GetEnvironmentVariable('PORT', 'Process')
+  $oldProjectRootsFile = [System.Environment]::GetEnvironmentVariable('WEB_CHAT_PROJECT_ROOTS_FILE', 'Process')
+  $oldRuntimeOrigin = [System.Environment]::GetEnvironmentVariable('WEB_CHAT_RUNTIME_ORIGIN', 'Process')
+  $oldRuntimeOriginFile = [System.Environment]::GetEnvironmentVariable('WEB_CHAT_RUNTIME_ORIGIN_FILE', 'Process')
+  $oldIdleShutdown = [System.Environment]::GetEnvironmentVariable('WEB_CHAT_IDLE_SHUTDOWN_MS', 'Process')
+  $oldIdleStartupGrace = [System.Environment]::GetEnvironmentVariable('WEB_CHAT_IDLE_STARTUP_GRACE_MS', 'Process')
+
+  try {
+    Set-Content -LiteralPath $stdoutLog -Value '' -Encoding UTF8
+    Set-Content -LiteralPath $stderrLog -Value '' -Encoding UTF8
+    [System.Environment]::SetEnvironmentVariable('PORT', [string]$Port, 'Process')
+    [System.Environment]::SetEnvironmentVariable('WEB_CHAT_PROJECT_ROOTS_FILE', $projectRootsFile, 'Process')
+    [System.Environment]::SetEnvironmentVariable('WEB_CHAT_RUNTIME_ORIGIN', $url, 'Process')
+    [System.Environment]::SetEnvironmentVariable('WEB_CHAT_RUNTIME_ORIGIN_FILE', $originStateFile, 'Process')
+    [System.Environment]::SetEnvironmentVariable('WEB_CHAT_IDLE_SHUTDOWN_MS', [string]$idleShutdownMs, 'Process')
+    [System.Environment]::SetEnvironmentVariable('WEB_CHAT_IDLE_STARTUP_GRACE_MS', [string]$idleStartupGraceMs, 'Process')
+    $startedProcess = Start-Process `
+      -FilePath $nodeCommand.Source `
+      -ArgumentList @('server.js') `
+      -WorkingDirectory $runtimeAppRoot `
+      -WindowStyle Hidden `
+      -RedirectStandardOutput $stdoutLog `
+      -RedirectStandardError $stderrLog `
+      -PassThru
+    return $startedProcess
+  } finally {
+    [System.Environment]::SetEnvironmentVariable('PORT', $oldPort, 'Process')
+    [System.Environment]::SetEnvironmentVariable('WEB_CHAT_PROJECT_ROOTS_FILE', $oldProjectRootsFile, 'Process')
+    [System.Environment]::SetEnvironmentVariable('WEB_CHAT_RUNTIME_ORIGIN', $oldRuntimeOrigin, 'Process')
+    [System.Environment]::SetEnvironmentVariable('WEB_CHAT_RUNTIME_ORIGIN_FILE', $oldRuntimeOriginFile, 'Process')
+    [System.Environment]::SetEnvironmentVariable('WEB_CHAT_IDLE_SHUTDOWN_MS', $oldIdleShutdown, 'Process')
+    [System.Environment]::SetEnvironmentVariable('WEB_CHAT_IDLE_STARTUP_GRACE_MS', $oldIdleStartupGrace, 'Process')
+  }
+}
+
+function Enter-WebChatLaunchLock {
+  param([int]$TimeoutSeconds = 60)
+
+  $userSid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+  $lockPath = Join-Path $localDir ("web-chat-launch-" + $userSid + '.lock')
+  $wait = [System.Diagnostics.Stopwatch]::StartNew()
+  while ($true) {
+    try {
+      # File sharing is enforced on the canonical file, including directory aliases.
+      # Keep the file after release: deleting it would let waiters lock different files.
+      return [System.IO.File]::Open(
+        $lockPath,
+        [System.IO.FileMode]::OpenOrCreate,
+        [System.IO.FileAccess]::ReadWrite,
+        [System.IO.FileShare]::None
+      )
+    } catch [System.IO.IOException] {
+      $nativeError = $_.Exception.HResult -band 0xFFFF
+      if ($nativeError -ne 32 -and $nativeError -ne 33) {
+        throw
+      }
+      if ($wait.Elapsed.TotalSeconds -ge $TimeoutSeconds) {
+        throw "Другой запуск Web Chat ещё выполняется. Подождите его завершения и повторите запуск (ожидание $TimeoutSeconds с)."
+      }
+      Start-Sleep -Milliseconds 100
+    }
+  }
+}
+
+$launchLock = $null
+try {
 New-Item -ItemType Directory -Force -Path $localDir | Out-Null
+$launchLock = Enter-WebChatLaunchLock
+
+if ($explicitPortRequested) {
+  if (-not [int]::TryParse($requestedPortText, [ref]$requestedPort) -or $requestedPort -lt 1 -or $requestedPort -gt 65535) {
+    Show-WebChatPopup -Message "PORT должен быть целым числом от 1 до 65535. Получено: $requestedPortText" -Seconds 0 -Icon 16
+    exit 1
+  }
+}
 
 try {
   $packageJson = Read-WebChatPackageJson
@@ -1202,8 +1353,18 @@ if ($null -ne $existingPid) {
       $savedUrl = "http://$hostName`:$startPort/"
     }
 
+    $savedUri = $null
+    try {
+      $savedUri = [uri]$savedUrl
+    } catch {
+      $savedUri = $null
+    }
+    $requestedPortMatches = -not $explicitPortRequested -or ($null -ne $savedUri -and $savedUri.Port -eq $requestedPort)
+    $savedUriIsLocal = $null -ne $savedUri -and $savedUri.Host -eq $hostName
     $canReuse =
-      (Test-WebChatMetadataIsCurrentRelease -Metadata $existingMetadata) `
+      $requestedPortMatches `
+      -and $savedUriIsLocal `
+      -and (Test-WebChatMetadataIsCurrentRelease -Metadata $existingMetadata) `
       -and (Test-WebChatCanonicalAppServer -Url $savedUrl) `
       -and (Test-WebChatRunningServerIsFresh -Url $savedUrl -PackageVersion $currentPackageVersion)
 
@@ -1217,7 +1378,9 @@ if ($null -ne $existingPid) {
     [void](Wait-WebChatPortFree)
   } else {
     Clear-WebChatRunState
-    [void](Stop-WebChatCanonicalPortOwnerIfOwned)
+    if (-not $explicitPortRequested) {
+      [void](Stop-WebChatCanonicalPortOwnerIfOwned)
+    }
   }
 }
 
@@ -1256,15 +1419,15 @@ if (-not (Test-WebChatDependenciesReady -PackageJson $packageJson)) {
 $port = $startPort
 $usedAlternatePort = $false
 
-if (-not (Test-WebChatCanonicalPortAvailable)) {
+if ($explicitPortRequested) {
+  $port = $requestedPort
+  if (-not (Test-LocalPortFree -Port $port)) {
+    Show-WebChatPopup -Message "Порт $hostName`:$port занят. Освободите его или уберите переменную PORT для автоматического выбора." -Seconds 0 -Icon 16
+    exit 1
+  }
+} elseif (-not (Test-WebChatCanonicalPortAvailable)) {
   $canonicalUrl = "http://$hostName`:$startPort/"
   if (Test-WebChatCanonicalAppServer -Url $canonicalUrl) {
-    if (Test-WebChatRunningServerIsFresh -Url $canonicalUrl -PackageVersion $currentPackageVersion) {
-      if (Open-WebChatCanonicalUrlIfAvailable) {
-        exit 0
-      }
-    }
-
     if (Stop-WebChatCanonicalPortOwnerIfOwned) {
       # Own stale Web Chat on the canonical port was stopped; continue with a fresh start.
     }
@@ -1288,45 +1451,49 @@ if ($existingWebChatStatePreserved) {
   Clear-WebChatRunState
 }
 
-$url = "http://$hostName`:$port/"
-$launchUrl = Build-WebChatLaunchUrl -BaseUrl $url -PackageVersion $currentPackageVersion
-$oldPort = [System.Environment]::GetEnvironmentVariable('PORT', 'Process')
-$oldProjectRootsFile = [System.Environment]::GetEnvironmentVariable('WEB_CHAT_PROJECT_ROOTS_FILE', 'Process')
-$oldRuntimeOrigin = [System.Environment]::GetEnvironmentVariable('WEB_CHAT_RUNTIME_ORIGIN', 'Process')
-$oldRuntimeOriginFile = [System.Environment]::GetEnvironmentVariable('WEB_CHAT_RUNTIME_ORIGIN_FILE', 'Process')
-$oldIdleShutdown = [System.Environment]::GetEnvironmentVariable('WEB_CHAT_IDLE_SHUTDOWN_MS', 'Process')
-$oldIdleStartupGrace = [System.Environment]::GetEnvironmentVariable('WEB_CHAT_IDLE_STARTUP_GRACE_MS', 'Process')
+$serverProcess = $null
+$ready = $false
+$expectedAssetStamp = Get-WebChatExpectedAssetStamp -PackageVersion $currentPackageVersion -Root $runtimeAppRoot
+for ($launchAttempt = 1; $launchAttempt -le $maxAutoPortAttempts; $launchAttempt += 1) {
+  $url = "http://$hostName`:$port/"
+  try {
+    $serverProcess = Start-WebChatServerAttempt -Port $port
+  } catch {
+    Show-WebChatPopup -Message 'Не удалось запустить Web Chat. Подробности смотрите в .local\web-chat.error.log.' -Seconds 0 -Icon 16
+    exit 1
+  }
 
-try {
-  [System.Environment]::SetEnvironmentVariable('PORT', [string]$port, 'Process')
-  [System.Environment]::SetEnvironmentVariable('WEB_CHAT_PROJECT_ROOTS_FILE', $projectRootsFile, 'Process')
-  [System.Environment]::SetEnvironmentVariable('WEB_CHAT_RUNTIME_ORIGIN', $url, 'Process')
-  [System.Environment]::SetEnvironmentVariable('WEB_CHAT_RUNTIME_ORIGIN_FILE', $originStateFile, 'Process')
-  # The desktop launcher owns the server lifetime: it stops itself once the last tab is gone.
-  [System.Environment]::SetEnvironmentVariable('WEB_CHAT_IDLE_SHUTDOWN_MS', [string]$idleShutdownMs, 'Process')
-  [System.Environment]::SetEnvironmentVariable('WEB_CHAT_IDLE_STARTUP_GRACE_MS', [string]$idleStartupGraceMs, 'Process')
-  $serverProcess = Start-Process `
-    -FilePath $nodeCommand.Source `
-    -ArgumentList @('server.js') `
-    -WorkingDirectory $runtimeAppRoot `
-    -WindowStyle Hidden `
-    -RedirectStandardOutput $stdoutLog `
-    -RedirectStandardError $stderrLog `
-    -PassThru
-} catch {
-  Show-WebChatPopup -Message 'Не удалось запустить Web Chat. Подробности смотрите в .local\web-chat.error.log.' -Seconds 0 -Icon 16
-  exit 1
-} finally {
-  [System.Environment]::SetEnvironmentVariable('PORT', $oldPort, 'Process')
-  [System.Environment]::SetEnvironmentVariable('WEB_CHAT_PROJECT_ROOTS_FILE', $oldProjectRootsFile, 'Process')
-  [System.Environment]::SetEnvironmentVariable('WEB_CHAT_RUNTIME_ORIGIN', $oldRuntimeOrigin, 'Process')
-  [System.Environment]::SetEnvironmentVariable('WEB_CHAT_RUNTIME_ORIGIN_FILE', $oldRuntimeOriginFile, 'Process')
-  [System.Environment]::SetEnvironmentVariable('WEB_CHAT_IDLE_SHUTDOWN_MS', $oldIdleShutdown, 'Process')
-  [System.Environment]::SetEnvironmentVariable('WEB_CHAT_IDLE_STARTUP_GRACE_MS', $oldIdleStartupGrace, 'Process')
+  $ready = Wait-WebChatServer -Url $url -ServerProcess $serverProcess -ExpectedAssetStamp $expectedAssetStamp
+  if ($ready) {
+    break
+  }
+
+  $bindRace = Test-WebChatBindRace -ServerProcess $serverProcess
+  Stop-WebChatStartedProcess -ServerProcess $serverProcess
+  Clear-WebChatRunState
+  $serverProcess = $null
+  if ($explicitPortRequested -or -not $bindRace) {
+    Show-WebChatPopup -Message 'Web Chat не прошёл проверку готовности. Новый процесс безопасно остановлен; подробности смотрите в .local\web-chat.error.log.' -Seconds 0 -Icon 16
+    exit 1
+  }
+
+  if ($launchAttempt -lt $maxAutoPortAttempts) {
+    try {
+      $port = Get-FreeLocalPort -FromPort ($port + 1)
+      $usedAlternatePort = $true
+    } catch {
+      break
+    }
+  }
 }
 
-Set-Content -LiteralPath $pidFile -Value ([string]$serverProcess.Id) -Encoding ASCII
-Set-Content -LiteralPath $urlFile -Value $url -Encoding ASCII
+if (-not $ready -or $null -eq $serverProcess) {
+  Show-WebChatPopup -Message "Не удалось занять свободный локальный порт за $maxAutoPortAttempts попыток." -Seconds 0 -Icon 16
+  exit 1
+}
+
+$url = "http://$hostName`:$port/"
+$launchUrl = Build-WebChatLaunchUrl -BaseUrl $url -PackageVersion $currentPackageVersion
 
 $metadata = [ordered]@{
   pid = $serverProcess.Id
@@ -1349,11 +1516,23 @@ $metadata = [ordered]@{
   processStartedAt = $serverProcess.StartTime.ToString('o')
   startedAt = (Get-Date).ToString('o')
 }
-$metadata | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $metaFile -Encoding UTF8
+try {
+  Set-Content -LiteralPath $pidFile -Value ([string]$serverProcess.Id) -Encoding ASCII
+  Set-Content -LiteralPath $urlFile -Value $url -Encoding ASCII
+  $metadata | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $metaFile -Encoding UTF8
+} catch {
+  Stop-WebChatStartedProcess -ServerProcess $serverProcess
+  Clear-WebChatRunState
+  Show-WebChatPopup -Message 'Сервер запущен, но не удалось сохранить состояние запуска. Процесс безопасно остановлен.' -Seconds 0 -Icon 16
+  exit 1
+}
 
-$ready = Wait-WebChatServer -Url $url
 Open-WebChatUrl -Url $launchUrl
-
-if (-not $ready) {
-  Show-WebChatPopup -Message 'Web Chat запущен, но сервер не успел ответить на проверку. Кодовая папка подключается позже кнопкой "Код" в приложении. Если страница не открылась, смотрите логи в .local.' -Seconds 0 -Icon 48
+} catch {
+  Show-WebChatPopup -Message ([string]$_) -Seconds 0 -Icon 16
+  exit 1
+} finally {
+  if ($null -ne $launchLock) {
+    $launchLock.Dispose()
+  }
 }

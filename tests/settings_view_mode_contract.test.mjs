@@ -48,7 +48,12 @@ assert.match(db, /persistProfileAndCurrentChatAtomically[\s\S]*idbTransaction\(\
 assert.match(views, /dom\.profileEditorSaveBtn\.addEventListener\('click',saveAndCheckConnectionProfile\)/);
 assert.equal((views.match(/dom\.profileEditorSaveBtn\.addEventListener\('click'/g) || []).length, 1, 'profile save action must be bound exactly once');
 assert.doesNotMatch(views, /dom\.checkBtn\.addEventListener\('click'/, 'legacy check target must not own a click handler');
-assert.match(profileState, /function saveAndCheckConnectionProfile\(\)\{return submitConnectionProfileEdit\(\)\.catch\(reportConnectionProfilePersistenceError\)\}/);
+assert.match(profileState, /async function saveAndCheckConnectionProfile\(\)/);
+assert.match(profileState, /const mode=connectionProfileEditorMode/);
+assert.match(profileState, /await submitConnectionProfileEdit\(\)/);
+assert.match(profileState, /\['create','edit'\]\.includes\(mode\)/);
+assert.match(profileState, /await checkConnection\(\)/);
+assert.match(profileState, /reportConnectionProfilePersistenceError/);
 assert.match(profileState, /function renderConnectionProfileEditor\([\s\S]*renderConnectionProfileMutationLock\(mode\)/);
 assert.match(html, /id="profileEditorStatus"[^>]*role="status"[^>]*aria-live="polite"[^>]*aria-atomic="true"/);
 assert.doesNotMatch(views, /\[dom\.profileEditorStatus,[^\]]*\][\s\S]*removeAttribute\('role'\)/, 'profile editor live status semantics must survive DOM normalization');
@@ -61,7 +66,14 @@ assert.match(profileState, /function beginConnectionProfileMutation\(\)[\s\S]*fu
 for (const controlName of ['profileSelect', 'profileName', 'baseUrl', 'apiKey', 'modelInput', 'profileSaveKeyToggle', 'createProfileBtn', 'editProfileBtn', 'renameProfileBtn', 'deleteProfileBtn', 'profileEditorSaveBtn', 'profileEditorCancelBtn', 'loadModelsBtn', 'checkSelectedModelsBtn']) {
   assert.ok(profileState.includes(controlName), `profile mutation lock control: ${controlName}`);
 }
-assert.match(profileState, /function beginConnectionProfileEdit\(\)[\s\S]*cancelModelCatalogActions\(\)[\s\S]*setConnectionStatus\('unknown','Не проверено'\)[\s\S]*setConnectionProfileCheckStatus\(\)/);
+const editProfileSource = profileState.slice(
+  profileState.indexOf('function beginConnectionProfileEdit()'),
+  profileState.indexOf('function cancelConnectionProfileEdit()'),
+);
+assert.match(editProfileSource, /connectionProfileEditorOpener=dom\.editProfileBtn/);
+assert.match(editProfileSource, /captureConnectionProfileEditorSnapshot\(\)/);
+assert.match(editProfileSource, /connectionProfileEditorMode='edit'/);
+assert.match(editProfileSource, /renderConnectionProfileEditor\(\{focus:true\}\)/);
 const createProfileSource = profileState.slice(
   profileState.indexOf('async function createConnectionProfile()'),
   profileState.indexOf('async function renameConnectionProfile()'),
@@ -170,7 +182,8 @@ assert.match(settingsLayoutSource, /try\s*\{[\s\S]*settingsModeAdvanced[\s\S]*\}
 assert.match(browserChecks, /connectionProfileCheckStatus[\s\S]*dataset\.state === 'success'/);
 assert.match(browserChecks, /connectionProfileCheckStatus[\s\S]*dataset\.state === 'error'/);
 assert.match(profileState, /setConnectionProfileCheckStatus/);
-assert.match(profileState, /focusConnectionProfileOpener\(dom\.editProfileBtn\)/);
+assert.match(profileState, /function focusConnectionProfileOpener\(opener=connectionProfileEditorOpener\)/);
+assert.match(profileState, /focusConnectionProfileOpener\(opener\)/, 'profile editor actions must restore focus to the captured opener');
 const applyProfileSource = profileState.slice(
   profileState.indexOf('async function applyProfile('),
   profileState.indexOf('function beginConnectionProfileCreate('),

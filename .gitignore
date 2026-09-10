@@ -15,6 +15,10 @@ assets/web-chat.ico
 .playwright-mcp/
 sidebar-data-menu-*.png
 
+# Local visual QA and Playwright output
+/grader_screenshots/
+/output/
+
 # Local project vault
 docs/vault/
 

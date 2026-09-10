@@ -41,9 +41,23 @@ if ($NodeVersion -ne 'v22.21.1' -or $Architecture -ne 'x64') {
   throw 'A custom NodeVersion or Architecture requires a reviewed pinned checksum and packaging script update.'
 }
 
+function Get-FileSha256 {
+  param([Parameter(Mandatory = $true)][string]$Path)
+  $algorithm = [System.Security.Cryptography.SHA256]::Create()
+  $stream = $null
+  try {
+    $stream = [System.IO.File]::OpenRead($Path)
+    $bytes = $algorithm.ComputeHash($stream)
+    return [System.BitConverter]::ToString($bytes).Replace('-', '')
+  } finally {
+    if ($null -ne $stream) { $stream.Dispose() }
+    if ($null -ne $algorithm) { $algorithm.Dispose() }
+  }
+}
+
 function Assert-NodeZipChecksum {
   param([Parameter(Mandatory = $true)][string]$Path)
-  $actual = (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToUpperInvariant()
+  $actual = (Get-FileSha256 -Path $Path).ToUpperInvariant()
   if ($actual -ne $NodeSha256.ToUpperInvariant()) {
     throw "Node.js ZIP checksum mismatch: $Path"
   }
@@ -94,6 +108,7 @@ New-Item -ItemType Directory -Force -Path $distRoot | Out-Null
 
 $iconScript = Join-Path $scriptRoot 'build-app-icon.mjs'
 $iconPath = Join-Path $sourceRoot 'assets\web-chat.ico'
+$fallbackLauncherFile = ([char]0x0417) + ([char]0x0430) + ([char]0x043F) + ([char]0x0443) + ([char]0x0441) + ([char]0x0442) + ([char]0x0438) + ([char]0x0442) + ([char]0x044C) + ' Web Chat.cmd'
 $nodeCommand = Get-Command node.exe -ErrorAction SilentlyContinue
 if ($null -eq $nodeCommand) {
   throw 'Node.js was not found. Packaging needs Node.js to build the application icon.'
@@ -115,7 +130,8 @@ foreach ($file in @(
   'README.md',
   'README_TECH.md',
   'LICENSE',
-  'CHANGELOG.md'
+  'CHANGELOG.md',
+  $fallbackLauncherFile
 )) {
   Copy-WebChatItem -RelativePath $file
 }
@@ -129,14 +145,15 @@ $firstRunNotes = @(
   'How to start:',
   '1. Extract the complete folder to a local directory.',
   '2. Double-click Web Chat.exe.',
-  '3. The chat opens at http://127.0.0.1:4173/',
+  "3. If security software removes the EXE, double-click $fallbackLauncherFile.",
+  '4. The chat opens at the first available 127.0.0.1 port, starting with 4173.',
   '',
   'How to stop:',
   'Close every Web Chat browser tab. The local server stops after about 3 minutes.',
   '',
   'Important:',
   '- Run Web Chat.exe from the extracted folder, never from inside the ZIP archive.',
-  '- Chat history stays in the browser and is bound to 127.0.0.1:4173.',
+  '- Chat history stays in the browser and is bound to the exact 127.0.0.1 port.',
   '- The API key is sent only to the provider selected in the application settings.'
 ) -join "`r`n"
 Set-Content -LiteralPath (Join-Path $distRoot 'GETTING_STARTED.txt') -Value $firstRunNotes -Encoding UTF8
@@ -145,9 +162,11 @@ New-Item -ItemType Directory -Force -Path $cacheRoot | Out-Null
 if (-not (Test-Path -LiteralPath $nodeZipPath -PathType Leaf)) {
   $downloadTempPath = "$nodeZipPath.download-$PID"
   try {
-    Invoke-WebRequest -Uri $nodeDownloadUrl -OutFile $downloadTempPath -UseBasicParsing
+    Invoke-WebRequest -Uri $nodeDownloadUrl -OutFile $downloadTempPath -UseBasicParsing -TimeoutSec 120
     Assert-NodeZipChecksum -Path $downloadTempPath
     [System.IO.File]::Move($downloadTempPath, $nodeZipPath)
+  } catch {
+    throw "Node.js ZIP download failed: $nodeDownloadUrl. $($_.Exception.Message)"
   } finally {
     if (Test-Path -LiteralPath $downloadTempPath) { Remove-Item -LiteralPath $downloadTempPath -Force }
   }
@@ -175,7 +194,7 @@ try {
   $archive = [System.IO.Compression.ZipFile]::OpenRead($archiveTempPath)
   try {
     $entries = @($archive.Entries | ForEach-Object { $_.FullName.Replace('/', '\') })
-    foreach ($required in @('Web Chat.exe', 'runtime\node\node.exe', 'GETTING_STARTED.txt')) {
+    foreach ($required in @('Web Chat.exe', $fallbackLauncherFile, 'runtime\node\node.exe', 'GETTING_STARTED.txt')) {
       if ($entries -notcontains $required) { throw "Package validation failed; missing entry: $required" }
     }
   } finally { $archive.Dispose() }

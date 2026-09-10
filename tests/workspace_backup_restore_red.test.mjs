@@ -27,6 +27,7 @@ const notices = [];
 let committed = null;
 let replacementAttempts = 0;
 const controller = window.LocalChatAI.viewExportImport.createExportImportController({
+  state: { storage: { loading: false } },
   getWorkspace: () => structuredClone(workspace),
   buildWorkspaceBackup: (source) => ({
     ...structuredClone(source),
@@ -89,6 +90,7 @@ assert.equal(replacementAttempts, 1, 'malformed collections must not reach the r
 
 const beforeFailedImport = structuredClone(committed);
 const failingController = window.LocalChatAI.viewExportImport.createExportImportController({
+  state: { storage: { loading: false } },
   getWorkspace: () => structuredClone(workspace),
   buildWorkspaceBackup: () => ({}), normalizeWorkspaceBackup: (raw) => raw,
   replaceWorkspaceAtomically: async () => { throw new Error('transaction aborted'); },

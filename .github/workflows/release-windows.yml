@@ -126,7 +126,7 @@ jobs:
       - name: Publish GitHub Release assets
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65
         with:
-          body_path: docs/releases/0.21.4.md
+          body_path: docs/releases/0.21.5.md
           prerelease: true
           files: |
             dist/WebChatAIUI-*-win-x64.zip
