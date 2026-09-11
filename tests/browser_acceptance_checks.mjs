@@ -1968,6 +1968,11 @@ export async function assertComposerToolbarLayout(page) {
   assert.equal(desktop.controlsContained, true);
   assert.equal(desktop.verticalOrder, true);
 
+  await page.click('#composerToolsPopover .composer-tools-section-label');
+  await page.waitFor('document.querySelector(".composer-tools-menu")?.open === true');
+  await page.click('#messageList');
+  await page.waitFor('document.querySelector(".composer-tools-menu")?.open !== true && document.querySelector(".composer-tools-menu > summary")?.getAttribute("aria-expanded") === "false"');
+
   const mobile = await inspect({ width: 390, height: 844, mobile: true, deviceScaleFactor: 2 });
   assert.equal(mobile.hitTargetsOk, true);
   assert.equal(mobile.fileButtonsSeparate, true);
@@ -2012,6 +2017,55 @@ export async function assertComposerToolbarLayout(page) {
 }
 
 export async function assertWebSearchQuickToggle(page) {
+  const setChecked = (selector, checked) => page.evaluate(`((selector, checked) => {
+    const control = document.querySelector(selector);
+    if (!control) throw new Error('Missing control: ' + selector);
+    control.checked = checked;
+    control.dispatchEvent(new Event('change', { bubbles: true }));
+  })(${JSON.stringify(selector)}, ${JSON.stringify(checked)})`);
+  const clickVisibleQuickTrack = async () => {
+    const point = await page.evaluate(`(() => {
+      const track = document.querySelector('#webSearchQuickToggle + span');
+      if (!track) throw new Error('Missing quick search track');
+      const rect = track.getBoundingClientRect();
+      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    })()`);
+    await page.connection.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point }, page.sessionId);
+    for (const type of ['mousePressed', 'mouseReleased']) {
+      await page.connection.send('Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1 }, page.sessionId);
+    }
+  };
+  const wasPopoverOpen = await page.evaluate(`document.querySelector('.composer-tools-menu')?.open === true`);
+  if (!wasPopoverOpen) {
+    await page.click('.composer-tools-menu > summary');
+    await page.waitFor('document.querySelector(".composer-tools-menu")?.open === true');
+  }
+  await page.waitFor(`(() => {
+    const popover = document.querySelector('#composerToolsPopover');
+    const style = popover ? getComputedStyle(popover) : null;
+    const box = popover?.getBoundingClientRect();
+    return style?.display !== 'none' && style?.visibility !== 'hidden' && style?.opacity === '1' && Boolean(box && box.width > 0 && box.height > 0);
+  })()`);
+  const unavailableStatus = () => page.evaluate(`(() => {
+    const status = document.querySelector('#webSearchQuickToggleStatus');
+    const popover = document.querySelector('#composerToolsPopover');
+    const style = status ? getComputedStyle(status) : null;
+    const statusBox = status?.getBoundingClientRect();
+    const popoverBox = popover?.getBoundingClientRect();
+    return {
+      text: status?.textContent?.trim() || '',
+      visibleInPopover: Boolean(
+        status && popover && popover.contains(status)
+        && style?.display !== 'none' && style?.visibility !== 'hidden'
+        && statusBox && statusBox.width > 1 && statusBox.height > 1,
+      ),
+      fitsPopover: Boolean(
+        statusBox && popoverBox
+        && statusBox.left >= popoverBox.left - 1 && statusBox.right <= popoverBox.right + 1
+        && statusBox.top >= popoverBox.top - 1 && statusBox.bottom <= popoverBox.bottom + 1,
+      ),
+    };
+  })()`);
   const initial = await page.evaluate(`(() => {
     const quick = document.querySelector('#webSearchQuickToggle');
     const settings = document.querySelector('#webSearchToggle');
@@ -2041,7 +2095,7 @@ export async function assertWebSearchQuickToggle(page) {
     contextInComposerFooter: true,
   });
 
-  await page.click('#webSearchQuickToggle');
+  await clickVisibleQuickTrack();
   const synced = await page.evaluate(`({ quick: document.querySelector('#webSearchQuickToggle')?.checked, settings: document.querySelector('#webSearchToggle')?.checked })`);
   assert.deepEqual(synced, { quick: true, settings: true });
   const enabledStatus = await page.evaluate(`document.querySelector('#webSearchQuickToggleStatus')?.textContent?.trim()`);
@@ -2051,17 +2105,39 @@ export async function assertWebSearchQuickToggle(page) {
   const restoredOff = await page.evaluate(`({ quick: document.querySelector('#webSearchQuickToggle')?.checked, settings: document.querySelector('#webSearchToggle')?.checked, disabled: document.querySelector('#webSearchQuickToggle')?.disabled, status: document.querySelector('#webSearchQuickToggleStatus')?.textContent?.trim() })`);
   assert.deepEqual(restoredOff, { quick: false, settings: false, disabled: false, status: 'Выключен' });
 
-  await page.click('#filesOnlyToggle');
+  await setChecked('#filesOnlyToggle', true);
   const filesOnly = await page.evaluate(`({ quick: document.querySelector('#webSearchQuickToggle')?.disabled, settings: document.querySelector('#webSearchToggle')?.disabled })`);
   assert.deepEqual(filesOnly, { quick: true, settings: true });
-  assert.equal(await page.evaluate(`document.querySelector('#webSearchQuickToggleStatus')?.textContent?.trim()`), 'Недоступен в текущем режиме');
-  await page.click('#filesOnlyToggle');
+  assert.deepEqual(await unavailableStatus(), {
+    text: 'Отключите «Только по файлам» в настройках',
+    visibleInPopover: true,
+    fitsPopover: true,
+  });
+  await setChecked('#filesOnlyToggle', false);
   await page.click('#operationImageRadio');
   const imageMode = await page.evaluate(`({ quick: document.querySelector('#webSearchQuickToggle')?.disabled, settings: document.querySelector('#webSearchToggle')?.disabled })`);
   assert.deepEqual(imageMode, { quick: true, settings: true });
-  assert.equal(await page.evaluate(`document.querySelector('#webSearchQuickToggleStatus')?.textContent?.trim()`), 'Недоступен в текущем режиме');
+  assert.deepEqual(await unavailableStatus(), {
+    text: 'Выберите «Чат»',
+    visibleInPopover: true,
+    fitsPopover: true,
+  });
   await page.click('#operationChatRadio');
+  await setChecked('#filesOnlyToggle', true);
+  await page.click('#operationImageRadio');
+  assert.deepEqual(await unavailableStatus(), {
+    text: 'Выберите «Чат» и отключите «Только по файлам» в настройках',
+    visibleInPopover: true,
+    fitsPopover: true,
+  });
+  await page.click('#operationChatRadio');
+  await setChecked('#filesOnlyToggle', false);
   assert.equal(await page.evaluate(`document.querySelector('#webSearchQuickToggleStatus')?.textContent?.trim()`), 'Выключен');
+
+  if (!wasPopoverOpen) {
+    await page.click('.composer-tools-menu > summary');
+    await page.waitFor('document.querySelector(".composer-tools-menu")?.open !== true');
+  }
 
   await page.evaluate(`setTheme('dark')`);
   const contrast = await page.evaluate(`(() => {
@@ -4176,24 +4252,14 @@ export async function assertModelPickerSearchAndCompareSelection(page) {
   assert.equal(modelRequestBaseline.totalModelsRequests >= 1, true);
   assert.equal(modelRequestBaseline.authenticatedModelsRequests >= 1, true);
   await page.fill('#modelSearchInput', '');
-  await page.waitFor(`document.querySelectorAll("#modelSearchResults [data-model-pick]").length === ${MOCK_MODELS.length} && document.querySelectorAll("#modelSearchResults .model-availability-dot.checking").length === 0`, 10_000);
+  await page.waitFor(`document.querySelectorAll("#modelSearchResults [data-model-pick]").length === ${MOCK_MODELS.length}`, 10_000);
   const fullModelState = await page.evaluate(`(() => ({
     options: Array.from(document.querySelector('#modelSelect').options).map((option) => option.value).filter(Boolean),
     results: Array.from(document.querySelectorAll('#modelSearchResults [data-model-pick]')).map((button) => button.dataset.modelPick),
-    okDots: document.querySelectorAll('#modelSearchResults .model-availability-dot.ok').length,
-    failedDots: document.querySelectorAll('#modelSearchResults .model-availability-dot.failed').length,
-    unknownDots: document.querySelectorAll('#modelSearchResults .model-availability-dot.unknown').length,
-    checkingDots: document.querySelectorAll('#modelSearchResults .model-availability-dot.checking').length,
-    labels: Array.from(document.querySelectorAll('#modelSearchResults .model-availability-label')).map((item) => item.textContent.trim()),
-    labelByModel: Object.fromEntries(Array.from(document.querySelectorAll('#modelSearchResults [data-model-pick]')).map((button) => [
-      button.dataset.modelPick,
-      button.querySelector('.model-availability-label')?.textContent.trim() || '',
-    ])),
+    pickerStatusElements: document.querySelectorAll('#modelSearchResults .model-availability-dot, #modelSearchResults .model-availability-label, #modelSearchResults .model-selected-label').length,
+    selectedChecks: Array.from(document.querySelectorAll('#modelSearchResults .model-selected-check')).map((item) => item.closest('[data-model-pick]')?.dataset.modelPick || ''),
+    removedStatusTextPresent: Array.from(document.querySelectorAll('#modelSearchResults [data-model-pick]')).some((button) => /Не проверялась|Выбрана/i.test(button.textContent || '')),
     described: Array.from(document.querySelectorAll('#modelSearchResults [data-model-pick]')).every((button) => Boolean(button.getAttribute('aria-label'))),
-    dotByModel: Object.fromEntries(Array.from(document.querySelectorAll('#modelSearchResults [data-model-pick]')).map((button) => [
-      button.dataset.modelPick,
-      button.querySelector('.model-availability-dot')?.className || '',
-    ])),
     availabilityCheckModels: window.__browserAcceptance.requests
       .filter((request) => request.path === '/chat/completions')
       .filter((request) => JSON.stringify(request.body?.messages || []).includes('[model availability check]'))
@@ -4204,37 +4270,30 @@ export async function assertModelPickerSearchAndCompareSelection(page) {
     layoutRows: Array.from(document.querySelectorAll('#modelSearchResults [data-model-pick]')).map((button) => {
       const title = button.querySelector('.model-option-text')?.getBoundingClientRect();
       const capability = button.querySelector('.model-capabilities')?.getBoundingClientRect();
-      const status = button.querySelector('.model-availability-label')?.getBoundingClientRect();
+      const check = button.querySelector('.model-selected-check')?.getBoundingClientRect();
       const buttonRect = button.getBoundingClientRect();
-      const overlaps = Boolean(title && capability && status && (
-        title.right > capability.left ||
-        capability.right > status.left ||
-        status.right > buttonRect.right + 1
-      ));
+      const within = (box) => !box || (
+        box.left >= buttonRect.left - 1 && box.right <= buttonRect.right + 1 &&
+        box.top >= buttonRect.top - 1 && box.bottom <= buttonRect.bottom + 1
+      );
       return {
         model: button.dataset.modelPick,
         hasCapability: Boolean(button.querySelector('.model-capabilities')?.textContent.trim()),
-        hasStatus: Boolean(button.querySelector('.model-availability-label')?.textContent.trim()),
-        overlaps,
+        hasStatus: Boolean(button.querySelector('.model-availability-label, .model-availability-dot, .model-selected-label')),
+        titleFits: within(title),
+        capabilityFits: within(capability),
+        checkFits: within(check),
       };
     }),
   }))()`);
   assert.deepEqual(fullModelState.options, ['browser-mock']);
   assert.deepEqual(fullModelState.results.sort(), [...MOCK_MODELS].sort());
   assert.equal(fullModelState.count.includes(String(MOCK_MODELS.length)), true);
-  // Loading the catalog is intentionally side-effect free: availability is checked
-  // only after an explicit action from the user.
-  assert.equal(fullModelState.okDots, 0);
-  assert.equal(fullModelState.failedDots, 0);
-  assert.equal(fullModelState.unknownDots, MOCK_MODELS.length);
-  assert.equal(fullModelState.checkingDots, 0);
-  assert.equal(fullModelState.dotByModel['browser-mock'].includes('unknown'), true);
-  assert.equal(fullModelState.dotByModel['vision-small'].includes('unknown'), true);
-  assert.equal(fullModelState.labels.every(Boolean), true);
-  assert.equal(Boolean(fullModelState.labelByModel['browser-mock']), true);
-  assert.equal(Boolean(fullModelState.labelByModel['vision-small']), true);
+  assert.equal(fullModelState.pickerStatusElements, 0);
+  assert.deepEqual(fullModelState.selectedChecks, ['browser-mock']);
+  assert.equal(fullModelState.removedStatusTextPresent, false);
   assert.equal(fullModelState.described, true);
-  assert.equal(fullModelState.layoutRows.every((row) => row.hasCapability && row.hasStatus && !row.overlaps), true);
+  assert.equal(fullModelState.layoutRows.every((row) => row.hasCapability && !row.hasStatus && row.titleFits && row.capabilityFits && row.checkFits), true);
   assert.deepEqual(
     [...new Set(fullModelState.availabilityCheckModels.filter((model) => model !== 'browser-mock'))].sort(),
     [],
@@ -4332,13 +4391,24 @@ export async function assertModelPickerSearchAndCompareSelection(page) {
     modelSelect: document.querySelector('#modelSelect')?.value,
     topSelect: document.querySelector('#topModelSelect')?.value,
     topInput: document.querySelector('#topModelSearchInput')?.value,
+    selectedRows: Array.from(document.querySelectorAll('#modelSearchResults [data-model-pick]')).map((button) => ({
+      model: button.dataset.modelPick,
+      selected: button.getAttribute('aria-selected'),
+    })),
   }))()`);
   assert.deepEqual(picked, {
     modelInput: 'deepseek-chat',
     modelSelect: 'deepseek-chat',
     topSelect: 'deepseek-chat',
     topInput: 'deepseek-chat',
+    selectedRows: [{ model: 'deepseek-chat', selected: 'true' }],
   });
+  const selectedCheckAfterSettingsPick = await page.evaluate(`(() => ({
+    selectedChecks: Array.from(document.querySelectorAll('#modelSearchResults .model-selected-check')).map((item) => item.closest('[data-model-pick]')?.dataset.modelPick || ''),
+    pickerStatusElements: document.querySelectorAll('#modelSearchResults .model-availability-dot, #modelSearchResults .model-availability-label, #modelSearchResults .model-selected-label').length,
+  }))()`);
+  assert.deepEqual(selectedCheckAfterSettingsPick.selectedChecks, ['deepseek-chat']);
+  assert.equal(selectedCheckAfterSettingsPick.pickerStatusElements, 0);
 
   await page.fill('#topModelSearchInput', '');
   await page.evaluate(`document.querySelector('#topModelSearchInput')?.focus()`);
@@ -5196,11 +5266,17 @@ export async function assertWebSearchSourcesStoryLoop(page, origin) {
       if (url.pathname === '/api/web-search') {
         const body = init.body ? JSON.parse(init.body) : {};
         window.__browserAcceptance.requests.push({ path: url.pathname, method: init.method || 'POST', body });
+        if (body.query === 'WEB-ERROR') {
+          return new Response(JSON.stringify({ ok: false, error: { message: 'WEB-ERROR provider unavailable' } }), {
+            status: 502,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
         return new Response(JSON.stringify({
           ok: true,
           engine: 'browser-web',
           query: body.query,
-          results: [
+          results: body.query === 'WEB-EMPTY' ? [] : [
             { title: 'Fresh Web Result', url: 'https://example.com/fresh', snippet: 'Fresh web snippet for WEB-001 task.', score: 0.93 },
             { title: 'Second Web Result', url: 'https://example.com/second', snippet: 'Second web snippet.' },
           ],
@@ -5223,8 +5299,8 @@ export async function assertWebSearchSourcesStoryLoop(page, origin) {
       webSearchResultCount: 2,
       autoCompact: false,
       thinkingMode: false,
-      systemPromptEnabled: false,
-      systemPrompt: '',
+      systemPromptEnabled: true,
+      systemPrompt: 'WEB_SYSTEM_PROMPT_MUST_NOT_REACH_SEARCH',
       temperature: 0.2,
       maxTokens: 1200,
     };
@@ -5237,22 +5313,26 @@ export async function assertWebSearchSourcesStoryLoop(page, origin) {
     chat.projectId = 'inbox';
     chat.compact = { summary: '', throughMessageId: null, updatedAt: null, sourceCount: 0 };
     chat.settings = settings;
-    chat.messages = [{
-      id: 'web-user',
-      role: 'user',
-      content: 'WEB-001 explain the fresh pricing change and use attached note.',
-      status: 'complete',
-      createdAt: new Date().toISOString(),
-      attachments: [{
-        id: 'web-attached-file',
-        sourceId: 'F1',
-        name: 'web-note.txt',
-        type: 'text/plain',
-        size: 64,
-        text: 'Attached note remains available as file context.',
-        extractor: 'text',
-      }],
-    }];
+    chat.messages = [
+      { id: 'web-old-user', role: 'user', content: 'WEB_OLD_USER_TURN_MUST_NOT_REACH_SEARCH', status: 'complete', createdAt: new Date().toISOString(), attachments: [] },
+      { id: 'web-old-assistant', role: 'assistant', content: 'WEB old assistant response', status: 'complete', createdAt: new Date().toISOString() },
+      {
+        id: 'web-user',
+        role: 'user',
+        content: 'WEB-001 explain the fresh pricing change and use attached note.',
+        status: 'complete',
+        createdAt: new Date().toISOString(),
+        attachments: [{
+          id: 'web-attached-file',
+          sourceId: 'F1',
+          name: 'web-note.txt',
+          type: 'text/plain',
+          size: 64,
+          text: 'Attached note remains available as file context.',
+          extractor: 'text',
+        }],
+      },
+    ];
     app.renderAll();
 
     const before = window.__browserAcceptance.requests.length;
@@ -5262,7 +5342,7 @@ export async function assertWebSearchSourcesStoryLoop(page, origin) {
     const chatRequest = requests.find((request) => request.path === '/chat/completions');
     const payloadText = JSON.stringify(chatRequest?.body?.messages || []);
     const storedChat = app.state.chats.find((item) => item.id === chat.id);
-    const assistant = storedChat?.messages?.find((message) => message.role === 'assistant');
+    const assistant = [...(storedChat?.messages || [])].reverse().find((message) => message.role === 'assistant');
     const sourceManifest = Array.isArray(assistant?.sourceManifest) ? assistant.sourceManifest : [];
     const sourcePanel = assistant?.id
       ? document.querySelector('[data-message-id="' + CSS.escape(assistant.id) + '"] .source-manifest')
@@ -5278,6 +5358,35 @@ export async function assertWebSearchSourcesStoryLoop(page, origin) {
     const registryMatches = app.searchFileRegistry('Fresh web snippet for WEB-001 task.')
       .filter((file) => file.extractor === 'web-search-result');
     const inspector = app.webSearchStatusSnapshot();
+    const regularStatusText = document.querySelector('#webSearchQuickToggleStatus')?.textContent?.trim() || '';
+
+    const emptyChat = await app.createChat({ switchTo: true });
+    emptyChat.title = 'WEB-001 no results story';
+    emptyChat.settings = settings;
+    emptyChat.messages = [{ id: 'web-empty-user', role: 'user', content: 'WEB-EMPTY', status: 'complete', createdAt: new Date().toISOString(), attachments: [] }];
+    app.applySettings(settings, { keepApiKey: true });
+    app.renderAll();
+    const switchedStatus = document.querySelector('#webSearchQuickToggleStatus')?.textContent?.trim() || '';
+    const emptyBefore = window.__browserAcceptance.requests.length;
+    await app.startAssistantRequest(emptyChat.id, settings);
+    const emptyRequests = window.__browserAcceptance.requests.slice(emptyBefore);
+    const emptyChatRequest = emptyRequests.find((request) => request.path === '/chat/completions');
+    const emptyPayload = JSON.stringify(emptyChatRequest?.body?.messages || []);
+    const emptyInspector = app.webSearchStatusSnapshot();
+    const emptyStatusText = document.querySelector('#webSearchQuickToggleStatus')?.textContent?.trim() || '';
+
+    const errorChat = await app.createChat({ switchTo: true });
+    errorChat.title = 'WEB-001 error story';
+    errorChat.settings = settings;
+    errorChat.messages = [{ id: 'web-error-user', role: 'user', content: 'WEB-ERROR', status: 'complete', createdAt: new Date().toISOString(), attachments: [] }];
+    app.applySettings(settings, { keepApiKey: true });
+    app.renderAll();
+    const errorBefore = window.__browserAcceptance.requests.length;
+    await app.startAssistantRequest(errorChat.id, settings);
+    const errorRequests = window.__browserAcceptance.requests.slice(errorBefore);
+    const errorInspector = app.webSearchStatusSnapshot();
+    const errorStatusText = document.querySelector('#webSearchQuickToggleStatus')?.textContent?.trim() || '';
+    const errorMessageCount = (errorChat.messages || []).filter((message) => message.role === 'error').length;
     return {
       webQuery: webRequest?.body?.query || '',
       webLimit: webRequest?.body?.limit,
@@ -5300,11 +5409,30 @@ export async function assertWebSearchSourcesStoryLoop(page, origin) {
       registryMatchCount: registryMatches.length,
       webStatus: inspector.status,
       webStatusCount: inspector.resultCount,
+      webStatusChatId: inspector.chatId,
+      regularStatusText,
+      queryContainsPreviousTurn: webRequest?.body?.query?.includes('WEB_OLD_USER_TURN_MUST_NOT_REACH_SEARCH') || false,
+      queryContainsSystemPrompt: webRequest?.body?.query?.includes('WEB_SYSTEM_PROMPT_MUST_NOT_REACH_SEARCH') || false,
+      switchedStatus,
+      emptyWebRequestCount: emptyRequests.filter((request) => request.path === '/api/web-search').length,
+      emptyChatRequestCount: emptyRequests.filter((request) => request.path === '/chat/completions').length,
+      emptyPayloadHasWebSources: emptyPayload.includes('Web search sources'),
+      emptyStatus: emptyInspector.status,
+      emptyStatusChatId: emptyInspector.chatId,
+      emptyStatusText,
+      errorWebRequestCount: errorRequests.filter((request) => request.path === '/api/web-search').length,
+      errorChatRequestCount: errorRequests.filter((request) => request.path === '/chat/completions').length,
+      errorStatus: errorInspector.status,
+      errorStatusChatId: errorInspector.chatId,
+      errorStatusText,
+      errorMessageCount,
     };
   })()`);
 
-  assert.match(result.webQuery, /WEB-001/);
+  assert.equal(result.webQuery, 'WEB-001 explain the fresh pricing change and use attached note.');
   assert.equal(result.webLimit, 2);
+  assert.equal(result.queryContainsPreviousTurn, false);
+  assert.equal(result.queryContainsSystemPrompt, false);
   assert.equal(result.payloadHasWebBlock, true);
   assert.equal(result.payloadHasW1, true);
   assert.equal(result.payloadHasWebUrl, true);
@@ -5328,6 +5456,21 @@ export async function assertWebSearchSourcesStoryLoop(page, origin) {
   assert.equal(result.registryMatchCount >= 1, true);
   assert.equal(result.webStatus, 'ready');
   assert.equal(result.webStatusCount, 2);
+  assert.equal(result.webStatusChatId.length > 0, true);
+  assert.equal(result.regularStatusText, 'Найдено: 2');
+  assert.equal(result.switchedStatus, 'Включён');
+  assert.equal(result.emptyWebRequestCount, 1);
+  assert.equal(result.emptyChatRequestCount, 1);
+  assert.equal(result.emptyPayloadHasWebSources, false);
+  assert.equal(result.emptyStatus, 'no_results');
+  assert.equal(result.emptyStatusChatId.length > 0, true);
+  assert.equal(result.emptyStatusText, 'Ничего не найдено');
+  assert.equal(result.errorWebRequestCount, 1);
+  assert.equal(result.errorChatRequestCount, 0);
+  assert.equal(result.errorStatus, 'error');
+  assert.equal(result.errorStatusChatId.length > 0, true);
+  assert.equal(result.errorStatusText, 'Ошибка поиска');
+  assert.equal(result.errorMessageCount, 1);
 }
 
 export async function assertFilesOnlySourceBoundaryStoryLoop(page, origin) {
@@ -5343,7 +5486,6 @@ export async function assertFilesOnlySourceBoundaryStoryLoop(page, origin) {
       activeAgentId: app.state.activeAgentId || '',
       projectMemories: JSON.parse(JSON.stringify(app.state.projectMemories || {})),
       storageEnabled: Boolean(app.state.storage?.enabled),
-      webSearchStatus: JSON.parse(JSON.stringify(app.state.webSearchStatus || {})),
     };
     const originalFetch = window.fetch;
     const requests = [];
@@ -5516,7 +5658,6 @@ export async function assertFilesOnlySourceBoundaryStoryLoop(page, origin) {
       app.state.agents = snapshot.agents;
       app.state.activeAgentId = snapshot.activeAgentId;
       app.state.projectMemories = snapshot.projectMemories;
-      app.state.webSearchStatus = snapshot.webSearchStatus;
       const neutralChat = {
         ...app.createEmptyChat('RETR-005 cleanup'),
         id: 'retr005-cleanup-empty-chat',
@@ -6254,6 +6395,10 @@ export async function assertSmartAutoTitleWithoutRealLlm(page) {
       .filter((request) => request.body?.stream === false && request.body?.max_tokens === 18);
     const chat = window.LocalChatAI.app.state.chats.find((item) => item.id === window.LocalChatAI.app.state.currentChatId);
     const title = chat?.title || '';
+    const fallbackTitle = window.LocalChatAI.app.autoTitleFromText(chat?.messages?.find((message) => message.role === 'user')?.content || '', { mode: 'chat' });
+    const requestOrder = window.__browserAcceptance.requests.slice(before)
+      .filter((request) => request.path === '/chat/completions')
+      .map((request) => request.body?.max_tokens === 18 ? 'title' : 'answer');
     return {
       titleRequests: titleRequests.length,
       titleRequest: titleRequests[0] ? {
@@ -6265,6 +6410,8 @@ export async function assertSmartAutoTitleWithoutRealLlm(page) {
         userPromptLength: String((titleRequests[0].body?.messages || [])[1]?.content || '').length,
       } : null,
       title,
+      fallbackTitle,
+      requestOrder,
       headerTitle: document.querySelector('#currentChatTitle')?.textContent || '',
       listHasTitle: Boolean([...document.querySelectorAll('#chatList [data-chat-switch]')].find((node) => node.textContent.includes(title))),
       manualTitle: Boolean(chat?.manualTitle),
@@ -6278,6 +6425,8 @@ export async function assertSmartAutoTitleWithoutRealLlm(page) {
   assert.deepEqual(result.titleRequest.roles, ['system', 'user']);
   assert.equal(result.titleRequest.userPromptLength > 20, true);
   assert.equal(Boolean(result.title && result.title !== 'Новый чат'), true);
+  assert.notEqual(result.title, result.fallbackTitle);
+  assert.equal(result.requestOrder.indexOf('answer') < result.requestOrder.indexOf('title'), true);
   assert.equal(result.title.includes('\n'), false);
   assert.equal(result.title.includes('**'), false);
   assert.equal(result.headerTitle.includes(result.title), true);

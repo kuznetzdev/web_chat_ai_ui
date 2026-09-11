@@ -7,6 +7,8 @@
 const WEB_SEARCH_DEFAULT_RESULT_COUNT=5;
 const WEB_SEARCH_MAX_RESULT_COUNT=8;
 const WEB_SEARCH_SNIPPET_TOKENS=120;
+const webSearchStatusesByChatId=new Map();
+const webSearchStatusTombstones=new Set();
 
 function webSearchResultCount(settings){
   const n=Number(settings?.webSearchResultCount);
@@ -16,10 +18,9 @@ function webSearchResultCount(settings){
 function webSearchEnabled(settings){
   return Boolean(settings?.webSearch)&&!settings?.filesOnly&&(settings?.operationMode||'chat')==='chat';
 }
-function webSearchQuery(chat,settings){
+function webSearchQuery(chat){
   const lastUser=[...(chat?.messages||[])].reverse().find(m=>m.role==='user');
-  const text=[lastUser?.content||'',settings?.systemPrompt||''].join('\n\n').replace(/\s+/g,' ').trim();
-  return text.slice(0,4000);
+  return String(lastUser?.content||'').replace(/\s+/g,' ').trim().slice(0,4000);
 }
 function safeWebUrl(value){
   const raw=String(value||'').trim();
@@ -50,32 +51,55 @@ function normalizeWebSearchResults(results){
   }
   return normalized;
 }
-function webSearchStatusSnapshot(){
-  const entry=state?.webSearchStatus||{};
-  return{status:entry.status||'idle',query:entry.query||'',resultCount:Number(entry.resultCount)||0,engine:entry.engine||'',warning:entry.warning||'',updatedAt:entry.updatedAt||''};
+function webSearchStatusSnapshot(chatId=state?.currentChatId||''){
+  const entry=webSearchStatusesByChatId.get(String(chatId||''))||{};
+  return{status:entry.status||'idle',chatId:entry.chatId||'',query:entry.query||'',resultCount:Number(entry.resultCount)||0,engine:entry.engine||'',warning:entry.warning||'',updatedAt:entry.updatedAt||''};
 }
-function setWebSearchStatus(next){
-  state.webSearchStatus={...(state.webSearchStatus||{}),...next,updatedAt:nowIso()};
+function setWebSearchStatus(chatId,next){
+  const id=String(chatId||'');
+  if(webSearchStatusTombstones.has(id)){
+    if(next?.status!=='searching')webSearchStatusTombstones.delete(id);
+    if(typeof syncWebSearchControls==='function')syncWebSearchControls();
+    return;
+  }
+  webSearchStatusesByChatId.set(id,{...next,chatId:id,updatedAt:nowIso()});
+  if(typeof syncWebSearchControls==='function')syncWebSearchControls();
+}
+function resetWebSearchStatus(chatId=state?.currentChatId||''){
+  setWebSearchStatus(chatId,{status:'idle',query:'',resultCount:0,engine:'',warning:''});
+}
+function releaseWebSearchStatusTombstone(chatId){
+  const id=String(chatId||'');
+  if(!webSearchStatusTombstones.delete(id))return;
+  if(typeof syncWebSearchControls==='function')syncWebSearchControls();
+}
+function forgetWebSearchStatus(chatId){
+  const id=String(chatId||'');
+  const entry=activeRequests?.get(id);
+  if(entry)webSearchStatusTombstones.add(id);else webSearchStatusTombstones.delete(id);
+  webSearchStatusesByChatId.delete(id);
+  if(typeof syncWebSearchControls==='function')syncWebSearchControls();
 }
 async function prepareWebSearchSources(chat,settings,{signal=null}={}){
+  const chatId=String(chat?.id||'');
   if(!webSearchEnabled(settings)){
-    setWebSearchStatus({status:'disabled',query:'',resultCount:0,engine:'',warning:''});
+    setWebSearchStatus(chatId,{status:'disabled',query:'',resultCount:0,engine:'',warning:''});
     return[];
   }
-  const query=webSearchQuery(chat,settings);
+  const query=webSearchQuery(chat);
   if(!query){
-    setWebSearchStatus({status:'empty',query:'',resultCount:0,engine:'',warning:''});
+    setWebSearchStatus(chatId,{status:'empty',query:'',resultCount:0,engine:'',warning:''});
     return[];
   }
   const entry=activeRequests?.get(chat?.id);
   if(entry?.webSearchPrepared&&Array.isArray(entry.webSearchSources))return entry.webSearchSources;
   const limit=webSearchResultCount(settings);
-  setWebSearchStatus({status:'searching',query,resultCount:0,engine:'',warning:''});
+  setWebSearchStatus(chatId,{status:'searching',query,resultCount:0,engine:'',warning:''});
   if(chat?.id&&entry?.requestId)setChatRequestStatus(chat.id,entry.requestId,'web_search','Ищу в интернете...');
   try{
     const response=await fetchProjectJson('/api/web-search',{method:'POST',body:{query,limit},signal});
     const results=normalizeWebSearchResults(response?.results).slice(0,limit);
-    setWebSearchStatus({status:'ready',query,resultCount:results.length,engine:String(response?.engine||'web'),warning:''});
+    setWebSearchStatus(chatId,{status:results.length?'ready':'no_results',query,resultCount:results.length,engine:String(response?.engine||'web'),warning:''});
     if(entry){
       entry.webSearchPrepared=true;
       entry.webSearchSources=results;
@@ -83,13 +107,12 @@ async function prepareWebSearchSources(chat,settings,{signal=null}={}){
     return results;
   }catch(error){
     const n=typeof normalizeThrown==='function'?normalizeThrown(error,'/api/web-search'):{message:error?.message||String(error)};
-    setWebSearchStatus({status:'error',query,resultCount:0,engine:'',warning:n.message||String(error)});
-    if(typeof toast==='function')toast(`Веб-поиск недоступен: ${String(n.message||error).slice(0,140)}`,'warn',5000);
-    if(entry){
-      entry.webSearchPrepared=true;
-      entry.webSearchSources=[];
+    if(n.kind==='abort'||signal?.aborted||error?.name==='AbortError'){
+      resetWebSearchStatus(chatId);
+      throw error;
     }
-    return[];
+    setWebSearchStatus(chatId,{status:'error',query,resultCount:0,engine:'',warning:n.message||String(error)});
+    throw error;
   }
 }
 function formatWebSearchSourcesForModel(sources,{maxTokens=700}={}){

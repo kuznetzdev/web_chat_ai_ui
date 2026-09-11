@@ -209,7 +209,7 @@ function getComposerOperationMode(settings){return settings.operationMode||getOp
 const activeRequests=new Map();const _streamBatch=new Map();let _streamBatchTimer=null;let _activeChatMenuId=null;let _activeChatMenuButton=null;let startAssistantRequest,runImageGenerationRequest,runEmbeddingRequest,runCompareRequest,generateAB;
 function beginAssistantRequest(chatId,{assistantId='',phase='sending',settingsSnapshot={},operationMode='chat'}={}){const entry={requestId:uid('req'),controller:new AbortController(),assistantId,phase,startedAt:Date.now(),settingsSnapshot:sanitizeSettingsForStorage(settingsSnapshot||{}),operationMode,aborting:false};activeRequests.set(chatId,entry);return entry}
 function isActiveRequest(chatId,requestId){return Boolean(requestId&&activeRequests.get(chatId)?.requestId===requestId)}
-function finishAssistantRequest(chatId,requestId){if(isActiveRequest(chatId,requestId))activeRequests.delete(chatId)}
+function finishAssistantRequest(chatId,requestId){if(isActiveRequest(chatId,requestId)){activeRequests.delete(chatId);if(typeof releaseWebSearchStatusTombstone==='function')releaseWebSearchStatusTombstone(chatId)}}
 function setChatRequestStatus(chatId,requestId,phase,text){if(requestId&&!isActiveRequest(chatId,requestId))return false;const entry=activeRequests.get(chatId);if(entry)entry.phase=phase;const c=getChat(chatId);if(c){c.requestStatus={phase,text,updatedAt:nowIso(),aborting:Boolean(entry?.aborting)}}if(chatId===state.currentChatId)setAppStatus(phase,text);renderChatList();return true}
 function hasActiveCompareRequest(exceptChatId=''){return[...activeRequests.entries()].some(([id,r])=>id!==exceptChatId&&r.operationMode==='compare')}
 async function stopAssistantRequest(chatId){const r=activeRequests.get(chatId);if(!r)return;r.aborting=true;r.phase='aborting';setChatRequestStatus(chatId,r.requestId,'aborting','Остановка…');try{r.controller.abort()}catch{}setBusy(false,{keepStatus:true,chatId})}
@@ -259,10 +259,9 @@ async function sendMessageFromComposer(){if(state.storage?.loading){toast('Ло�
   autoResizeComposer();
   clearPendingFiles();
   renderAll();
-  if(localTitle&&mode==='chat')maybeGenerateSmartTitle(chat.id,user.content,settings,localTitle);
   if(mode==='image')await runImageGenerationRequest(chat.id,settings,user.content);
   else if(mode==='embeddings')await runEmbeddingRequest(chat.id,settings,buildEmbeddingInput(text,files));
-  else await startAssistantRequest(chat.id,settings);
+  else{await startAssistantRequest(chat.id,settings);if(localTitle&&getChat(chat.id)?.messages?.some(message=>message.role==='assistant'&&message.status==='complete'))await maybeGenerateSmartTitle(chat.id,user.content,settings,localTitle)}
 }
 
 
