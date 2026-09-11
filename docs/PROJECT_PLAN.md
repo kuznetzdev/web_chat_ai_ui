@@ -1,5 +1,5 @@
 # Web Chat AI UI — Общий план проекта
-> Актуальный релизный маркер: `0.21.5`. Текущая архитектура независимых запросов по чатам, per-chat agents/context, кодовой папки через `server.js`, нативного Windows-запуска и idle shutdown описана в [architecture.md](architecture.md). Полные local browser/nonbrowser гейты и portable ZIP smoke прошли; installer lifecycle остаётся отдельным гейтом. Исторические stage-разделы ниже сохранены как журнал развития и не переписываются под каждую техническую правку.
+> Актуальный релизный маркер: `0.21.6`. Текущая архитектура независимых запросов по чатам, per-chat agents/context, кодовой папки через `server.js`, нативного Windows-запуска и idle shutdown описана в [architecture.md](architecture.md). Полные local browser/nonbrowser гейты и portable ZIP smoke прошли; installer lifecycle остаётся отдельным гейтом. Исторические stage-разделы ниже сохранены как журнал развития и не переписываются под каждую техническую правку.
 
 ## Релиз 0.21.0 — Windows EXE и завершение по простою
 

@@ -54,8 +54,14 @@ async function persistProjectDeletion(meta,chats,files){
   await idbTransaction([META_STORE,CHAT_STORE,FILE_STORE],'readwrite',transaction=>{
     const completion=waitForTransaction(transaction);
     transaction.objectStore(META_STORE).put(typeof clone==='function'?clone(meta):structuredClone(meta));
-    for(const chat of chats)transaction.objectStore(CHAT_STORE).put(typeof clone==='function'?clone(chat):structuredClone(chat));
-    for(const file of files)transaction.objectStore(FILE_STORE).put(typeof clone==='function'?clone(file):structuredClone(file));
+    for(const chat of chats){
+      const id=chat?.id;
+      if(id)transaction.objectStore(CHAT_STORE).delete(id);
+    }
+    for(const file of files){
+      const id=file?.id;
+      if(id)transaction.objectStore(FILE_STORE).delete(id);
+    }
     return completion;
   });
 }

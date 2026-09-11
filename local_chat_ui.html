@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Local Chat AI UI</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="src/fonts.css?v=0.21.5-onest-local-r1">
-  <link rel="stylesheet" href="src/styles.css?v=0.21.5-artifact-redesign-r2">
+  <link rel="stylesheet" href="src/fonts.css?v=0.21.6-onest-local-r1">
+  <link rel="stylesheet" href="src/styles.css?v=0.21.6-artifact-redesign-r2">
 </head>
 <body>
 <div class="app" id="app">
@@ -380,12 +380,12 @@
     <div class="fields">
       <div class="grid-2">
         <div class="field"><label for="agentNameInput">Название</label><input class="input" id="agentNameInput" placeholder="My Agent"></div>
-        <div class="field"><span class="field-label-with-help"><label for="agentTemperature">Креативность <span id="agentTemperatureValue" class="value-chip">0,2</span></label><button class="agent-field-help" type="button" aria-label="Подсказка: Креативность" aria-describedby="agentTemperatureHelp" data-tooltip="Ниже — точнее и стабильнее; выше — свободнее и разнообразнее.">?</button><span class="sr-only" id="agentTemperatureHelp">Ниже — точнее и стабильнее; выше — свободнее и разнообразнее.</span></span><input id="agentTemperature" class="input" type="range" min="0" max="2" step="0.05" value="0.2"></div>
+        <div class="field"><span class="field-label-with-help"><label for="agentTemperature">Креативность <span id="agentTemperatureValue" class="value-chip">0,2</span></label><button class="agent-field-help" type="button" aria-label="Подсказка: Креативность" aria-describedby="agentTemperatureHelp" title="Креативность (temperature): ниже — стабильнее и консервативнее, выше — свободнее и разнообразнее." data-tooltip="Креативность (temperature): ниже — стабильнее и консервативнее, выше — свободнее и разнообразнее.">?</button><span class="sr-only" id="agentTemperatureHelp">Креативность (temperature): ниже — стабильнее и консервативнее, выше — свободнее и разнообразнее.</span></span><input id="agentTemperature" class="input" type="range" min="0" max="2" step="0.05" value="0.2"></div>
       </div>
-      <div class="field"><span class="field-label-with-help"><label for="agentSystemPrompt">Системный запрос</label><button class="agent-field-help" type="button" aria-label="Подсказка: Системный запрос" aria-describedby="agentSystemPromptHelp" data-tooltip="Главная инструкция агента: роль, правила, ограничения и формат ответа.">?</button><span class="sr-only" id="agentSystemPromptHelp">Главная инструкция агента: роль, правила, ограничения и формат ответа.</span></span><textarea class="textarea" id="agentSystemPrompt" rows="4"></textarea></div>
+      <div class="field"><span class="field-label-with-help"><label for="agentSystemPrompt">Системный запрос</label><button class="agent-field-help" type="button" aria-label="Подсказка: Системный запрос" aria-describedby="agentSystemPromptHelp" title="Системный запрос задаёт глобальные правила для агента: роль, ограничения, стили ответа и формат результата." data-tooltip="Системный запрос задаёт глобальные правила для агента: роль, ограничения, стили ответа и формат результата.">?</button><span class="sr-only" id="agentSystemPromptHelp">Системный запрос задаёт глобальные правила для агента: роль, ограничения, стили ответа и формат результата.</span></span><textarea class="textarea" id="agentSystemPrompt" rows="4"></textarea></div>
       <div class="agent-persona-card" id="agentPersonaSection">
         <div class="agent-persona-head">
-          <div><div class="field-label-with-help"><div class="field-label">Личность агента</div><button class="agent-field-help" type="button" aria-label="Подсказка: Личность агента" aria-describedby="agentPersonaHelp" data-tooltip="Добавляет агенту тон, память пользователя и стартовые параметры; хранится внутри агента.">?</button><span class="sr-only" id="agentPersonaHelp">Добавляет агенту тон, память пользователя и стартовые параметры; хранится внутри агента.</span></div><div class="field-desc" id="agentPersonaSummary">Выберите личность, которая будет сохранена в агенте.</div></div>
+          <div><div class="field-label-with-help"><div class="field-label">Личность агента</div><button class="agent-field-help" type="button" aria-label="Подсказка: Личность агента" aria-describedby="agentPersonaHelp" title="Личность агента задаёт его тон, манеру ответа и поведение по умолчанию." data-tooltip="Личность агента задаёт его тон, манеру ответа и поведение по умолчанию.">?</button><span class="sr-only" id="agentPersonaHelp">Личность агента задаёт его тон, манеру ответа и поведение по умолчанию.</span></div><div class="field-desc" id="agentPersonaSummary">Выберите личность, которая будет сохранена в агенте.</div></div>
           <button class="btn btn-secondary btn-sm" id="agentPersonaResetBtn" type="button">Сбросить</button>
         </div>
         <div class="agent-persona-controls">
@@ -584,33 +584,33 @@
   <div class="chat-menu-sep" role="separator"></div>
   <button class="chat-menu-item chat-menu-item-danger" id="clearChatBtn" type="button" role="menuitem" tabindex="-1">Очистить текущий чат</button>
 </div>
-<script src="src/constants.js?v=0.21.5"></script>
-<script src="src/core.js?v=0.21.5-model-catalog"></script>
-<script src="src/db.js?v=0.21.5-profile-atomic-r2"></script>
-<script src="src/markdown.js?v=0.21.5"></script>
-<script src="src/file_parsers.js?v=0.21.5"></script>
-<script src="src/retrieval.js?v=0.21.5"></script>
-<script src="src/semantic_index.js?v=0.21.5"></script>
-<script src="src/provider_adapter.js?v=0.21.5"></script>
-<script src="src/app_connections.js?v=0.21.5"></script>
-<script src="src/app_settings.js?v=0.21.5"></script>
-<script src="src/app_project_sources.js?v=0.21.5"></script>
-<script src="src/app_web_sources.js?v=0.21.5"></script>
-<script src="src/app_state.js?v=0.21.5-profile-switch-atomic-r1"></script>
-<script src="src/app_files.js?v=0.21.5"></script>
-<script src="src/app_compaction.js?v=0.21.5"></script>
-<script src="src/app_semantic_sources.js?v=0.21.5"></script>
-<script src="src/app_source_manifest.js?v=0.21.5"></script>
-<script src="src/app_requests.js?v=0.21.5-model-catalog-r3"></script>
-<script src="src/app_view_markdown_preview.js?v=0.21.5"></script>
-<script src="src/app_view_dialogs.js?v=0.21.5"></script>
-<script src="src/app_insights.js?v=0.21.5-panel-owner-r1"></script>
-<script src="src/app_view_export_import.js?v=0.21.5-download-guard-r1"></script>
-<script src="src/app_view_stream_blocks.js?v=0.21.5"></script>
-<script src="src/app_view_scroll.js?v=0.21.5"></script>
-<script src="src/app_views.js?v=0.21.5-profile-switch-atomic-r1"></script>
+<script src="src/constants.js?v=0.21.6"></script>
+<script src="src/core.js?v=0.21.6-model-catalog"></script>
+<script src="src/db.js?v=0.21.6-profile-atomic-r2"></script>
+<script src="src/markdown.js?v=0.21.6"></script>
+<script src="src/file_parsers.js?v=0.21.6"></script>
+<script src="src/retrieval.js?v=0.21.6"></script>
+<script src="src/semantic_index.js?v=0.21.6"></script>
+<script src="src/provider_adapter.js?v=0.21.6"></script>
+<script src="src/app_connections.js?v=0.21.6"></script>
+<script src="src/app_settings.js?v=0.21.6"></script>
+<script src="src/app_project_sources.js?v=0.21.6"></script>
+<script src="src/app_web_sources.js?v=0.21.6"></script>
+<script src="src/app_state.js?v=0.21.6-profile-switch-atomic-r1"></script>
+<script src="src/app_files.js?v=0.21.6"></script>
+<script src="src/app_compaction.js?v=0.21.6"></script>
+<script src="src/app_semantic_sources.js?v=0.21.6"></script>
+<script src="src/app_source_manifest.js?v=0.21.6"></script>
+<script src="src/app_requests.js?v=0.21.6-model-catalog-r3"></script>
+<script src="src/app_view_markdown_preview.js?v=0.21.6"></script>
+<script src="src/app_view_dialogs.js?v=0.21.6"></script>
+<script src="src/app_insights.js?v=0.21.6-panel-owner-r1"></script>
+<script src="src/app_view_export_import.js?v=0.21.6-download-guard-r1"></script>
+<script src="src/app_view_stream_blocks.js?v=0.21.6"></script>
+<script src="src/app_view_scroll.js?v=0.21.6"></script>
+<script src="src/app_views.js?v=0.21.6-profile-switch-atomic-r1"></script>
 <script src="assets/vendor/anime.umd.min.js?v=4.5.0"></script>
-<script src="src/app_motion.js?v=0.21.5-motion-r1"></script>
-<script src="src/app.js?v=0.21.5-settings-mode-r1"></script>
+<script src="src/app_motion.js?v=0.21.6-motion-r1"></script>
+<script src="src/app.js?v=0.21.6-settings-mode-r1"></script>
 </body>
 </html>

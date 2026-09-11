@@ -24,7 +24,7 @@ runBrowserScript(context, 'src/core.js');
 
 const { constants, core } = context.LocalChatAI;
 
-assert.equal(constants.APP_VERSION, '0.21.5');
+assert.equal(constants.APP_VERSION, '0.21.6');
 assert.match(constants.AGENT_BUILDER_SYSTEM_PROMPT, /<agent-config>/);
 assert.doesNotMatch(constants.AGENT_BUILDER_SYSTEM_PROMPT, /API key.*<agent-config>/i);
 [

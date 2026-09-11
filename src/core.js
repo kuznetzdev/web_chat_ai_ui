@@ -12,7 +12,18 @@ function $(id){return document.getElementById(id)}
 // ─── Pure utilities ───────────────────────────────────────────────────────────
 function escapeHtml(v){return String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;')}
 function clamp(n,min,max){n=Number(n);return Number.isFinite(n)?Math.min(max,Math.max(min,n)):min}
-function normalizeBaseUrl(v){return String(v||'').trim().replace(/\/+$/,'')}
+function normalizeBaseUrl(v){
+  const text=String(v||'').trim();
+  if(!text)return '';
+  const prepared=/^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(text)?text:`http://${text}`;
+  try{
+    const url=new URL(prepared);
+    if(!url.host||!['https:','http:'].includes(url.protocol)||url.username||url.password||url.search||url.hash) return text.replace(/\/+$/,'');
+    return url.href.replace(/\/+$/,'');
+  }catch{
+    return text.replace(/\/+$/,'');
+  }
+}
 function nowIso(){return new Date().toISOString()}
 function formatTime(iso){try{return new Date(iso).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}catch{return''}}
 function formatDateShort(iso){try{return new Date(iso).toLocaleString([],{month:'short',day:'2-digit',hour:'2-digit',minute:'2-digit'})}catch{return''}}

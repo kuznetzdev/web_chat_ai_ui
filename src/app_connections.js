@@ -16,9 +16,10 @@ function redactConnectionDiagnosticText(value){let text=String(value||'');const 
 function normalizeConnectionBaseUrl(value){
   const text=String(value||'').trim();
   if(!text)throw new Error('Укажите адрес API подключения.');
+  const prepared=/^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(text)?text:`http://${text}`;
   let url;
-  try{url=new URL(text)}catch{throw new Error('Укажите полный адрес API с http:// или https://.')}
-  if(!['https:','http:'].includes(url.protocol)||url.username||url.password||url.search||url.hash)throw new Error('Адрес API допускает http/https и путь, без логина, пароля, параметров и фрагмента.');
+  try{url=new URL(prepared)}catch{throw new Error('Укажите полный адрес API с http:// или https://.')}
+  if(!url.host||!['https:','http:'].includes(url.protocol)||url.username||url.password||url.search||url.hash)throw new Error('Адрес API допускает http/https и путь, без логина, пароля, параметров и фрагмента.');
   return url.href.replace(/\/+$/,'');
 }
 /** @param {string} profileId @param {string} baseUrl @returns {string} */
@@ -43,7 +44,12 @@ function connectionAuthRevision(profile){
 /** @param {{chatId?:string,profileId?:string,operation?:string,modelId?:string,strict?:boolean}} options */
 function resolveRequestConnection({chatId,profileId,operation='chat',modelId,strict=true}={}){
   const chat=chatId?getChat(chatId):null;
-  const id=String(profileId||chat?.connectionProfileId||(!chat?state.currentProfileId:'')||'');
+  let recoveredProfileId='';
+  if(chat&&!profileId&&!chat.connectionProfileId&&chat.connectionBindingStatus!=='choice-required'){
+    const candidate=state.profiles.find(item=>{try{return item.id===state.currentProfileId&&normalizeConnectionBaseUrl(item.baseUrl)===normalizeConnectionBaseUrl(chat.settings?.baseUrl||'')&&(chat.settings?.authMode||'bearer')===(item.authMode||'bearer')}catch{return false}});
+    recoveredProfileId=candidate?.id||'';
+  }
+  const id=String(profileId||chat?.connectionProfileId||recoveredProfileId||(!chat?state.currentProfileId:'')||'');
   const profile=state.profiles.find(item=>item.id===id)||null;
   const recipientChanged=Boolean(chat?.messages?.length&&profile&&(Number(chat.connectionRecipientRevision)||0)!==(Number(profile.recipientRevision)||0));
   const unresolved=Boolean(chat&&(!chat.connectionProfileId||chat.connectionBindingStatus==='choice-required'||recipientChanged));
@@ -90,8 +96,13 @@ function syncCurrentChatConnection(){
   state.currentProfileId=profile?.id||'';
   if(dom.profileSelect)dom.profileSelect.value=state.currentProfileId;
   if(dom.baseUrl)dom.baseUrl.value=profile?.baseUrl||'';
-  if(dom.apiKey){try{dom.apiKey.value=connectionKeyForProfile(profile)}catch{dom.apiKey.value=''}}
   if(dom.authModeSelect)dom.authModeSelect.value=profile?.authMode==='none'?'none':'bearer';
+  const isAuthNone=dom.authModeSelect?.value==='none';
+  if(dom.apiKey){
+    try{dom.apiKey.value=isAuthNone?'':connectionKeyForProfile(profile)}catch{dom.apiKey.value=''}
+    const field=dom.apiKey.closest('.field');
+    if(field)field.hidden=isAuthNone;
+  }
   if(dom.profileSaveKeyToggle)dom.profileSaveKeyToggle.checked=Boolean(profile?.saveKey);
   if(dom.modelInput)dom.modelInput.value=String(chat.settings?.modelId||'');
   if(typeof renderProfileOptions==='function')renderProfileOptions();
