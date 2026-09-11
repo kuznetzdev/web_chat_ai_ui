@@ -41,12 +41,10 @@
 - Атрибут: `data-remove-file="${file.id}"`
 - Обработчик: `removePendingFile(id)` в `dom.pendingFiles.addEventListener`
 
-### 5. Удаление файла из уже отправленного user-message ✅
+### 5. Вложения в уже отправленном user-message ✅
 
-- Кнопка × в attachment-card для каждого файла
-- Атрибут: `data-remove-message-file="${messageId}:${fileId}"`
-- Функция: `removeFileFromMessage(raw)`
-- Обработчик в `dom.messageList.addEventListener('click', ...)`
+- В обычном просмотре вложения не удаляются.
+- Чтобы изменить вложения, пользователь нажимает «Править»: они копируются в pending-очередь, где их можно удалить кнопкой × или добавить новые.
 
 ### 6. Извлечение текста из текстовых файлов (readAsText) ✅
 
@@ -320,7 +318,6 @@
 - `assignSourceIds` — назначение stable source ids
 - `renderPendingFiles` — отображение pending файлов
 - `removePendingFile` — удаление pending файла
-- `removeFileFromMessage` — удаление из сообщения
 - `renderDetectedSourceChips` — подсветка citations
 - `showContextInspector` — контекстный инспектор
 

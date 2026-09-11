@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Local Chat AI UI</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="src/fonts.css?v=0.21.7-onest-local-r1">
-  <link rel="stylesheet" href="src/styles.css?v=0.21.7-artifact-redesign-r2">
+  <link rel="stylesheet" href="src/fonts.css?v=0.22.0-onest-local-r1">
+  <link rel="stylesheet" href="src/styles.css?v=0.22.0-artifact-redesign-r2">
 </head>
 <body>
 <div class="app" id="app">
@@ -241,6 +241,7 @@
 
     <footer class="composer" id="composer">
       <div class="composer-inner">
+        <div class="pending-files" id="pendingFiles"></div>
         <div class="composer-box" id="composerBox">
           <button class="round-btn" id="attachBtn" type="button" title="Добавить файлы" aria-label="Добавить файлы"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.44 11.05 12.25 20.24a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66L9.64 17.2a2 2 0 0 1-2.83-2.83l8.49-8.49"/></svg></button>
           <input class="hidden" id="fileInput" type="file" multiple>
@@ -332,7 +333,6 @@
           <div class="project-files-list-head">Файлы индекса</div>
           <div class="project-source-list" id="projectSourcesList" data-project-sources-list></div>
         </section>
-        <div class="pending-files" id="pendingFiles"></div>
         <div class="edit-banner hidden" id="editBanner">
           <span>Редактирование сообщения</span>
           <div style="display:flex;gap:.35rem">
@@ -584,33 +584,33 @@
   <div class="chat-menu-sep" role="separator"></div>
   <button class="chat-menu-item chat-menu-item-danger" id="clearChatBtn" type="button" role="menuitem" tabindex="-1">Очистить текущий чат</button>
 </div>
-<script src="src/constants.js?v=0.21.7"></script>
-<script src="src/core.js?v=0.21.7-model-catalog"></script>
-<script src="src/db.js?v=0.21.7-profile-atomic-r2"></script>
-<script src="src/markdown.js?v=0.21.7"></script>
-<script src="src/file_parsers.js?v=0.21.7"></script>
-<script src="src/retrieval.js?v=0.21.7"></script>
-<script src="src/semantic_index.js?v=0.21.7"></script>
-<script src="src/provider_adapter.js?v=0.21.7"></script>
-<script src="src/app_connections.js?v=0.21.7"></script>
-<script src="src/app_settings.js?v=0.21.7"></script>
-<script src="src/app_project_sources.js?v=0.21.7"></script>
-<script src="src/app_web_sources.js?v=0.21.7"></script>
-<script src="src/app_state.js?v=0.21.7-profile-switch-atomic-r1"></script>
-<script src="src/app_files.js?v=0.21.7"></script>
-<script src="src/app_compaction.js?v=0.21.7"></script>
-<script src="src/app_semantic_sources.js?v=0.21.7"></script>
-<script src="src/app_source_manifest.js?v=0.21.7"></script>
-<script src="src/app_requests.js?v=0.21.7-model-catalog-r3"></script>
-<script src="src/app_view_markdown_preview.js?v=0.21.7"></script>
-<script src="src/app_view_dialogs.js?v=0.21.7"></script>
-<script src="src/app_insights.js?v=0.21.7-panel-owner-r1"></script>
-<script src="src/app_view_export_import.js?v=0.21.7-download-guard-r1"></script>
-<script src="src/app_view_stream_blocks.js?v=0.21.7"></script>
-<script src="src/app_view_scroll.js?v=0.21.7"></script>
-<script src="src/app_views.js?v=0.21.7-profile-switch-atomic-r1"></script>
+<script src="src/constants.js?v=0.22.0"></script>
+<script src="src/core.js?v=0.22.0-model-catalog"></script>
+<script src="src/db.js?v=0.22.0-profile-atomic-r2"></script>
+<script src="src/markdown.js?v=0.22.0"></script>
+<script src="src/file_parsers.js?v=0.22.0"></script>
+<script src="src/retrieval.js?v=0.22.0"></script>
+<script src="src/semantic_index.js?v=0.22.0"></script>
+<script src="src/provider_adapter.js?v=0.22.0"></script>
+<script src="src/app_connections.js?v=0.22.0"></script>
+<script src="src/app_settings.js?v=0.22.0"></script>
+<script src="src/app_project_sources.js?v=0.22.0"></script>
+<script src="src/app_web_sources.js?v=0.22.0"></script>
+<script src="src/app_state.js?v=0.22.0-profile-switch-atomic-r1"></script>
+<script src="src/app_files.js?v=0.22.0"></script>
+<script src="src/app_compaction.js?v=0.22.0"></script>
+<script src="src/app_semantic_sources.js?v=0.22.0"></script>
+<script src="src/app_source_manifest.js?v=0.22.0"></script>
+<script src="src/app_requests.js?v=0.22.0-model-catalog-r3"></script>
+<script src="src/app_view_markdown_preview.js?v=0.22.0"></script>
+<script src="src/app_view_dialogs.js?v=0.22.0"></script>
+<script src="src/app_insights.js?v=0.22.0-panel-owner-r1"></script>
+<script src="src/app_view_export_import.js?v=0.22.0-download-guard-r1"></script>
+<script src="src/app_view_stream_blocks.js?v=0.22.0"></script>
+<script src="src/app_view_scroll.js?v=0.22.0"></script>
+<script src="src/app_views.js?v=0.22.0-profile-switch-atomic-r1"></script>
 <script src="assets/vendor/anime.umd.min.js?v=4.5.0"></script>
-<script src="src/app_motion.js?v=0.21.7-motion-r1"></script>
-<script src="src/app.js?v=0.21.7-settings-mode-r1"></script>
+<script src="src/app_motion.js?v=0.22.0-motion-r1"></script>
+<script src="src/app.js?v=0.22.0-settings-mode-r1"></script>
 </body>
 </html>

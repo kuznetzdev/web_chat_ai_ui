@@ -13,6 +13,7 @@ import {
   assertImageAttachmentRecognitionStoryLoop,
   assertAdditionalDocumentRecognitionStoryLoop,
   assertFileRegistryFlow,
+  assertComposerClipboardAttachmentPreviews,
   assertFilesLibraryLabelsAndEmptyStates,
   assertFileSearchFindsChatSnapshotsAndRegistry,
   assertFileRegistryNoMatchState,
@@ -34,6 +35,7 @@ export async function runSuite() {
     await assertProjectRootSelectCancelledAndAutoSearchGuards(page);
     await assertProjectApiUnavailableMessage(page);
     await assertFileRegistryFlow(page);
+    await assertComposerClipboardAttachmentPreviews(page);
     await assertFileAttachmentStoryLoop(page, origin);
     await assertSemanticLiteAttachmentRetrievalStoryLoop(page, origin);
     await assertImageAttachmentRecognitionStoryLoop(page, origin);
@@ -57,6 +59,7 @@ export async function runSuite() {
       'assertAgentFolderRagUsesReadyProjectIndex',
       'assertProjectRootSelectCancelledAndAutoSearchGuards',
       'assertProjectApiUnavailableMessage',
+      'assertComposerClipboardAttachmentPreviews',
       'assertFileRegistryFlow',
       'assertFileAttachmentStoryLoop',
       'assertSemanticLiteAttachmentRetrievalStoryLoop',

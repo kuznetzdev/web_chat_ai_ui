@@ -231,7 +231,7 @@ for (const fn of appFunctions) {
 }
 
 const moduleMarkers = [
-  "APP_VERSION='0.21.7'",
+  "APP_VERSION='0.22.0'",
   'FILE_STORE',
   'DEFAULT_SETTINGS_STAGE11',
   'AGENT_BUILDER_SYSTEM_PROMPT',
@@ -468,7 +468,6 @@ const artifactMarkers = [
   'data-continue-message',
   'data-favorite-message',
   'data-scroll-favorite',
-  'data-remove-message-file',
   'exportCurrentChatMarkdown',
   'buildBackupPayload',
   'normalizeImportPayload',

@@ -4869,13 +4869,13 @@ export async function assertFileAttachmentStoryLoop(page, origin) {
     const pending = app.state.pendingFiles;
     const registry = app.state.fileRegistry.filter((file) => !file.deletedAt && String(file.name || '').startsWith('ui017-'));
     const byName = (name) => pending.find((file) => file.name === name) || {};
-    const chipText = document.querySelector('#pendingFiles')?.textContent || '';
+    const chipTitles = Array.from(document.querySelectorAll('#pendingFiles .pending-file-tile')).map((chip) => chip.getAttribute('title') || '');
     const removeLabels = Array.from(document.querySelectorAll('#pendingFiles [data-remove-file]')).map((button) => button.getAttribute('aria-label') || '');
     return {
       pendingCount: pending.length,
       registryCount: registry.length,
       names: pending.map((file) => file.name),
-      chipText,
+      chipTitles,
       removeLabels,
       buttonText: byName('ui017-button.txt').text || '',
       jsonText: byName('ui017-data.json').text || '',
@@ -4896,7 +4896,7 @@ export async function assertFileAttachmentStoryLoop(page, origin) {
 
   assert.equal(pendingState.pendingCount, 15);
   assert.equal(pendingState.registryCount, 15);
-  assert.match(pendingState.chipText, /ui017-button\.txt/);
+  assert.equal(pendingState.chipTitles.includes('ui017-button.txt'), true);
   assert.equal(pendingState.removeLabels.some((label) => label.includes('ui017-big.txt')), true);
   assert.match(pendingState.buttonText, /UI017_BUTTON_TEXT_KEEP/);
   assert.match(pendingState.jsonText, /UI017_JSON_KEEP/);
@@ -6060,11 +6060,11 @@ export async function assertFileSearchFindsChatSnapshotsAndRegistry(page) {
   const pending = await page.evaluate(`(() => ({
     pendingCount: window.LocalChatAI.app.state.pendingFiles.length,
     pendingName: window.LocalChatAI.app.state.pendingFiles[0]?.name || '',
-    chipText: document.querySelector('#pendingFiles')?.textContent || '',
+    chipTitle: document.querySelector('#pendingFiles .pending-file-tile')?.getAttribute('title') || '',
   }))()`);
   assert.equal(pending.pendingCount, 1);
   assert.equal(pending.pendingName, 'registry-active.txt');
-  assert.equal(pending.chipText.includes('registry-active.txt'), true);
+  assert.equal(pending.chipTitle, 'registry-active.txt');
 
   await page.evaluate(`(() => {
     const filter = document.querySelector('#fileSearchProjectFilter');
@@ -6369,15 +6369,8 @@ export async function sendChatMessage(page) {
   await page.click('#sendBtn');
   await page.waitFor('document.querySelector("#messageList")?.textContent.includes("mock API")', 8_000);
   await page.waitFor('document.querySelector(".thinking-block")', 5_000);
-  const attachmentRemoveLabels = await page.evaluate(`(() => Array.from(document.querySelectorAll('#messageList [data-remove-message-file]'))
-    .map((button) => button.getAttribute('aria-label') || ''))()`);
-  for (const fileName of ['notes.txt', 'payload.json', 'page.html', 'server.mjs', 'Makefile']) {
-    assert.equal(
-      attachmentRemoveLabels.some((label) => label.includes(fileName)),
-      true,
-      `message attachment remove button must name ${fileName}`,
-    );
-  }
+  const attachmentRemoveCount = await page.evaluate(`document.querySelectorAll('#messageList [data-remove-message-file]').length`);
+  assert.equal(attachmentRemoveCount, 0, 'sent message attachments must be changed through message editing only');
 }
 
 export async function assertSmartAutoTitleWithoutRealLlm(page) {
@@ -8188,6 +8181,235 @@ export async function assertSettingsFocusTrap(page) {
   await page.waitFor('!document.querySelector("#sidebar")?.classList.contains("open")');
   await exerciseFocusTrap('openSidebarBtn');
   await page.setViewport({ width: 1366, height: 900, mobile: false });
+}
+
+export async function assertComposerClipboardAttachmentPreviews(page) {
+  await closeTransientUi(page);
+  await page.evaluate(`(async () => {
+    const app = window.LocalChatAI.app;
+    const chat = await app.createChat({ switchTo: true });
+    chat.title = 'Clipboard attachment previews';
+    chat.projectId = 'inbox';
+    chat.messages = [];
+    app.state.pendingFiles = [];
+    app.renderAll();
+  })()`);
+
+  const clipboardText = 'real Ctrl+V clipboard text';
+  const clipboardOrigin = await page.evaluate('location.origin');
+  await page.connection.send('Browser.grantPermissions', {
+    origin: clipboardOrigin,
+    permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'],
+  });
+  const clipboardWritten = await page.evaluate(`navigator.clipboard.writeText(${JSON.stringify(clipboardText)}).then(() => true, () => false)`);
+  assert.equal(clipboardWritten, true, 'browser harness must write clipboard text for the Ctrl+V regression');
+  await page.evaluate(`document.querySelector('#messageInput')?.focus()`);
+  await page.connection.send('Input.dispatchKeyEvent', {
+    type: 'rawKeyDown',
+    key: 'Control',
+    code: 'ControlLeft',
+    windowsVirtualKeyCode: 17,
+    nativeVirtualKeyCode: 17,
+    modifiers: 2,
+  }, page.sessionId);
+  await page.connection.send('Input.dispatchKeyEvent', {
+    type: 'rawKeyDown',
+    key: 'v',
+    code: 'KeyV',
+    windowsVirtualKeyCode: 86,
+    nativeVirtualKeyCode: 86,
+    modifiers: 2,
+  }, page.sessionId);
+  await page.connection.send('Input.dispatchKeyEvent', {
+    type: 'keyUp',
+    key: 'v',
+    code: 'KeyV',
+    windowsVirtualKeyCode: 86,
+    nativeVirtualKeyCode: 86,
+    modifiers: 2,
+  }, page.sessionId);
+  await page.connection.send('Input.dispatchKeyEvent', {
+    type: 'keyUp',
+    key: 'Control',
+    code: 'ControlLeft',
+    windowsVirtualKeyCode: 17,
+    nativeVirtualKeyCode: 17,
+  }, page.sessionId);
+  await page.waitFor(`document.querySelector('#messageInput')?.value === ${JSON.stringify(clipboardText)}`, 5_000);
+  await page.fill('#messageInput', '');
+
+  const pasteState = await page.evaluate(`(() => {
+    const input = document.querySelector('#messageInput');
+    const textTransfer = new DataTransfer();
+    textTransfer.setData('text/plain', 'ordinary clipboard text');
+    const textEvent = new ClipboardEvent('paste', {
+      bubbles: true,
+      cancelable: true,
+      clipboardData: textTransfer,
+    });
+    input.dispatchEvent(textEvent);
+
+    const imageTransfer = new DataTransfer();
+    imageTransfer.setData('text/plain', 'mixed image clipboard text');
+    const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL7WQAAAABJRU5ErkJggg=='), (char) => char.charCodeAt(0));
+    imageTransfer.items.add(new File([png], 'clipboard-preview.png', { type: 'image/png' }));
+    input.value = 'composer text stays intact';
+    const imageEvent = new ClipboardEvent('paste', {
+      bubbles: true,
+      cancelable: true,
+      clipboardData: imageTransfer,
+    });
+    input.dispatchEvent(imageEvent);
+    return {
+      textPrevented: textEvent.defaultPrevented,
+      imagePrevented: imageEvent.defaultPrevented,
+      composerText: input.value,
+    };
+  })()`);
+  assert.deepEqual(pasteState, { textPrevented: false, imagePrevented: false, composerText: 'composer text stays intact' });
+
+  await page.waitFor('document.querySelectorAll("#pendingFiles .pending-file-tile").length === 1', 5_000);
+  await page.fill('#messageInput', '');
+  await page.setViewport({ width: 1366, height: 768, mobile: false, deviceScaleFactor: 1 });
+  const desktopLayout = await page.evaluate(`(() => {
+    const pending = document.querySelector('#pendingFiles');
+    const box = document.querySelector('#composerBox');
+    const pendingRect = pending?.getBoundingClientRect();
+    const boxRect = box?.getBoundingClientRect();
+    return {
+      domPrecedesBox: pending?.nextElementSibling === box,
+      gap: pendingRect && boxRect ? boxRect.top - pendingRect.bottom : Infinity,
+      boxHeight: boxRect?.height || 0,
+    };
+  })()`);
+  assert.equal(desktopLayout.domPrecedesBox, true, 'pending tiles must immediately precede the composer box in DOM order');
+  assert.equal(desktopLayout.gap >= 0 && desktopLayout.gap <= 4, true, `pending tiles must sit tightly above the composer box: ${desktopLayout.gap}`);
+  assert.equal(desktopLayout.boxHeight <= 54, true, `empty desktop composer box is too tall: ${desktopLayout.boxHeight}`);
+  await page.setViewport({ width: 390, height: 844, mobile: true, deviceScaleFactor: 2 });
+  const mobileTargets = await page.evaluate(`(() => ['#messageInput', '#attachBtn', '#sendBtn'].map((selector) => {
+    const rect = document.querySelector(selector)?.getBoundingClientRect();
+    return { selector, width: rect?.width || 0, height: rect?.height || 0 };
+  }))()`);
+  for (const target of mobileTargets) {
+    assert.equal(target.width >= 40 && target.height >= 40, true, `mobile composer target is too small: ${JSON.stringify(target)}`);
+  }
+  const multilineComposer = await page.evaluate(`(async () => {
+    const input = document.querySelector('#messageInput');
+    const composer = document.querySelector('#composer');
+    const baseHeight = input.getBoundingClientRect().height;
+    input.value = ['Первая строка', 'Вторая строка', 'Третья строка', 'Четвёртая строка'].join(String.fromCharCode(10));
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return {
+      baseHeight,
+      inputHeight: input.getBoundingClientRect().height,
+      inputOverflowsX: input.scrollWidth > input.clientWidth + 1,
+      composerOverflowsX: composer.scrollWidth > composer.clientWidth + 1,
+    };
+  })()`);
+  assert.equal(multilineComposer.inputHeight > multilineComposer.baseHeight, true, `multiline composer did not grow: ${JSON.stringify(multilineComposer)}`);
+  assert.equal(multilineComposer.inputHeight <= 220, true, `multiline composer grew too tall: ${JSON.stringify(multilineComposer)}`);
+  assert.equal(multilineComposer.inputOverflowsX, false, `textarea has horizontal overflow: ${JSON.stringify(multilineComposer)}`);
+  assert.equal(multilineComposer.composerOverflowsX, false, `composer has horizontal overflow: ${JSON.stringify(multilineComposer)}`);
+  const cappedComposerHeight = await page.evaluate(`(async () => {
+    const input = document.querySelector('#messageInput');
+    input.value = Array.from({ length: 28 }, () => 'строка').join(String.fromCharCode(10));
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return input.getBoundingClientRect().height;
+  })()`);
+  assert.equal(cappedComposerHeight >= 170 && cappedComposerHeight <= 181, true, `multiline composer cap is wrong: ${cappedComposerHeight}`);
+  await page.fill('#messageInput', '');
+  await page.setViewport({ width: 1366, height: 768, mobile: false, deviceScaleFactor: 1 });
+  await page.evaluate(`(() => {
+    const input = document.querySelector('#fileInput');
+    const transfer = new DataTransfer();
+    transfer.items.add(new File(['compact attachment'], 'compact-notes.txt', { type: 'text/plain' }));
+    Object.defineProperty(input, 'files', { value: transfer.files, configurable: true });
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  await page.waitFor('document.querySelectorAll("#pendingFiles .pending-file-tile").length === 2', 5_000);
+
+  const previews = await page.evaluate(`(() => {
+    const tile = (name) => Array.from(document.querySelectorAll('#pendingFiles .pending-file-tile')).find((node) => node.getAttribute('title') === name);
+    const describe = (name) => {
+      const node = tile(name);
+      const rect = node?.getBoundingClientRect();
+      return {
+        present: Boolean(node),
+        title: node?.getAttribute('title') || '',
+        role: node?.getAttribute('role') || '',
+        ariaLabel: node?.getAttribute('aria-label') || '',
+        square: Boolean(rect && Math.abs(rect.width - rect.height) <= 1 && rect.width >= 40 && rect.width <= 64),
+        imagePreview: Boolean(node?.querySelector('img.attachment-thumb')),
+        placeholder: node?.querySelector('.pending-file-placeholder')?.textContent || '',
+        hasVisibleName: (node?.textContent || '').includes(name),
+        removeLabel: node?.querySelector('[data-remove-file]')?.getAttribute('aria-label') || '',
+        removeSize: (() => {
+          const rect = node?.querySelector('[data-remove-file]')?.getBoundingClientRect();
+          return { width: rect?.width || 0, height: rect?.height || 0 };
+        })(),
+      };
+    };
+    return {
+      image: describe('clipboard-preview.png'),
+      text: describe('compact-notes.txt'),
+    };
+  })()`);
+  assert.equal(previews.image.present, true);
+  assert.equal(previews.image.title, 'clipboard-preview.png');
+  assert.equal(previews.image.role, 'group');
+  assert.match(previews.image.ariaLabel, /clipboard-preview\.png/);
+  assert.equal(previews.image.square, true);
+  assert.equal(previews.image.imagePreview, true);
+  assert.equal(previews.image.hasVisibleName, false);
+  assert.match(previews.image.removeLabel, /clipboard-preview\.png/);
+  assert.ok(previews.image.removeSize.width >= 24 && previews.image.removeSize.height >= 24);
+  assert.equal(previews.text.present, true);
+  assert.equal(previews.text.title, 'compact-notes.txt');
+  assert.equal(previews.text.role, 'group');
+  assert.match(previews.text.ariaLabel, /compact-notes\.txt/);
+  assert.equal(previews.text.square, true);
+  assert.equal(previews.text.imagePreview, false);
+  assert.equal(previews.text.placeholder, 'TXT');
+  assert.equal(previews.text.hasVisibleName, false);
+  assert.match(previews.text.removeLabel, /compact-notes\.txt/);
+
+  await page.click('#pendingFiles [title="clipboard-preview.png"] [data-remove-file]');
+  await page.waitFor('document.querySelectorAll("#pendingFiles .pending-file-tile").length === 1', 5_000);
+  const removed = await page.evaluate(`(() => ({
+    pending: window.LocalChatAI.app.state.pendingFiles.map((file) => file.name),
+    imageTile: Boolean(document.querySelector('#pendingFiles [title="clipboard-preview.png"]')),
+  }))()`);
+  assert.deepEqual(removed, { pending: ['compact-notes.txt'], imageTile: false });
+  const sentAttachment = await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    const chat = app.state.chats.find((item) => item.id === app.state.currentChatId);
+    const attachment = app.state.pendingFiles.find((file) => file.name === 'compact-notes.txt');
+    chat.messages = [{
+      id: 'clipboard-sent-file',
+      role: 'user',
+      content: 'sent attachment stays until edit',
+      attachments: [attachment],
+      createdAt: new Date().toISOString(),
+      status: 'complete',
+    }];
+    app.renderAll();
+    return {
+      hasDirectRemove: Boolean(document.querySelector('[data-message-id="clipboard-sent-file"] [data-remove-message-file]')),
+      hasEdit: Boolean(document.querySelector('[data-message-id="clipboard-sent-file"] [data-edit-message="clipboard-sent-file"]')),
+    };
+  })()`);
+  assert.deepEqual(sentAttachment, { hasDirectRemove: false, hasEdit: true });
+  await page.click('[data-message-id="clipboard-sent-file"] [data-edit-message="clipboard-sent-file"]');
+  await page.waitFor('document.querySelectorAll("#pendingFiles .pending-file-tile").length === 1', 5_000);
+  const editAttachment = await page.evaluate(`(() => ({
+    title: document.querySelector('#pendingFiles .pending-file-tile')?.getAttribute('title') || '',
+    hasRemove: Boolean(document.querySelector('#pendingFiles [data-remove-file]')),
+  }))()`);
+  assert.deepEqual(editAttachment, { title: 'compact-notes.txt', hasRemove: true });
+  await page.click('#editCancelBtn');
+  await page.waitFor('document.querySelectorAll("#pendingFiles .pending-file-tile").length === 0', 5_000);
 }
 
 export async function assertChatMenuAndProjectActionDialog(page) {

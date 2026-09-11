@@ -161,7 +161,7 @@ function requireAnyText(candidates, label) {
 
 const requiredActionAttributes = [
   'data-chat-switch', 'data-copy-message', 'data-retry-message', 'data-edit-message',
-  'data-fork-message', 'data-continue-message', 'data-remove-message-file', 'data-copy-code',
+  'data-fork-message', 'data-continue-message', 'data-copy-code',
   'data-favorite-message', 'data-command-id',
 ];
 for (const attr of requiredActionAttributes) requireText(attr, `${attr} action`);
@@ -201,7 +201,7 @@ const requiredLifecycleFragments = [
 for (const fragment of requiredLifecycleFragments) requireText(fragment, fragment);
 
 const stage11Fragments = [
-  "APP_VERSION='0.21.7'",
+  "APP_VERSION='0.22.0'",
   'FILE_STORE',
   'DEFAULT_SETTINGS_STAGE11',
   'AGENT_BUILDER_SYSTEM_PROMPT',

@@ -5159,6 +5159,11 @@ body{font-size:14px;line-height:20px;letter-spacing:-.006em}
 .composer .stop-btn{border-color:var(--border);background:var(--surface3);color:var(--text)}
 .pending-files{gap:6px}
 .pending-chip{border-color:var(--divider);border-radius:8px;background:var(--surface2)}
+.pending-chip.pending-file-tile{position:relative;display:grid;place-items:center;flex:0 0 52px;width:52px;height:52px;min-width:52px;padding:0;overflow:visible}
+.pending-file-visual{display:grid;place-items:center;width:100%;height:100%;overflow:hidden;border-radius:inherit;background:var(--surface3)}
+.pending-file-tile .attachment-thumb{width:100%;height:100%;border:0;border-radius:inherit;object-fit:cover;background:var(--surface3)}
+.pending-file-placeholder{color:var(--muted);font-size:11px;font-weight:800;letter-spacing:.02em}
+.pending-file-tile .pending-file-remove{position:absolute;top:-7px;right:-7px;z-index:1;width:26px;height:26px;min-height:26px;padding:0;border:1px solid var(--border);border-radius:50%;background:var(--surface);color:var(--text);font-size:16px;line-height:16px;box-shadow:var(--shadow-sm)}
 .hint-line{color:var(--faint);font-size:11px;line-height:16px}
 .project-files-panel{margin:0;padding:14px;border:1px solid var(--border);border-radius:8px;background:var(--surface);box-shadow:none}
 .project-files-use-row,.project-files-extra,.project-source-item,.project-source-empty{border-color:var(--divider);background:var(--surface2)}
@@ -6410,3 +6415,12 @@ input[type="checkbox"],input[type="radio"],input[type="range"]{accent-color:var(
 @media(prefers-reduced-motion:reduce){.agent-field-help::after{transition:none}}
 .agent-field-help::after{display:none}
 .agent-field-tooltip-layer{position:fixed;left:0;top:0;z-index:calc(var(--z-layer-dialog) + 20);max-width:min(320px,calc(100vw - 16px));padding:9px 11px;border:1px solid var(--border-strong);border-radius:10px;background:var(--surface-raised);box-shadow:var(--shadow-lg);color:var(--text-primary);font-size:.78rem;line-height:1.4;pointer-events:none;opacity:0;transform:translateY(3px);transition:opacity .14s ease,transform .14s ease}.agent-field-tooltip-layer.is-visible{opacity:1;transform:translateY(0)}.agent-field-tooltip-layer[hidden]{display:none}
+
+@media(min-width:761px){
+  .composer-inner{margin-bottom:10px;padding:5px}
+  .composer-box{min-height:48px;padding:4px 8px}
+  #messageInput{height:40px;min-height:40px}
+  .composer-box #attachBtn,.composer-box .composer-actions .round-btn{width:40px;height:40px;min-width:40px;min-height:40px}
+  .composer-toolbar{min-height:32px;padding:2px 4px 0}
+  .composer-toolbar .composer-tools-menu>summary{min-height:32px}
+}
