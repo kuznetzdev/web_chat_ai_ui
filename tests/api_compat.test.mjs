@@ -315,7 +315,7 @@ assert.equal(cachedCatalog.detailsById['catalog-model'].context_window, 8192);
     profileName: { value: '' },
     profileSaveKeyToggle: { checked: false },
     baseUrl: { value: '' },
-    apiKey: { value: '' },
+    apiKey: { value: '', closest: () => null },
     modelInput: { value: '' },
     topModelSelect: null,
   });
@@ -337,12 +337,12 @@ assert.equal(cachedCatalog.detailsById['catalog-model'].context_window, 8192);
     modelCatalog: { providerKey: 'https://a.example/v1|scope-a', models: ['a-model'] },
     modelAvailability: { providerKey: 'scope-a', checkedAt: '2026-07-22T00:00:00.000Z', checking: true, items: { 'a-model': { status: 'ok' } }, runId: 7 },
   });
-  appContext.applyProfile('scope-b');
-  assert.deepEqual(JSON.parse(JSON.stringify(scopedState.models)), [], 'profile switch must synchronously clear models from the previous profile');
+  await appContext.applyProfile('scope-b');
+  assert.deepEqual(JSON.parse(JSON.stringify(scopedState.models)), [], 'profile switch must clear models only after its atomic async transaction completes');
   assert.deepEqual(JSON.parse(JSON.stringify(scopedState.modelDetails)), {}, 'profile switch must clear model details from the previous profile');
   assert.equal(scopedState.modelCatalog, null, 'profile switch must invalidate the previous profile catalog');
   assert.deepEqual(JSON.parse(JSON.stringify(scopedState.modelAvailability.items)), {}, 'profile switch must clear previous availability');
-  assert.deepEqual(renderedCatalogs.at(-1), [], 'profile switch must synchronously clear model picker DOM');
+  assert.deepEqual(renderedCatalogs.at(-1), [], 'profile switch must clear model picker DOM after the transaction');
   appContext.renderModelOptions = originalRenderModelOptions;
   appContext.syncTopModelSelect = originalSyncTopModelSelect;
   appContext.syncModelSelectToInput = originalSyncModelSelectToInput;

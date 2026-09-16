@@ -27,6 +27,23 @@ assert.doesNotMatch(finalTypingRule, /animation:typingBounce\b/,
 assert.match(styles, /@keyframes typingBreath/,
   'typing indicator must use calm opacity breathing');
 
+const streamCursorRule = styles.slice(
+  styles.lastIndexOf('.stream-cursor::after'),
+  styles.indexOf('@keyframes streamCursorPulse'),
+);
+assert.match(streamCursorRule, /content:'\|'/,
+  'streaming cursor must retain its compatibility marker');
+assert.match(streamCursorRule, /color:transparent/,
+  'streaming cursor must render as a visual cue rather than a raw text pipe');
+assert.match(streamCursorRule, /border-radius:/,
+  'streaming cursor marker must retain its calm rounded shape');
+assert.match(streamCursorRule, /animation:streamCursorPulse 1\.15s ease-in-out infinite/,
+  'streaming cursor must use its dedicated calm animation');
+assert.match(styles, /@keyframes streamCursorPulse\{[^}]*opacity:[^}]*transform:scaleY\([^}]*\}[^}]*50%\{[^}]*opacity:[^}]*transform:scaleY\(/s,
+  'streaming cursor animation must stay on compositor-friendly opacity and transform');
+assert.match(styles, /@media\(prefers-reduced-motion:reduce\)\{[\s\S]*?\.stream-cursor::after[\s\S]*?animation:none!important[\s\S]*?opacity:1!important/s,
+  'reduced motion must leave the streaming cursor visible without animation');
+
 assert.match(html, /<img id="imageLightboxImage"[^>]*\bhidden\b/,
   'lightbox image must start hidden until a source is assigned');
 assert.match(dialogs, /imageLightboxImage\.hidden\s*=\s*false/,

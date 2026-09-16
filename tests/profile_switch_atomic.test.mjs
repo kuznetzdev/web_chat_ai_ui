@@ -47,7 +47,7 @@ const modelSearchResults = {
 const dom = {
   baseUrl: control('https://a.example/v1'),
   modelInput: control('model-a'),
-  apiKey: control('key-a'),
+  apiKey: { ...control('key-a'), closest: () => null },
   profileSaveKeyToggle: { checked: true, disabled: false },
   profileName: { ...control(), focus: () => {} },
   profileSelect: { ...control('profile-a'), closest: () => editorContainer },

@@ -172,16 +172,32 @@ function highlightCode(code, lang = '') {
   return out;
 }
 
+function fenceMarker(line) {
+  const match = String(line || '').match(/^(?:(\\?)([`~]{3,})|((?:\\[`~]){3,}))([^\r\n]*)$/);
+  if (!match) return null;
+  const marker = (match[3] || match[2]).replace(/\\/g, '');
+  if (new Set(marker).size !== 1) return null;
+  return {
+    escape: match[3] ? 'each' : match[1] ? 'whole' : 'none',
+    marker: marker[0],
+    length: marker.length,
+    suffix: match[4] || '',
+  };
+}
+
 function fenceOpening(line) {
-  const match = String(line || '').match(/^([`~]{3,})([^\r\n]*)$/);
-  if (!match || new Set(match[1]).size !== 1) return null;
-  return { marker: match[1][0], length: match[1].length, info: match[2] || '' };
+  const marker = fenceMarker(line);
+  return marker ? { ...marker, info: marker.suffix } : null;
 }
 
 function isFenceClosing(line, opening) {
   if (!opening) return false;
-  const match = String(line || '').match(/^([`~]{3,})[ \t]*$/);
-  return Boolean(match && match[1][0] === opening.marker && match[1].length >= opening.length);
+  const closing = fenceMarker(line);
+  return Boolean(closing
+    && /^[ \t]*$/.test(closing.suffix)
+    && closing.escape === opening.escape
+    && closing.marker === opening.marker
+    && closing.length >= opening.length);
 }
 
 function scanFencedBlocks(raw) {

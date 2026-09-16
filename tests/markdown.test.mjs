@@ -172,6 +172,48 @@ const md = loadMarkdown();
 }
 
 {
+  const source = [
+    '\\```json',
+    '{',
+    '  "cancel_requested": true,',
+    '  "progress_stage": "cancelled",',
+    '  "progress_percent": 0,',
+    '  "progress": {"stage": "CANCELLED", "percent": 0}',
+    '}',
+    '\\```',
+  ].join('\n');
+  const html = md.renderMarkdown(source);
+  assert.match(html, /class="code-block"/, 'a fence with one literal leading backslash must render as code');
+  assert.match(html, /data-code-lang="json"/, 'an escaped fence opener must retain its language');
+  assert.match(html, /<span class="tok-key">&quot;cancel_requested&quot;<\/span>/, 'escaped JSON fence content must use JSON highlighting');
+  assert.doesNotMatch(html, /<p>\\```json|\\```<\/p>/, 'escaped fence markers must not remain visible as paragraph text');
+}
+
+{
+  const eachMarker = ['\\', '`', '\\', '`', '\\', '`'].join('');
+  const source = [
+    `${eachMarker}json`,
+    '{',
+    '  "cancel_requested": true,',
+    '  "progress_stage": "cancelled",',
+    '  "progress_percent": 0,',
+    '  "progress": {"stage": "CANCELLED", "percent": 0}',
+    '}',
+    eachMarker,
+  ].join('\n');
+  const html = md.renderMarkdown(source);
+  assert.match(html, /class="code-block"/, 'a fence with each backtick escaped must render as code');
+  assert.match(html, /data-code-lang="json"/, 'a per-backtick escaped opener must retain its language');
+  assert.match(html, /<span class="tok-key">&quot;cancel_requested&quot;<\/span>/, 'per-backtick escaped JSON fence content must use JSON highlighting');
+  assert.doesNotMatch(html, /<p>\\`\\`\\`json|\\`\\`\\`<\/p>/, 'per-backtick escaped fence markers must not remain visible as paragraph text');
+
+  const wholeMarker = ['\\', '```'].join('');
+  const mixedSource = source.slice(0, -eachMarker.length) + wholeMarker;
+  const mixedHtml = md.renderMarkdown(mixedSource);
+  assert.match(mixedHtml, /data-code-state="incomplete"/, 'a closer with another escape format must not close the per-backtick escaped fence');
+}
+
+{
   const source = '```\nreceived fragment\n';
   const complete = md.renderMarkdown(source);
   const stopped = md.renderMarkdown(source, { codeState: 'stopped' });

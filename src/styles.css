@@ -5164,6 +5164,7 @@ body{font-size:14px;line-height:20px;letter-spacing:-.006em}
 .pending-file-tile .attachment-thumb{width:100%;height:100%;border:0;border-radius:inherit;object-fit:cover;background:var(--surface3)}
 .pending-file-placeholder{color:var(--muted);font-size:11px;font-weight:800;letter-spacing:.02em}
 .pending-file-tile .pending-file-remove{position:absolute;top:-7px;right:-7px;z-index:1;width:26px;height:26px;min-height:26px;padding:0;border:1px solid var(--border);border-radius:50%;background:var(--surface);color:var(--text);font-size:16px;line-height:16px;box-shadow:var(--shadow-sm)}
+.pending-file-tile .pending-file-truncated{position:absolute;right:2px;bottom:2px;z-index:1;max-width:48px;padding:1px 3px;overflow:hidden;border-radius:3px;background:var(--warning-bg);color:var(--warning);font-size:8px;font-weight:800;line-height:10px;white-space:nowrap;text-overflow:ellipsis}
 .hint-line{color:var(--faint);font-size:11px;line-height:16px}
 .project-files-panel{margin:0;padding:14px;border:1px solid var(--border);border-radius:8px;background:var(--surface);box-shadow:none}
 .project-files-use-row,.project-files-extra,.project-source-item,.project-source-empty{border-color:var(--divider);background:var(--surface2)}
@@ -6423,4 +6424,24 @@ input[type="checkbox"],input[type="radio"],input[type="range"]{accent-color:var(
   .composer-box #attachBtn,.composer-box .composer-actions .round-btn{width:40px;height:40px;min-width:40px;min-height:40px}
   .composer-toolbar{min-height:32px;padding:2px 4px 0}
   .composer-toolbar .composer-tools-menu>summary{min-height:32px}
+}
+
+/* Streaming content is replaced in-place, so keep its cue outside that flow. */
+.stream-cursor::after{
+  content:'|';
+  display:inline-block;
+  width:2px;
+  height:.9em;
+  margin-left:.28em;
+  border-radius:var(--r-pill);
+  vertical-align:-.08em;
+  color:transparent;
+  background:var(--primary);
+  transform:scaleY(.72);
+  transform-origin:center;
+  animation:streamCursorPulse 1.15s ease-in-out infinite;
+}
+@keyframes streamCursorPulse{
+  0%,100%{opacity:.55;transform:scaleY(.72)}
+  50%{opacity:1;transform:scaleY(1)}
 }

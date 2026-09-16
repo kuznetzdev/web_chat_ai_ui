@@ -324,8 +324,9 @@ function openProjectActionDialog(action,chatId){closeChatMenu();const chat=getCh
 
 // ─── Chat drafts (Stage 8E) ───────────────────────────────────────────────────
 const chatDrafts=new Map();
-function emptyEditMode(){return{active:false,messageId:null,originalContent:'',turnId:null,originalFiles:[],chatId:null}}
-function normalizeEditMode(value,chatId){return value?.active?{active:true,messageId:value.messageId||null,originalContent:value.originalContent||'',turnId:value.turnId||null,originalFiles:cloneAttachments(value.originalFiles||[]),chatId:chatId||value.chatId||null}:emptyEditMode()}
+function emptyEditMode(){return{active:false,messageId:null,originalContent:'',turnId:null,originalFiles:[],chatId:null,composerSnapshot:null}}
+function normalizeComposerSnapshot(value){return value&&typeof value==='object'?{text:String(value.text||''),pendingFiles:cloneAttachments(value.pendingFiles||[]),operationMode:['chat','image','embeddings'].includes(value.operationMode)?value.operationMode:'chat'}:null}
+function normalizeEditMode(value,chatId){return value?.active?{active:true,messageId:value.messageId||null,originalContent:value.originalContent||'',turnId:value.turnId||null,originalFiles:cloneAttachments(value.originalFiles||[]),chatId:chatId||value.chatId||null,composerSnapshot:normalizeComposerSnapshot(value.composerSnapshot)}:emptyEditMode()}
 function normalizeChatDraft(raw={},chat=null){const settings=chat?.settings||{};return{text:String(raw.text||''),pendingFiles:cloneAttachments(raw.pendingFiles||raw.files||[]),operationMode:['chat','image','embeddings'].includes(raw.operationMode)?raw.operationMode:(settings.operationMode||'chat'),editMode:normalizeEditMode(raw.editMode,chat?.id||null),settings:sanitizeSettingsForStorage(raw.settings||settings||DEFAULT_SETTINGS)}}
 function getStoredDraft(chatId){const chat=getChat(chatId);return normalizeChatDraft(chatDrafts.get(chatId)||chat?.draft||{},chat)}
 function saveDraft(chatId){if(!chatId)return;const chat=getChat(chatId);const draft=normalizeChatDraft({text:dom.messageInput?.value||'',pendingFiles:state.pendingFiles||[],operationMode:getOperationMode(),editMode:state.editMode?.chatId&&state.editMode.chatId!==chatId?emptyEditMode():state.editMode,settings:readSettingsSnapshot?readSettingsSnapshot():chat?.settings},chat);chatDrafts.set(chatId,draft);if(chat)chat.draft=draft}

@@ -93,6 +93,9 @@ export async function assertParallelChatRuntime(page, origin) {
   await page.navigate(`${origin}/`);
   await waitForAppReady(page);
   await configureMockConnection(page, origin);
+  await page.connection.send('Emulation.setEmulatedMedia', {
+    features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }],
+  }, page.sessionId);
 
   const result = await page.evaluate(`(async () => {
     const app = window.LocalChatAI.app;
@@ -165,10 +168,13 @@ export async function assertParallelChatRuntime(page, origin) {
     });
     document.body.appendChild(streamingFixture);
     const streamContent = streamingFixture.querySelector('[data-message-content]');
-    const streamCursor = getComputedStyle(streamContent, '::after').content;
+    const streamCursorStyle = getComputedStyle(streamContent, '::after');
+    const streamCursor = streamCursorStyle.content;
     const streamingUi = {
       hasCursor: streamContent?.classList.contains('stream-cursor') === true,
       cursorContent: streamCursor,
+      cursorWidth: streamCursorStyle.width,
+      cursorAnimationName: streamCursorStyle.animationName,
       cursorClean: ![String.fromCodePoint(0x0432,0x2013,0x00ae), String.fromCodePoint(0x0420,0x0406)].some((fragment) => String(streamCursor).includes(fragment)),
       actionsHidden: streamingFixture.querySelector('.msg-actions')?.classList.contains('hidden') === true,
       tagsHidden: !streamingFixture.querySelector('.tag-row'),
@@ -277,6 +283,8 @@ export async function assertParallelChatRuntime(page, origin) {
   assert.deepEqual(result.streamingUi, {
     hasCursor: true,
     cursorContent: '"|"',
+    cursorWidth: '2px',
+    cursorAnimationName: 'streamCursorPulse',
     cursorClean: true,
     actionsHidden: true,
     tagsHidden: true,
@@ -288,6 +296,31 @@ export async function assertParallelChatRuntime(page, origin) {
     tagsVisible: true,
     sourceChipsVisible: true,
   });
+  await page.connection.send('Emulation.setEmulatedMedia', {
+    features: [{ name: 'prefers-reduced-motion', value: 'reduce' }],
+  }, page.sessionId);
+  try {
+    await page.waitFor("window.matchMedia('(prefers-reduced-motion: reduce)').matches === true");
+    const reducedCursor = await page.evaluate(`(() => {
+      const fixture = window.LocalChatAI.app.createMessageNode({
+        id: 'stream-reduced-motion-fixture',
+        role: 'assistant',
+        modelId: 'browser-mock',
+        content: 'partial answer',
+        createdAt: new Date().toISOString(),
+        status: 'streaming',
+      });
+      document.body.appendChild(fixture);
+      const content = fixture.querySelector('[data-message-content]');
+      const cursor = getComputedStyle(content, '::after');
+      const result = { content: cursor.content, animationName: cursor.animationName, opacity: cursor.opacity };
+      fixture.remove();
+      return result;
+    })()`);
+    assert.deepEqual(reducedCursor, { content: '"|"', animationName: 'none', opacity: '1' });
+  } finally {
+    await page.connection.send('Emulation.setEmulatedMedia', { features: [] }, page.sessionId);
+  }
   assert.equal(result.generatingStatusVisible, true);
   assert.equal(result.inactiveDidNotOverwriteActiveMessages, true);
   assert.equal(result.parallelScoped, true);
@@ -4950,6 +4983,95 @@ export async function assertFileAttachmentStoryLoop(page, origin) {
   assert.equal(sentState.registryCount, 15);
 }
 
+export async function assertDelayedTextAttachmentSendGuard(page, origin) {
+  await closeTransientUi(page);
+  await configureMockConnection(page, origin);
+
+  await page.evaluate(`(async () => {
+    const app = window.LocalChatAI.app;
+    const chat = await app.createChat({ switchTo: true });
+    chat.title = 'UI-022 delayed markdown and xml attachments';
+    chat.messages = [];
+    app.state.pendingFiles = [];
+    const compareToggle = document.querySelector('#compareToggle');
+    compareToggle.checked = false;
+    compareToggle.dispatchEvent(new Event('change', { bubbles: true }));
+    const sourceMode = document.querySelector('#sourceContextModeSelect');
+    sourceMode.value = 'auto';
+    sourceMode.dispatchEvent(new Event('change', { bubbles: true }));
+    app.renderAll();
+
+    const delayedFile = (name, type, text, key) => {
+      const file = new File([text], name, { type });
+      Object.defineProperty(file, 'text', {
+        configurable: true,
+        value: () => new Promise((resolve) => { window.__ui022Release[key] = () => resolve(text); }),
+      });
+      return file;
+    };
+    window.__ui022Release = {};
+    const transfer = new DataTransfer();
+    transfer.items.add(delayedFile('ui022-notes.md', 'text/markdown', '# UI022_MD_TEXT\\n\\nMarkdown source survives the first send.', 'md'));
+    const input = document.querySelector('#fileInput');
+    Object.defineProperty(input, 'files', { value: transfer.files, configurable: true });
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    const message = document.querySelector('#messageInput');
+    message.value = 'Read files from both delayed sources.';
+    message.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+
+  await page.waitFor('typeof window.__ui022Release?.md === "function"', 5_000);
+  const beforeSend = await page.evaluate('window.__browserAcceptance.requests.length');
+  const pending = await page.evaluate(`(() => ({
+    sendDisabled: document.querySelector('#sendBtn')?.disabled === true,
+    processing: document.querySelector('#pendingFiles [data-file-import-status]')?.textContent || '',
+    pendingFiles: window.LocalChatAI.app.state.pendingFiles.length,
+    registryFiles: window.LocalChatAI.app.state.fileRegistry.filter((file) => String(file.name || '').startsWith('ui022-')).length,
+  }))()`);
+  assert.equal(pending.sendDisabled, true, 'send must remain blocked while a text attachment is parsing');
+  assert.match(pending.processing, /обрабатыва/i, 'the composer must expose the attachment processing state');
+  assert.equal(pending.pendingFiles, 0, 'unfinished files must not be attached');
+  assert.equal(pending.registryFiles, 0, 'unfinished files must not be committed to the registry');
+
+  await page.evaluate(`(() => {
+    const file = new File(['<?xml version="1.0"?><root><item>UI022_XML_TEXT</item></root>'], 'ui022-data.xml', { type: 'application/xml' });
+    Object.defineProperty(file, 'text', {
+      configurable: true,
+      value: () => new Promise((resolve) => { window.__ui022Release.xml = () => resolve('<?xml version="1.0"?><root><item>UI022_XML_TEXT</item></root>'); }),
+    });
+    const transfer = new DataTransfer();
+    transfer.items.add(file);
+    const input = document.querySelector('#fileInput');
+    Object.defineProperty(input, 'files', { value: transfer.files, configurable: true });
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+
+  await page.evaluate(`(() => { window.__ui022Send = window.LocalChatAI.app.sendMessageFromComposer(); })()`);
+  assert.equal(await page.evaluate(`window.__browserAcceptance.requests.length`), beforeSend, 'a programmatic send must wait for parsing to complete');
+
+  await page.evaluate('window.__ui022Release.md()');
+  await page.waitFor('typeof window.__ui022Release?.xml === "function"', 5_000);
+  assert.equal(await page.evaluate(`window.__browserAcceptance.requests.length`), beforeSend, 'the second queued file must also delay the already-started send');
+  await page.evaluate('window.__ui022Release.xml()');
+  await page.waitFor(`window.__browserAcceptance.requests.slice(${beforeSend}).some((item) => item.path === '/chat/completions' && JSON.stringify(item.body || {}).includes('UI022_MD_TEXT') && JSON.stringify(item.body || {}).includes('UI022_XML_TEXT'))`, 8_000);
+  await page.evaluate('window.__ui022Send');
+  const sent = await page.evaluate(`(() => {
+    const app = window.LocalChatAI.app;
+    const requests = window.__browserAcceptance.requests.slice(${beforeSend});
+    const request = requests.find((item) => item.path === '/chat/completions');
+    const user = [...(app.state.chats.find((item) => item.id === app.state.currentChatId)?.messages || [])].reverse().find((item) => item.role === 'user');
+    const record = (name) => app.state.fileRegistry.find((item) => item.name === name) || {};
+    return { requests: requests.map((item) => ({ path: item.path, body: JSON.stringify(item.body || {}) })), userAttachmentCount: user?.attachments?.length || 0, userAttachmentTextReady: (user?.attachments || []).every((file) => Boolean(file.text)), markdown: record('ui022-notes.md').text || '', xml: record('ui022-data.xml').text || '', pendingCount: app.state.pendingFiles.length };
+  })()`);
+  assert.equal(sent.requests.length, 1, JSON.stringify(sent));
+  assert.equal(sent.userAttachmentCount, 2, JSON.stringify(sent));
+  assert.equal(sent.userAttachmentTextReady, true, JSON.stringify(sent));
+  assert.equal(sent.pendingCount, 0, JSON.stringify(sent));
+  assert.match(sent.markdown, /UI022_MD_TEXT/);
+  assert.match(sent.xml, /UI022_XML_TEXT/);
+  assert.equal(sent.requests[0].body.includes('UI022_MD_TEXT') && sent.requests[0].body.includes('UI022_XML_TEXT'), true, JSON.stringify(sent));
+}
+
 export async function assertSemanticLiteAttachmentRetrievalStoryLoop(page, origin) {
   await closeTransientUi(page);
 
@@ -8409,7 +8531,12 @@ export async function assertComposerClipboardAttachmentPreviews(page) {
   }))()`);
   assert.deepEqual(editAttachment, { title: 'compact-notes.txt', hasRemove: true });
   await page.click('#editCancelBtn');
-  await page.waitFor('document.querySelectorAll("#pendingFiles .pending-file-tile").length === 0', 5_000);
+  await page.waitFor('document.querySelectorAll("#pendingFiles .pending-file-tile").length === 1', 5_000);
+  const restoredDraft = await page.evaluate(`(() => ({
+    title: document.querySelector('#pendingFiles .pending-file-tile')?.getAttribute('title') || '',
+    pending: window.LocalChatAI.app.state.pendingFiles.map((file) => file.name),
+  }))()`);
+  assert.deepEqual(restoredDraft, { title: 'compact-notes.txt', pending: ['compact-notes.txt'] });
 }
 
 export async function assertChatMenuAndProjectActionDialog(page) {
