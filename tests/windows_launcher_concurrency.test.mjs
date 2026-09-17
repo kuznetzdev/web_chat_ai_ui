@@ -23,7 +23,11 @@ const powershell = join(process.env.SystemRoot, 'System32', 'WindowsPowerShell',
 const launchEnvironment = { ...process.env, PORT: '', WEB_CHAT_CONCURRENT_NODE: nodePath, WEB_CHAT_CONCURRENT_ROOT: portableRoot };
 const fixtureUrls = new Set();
 let heartbeatBusy = false;
-const canonicalOccupier = createServer();
+const canonicalOccupierSockets = new Set();
+const canonicalOccupier = createServer((socket) => {
+  canonicalOccupierSockets.add(socket);
+  socket.once('close', () => canonicalOccupierSockets.delete(socket));
+});
 const canonicalOccupierOwned = await new Promise((resolveListen) => {
   canonicalOccupier.once('error', () => resolveListen(false));
   canonicalOccupier.listen(4173, '127.0.0.1', () => resolveListen(true));
@@ -160,5 +164,14 @@ try {
   assert.equal(cleanup.code, 0, cleanup.stderr);
   assert.ok(portableRoot.startsWith(join(tmpdir(), 'web-chat-concurrent-')));
   await rm(portableRoot, { recursive: true, force: true, maxRetries: 8, retryDelay: 200 });
-  if (canonicalOccupierOwned) await new Promise((resolveClose) => canonicalOccupier.close(resolveClose));
+  if (canonicalOccupierOwned) {
+    const closePromise = new Promise((resolveClose, rejectClose) => {
+      canonicalOccupier.close((error) => {
+        if (error) rejectClose(error);
+        else resolveClose();
+      });
+    });
+    for (const socket of canonicalOccupierSockets) socket.destroy();
+    await closePromise;
+  }
 }

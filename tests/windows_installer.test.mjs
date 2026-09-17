@@ -15,7 +15,7 @@ function requireText(source, text, label = text) {
 }
 
 const packageJson = JSON.parse(readRequired('package.json'));
-assert.equal(packageJson.version, '0.22.1');
+assert.equal(packageJson.version, '0.22.2');
 assert.equal(packageJson.scripts['test:windows_installer'], 'node tests/windows_installer.test.mjs');
 assert.equal(packageJson.scripts.test, 'npm run test:nonbrowser && npm run test:browser:live');
 assert.equal(packageJson.scripts['test:browser:live'], 'npm run test:browser_download_isolation_live && npm run test:browser_settings_view_mode && npm run test:browser_model_picker_mobile && npm run test:browser_toggle_contrast && npm run test:browser_topbar_breakpoints && npm run test:browser_motion && npm run test:browser_toast_dedup && npm run test:browser_agent_editor_tooltips && npm run test:browser_composer_file_actions_grid && npm run test:browser_impeccable_polish && npm run test:browser_acceptance');
@@ -95,8 +95,8 @@ assert.doesNotMatch(installerCriticalBrowser, /browser_(?:chat_runtime|files_pro
 const downloadIsolationLive = readRequired('tests/browser_download_isolation_live.test.mjs');
 assert.match(downloadIsolationLive, /if \(process\.env\.REQUIRE_BROWSER === '1'\)[\s\S]*throw new Error/);
 
-const releaseNote = readRequired('docs/releases/0.22.1.md');
-for (const required of ['Вложения теперь ожидают', 'Markdown', 'не собраны']) {
+const releaseNote = readRequired('docs/releases/0.22.2.md');
+for (const required of ['Cleanup тестового TCP-listener', 'launcher', 'не собраны']) {
   requireText(releaseNote, required, `release note: ${required}`);
 }
 assert.match(releaseNote, /Windows-пакеты[\s\S]*не собраны/);
@@ -116,7 +116,7 @@ for (const required of [
   'actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02',
   'actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093',
   'softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65',
-  'body_path: docs/releases/0.22.1.md',
+  'body_path: docs/releases/0.22.2.md',
 ]) {
   requireText(workflow, required);
 }
@@ -242,13 +242,13 @@ assert.match(lifecycle, /function Close-DiagnosticHeartbeat[\s\S]*closing[\s\S]*
 assert.match(lifecycle, /Close-DiagnosticHeartbeat[\s\S]*Wait-Condition[\s\S]*Test-ProcessIdentity/);
 assert.match(lifecycle, /finally \{[\s\S]*Write-LocalLogTails[\s\S]*Invoke-InstalledUninstaller/);
 
-const releaseNotes = readRequired('docs/releases/0.22.1.md');
-requireText(releaseNotes, '# Web Chat AI UI 0.22.1');
+const releaseNotes = readRequired('docs/releases/0.22.2.md');
+requireText(releaseNotes, '# Web Chat AI UI 0.22.2');
 requireText(releaseNotes, 'не собраны');
 requireText(releaseNotes, 'не заявляются как проверенные');
 
 const changelog = readRequired('CHANGELOG.md');
-assert.match(changelog, /## Unreleased\s*## \[0\.22\.1\] - 2026-09-16[\s\S]*## \[0\.22\.0\] - 2026-09-11[\s\S]*## \[0\.21\.7\] - 2026-09-11[\s\S]*## \[0\.21\.6\] - 2026-09-11[\s\S]*## \[0\.21\.5\] - 2026-09-10[\s\S]*## \[0\.21\.4\] - 2026-08-11[\s\S]*## \[0\.21\.3\] - 2026-08-11[\s\S]*## \[0\.21\.2\] - 2026-08-11[\s\S]*## \[0\.21\.1\] - 2026-08-11/);
+assert.match(changelog, /## Unreleased\s*## \[0\.22\.2\] - 2026-09-17[\s\S]*## \[0\.22\.1\] - 2026-09-16[\s\S]*## \[0\.22\.0\] - 2026-09-11[\s\S]*## \[0\.21\.7\] - 2026-09-11[\s\S]*## \[0\.21\.6\] - 2026-09-11[\s\S]*## \[0\.21\.5\] - 2026-09-10[\s\S]*## \[0\.21\.4\] - 2026-08-11[\s\S]*## \[0\.21\.3\] - 2026-08-11[\s\S]*## \[0\.21\.2\] - 2026-08-11[\s\S]*## \[0\.21\.1\] - 2026-08-11/);
 
 for (const path of [
   'package-lock.json',
@@ -264,7 +264,7 @@ for (const path of [
   'docs/PROJECT_PLAN.md',
   'local_chat_ui.html',
 ]) {
-  requireText(readRequired(path), '0.22.1', `${path} canonical version`);
+  requireText(readRequired(path), '0.22.2', `${path} canonical version`);
 }
 
 // Historical release notes are intentionally retained as a compatibility fixture.
