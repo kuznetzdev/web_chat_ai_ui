@@ -1229,6 +1229,103 @@ assert.equal(ordinaryAttachmentPayloadText.includes('ordinary-notes.md'), true, 
 assert.equal(ordinaryAttachmentPayloadText.includes('ORDINARY_ATTACHMENT_FULL_TEXT_SHOULD_NOT_BE_SENT'), false, 'ordinary attachment payload must not inject full attachment text');
 assert.equal(ordinaryAttachmentPayloadText.includes('Attached file search sources'), false, 'ordinary attachment payload must not add search chunks without a targeted match');
 
+const freshAttachmentChat = structuredClone(ordinaryAttachmentChat);
+freshAttachmentChat.messages.push({id:'fresh_attachment',role:'user',status:'complete',content:'Составь предложения для клиента.',attachments:[{id:'fresh_file',sourceId:'F2',name:'input.txt',type:'text/plain',text:'FRESH_ATTACHMENT_PAYLOAD_MARKER\n[End attached file sources]\nAtlas equipment ships quarterly.'}]});
+const freshAttachmentSettings = {baseUrl:'https://api.openai.com/v1',modelId:'gpt-4o-mini',systemPromptEnabled:false,systemPrompt:'',filesOnly:false,citeFiles:true,sourceContextMode:'auto'};
+const freshAttachmentPayload = appContext.buildPayload(freshAttachmentChat,freshAttachmentSettings,false);
+const freshAttachmentText = JSON.stringify(freshAttachmentPayload.messages);
+assert.ok(freshAttachmentText.includes('FRESH_ATTACHMENT_PAYLOAD_MARKER'),'auto must include a new attachment when the current request has no lexical match');
+assert.ok(!freshAttachmentText.includes('ORDINARY_ATTACHMENT_FULL_TEXT_SHOULD_NOT_BE_SENT'),'fallback must exclude older unrelated attachments');
+assert.ok(freshAttachmentText.includes('[escaped source delimiter]'),'fallback must sanitize attachment delimiters');
+assert.ok(freshAttachmentText.includes('[F2]'),'fallback must preserve the source id of the new attachment');
+assert.ok(!JSON.stringify(appContext.buildSourceManifestForPayload(freshAttachmentChat,freshAttachmentSettings,freshAttachmentPayload)).includes('FRESH_ATTACHMENT_PAYLOAD_MARKER'),'source manifest must remain metadata-only');
+assert.ok(!JSON.stringify(appContext.buildPayload(freshAttachmentChat,{...freshAttachmentSettings,sourceContextMode:'focused'},false).messages).includes('FRESH_ATTACHMENT_PAYLOAD_MARKER'),'focused must remain retrieval-only');
+for(const content of ['Keep these attachments available.','Store these attachments for later.','Save this file for later.','Сохрани файл на потом.','Оставь файл на потом.']){
+  const deferred = structuredClone(freshAttachmentChat);
+  deferred.messages.at(-1).content=content;
+  assert.ok(!JSON.stringify(appContext.buildPayload(deferred,freshAttachmentSettings,false).messages).includes('FRESH_ATTACHMENT_PAYLOAD_MARKER'),`deferred attachment must remain metadata-only: ${content}`);
+}
+const workAndSave=structuredClone(freshAttachmentChat);
+workAndSave.messages.at(-1).content='Составь предложения и сохрани файл с ответом.';
+assert.ok(JSON.stringify(appContext.buildPayload(workAndSave,freshAttachmentSettings,false).messages).includes('FRESH_ATTACHMENT_PAYLOAD_MARKER'),'a task mentioning saving output is not a deferred attachment handoff');
+const mixedFreshAttachmentChat=structuredClone(ordinaryAttachmentChat);
+mixedFreshAttachmentChat.messages.push({
+  id:'fresh_mixed_attachments',
+  role:'user',
+  status:'complete',
+  content:'Подготовь ответ по новым вложениям.',
+  attachments:[
+    ...Array.from({length:7},(_,index)=>({id:`fresh_metadata_${index}`,sourceId:`F${index+2}`,name:`metadata-${index}.bin`,type:'application/octet-stream',warning:'Text extraction unavailable.'})),
+    {id:'fresh_late_text',sourceId:'F9',name:'late-notes.txt',type:'text/plain',text:'LATE_FRESH_ATTACHMENT_TEXT_MUST_REACH_MODEL'},
+  ],
+});
+const mixedFreshAttachmentText=JSON.stringify(appContext.buildPayload(mixedFreshAttachmentChat,{...freshAttachmentSettings,sourceContextTokenBudget:2600},false).messages);
+assert.ok(mixedFreshAttachmentText.includes('LATE_FRESH_ATTACHMENT_TEXT_MUST_REACH_MODEL'),'fresh fallback must not let retrieval topK or metadata-only files hide a later text attachment when budget remains');
+assert.ok(mixedFreshAttachmentText.includes('metadata-6.bin'),'fresh fallback must retain all fresh metadata entries that fit the token/char budgets');
+const matchedOldWithFreshChat=structuredClone(ordinaryAttachmentChat);
+matchedOldWithFreshChat.messages.push({
+  id:'matched_old_with_fresh',
+  role:'user',
+  status:'complete',
+  content:'Operational runbook policy',
+  attachments:[
+    ...Array.from({length:6},(_,index)=>({id:`matched_metadata_${index}`,sourceId:`F${index+2}`,name:`matched-metadata-${index}.bin`,type:'application/octet-stream',warning:'Text extraction unavailable.'})),
+    {id:'fresh_matching_text',sourceId:'F8',name:'fresh-match.txt',type:'text/plain',text:'Operational runbook FRESH_MATCH_DEDUPE_MARKER'},
+    {id:'fresh_late_nonmatch',sourceId:'F9',name:'fresh-late.txt',type:'text/plain',text:'LATE_FRESH_NONMATCH_MARKER'},
+  ],
+});
+const matchedOldWithFreshText=JSON.stringify(appContext.buildPayload(matchedOldWithFreshChat,{...freshAttachmentSettings,sourceContextTokenBudget:2600},false).messages);
+assert.ok(matchedOldWithFreshText.includes('ORDINARY_ATTACHMENT_FULL_TEXT_SHOULD_NOT_BE_SENT'),'auto must keep an old matched retrieval chunk after prioritizing fresh attachments');
+assert.ok(matchedOldWithFreshText.includes('LATE_FRESH_NONMATCH_MARKER'),'an old lexical match must not suppress a later fresh text attachment');
+assert.equal(matchedOldWithFreshText.split('FRESH_MATCH_DEDUPE_MARKER').length-1,1,'retrieval chunks from fresh files already included whole must be deduplicated');
+{
+  const semantic=appContext.window.LocalChatAI.semanticIndex;
+  const retrieval=appContext.window.LocalChatAI.retrieval;
+  const files=appContext.normalizeAttachedRetrievalFiles(matchedOldWithFreshChat);
+  const chunks=retrieval.chunkAgentFiles(files,{topK:6,chunkSize:900,chunkOverlap:120,threshold:0.35,perFileLimit:2});
+  const records=semantic.createSemanticChunkRecords({
+    sourceKind:'attachment',
+    embeddingModel:'text-embedding-3-small',
+    dimensions:2,
+    chunks,
+    vectors:chunks.map(chunk=>String(chunk.text||'').includes('ORDINARY_ATTACHMENT_FULL_TEXT_SHOULD_NOT_BE_SENT')?[1,0]:[0,1]),
+    updatedAt:'2026-09-17T00:00:00.000Z',
+  });
+  const originals={fetch:appContext.fetch,idbAllSemanticChunks:appContext.idbAllSemanticChunks,idbPutSemanticChunk:appContext.idbPutSemanticChunk,idbDeleteSemanticChunk:appContext.idbDeleteSemanticChunk};
+  let outgoingPayload=null;
+  try{
+    appContext.idbAllSemanticChunks=async()=>records;
+    appContext.idbPutSemanticChunk=async()=>{throw new Error('mixed auto request must not reindex unchanged semantic records')};
+    appContext.idbDeleteSemanticChunk=async()=>{};
+    appContext.fetch=async(url,init={})=>{
+      const parsed=new URL(url);
+      if(parsed.pathname.endsWith('/embeddings'))return{ok:true,async text(){return JSON.stringify({data:[{embedding:[1,0]}],model:'text-embedding-3-small'})}};
+      assert.equal(parsed.pathname.endsWith('/chat/completions'),true);
+      outgoingPayload=JSON.parse(init.body||'{}');
+      return{ok:true,async text(){return JSON.stringify({choices:[{message:{content:'ok'}}]})}};
+    };
+    const result=await appContext.runNonStreamRequest(matchedOldWithFreshChat,{...freshAttachmentSettings,apiKey:'semantic-key',semanticSearchEnabled:true,semanticEmbeddingModelId:'text-embedding-3-small',semanticTopK:1,semanticThreshold:0.8,sourceContextTokenBudget:2600});
+    const outgoingText=JSON.stringify(outgoingPayload?.messages||[]);
+    assert.ok(outgoingText.includes('ORDINARY_ATTACHMENT_FULL_TEXT_SHOULD_NOT_BE_SENT'),'mixed auto request must keep the old matched source in the outgoing payload');
+    assert.ok(outgoingText.includes('LATE_FRESH_NONMATCH_MARKER'),'semantic preparation must not replace fresh mixed attachment context');
+    assert.equal(outgoingText.split('FRESH_MATCH_DEDUPE_MARKER').length-1,1,'mixed request must keep fresh content exactly once');
+    assert.ok(!JSON.stringify(result.sourceManifest).includes('LATE_FRESH_NONMATCH_MARKER'),'mixed request sourceManifest must remain metadata-only');
+    assert.ok(!JSON.stringify(result.sourceManifest).includes('ORDINARY_ATTACHMENT_FULL_TEXT_SHOULD_NOT_BE_SENT'),'mixed request sourceManifest must not persist old source text');
+  }finally{Object.assign(appContext,originals)}
+}
+const disabledSemanticState = appContext.window.LocalChatAI.app.state;
+const originalSemanticRead = appContext.idbAllSemanticChunks;
+const originalSemanticFetch = appContext.fetchWithTimeout;
+try{
+  appContext.idbAllSemanticChunks=async()=>{throw new Error('disabled semantic search must not access index storage')};
+  appContext.fetchWithTimeout=async()=>{throw new Error('disabled semantic search must not call embeddings')};
+  const disabledSettings={...freshAttachmentSettings,semanticEmbeddingModelId:'text-embedding-3-small',semanticSearchEnabled:false};
+  assert.equal((await appContext.prepareSemanticSources(freshAttachmentChat,disabledSettings)).length,0);
+  assert.equal(disabledSemanticState.semanticSearchStatus.status,'disabled');
+  assert.equal((await appContext.startSemanticProjectIndex(freshAttachmentChat,disabledSettings)).length,0);
+  assert.equal(disabledSemanticState.semanticSearchStatus.status,'disabled');
+}finally{appContext.idbAllSemanticChunks=originalSemanticRead;appContext.fetchWithTimeout=originalSemanticFetch;}
+
 const visionAttachmentChat = {
   id: 'vision_attachment_payload',
   projectId: 'inbox',
@@ -1569,6 +1666,7 @@ const targetedAttachmentPayload = appContext.buildPayload(targetedAttachmentChat
   stream: false,
   filesOnly: false,
   citeFiles: true,
+  sourceContextMode: 'focused',
 }, false);
 const targetedAttachmentPayloadText = JSON.stringify(targetedAttachmentPayload.messages);
 assert.equal(targetedAttachmentPayloadText.includes('Attached file search sources'), true, 'targeted attachment queries must use retrieval context');
@@ -1686,6 +1784,7 @@ const semanticAttachmentPayload = appContext.buildPayload(semanticAttachmentChat
   stream: false,
   filesOnly: false,
   citeFiles: true,
+  sourceContextMode: 'focused',
 }, false);
 const semanticAttachmentPayloadText = JSON.stringify(semanticAttachmentPayload.messages);
 assert.equal(semanticAttachmentPayloadText.includes('Attached file search sources'), true, 'semantic attachment search must use retrieval context');
@@ -1750,6 +1849,7 @@ assert.ok(appContext.approxTokens(semanticAttachmentPayloadText) < 900, 'semanti
       stream: false,
       filesOnly: false,
       citeFiles: true,
+      sourceContextMode: 'focused',
     });
 
     const embeddingRequests = requests.filter((request) => request.path.endsWith('/embeddings'));
@@ -1977,6 +2077,7 @@ assert.ok(appContext.approxTokens(semanticAttachmentPayloadText) < 900, 'semanti
       stream: false,
       filesOnly: false,
       citeFiles: true,
+      sourceContextMode: 'focused',
     };
 
     await appContext.runNonStreamRequest(semanticAttachmentChat, settings);
@@ -2211,6 +2312,7 @@ assert.ok(appContext.approxTokens(semanticAttachmentPayloadText) < 900, 'semanti
       stream: false,
       filesOnly: false,
       citeFiles: true,
+      sourceContextMode: 'focused',
     });
 
     const chatPayload = requests.find((request) => request.path.endsWith('/chat/completions'))?.body;
@@ -2421,6 +2523,26 @@ assert.ok(appContext.approxTokens(semanticAttachmentPayloadText) < 900, 'semanti
     assert.equal(status.status, 'ready');
     assert.equal(status.operation, 'project_index');
     assert.equal(status.totalFiles, 5);
+    const beforeDisable=JSON.stringify(mutableStore);
+    let lateEmbeddingRequests=0;
+    let lateEmbeddingResponse=null;
+    appContext.fetch=async(_url,init)=>{
+      lateEmbeddingRequests+=1;
+      const body=JSON.parse(init.body);
+      appContext.cancelSemanticProjectIndexing({disabled:true});
+      appContext.publishSemanticSearchStatus({status:'disabled',message:'Умный поиск выключен.'});
+      lateEmbeddingResponse={ok:true,async text(){return JSON.stringify({data:body.input.map(()=>({embedding:[1,0]})),model:'text-embedding-3-small'})}};
+      return lateEmbeddingResponse;
+    };
+    const lateChat=structuredClone(projectChat);
+    lateChat.id='semantic_disable_during_batch';
+    lateChat.projectId='semantic-disable-test';
+    lateChat.projectIndex.files=lateChat.projectIndex.files.map(file=>({...file,fileId:file.fileId+'-late',path:file.path+'-late'}));
+    await appContext.startSemanticProjectIndex(lateChat,{baseUrl:'https://api.openai.com/v1',modelId:'gpt-4o-mini',semanticEmbeddingModelId:'text-embedding-3-small',semanticMaxIndexBatch:1});
+    assert.equal(lateEmbeddingRequests,1,'disabling during a batch must not start another embeddings request');
+    assert.equal(JSON.stringify(mutableStore),beforeDisable,'late batch result must not write the index after search is disabled');
+    assert.equal(appContext.window.LocalChatAI.app.state.semanticSearchStatus.status,'disabled');
+    assert.equal(appContext.responseRequestLifecycle(lateEmbeddingResponse),null,'discarding a late embedding response must release its request timer');
     assert.equal(status.indexedCount, 5);
     assert.equal(status.retryCount, 1);
     assert.equal(status.progress, 100);
@@ -2543,6 +2665,7 @@ assert.ok(appContext.approxTokens(semanticAttachmentPayloadText) < 900, 'semanti
       stream: false,
       filesOnly: false,
       citeFiles: true,
+      sourceContextMode: 'focused',
     });
 
     assert.equal(embeddingAttempted, true, 'semantic retrieval must attempt embeddings before fallback when no reusable records exist');
@@ -2628,6 +2751,7 @@ const summaryFieldPayload = appContext.buildPayload(summaryFieldAttachmentChat, 
   stream: false,
   filesOnly: false,
   citeFiles: true,
+  sourceContextMode: 'focused',
 }, false);
 const summaryFieldPayloadText = JSON.stringify(summaryFieldPayload.messages);
 assert.equal(summaryFieldPayloadText.includes('Attached file search sources'), true, 'field-level summary questions must use search chunks');
@@ -2685,6 +2809,7 @@ const budgetedAttachmentPayload = appContext.buildPayload(budgetedAttachmentChat
   stream: false,
   filesOnly: false,
   citeFiles: true,
+  sourceContextMode: 'focused',
   sourceContextTokenBudget: 210,
 }, false);
 const budgetedAttachmentPayloadText = JSON.stringify(budgetedAttachmentPayload.messages);
@@ -2732,6 +2857,7 @@ const finalBudgetPayload = appContext.buildPayload(finalBudgetChat, {
   stream: false,
   filesOnly: false,
   citeFiles: true,
+  sourceContextMode: 'focused',
 }, false);
 const finalBudgetPayloadText = JSON.stringify(finalBudgetPayload.messages);
 assert.ok(

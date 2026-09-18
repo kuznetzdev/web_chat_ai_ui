@@ -217,20 +217,30 @@ function collectSemanticSourceGroups(chat,settings){
   if(projectFiles.length)groups.push({sourceKind:'project_file',prefix:'S',files:projectFiles,semanticNamespace:projectSemanticNamespace(chat)});
   return groups;
 }
+const semanticPreparationControllers=new Map();
+function cancelSemanticPreparations(chat){for(const controller of semanticPreparationControllers.get(chat?.id||chat)||[])controller.abort()}
+function throwIfSemanticAborted(signal){if(signal?.aborted)throw apiError({kind:'abort',message:'Semantic search cancelled.'})}
 async function requestSemanticEmbeddings(settings,input,{signal=null,context='/embeddings semantic'}={}){
+  throwIfSemanticAborted(signal);
   const modelId=semanticEmbeddingModelId(settings);
   if(!modelId)throw apiError({kind:'semantic_embeddings_unconfigured',message:'Semantic embeddings model is not configured.'});
   const payload=providerAdapter().buildEmbeddingPayload({modelId,input});
   const endpoint=buildEndpointUrl(settings.baseUrl,'embeddings');
   const response=await fetchWithTimeout(endpoint,{method:'POST',headers:headersFor(settings),body:JSON.stringify(payload),signal},requestTimeouts().embeddings,context);
-  await ensureOk(response,context);
-  const json=await parseJsonStrict(response,context);
-  const result=providerAdapter().parseEmbeddingResponse(json);
-  const expected=Array.isArray(input)?input.length:1;
-  if(result.count!==expected)throw apiError({kind:'semantic_embedding_shape',message:`${context}: expected ${expected} vector(s), got ${result.count}.`});
-  return result;
+  try{
+    throwIfSemanticAborted(signal);
+    await ensureOk(response,context);
+    throwIfSemanticAborted(signal);
+    const json=await parseJsonStrict(response,context);
+    throwIfSemanticAborted(signal);
+    const result=providerAdapter().parseEmbeddingResponse(json);
+    const expected=Array.isArray(input)?input.length:1;
+    if(result.count!==expected)throw apiError({kind:'semantic_embedding_shape',message:`${context}: expected ${expected} vector(s), got ${result.count}.`});
+    return result;
+  }finally{if(responseRequestLifecycle(response))await discardResponseBody(response,context)}
 }
 async function ensureSemanticRecordsForGroup(group,settings,records,{signal=null,status=null}={}){
+  throwIfSemanticAborted(signal);
   const semantic=window.LocalChatAI?.semanticIndex;
   const retrieval=window.LocalChatAI?.retrieval;
   if(!semantic?.planSemanticIndexing||!semantic?.createSemanticChunkRecords||!retrieval?.chunkAgentFiles)return[];
@@ -242,7 +252,8 @@ async function ensureSemanticRecordsForGroup(group,settings,records,{signal=null
   const plan=semantic.planSemanticIndexing(chunks,relevantRecords,{sourceKind:group.sourceKind,embeddingModel:modelId});
   const groupStatus={sourceKind:group.sourceKind,sourceCount:group.files.length,chunkCount:chunks.length,reusedCount:plan.reusedRecords.length,indexedCount:0,staleCount:plan.staleRecordIds?.length||0,skippedByBatchCount:0};
   if(plan.staleRecordIds?.length){
-    await Promise.all(plan.staleRecordIds.map(id=>idbDeleteSemanticChunk(id).catch(error=>console.warn('Semantic stale chunk delete skipped:',error))));
+    for(const id of plan.staleRecordIds){throwIfSemanticAborted(signal);await idbDeleteSemanticChunk(id).catch(error=>console.warn('Semantic stale chunk delete skipped:',error))}
+    throwIfSemanticAborted(signal);
   }
   if(!plan.sourcesToIndex.length){
     if(status){
@@ -256,6 +267,7 @@ async function ensureSemanticRecordsForGroup(group,settings,records,{signal=null
   groupStatus.skippedByBatchCount=Math.max(0,plan.sourcesToIndex.length-toIndex.length);
   const input=toIndex.map(chunk=>String(chunk.text||''));
   const result=await requestSemanticEmbeddings(settings,input,{signal,context:`/embeddings semantic index ${group.sourceKind}`});
+  throwIfSemanticAborted(signal);
   const nextRecords=semantic.createSemanticChunkRecords({
     sourceKind:group.sourceKind,
     embeddingModel:modelId,
@@ -264,7 +276,8 @@ async function ensureSemanticRecordsForGroup(group,settings,records,{signal=null
     vectors:result.vectors,
     updatedAt:nowIso(),
   });
-  await Promise.all(nextRecords.map(record=>idbPutSemanticChunk(record)));
+  for(const record of nextRecords){throwIfSemanticAborted(signal);await idbPutSemanticChunk(record)}
+  throwIfSemanticAborted(signal);
   groupStatus.indexedCount=nextRecords.length;
   if(status){
     status.reusedCount+=groupStatus.reusedCount;
@@ -279,7 +292,7 @@ function semanticSourceDisplayId(record,index){
   return `S${index+1}`;
 }
 let semanticProjectIndexJob=null;
-function semanticProjectIndexJobIsCurrent(job){if(!job?.chat||job.chat.projectId!==job.projectId)return false;return !job.storedAtStart||getChat(job.chat.id)===job.chat}
+function semanticProjectIndexJobIsCurrent(job){if(!job?.chat||job.disabled||job.chat.projectId!==job.projectId)return false;return !job.storedAtStart||getChat(job.chat.id)===job.chat}
 function semanticProjectStatusPatch(job,patch={}){
   const total=Math.max(0,Number(job?.totalFiles)||0);
   const indexed=Math.max(0,Number(job?.indexedCount)||0);
@@ -327,6 +340,7 @@ async function requestSemanticEmbeddingsWithRetry(settings,input,{signal=null,co
   throw lastError;
 }
 async function startSemanticProjectIndex(chat=getCurrentChat(),settings=readSettingsSnapshot(),{signal=null}={}){
+  if(settings?.semanticSearchEnabled===false){publishSemanticSearchStatus({status:'disabled',operation:'project_index',message:'Умный поиск выключен.'});return[]}
   const semantic=window.LocalChatAI?.semanticIndex;
   const retrieval=window.LocalChatAI?.retrieval;
   const modelId=semanticEmbeddingModelId(settings);
@@ -388,12 +402,18 @@ async function startSemanticProjectIndex(chat=getCurrentChat(),settings=readSett
     }
     publishSemanticProjectIndexStatus(job,{status:'error',message:String(normalized?.message||normalized).slice(0,180),limits:options});
     return[];
+  }finally{
+    const status=semanticSearchStatusSnapshot();
+    if(semanticProjectIndexJob===job&&!semanticProjectIndexJobIsCurrent(job)&&status?.status==='running'&&status.operation==='project_index'){
+      publishSemanticSearchStatus(emptySemanticSearchStatus(semanticProjectStatusPatch(job,{status:'cancelled',message:'Фоновый semantic index отменен: проект или чат изменен.',limits:options})));
+    }
   }
 }
 function pauseSemanticProjectIndexing(){if(semanticProjectIndexJob)semanticProjectIndexJob.paused=true;return semanticSearchStatusSnapshot()}
-function cancelSemanticProjectIndexing(){if(semanticProjectIndexJob){semanticProjectIndexJob.canceled=true;try{semanticProjectIndexJob.controller?.abort()}catch{}}return semanticSearchStatusSnapshot()}
-async function retrySemanticProjectIndexing(){if(!semanticProjectIndexJob)return[];semanticProjectIndexJob.paused=false;semanticProjectIndexJob.canceled=false;return startSemanticProjectIndex(semanticProjectIndexJob.chat,semanticProjectIndexJob.settings)}
+function cancelSemanticProjectIndexing({disabled=false,chat=null}={}){if(semanticProjectIndexJob&&(!chat||semanticProjectIndexJob.chat.id===chat.id)){if(disabled)semanticProjectIndexJob.disabled=true;semanticProjectIndexJob.canceled=true;try{semanticProjectIndexJob.controller?.abort()}catch{}}return semanticSearchStatusSnapshot()}
+async function retrySemanticProjectIndexing(){if(!semanticProjectIndexJob)return[];const job=semanticProjectIndexJob;const chat=getChat(job.chat.id);if(job.storedAtStart&&!chat)return[];const settings=chat?settingsForTargetChat(chat):{...job.settings,...job.chat.settings};return startSemanticProjectIndex(chat||job.chat,settings)}
 async function prepareSemanticSources(chat,settings,{signal=null}={}){
+  if(settings?.semanticSearchEnabled===false){publishSemanticSearchStatus({status:'disabled',message:'Умный поиск выключен.'});return[]}
   const modelId=semanticEmbeddingModelId(settings);
   const semantic=window.LocalChatAI?.semanticIndex;
   const options=semanticSourceOptions(settings);
@@ -416,19 +436,34 @@ async function prepareSemanticSources(chat,settings,{signal=null}={}){
     return[];
   }
   const status=emptySemanticSearchStatus({status:'running',message:'Готовлю семантические источники.',model:modelId,groupCount:groups.length,limits:options,groups:[]});
-  publishSemanticSearchStatus(status);
+  const requestSignal=signal;
+  const controller=new AbortController();
+  const cancel=()=>controller.abort();
+  requestSignal?.addEventListener('abort',cancel,{once:true});
+  if(requestSignal?.aborted)cancel();
+  signal=controller.signal;
+  const scope=chat?.id||chat;
+  const controllers=semanticPreparationControllers.get(scope)||new Set();
+  controllers.add(controller);
+  semanticPreparationControllers.set(scope,controllers);
+  const publishStatus=next=>{if(!signal.aborted&&(!getChat(chat?.id)||chat.id===state.currentChatId))publishSemanticSearchStatus(next)};
+  publishStatus(status);
   try{
+    throwIfSemanticAborted(signal);
     const allRecords=await idbAllSemanticChunks();
+    throwIfSemanticAborted(signal);
     const scopedRecords=[];
     for(const group of groups){
       const records=await ensureSemanticRecordsForGroup(group,settings,allRecords,{signal,status});
+      throwIfSemanticAborted(signal);
       scopedRecords.push(...records);
     }
     if(!scopedRecords.length){
-      publishSemanticSearchStatus({...status,status:'empty',message:'Семантический индекс не дал готовых чанков.'});
+      publishStatus({...status,status:'empty',message:'Семантический индекс не дал готовых чанков.'});
       return[];
     }
     const queryResult=await requestSemanticEmbeddings(settings,query,{signal,context:'/embeddings semantic query'});
+    throwIfSemanticAborted(signal);
     const sourceBudget=semanticSourceBudget(settings,{filesOnly:Boolean(settings?.filesOnly)});
     const selected=semantic.selectSemanticChunks(queryResult.vectors[0],scopedRecords,{
       ...options,
@@ -442,7 +477,7 @@ async function prepareSemanticSources(chat,settings,{signal=null}={}){
       semantic:true,
       embeddingModel:modelId,
     }));
-    publishSemanticSearchStatus({
+    publishStatus({
       ...status,
       status:sources.length?'ready':'empty',
       message:sources.length?'Семантические источники выбраны для следующего prompt.':'Подходящих semantic chunks по порогу не найдено.',
@@ -453,11 +488,16 @@ async function prepareSemanticSources(chat,settings,{signal=null}={}){
     });
     return sources;
   }catch(error){
+    if(signal.aborted&&!requestSignal?.aborted)return[];
     const normalized=typeof normalizeThrown==='function'?normalizeThrown(error,'semantic search'):error;
     if(normalized?.kind==='abort')throw normalized;
     console.warn('Semantic search fallback:',{kind:normalized?.kind||'unknown',message:String(normalized?.message||normalized).slice(0,220)});
-    publishSemanticSearchStatus({...status,status:'fallback',message:`Semantic fallback: ${String(normalized?.message||normalized).slice(0,180)}`});
+    publishStatus({...status,status:'fallback',message:`Semantic fallback: ${String(normalized?.message||normalized).slice(0,180)}`});
     return[];
+  }finally{
+    requestSignal?.removeEventListener('abort',cancel);
+    controllers.delete(controller);
+    if(!controllers.size)semanticPreparationControllers.delete(scope);
   }
 }
 function formatSemanticSourcesForModel(sources){

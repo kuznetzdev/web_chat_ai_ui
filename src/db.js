@@ -91,6 +91,18 @@ async function idbDeleteSemanticChunk(k){return idbDelete(SEMANTICCHUNK_STORE,k)
 async function idbGetSemanticChunk(k){return idbGet(SEMANTICCHUNK_STORE,k)}
 async function idbAllSemanticChunks(){return idbAll(SEMANTICCHUNK_STORE)}
 async function idbPutFile(v){return idbPut(FILE_STORE,v)}
+async function idbPutFiles(files){
+  return idbTransaction([FILE_STORE],'readwrite',transaction=>new Promise((resolve,reject)=>{
+    let requestError=null;
+    transaction.oncomplete=()=>resolve();
+    transaction.onabort=()=>reject(transaction.error||requestError||new Error('File transaction aborted'));
+    transaction.onerror=()=>{requestError=transaction.error||requestError};
+    try{
+      const store=transaction.objectStore(FILE_STORE);
+      for(const file of files){const request=store.put(file);request.onerror=()=>{requestError=request.error||requestError}}
+    }catch(error){requestError=error;transaction.abort()}
+  }));
+}
 async function idbDeleteFile(k){return idbDelete(FILE_STORE,k)}
 async function idbGetFile(k){return idbGet(FILE_STORE,k)}
 async function idbAllFiles(){return idbAll(FILE_STORE)}

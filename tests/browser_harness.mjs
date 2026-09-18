@@ -1129,6 +1129,13 @@ export async function configureMockConnection(page, origin) {
   await page.click('#createProfileBtn');
   await page.fill('#profileName', 'Browser acceptance connection');
   await page.fill('#baseUrl', origin);
+  await page.evaluate(`(() => {
+    const authMode = document.querySelector('#authModeSelect');
+    if (!authMode) throw new Error('Missing auth mode select');
+    authMode.value = 'bearer';
+    authMode.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  await page.waitFor(`document.querySelector('#apiKey')?.disabled === false && document.querySelector('#apiKey')?.getClientRects().length > 0`);
   await page.fill('#apiKey', 'test-key');
   await page.fill('#modelInput', 'browser-mock');
   await page.click('#profileEditorSaveBtn');

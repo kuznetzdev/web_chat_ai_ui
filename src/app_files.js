@@ -109,9 +109,53 @@ function compactMessageText(m,{maxChars=1600}={}){const content=stripCompactUnsa
 function collectFileSources(chat,{pendingFiles=[]}={}){const arr=[];(chat?.messages||[]).forEach(m=>(m.attachments||[]).forEach(f=>arr.push(resolveAttachmentSnapshot(f))));(pendingFiles||[]).forEach(f=>arr.push(resolveAttachmentSnapshot(f)));return arr}
 function activeRegistryFiles(){return(state.fileRegistry||[]).filter(f=>!f.deletedAt)}
 function searchFileRegistry(query=''){const q=String(query||dom.fileRegistrySearchInput?.value||'').trim().toLowerCase();return activeRegistryFiles().filter(f=>!q||(String(f.name||'')+' '+String(f.type||'')+' '+String(f.text||'')).toLowerCase().includes(q))}
-function renderFileRegistry(){if(!dom.fileRegistryList)return;const active=activeRegistryFiles();const query=String(dom.fileRegistrySearchInput?.value||'').trim();const list=searchFileRegistry(query);const pendingIds=new Set((state.pendingFiles||[]).map(f=>f.fileId).filter(Boolean));if(dom.fileRegistryCount)dom.fileRegistryCount.textContent=String(active.length);if(dom.fileRegistryEmpty){const empty=list.length===0;dom.fileRegistryEmpty.classList.toggle('hidden',!empty);dom.fileRegistryEmpty.textContent=active.length&&query?'Ничего не найдено. Измените запрос или очистите поиск.':'Библиотека пуста. Добавьте файл в сообщение, и он сохранится здесь для повторного прикрепления.'}dom.fileRegistryList.innerHTML=list.map(f=>`<div class="file-registry-item" data-registry-file-id="${escapeHtml(f.id)}"><div class="file-registry-main"><div class="file-registry-name">${escapeHtml(f.name)}</div><div class="file-registry-meta">Сохранённый файл · ${escapeHtml(f.type||'unknown')} · ${bytesToHuman(f.size)} · ≈${approxTokens(f.text)} ток.</div></div><div class="file-registry-actions"><button class="btn btn-primary btn-sm" type="button" data-registry-add="${escapeHtml(f.id)}" ${pendingIds.has(f.id)?'disabled':''}>${pendingIds.has(f.id)?'Уже прикреплён':'Прикрепить к сообщению'}</button><button class="btn btn-danger btn-sm" type="button" data-registry-delete="${escapeHtml(f.id)}">Удалить</button></div></div>`).join('')}
+const selectedRegistryFileIds=new Set();
+let registryDeletePending=false;
+function renderFileRegistry(){
+  if(!dom.fileRegistryList)return;
+  const active=activeRegistryFiles();
+  const activeIds=new Set(active.map(file=>file.id));
+  for(const id of selectedRegistryFileIds)if(!activeIds.has(id))selectedRegistryFileIds.delete(id);
+  const query=String(dom.fileRegistrySearchInput?.value||'').trim();
+  const list=searchFileRegistry(query);
+  const pendingIds=new Set((state.pendingFiles||[]).map(file=>file.fileId).filter(Boolean));
+  const selectedVisible=list.filter(file=>selectedRegistryFileIds.has(file.id)).length;
+  if(dom.fileRegistryCount)dom.fileRegistryCount.textContent=String(active.length);
+  if(dom.fileRegistrySelectVisible){dom.fileRegistrySelectVisible.checked=Boolean(list.length&&selectedVisible===list.length);dom.fileRegistrySelectVisible.indeterminate=selectedVisible>0&&selectedVisible<list.length;dom.fileRegistrySelectVisible.disabled=registryDeletePending||!list.length}
+  if(dom.fileRegistrySelectionStatus)dom.fileRegistrySelectionStatus.textContent=`Выбрано: ${selectedRegistryFileIds.size}`;
+  if(dom.fileRegistryDeleteSelected)dom.fileRegistryDeleteSelected.disabled=registryDeletePending||!selectedRegistryFileIds.size;
+  if(dom.fileRegistryDeleteAll)dom.fileRegistryDeleteAll.disabled=registryDeletePending||!active.length;
+  if(dom.fileRegistryEmpty){const empty=list.length===0;dom.fileRegistryEmpty.classList.toggle('hidden',!empty);dom.fileRegistryEmpty.textContent=active.length&&query?'Ничего не найдено. Измените запрос или очистите поиск.':'Библиотека пуста. Добавьте файл в сообщение, и он сохранится здесь для повторного прикрепления.'}
+  dom.fileRegistryList.innerHTML=list.map(file=>`<div class="file-registry-item" data-registry-file-id="${escapeHtml(file.id)}"><label class="file-registry-select"><input type="checkbox" data-registry-select="${escapeHtml(file.id)}" aria-label="Выбрать ${escapeHtml(file.name)}" ${selectedRegistryFileIds.has(file.id)?'checked':''} ${registryDeletePending?'disabled':''}><span class="file-registry-main"><span class="file-registry-name">${escapeHtml(file.name)}</span><span class="file-registry-meta">Сохранённый файл · ${escapeHtml(file.type||'unknown')} · ${bytesToHuman(file.size)} · ≈${approxTokens(file.text)} ток.</span></span></label><div class="file-registry-actions"><button class="btn btn-primary btn-sm" type="button" data-registry-add="${escapeHtml(file.id)}" ${pendingIds.has(file.id)||registryDeletePending?'disabled':''}>${pendingIds.has(file.id)?'Уже прикреплён':'Прикрепить к сообщению'}</button><button class="btn btn-danger btn-sm" type="button" data-registry-delete="${escapeHtml(file.id)}" ${registryDeletePending?'disabled':''}>Удалить</button></div></div>`).join('');
+}
+function selectVisibleRegistryFiles(checked){for(const file of searchFileRegistry())if(checked)selectedRegistryFileIds.add(file.id);else selectedRegistryFileIds.delete(file.id);renderFileRegistry()}
 function openFileRegistry(){if(!dom.fileRegistryBackdrop)return;if(dom.fileRegistrySearchInput)dom.fileRegistrySearchInput.value='';renderFileRegistry();showDialogBackdrop(dom.fileRegistryBackdrop,{focusTarget:dom.fileRegistrySearchInput||dom.fileRegistryCloseBtn})}
 function closeFileRegistry(){hideDialogBackdrop(dom.fileRegistryBackdrop)}
 function addRegistryFileToPending(fileId){const record=resolveFileRecord(fileId);if(!record||record.deletedAt)return;if(state.pendingFiles.some(f=>f.fileId===record.id)){toast('Файл уже прикреплён','info',1600);renderFileRegistry();return}if(state.pendingFiles.length>=MAX_FILES){toast('Достигнут лимит вложений','warn');return}state.pendingFiles.push(fileRecordToAttachment(record));saveDraft(state.currentChatId);renderPendingFiles();renderFileRegistry();updateSendAvailability();updatePayloadIndicator();toast('Файл добавлен из библиотеки','success')}
-async function deleteRegistryFile(fileId){const record=resolveFileRecord(fileId);if(!record||record.deletedAt)return;const ok=await confirmDialog('Удалить файл из библиотеки?','Файл будет скрыт из библиотеки и поиска. Снимки в уже существующих сообщениях останутся доступны.','Удалить');if(!ok)return;const updated={...record,deletedAt:nowIso(),updatedAt:nowIso()};state.fileRegistry=state.fileRegistry.map(f=>f.id===fileId?updated:f);if(state.storage.enabled)await idbPutFile(updated).catch(console.warn);renderFileRegistry();runFileSearch();toast('Файл скрыт из библиотеки','success')}
+async function deleteRegistryFiles(fileIds,{all=false}={}){
+  if(registryDeletePending)return;
+  const ids=new Set(fileIds);
+  const records=activeRegistryFiles().filter(file=>ids.has(file.id));
+  if(!records.length)return;
+  registryDeletePending=true;
+  renderFileRegistry();
+  try{
+    const scope=all?`Будут удалены все активные файлы из всей библиотеки: ${records.length}, независимо от фильтра.`:`Будут удалены выбранные файлы из библиотеки: ${records.length}.`;
+    const ok=await confirmDialog(all?'Удалить все файлы из библиотеки?':'Удалить файлы из библиотеки?',scope+' Снимки в отправленных сообщениях и текущие вложения останутся доступны.','Удалить');
+    if(!ok)return;
+    const timestamp=nowIso();
+    const updated=records.map(file=>({...file,deletedAt:timestamp,updatedAt:timestamp}));
+    if(state.storage.enabled)await idbPutFiles(updated);
+    const byId=new Map(updated.map(file=>[file.id,file]));
+    state.fileRegistry=state.fileRegistry.map(file=>byId.get(file.id)||file);
+    selectedRegistryFileIds.clear();
+    renderFileRegistry();
+    runFileSearch();
+    toast(`Удалено из библиотеки: ${updated.length}`,'success');
+  }catch(error){
+    console.warn('File library deletion failed:',error);
+    toast('Не удалось удалить файлы. Библиотека не изменена.','error');
+  }finally{registryDeletePending=false;renderFileRegistry()}
+}
+async function deleteRegistryFile(fileId){return deleteRegistryFiles([fileId])}
 function migrateLegacyAttachments(){let changed=false;state.chats.forEach(c=>(c.messages||[]).forEach(m=>{(m.attachments||[]).forEach(f=>{if(!f.fileId&&!f.snapshot){f.snapshot={name:f.name||'file',type:f.type||'application/octet-stream',size:Number(f.size)||0,text:String(f.text||''),truncated:Boolean(f.truncated),warning:String(f.warning||''),extractor:String(f.extractor||'legacy'),createdAt:f.createdAt||m.createdAt||c.createdAt||nowIso()};changed=true}})}));return changed}

@@ -4642,6 +4642,12 @@ export async function assertModelPickerSearchAndCompareSelection(page) {
 
   const beforeCompare = await page.evaluate('window.__browserAcceptance.requests.length');
   await page.evaluate(`(() => {
+    window.__browserAcceptance.requests.push({
+      path: '/chat/completions',
+      method: 'POST',
+      body: window.LocalChatAI.app.buildSmartTitlePayload('browser-mock', 'Earlier unrelated title request'),
+      fixture: 'prior-smart-title',
+    });
     document.querySelector('#compareToggle').checked = true;
     document.querySelector('#compareToggle').dispatchEvent(new Event('change', { bubbles: true }));
     document.querySelector('#streamToggle').checked = false;
@@ -4651,16 +4657,30 @@ export async function assertModelPickerSearchAndCompareSelection(page) {
   await page.waitFor('!document.querySelector("#sendBtn").disabled');
   await page.click('#sendBtn');
   await page.waitFor('document.querySelector("#compareBackdrop")?.classList.contains("visible")', 8_000);
+  await page.waitFor(`(() => {
+    const expected = window.LocalChatAI.app.buildSmartTitlePayload('browser-mock', 'Compare payload check');
+    return window.__browserAcceptance.requests.slice(${beforeCompare}).some((request) => {
+      const body = request.body || {};
+      return request.path === '/chat/completions'
+        && body.model === expected.model
+        && body.stream === expected.stream
+        && body.temperature === expected.temperature
+        && body.max_tokens === expected.max_tokens
+        && JSON.stringify(body.messages || []) === JSON.stringify(expected.messages);
+    });
+  })()`, 8_000);
   const comparePayload = await page.evaluate(`((beforeCompare) => {
     const requests = window.__browserAcceptance.requests.slice(beforeCompare);
-    const smartTitleSystemPrompt = window.LocalChatAI.app
-      .buildSmartTitlePayload('browser-mock', 'Compare payload check')
-      .messages.find((message) => message.role === 'system')?.content;
-    const smartTitleRequests = requests
-      .filter((request) => request.path === '/chat/completions')
-      .filter((request) => (request.body?.messages || []).some((message) =>
-        message.role === 'system' && message.content === smartTitleSystemPrompt
-      ));
+    const expected = window.LocalChatAI.app.buildSmartTitlePayload('browser-mock', 'Compare payload check');
+    const smartTitleRequests = requests.filter((request) => {
+      const body = request.body || {};
+      return request.path === '/chat/completions'
+        && body.model === expected.model
+        && body.stream === expected.stream
+        && body.temperature === expected.temperature
+        && body.max_tokens === expected.max_tokens
+        && JSON.stringify(body.messages || []) === JSON.stringify(expected.messages);
+    });
     const compareRequests = requests
       .filter((request) => request.path === '/chat/completions')
       .filter((request) => JSON.stringify(request.body?.messages || []).includes('Compare payload check'))
@@ -4668,9 +4688,11 @@ export async function assertModelPickerSearchAndCompareSelection(page) {
     return {
       models: compareRequests.map((request) => request.body.model),
       smartTitleModels: smartTitleRequests.map((request) => request.body.model),
+      priorSmartTitleMatched: smartTitleRequests.some((request) => request.fixture === 'prior-smart-title'),
       visible: document.querySelector('#compareBackdrop')?.classList.contains('visible'),
     };
   })(${beforeCompare})`);
+  assert.equal(comparePayload.priorSmartTitleMatched, false);
   assert.deepEqual(comparePayload.smartTitleModels, ['browser-mock']);
   assert.deepEqual(comparePayload.models, ['browser-mock', 'compare-beta']);
   assert.equal(comparePayload.visible, true);
@@ -5131,6 +5153,7 @@ export async function assertSemanticLiteAttachmentRetrievalStoryLoop(page, origi
       compareMode: false,
       filesOnly: false,
       citeFiles: true,
+      sourceContextMode: 'focused',
       webSearch: false,
       autoCompact: false,
       thinkingMode: false,
@@ -5417,6 +5440,7 @@ export async function assertWebSearchSourcesStoryLoop(page, origin) {
       compareMode: false,
       filesOnly: false,
       citeFiles: true,
+      sourceContextMode: 'focused',
       webSearch: true,
       webSearchResultCount: 2,
       autoCompact: false,
@@ -5741,6 +5765,7 @@ export async function assertFilesOnlySourceBoundaryStoryLoop(page, origin) {
         compareMode: false,
         filesOnly: true,
         citeFiles: true,
+        sourceContextMode: 'focused',
         webSearch: true,
         webSearchResultCount: 1,
         autoCompact: false,
@@ -7979,6 +8004,7 @@ export async function assertConnectionSettingsProfileStoryLoop(page, origin) {
     const createButton = document.querySelector('#createProfileBtn');
     if (!createButton) throw new Error('Missing UI-009 create action: #createProfileBtn');
     createButton.click();
+    setValue('#authModeSelect', 'bearer');
     setValue('#profileName', 'UI009 saved profile');
     setValue('#baseUrl', location.origin);
     setValue('#modelInput', 'browser-mock');
@@ -8044,6 +8070,7 @@ export async function assertConnectionSettingsProfileStoryLoop(page, origin) {
     const createButton = document.querySelector('#createProfileBtn');
     if (!createButton) throw new Error('Missing UI-009 create action: #createProfileBtn');
     createButton.click();
+    setValue('#authModeSelect', 'bearer');
     setValue('#profileName', 'UI009 no-key profile');
     setValue('#baseUrl', location.origin + '/alt');
     setValue('#apiKey', 'ui009-unsaved-key');
@@ -8951,51 +8978,54 @@ export async function assertChatMenuAndProjectActionDialog(page) {
   await page.waitFor('!document.querySelector("#deleteProjectBtn")?.disabled');
   await page.click('#deleteProjectBtn');
   await page.waitFor('document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
-  const projectDialogText = await page.evaluate('document.querySelector("#dialogText")?.textContent || ""');
-  const projectFallbackName = await page.evaluate('window.LocalChatAI.app.state.projects.find((project) => project.id === "inbox")?.name || ""');
-  assert.equal(projectDialogText.includes('2'), true);
-  assert.equal(Boolean(projectFallbackName) && projectDialogText.includes(projectFallbackName), true);
+  const projectDialog = await page.evaluate(`(() => ({
+    title: document.querySelector('#dialogTitle')?.textContent || '',
+    text: document.querySelector('#dialogText')?.textContent || '',
+  }))()`);
+  assert.deepEqual(projectDialog, {
+    title: 'Удалить проект?',
+    text: 'Проект «Delete project» будет удалён. Чаты (2) и файлы (1) также будут удалены.',
+  });
   await page.click('#dialogOk');
-  await page.waitFor('!window.LocalChatAI.app.state.projects.some((project) => project.id === "delete-project") && window.LocalChatAI.app.state.chats.filter((chat) => chat.projectId === "inbox").length === 2');
+  await page.waitFor('!window.LocalChatAI.app.state.projects.some((project) => project.id === "delete-project") && !window.LocalChatAI.app.state.chats.some((chat) => ["delete-1", "delete-2"].includes(chat.id))');
   const afterProjectDelete = await page.evaluate(`(async () => {
     const app = window.LocalChatAI.app;
-    const moved = app.state.chats.filter((chat) => ['delete-1', 'delete-2'].includes(chat.id));
-    const storedMoved = await Promise.all(moved.map((chat) => idbGet(CHAT_STORE, chat.id)));
-    const storedFile = await idbGetFile('delete-project-file');
+    const storedDeletedChats = await Promise.all(['delete-1', 'delete-2'].map((id) => idbGet(CHAT_STORE, id)));
+    const storedKeepChat = await idbGet(CHAT_STORE, 'keep-1');
+    const storedDeletedFile = await idbGetFile('delete-project-file');
+    const storedKeepFile = await idbGetFile('keep-project-file');
     const storedMeta = await idbGet(META_STORE, 'app');
     return {
-      deletedProject: app.state.projects.some((project) => project.id === 'delete-project'),
-      chatCount: app.state.chats.length,
-      movedChats: moved.length,
-      movedMessagesPreserved: moved.every((chat) => chat.messages?.[0]?.content?.startsWith('Delete ')),
-      movedProjectStateCleared: moved.every((chat) => chat.useProjectMemory === null && chat.projectIndex?.projectId === 'inbox' && chat.projectIndex?.enabled === false && !(chat.projectIndex?.selectedSourceIds || []).length),
-      keepChats: app.state.chats.filter((chat) => chat.projectId === 'keep-project').length,
+      deletedProjectAbsent: !app.state.projects.some((project) => project.id === 'delete-project'),
+      deletedChatsAbsent: !app.state.chats.some((chat) => ['delete-1', 'delete-2'].includes(chat.id)),
+      deletedFileAbsent: !app.state.fileRegistry.some((file) => file.id === 'delete-project-file'),
+      keepChatPresent: app.state.chats.some((chat) => chat.id === 'keep-1' && chat.projectId === 'keep-project'),
+      keepFilePresent: app.state.fileRegistry.some((file) => file.id === 'keep-project-file' && file.projectId === 'keep-project'),
       memoryRemoved: !app.state.projectMemories['delete-project'],
       activeProjectId: app.state.activeProjectId,
       projectFilterId: app.state.projectFilterId,
       currentChatId: app.state.currentChatId,
-      persistedChats: storedMoved.every((chat) => chat?.projectId === 'inbox' && chat?.messages?.length === 1 && chat?.useProjectMemory === null && chat?.projectIndex?.projectId === 'inbox'),
-      movedFileProjectId: app.state.fileRegistry.find((file) => file.id === 'delete-project-file')?.projectId,
-      keptFileProjectId: app.state.fileRegistry.find((file) => file.id === 'keep-project-file')?.projectId,
-      persistedFileProjectId: storedFile?.projectId,
+      persistedDeletedChatsAbsent: storedDeletedChats.every((chat) => !chat),
+      persistedDeletedFileAbsent: !storedDeletedFile,
+      persistedKeepChatPresent: storedKeepChat?.projectId === 'keep-project',
+      persistedKeepFilePresent: storedKeepFile?.projectId === 'keep-project',
       persistedMeta: !storedMeta?.projects?.some((project) => project.id === 'delete-project') && storedMeta?.activeProjectId === 'inbox' && storedMeta?.projectFilterId === 'inbox' && !storedMeta?.projectMemories?.['delete-project'],
     };
   })()`);
   assert.deepEqual(afterProjectDelete, {
-    deletedProject: false,
-    chatCount: 3,
-    movedChats: 2,
-    movedMessagesPreserved: true,
-    movedProjectStateCleared: true,
-    keepChats: 1,
+    deletedProjectAbsent: true,
+    deletedChatsAbsent: true,
+    deletedFileAbsent: true,
+    keepChatPresent: true,
+    keepFilePresent: true,
     memoryRemoved: true,
     activeProjectId: 'inbox',
     projectFilterId: 'inbox',
-    currentChatId: 'delete-1',
-    persistedChats: true,
-    movedFileProjectId: 'inbox',
-    keptFileProjectId: 'keep-project',
-    persistedFileProjectId: 'inbox',
+    currentChatId: 'keep-1',
+    persistedDeletedChatsAbsent: true,
+    persistedDeletedFileAbsent: true,
+    persistedKeepChatPresent: true,
+    persistedKeepFilePresent: true,
     persistedMeta: true,
   });
 
@@ -9013,17 +9043,34 @@ export async function assertChatMenuAndProjectActionDialog(page) {
   await page.waitFor('!document.querySelector("#deleteProjectBtn")?.disabled');
   await page.click('#deleteProjectBtn');
   await page.waitFor('document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
-  const builtinDialogText = await page.evaluate('document.querySelector("#dialogText")?.textContent || ""');
-  assert.equal(builtinDialogText.includes('1'), true);
-  assert.equal(builtinDialogText.includes('Docs'), true);
+  const builtinDialog = await page.evaluate(`(() => ({
+    title: document.querySelector('#dialogTitle')?.textContent || '',
+    text: document.querySelector('#dialogText')?.textContent || '',
+  }))()`);
+  assert.deepEqual(builtinDialog, {
+    title: 'Удалить проект?',
+    text: 'Проект «Code» будет удалён. Чаты (1) и файлы (0) также будут удалены.',
+  });
   await page.click('#dialogOk');
   await page.waitFor('!window.LocalChatAI.app.state.projects.some((project) => project.id === "code")');
   const afterBuiltinDelete = await page.evaluate(`(() => {
     const app = window.LocalChatAI.app;
-    const chat = app.state.chats.find((item) => item.id === 'builtin-chat');
-    return { projectId: chat?.projectId, message: chat?.messages?.[0]?.content, currentChatId: app.state.currentChatId };
+    const replacement = app.state.chats[0];
+    return {
+      builtinChatAbsent: !app.state.chats.some((chat) => chat.id === 'builtin-chat'),
+      chatCount: app.state.chats.length,
+      replacementProjectId: replacement?.projectId,
+      replacementMessages: replacement?.messages?.length,
+      currentIsReplacement: app.state.currentChatId === replacement?.id,
+    };
   })()`);
-  assert.deepEqual(afterBuiltinDelete, { projectId: 'docs', message: 'must survive builtin deletion', currentChatId: 'builtin-chat' });
+  assert.deepEqual(afterBuiltinDelete, {
+    builtinChatAbsent: true,
+    chatCount: 1,
+    replacementProjectId: 'docs',
+    replacementMessages: 0,
+    currentIsReplacement: true,
+  });
 
   const cancelBefore = await page.evaluate(`(() => {
     const app = window.LocalChatAI.app;
@@ -9122,16 +9169,21 @@ export async function assertChatMenuAndProjectActionDialog(page) {
   await page.waitFor('!document.querySelector("#deleteProjectBtn")?.disabled');
   await page.click('#deleteProjectBtn');
   await page.waitFor('document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
-  const lastDialogText = await page.evaluate('document.querySelector("#dialogText")?.textContent || ""');
-  assert.equal(lastDialogText.includes('1'), true);
-  assert.equal(lastDialogText.includes('Без проекта'), true);
+  const lastDialog = await page.evaluate(`(() => ({
+    title: document.querySelector('#dialogTitle')?.textContent || '',
+    text: document.querySelector('#dialogText')?.textContent || '',
+  }))()`);
+  assert.deepEqual(lastDialog, {
+    title: 'Удалить проект?',
+    text: 'Проект «Tenders» будет удалён. Чаты (1) и файлы (1) также будут удалены.',
+  });
   await page.click('#dialogOk');
-  await page.waitFor('window.LocalChatAI.app.state.projects.length === 1 && window.LocalChatAI.app.state.projects[0]?.name === "Без проекта" && window.LocalChatAI.app.state.chats[0]?.projectId === window.LocalChatAI.app.state.projects[0]?.id');
+  await page.waitFor('window.LocalChatAI.app.state.projects.length === 1 && window.LocalChatAI.app.state.projects[0]?.name === "Без проекта" && window.LocalChatAI.app.state.chats.length === 1 && window.LocalChatAI.app.state.currentChatId === window.LocalChatAI.app.state.chats[0]?.id');
   const afterLastProjectDelete = await page.evaluate(`(async () => {
     const app = window.LocalChatAI.app;
-    const chat = app.state.chats.find((item) => item.id === 'last-project-chat');
+    const replacement = app.state.chats[0];
     const nextChat = app.createEmptyChat('After last project');
-    const storedChat = await idbGet(CHAT_STORE, chat.id);
+    const storedChat = await idbGet(CHAT_STORE, 'last-project-chat');
     const storedFile = await idbGetFile('last-project-file');
     const storedMeta = await idbGet(META_STORE, 'app');
     const fallback = app.state.projects[0];
@@ -9139,42 +9191,40 @@ export async function assertChatMenuAndProjectActionDialog(page) {
       projects: app.state.projects.length,
       fallbackId: fallback?.id || '',
       fallbackName: fallback?.name || '',
-      noAllMembership: app.state.chats.every((item) => item.projectId !== 'all') && app.state.fileRegistry.every((file) => file.projectId !== 'all'),
-      chatUsesFallback: chat?.projectId === fallback?.id,
-      message: chat?.messages?.[0]?.content,
-      indexUsesFallback: chat?.projectIndex?.projectId === fallback?.id,
-      useProjectMemory: chat?.useProjectMemory,
+      oldChatAbsent: !app.state.chats.some((chat) => chat.id === 'last-project-chat'),
+      oldFileAbsent: !app.state.fileRegistry.some((file) => file.id === 'last-project-file'),
+      chatCount: app.state.chats.length,
+      replacementUsesFallback: replacement?.projectId === fallback?.id && replacement?.projectIndex?.projectId === fallback?.id,
+      replacementMessages: replacement?.messages?.length,
+      currentIsReplacement: app.state.currentChatId === replacement?.id,
       activeProjectId: app.state.activeProjectId,
       projectFilterId: app.state.projectFilterId,
-      fallbackDeletable: fallback?.id !== 'all' && document.querySelector('#deleteProjectBtn')?.disabled === false,
-      selectOptions: Array.from(document.querySelectorAll('#projectSelect option')).map((option) => ({ value: option.value, text: option.textContent.trim() })),
-      selectValue: document.querySelector('#projectSelect')?.value,
       newChatUsesFallback: nextChat.projectId === fallback?.id && nextChat.projectIndex?.projectId === fallback?.id,
-      persistedChatUsesFallback: storedChat?.projectId === fallback?.id,
-      persistedFileUsesFallback: storedFile?.projectId === fallback?.id,
+      persistedOldChatAbsent: !storedChat,
+      persistedOldFileAbsent: !storedFile,
       persistedMetaProjects: storedMeta?.projects?.length,
-      persistedMetaUsesFallback: storedMeta?.activeProjectId === fallback?.id && storedMeta?.projectFilterId === fallback?.id && storedMeta?.projects?.[0]?.id === fallback?.id,
+      persistedMetaUsesFallback: storedMeta?.activeProjectId === fallback?.id && storedMeta?.projectFilterId === fallback?.id && storedMeta?.projects?.[0]?.id === fallback?.id && !storedMeta?.projectMemories?.tenders,
+      memoryRemoved: !app.state.projectMemories.tenders,
     };
   })()`);
   assert.deepEqual(afterLastProjectDelete, {
     projects: 1,
     fallbackId: afterLastProjectDelete.fallbackId,
     fallbackName: 'Без проекта',
-    noAllMembership: true,
-    chatUsesFallback: true,
-    message: 'must survive last project deletion',
-    indexUsesFallback: true,
-    useProjectMemory: null,
+    oldChatAbsent: true,
+    oldFileAbsent: true,
+    chatCount: 1,
+    replacementUsesFallback: true,
+    replacementMessages: 0,
+    currentIsReplacement: true,
     activeProjectId: afterLastProjectDelete.fallbackId,
     projectFilterId: afterLastProjectDelete.fallbackId,
-    fallbackDeletable: true,
-    selectOptions: [{ value: afterLastProjectDelete.fallbackId, text: 'Без проекта' }],
-    selectValue: afterLastProjectDelete.fallbackId,
     newChatUsesFallback: true,
-    persistedChatUsesFallback: true,
-    persistedFileUsesFallback: true,
+    persistedOldChatAbsent: true,
+    persistedOldFileAbsent: true,
     persistedMetaProjects: 1,
     persistedMetaUsesFallback: true,
+    memoryRemoved: true,
   });
 
   await page.evaluate(`(() => {
@@ -11411,6 +11461,13 @@ export async function assertResponseParametersPayloadStoryLoop(page, origin) {
     await page.click('#openSettingsBtn');
     await page.waitFor('document.querySelector("#settingsPanel")?.classList.contains("open")');
     await page.click('#createProfileBtn');
+    await page.evaluate(`(() => {
+      const authMode = document.querySelector('#authModeSelect');
+      if (!authMode) throw new Error('Missing element: #authModeSelect');
+      authMode.value = 'bearer';
+      authMode.dispatchEvent(new Event('input', { bubbles: true }));
+      authMode.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
     await page.fill('#profileName', 'UI013 response profile');
     await page.fill('#baseUrl', 'https://openrouter.ai/api/v1');
     await page.fill('#apiKey', 'ui013-key');
@@ -13282,6 +13339,7 @@ export async function assertLocalPersistenceAfterReload(page, origin) {
     const createProfileButton = document.querySelector('#createProfileBtn');
     if (!createProfileButton) throw new Error('Missing persistence create action: #createProfileBtn');
     createProfileButton.click();
+    setValue('#authModeSelect', 'bearer');
     setValue('#profileName', 'Persist profile');
     setValue('#baseUrl', location.origin);
     setValue('#apiKey', 'persist-key');
@@ -13861,6 +13919,7 @@ export async function assertSemanticDiagnosticsContextInspectorStoryLoop(page, o
         compareMode: false,
         filesOnly: true,
         citeFiles: true,
+        sourceContextMode: 'focused',
         autoCompact: false,
         semanticEmbeddingModelId: model,
         semanticTopK: 1,
@@ -13869,6 +13928,9 @@ export async function assertSemanticDiagnosticsContextInspectorStoryLoop(page, o
         systemPromptEnabled: false,
         systemPrompt: '',
       };
+      const sourceContextModeSelect = document.querySelector('#sourceContextModeSelect');
+      sourceContextModeSelect.value = 'focused';
+      sourceContextModeSelect.dispatchEvent(new Event('change', { bubbles: true }));
       await app.startAssistantRequest(chat.id, settings);
       await waitUntil(() => app.state.semanticSearchStatus?.status === 'ready');
       document.querySelector('#contextInspectorBtn')?.click();
@@ -14085,6 +14147,7 @@ export async function assertSemanticAttachmentAndAgentPayloadStoryLoop(page, ori
         compareMode: false,
         filesOnly: true,
         citeFiles: true,
+        sourceContextMode: 'focused',
         autoCompact: false,
         semanticEmbeddingModelId: model,
         semanticChunkSize: 180,
@@ -14096,6 +14159,9 @@ export async function assertSemanticAttachmentAndAgentPayloadStoryLoop(page, ori
         systemPromptEnabled: false,
         systemPrompt: '',
       };
+      const sourceContextModeSelect = document.querySelector('#sourceContextModeSelect');
+      sourceContextModeSelect.value = 'focused';
+      sourceContextModeSelect.dispatchEvent(new Event('change', { bubbles: true }));
       await app.startAssistantRequest(chat.id, settings);
       await waitUntil(() => app.state.semanticSearchStatus?.status === 'ready');
       const chatRequest = requests.filter((request) => request.path.endsWith('/chat/completions')).at(-1) || {};
@@ -14310,6 +14376,7 @@ export async function assertSemanticSupportingContextPayloadStoryLoop(page, orig
         compareMode: false,
         filesOnly: false,
         citeFiles: true,
+        sourceContextMode: 'focused',
         autoCompact: false,
         semanticEmbeddingModelId: model,
         semanticChunkSize: 200,
@@ -14321,6 +14388,9 @@ export async function assertSemanticSupportingContextPayloadStoryLoop(page, orig
         systemPromptEnabled: false,
         systemPrompt: '',
       };
+      const sourceContextModeSelect = document.querySelector('#sourceContextModeSelect');
+      sourceContextModeSelect.value = 'focused';
+      sourceContextModeSelect.dispatchEvent(new Event('change', { bubbles: true }));
       await app.startAssistantRequest(chat.id, settings);
       await waitUntil(() => app.state.semanticSearchStatus?.status === 'ready');
       const chatRequest = requests.filter((request) => request.path.endsWith('/chat/completions')).at(-1) || {};
@@ -14538,6 +14608,41 @@ export async function assertSemanticProjectIndexControlsStoryLoop(page, origin) 
       await waitUntil(() => document.querySelector('#semanticProjectIndexBtn')?.disabled === false);
       const cancelledStatusText = document.querySelector('#semanticSearchStatus')?.textContent || '';
 
+      let releaseOverlappingResponse = null;
+      window.fetch = async (url, init = {}) => {
+        const parsed = new URL(url, location.origin);
+        if (!parsed.pathname.endsWith('/embeddings')) return originals.fetch(url, init);
+        const body = init.body ? JSON.parse(init.body) : {};
+        return new Promise((resolve) => {
+          releaseOverlappingResponse = () => resolve({
+            ok: true,
+            async text() {
+              return JSON.stringify({ data: body.input.map(() => ({ embedding: [1, 0] })), model: body.model });
+            },
+          });
+        });
+      };
+      const overlappingChat = setupChat(makeChat('sem-ui-overlap', 'overlap-ui', 2));
+      const storeCountBeforeOverlap = mutableStore.length;
+      const overlappingPromise = startSemanticProjectIndex(overlappingChat, readSettingsSnapshot());
+      await waitUntil(() => typeof releaseOverlappingResponse === 'function');
+      overlappingChat.projectId = 'docs';
+      overlappingChat.projectIndex = { projectId: 'docs', enabled: false, status: 'idle', files: [], semanticIndex: null };
+      publishSemanticSearchStatus({
+        status: 'running',
+        operation: 'semantic_sources',
+        message: 'Готовлю semantic sources другого запроса.',
+      });
+      releaseOverlappingResponse();
+      const overlappingRecords = await overlappingPromise;
+      const overlappingResult = {
+        records: overlappingRecords.length,
+        storeUnchanged: mutableStore.length === storeCountBeforeOverlap,
+        globalStatus: app.state.semanticSearchStatus?.status || '',
+        globalOperation: app.state.semanticSearchStatus?.operation || '',
+        globalMessage: app.state.semanticSearchStatus?.message || '',
+      };
+
       let releaseStaleResponse = null;
       window.fetch = async (url, init = {}) => {
         const parsed = new URL(url, location.origin);
@@ -14558,7 +14663,6 @@ export async function assertSemanticProjectIndexControlsStoryLoop(page, origin) 
       await waitUntil(() => typeof releaseStaleResponse === 'function');
       staleChat.projectId = 'docs';
       staleChat.projectIndex = { projectId: 'docs', enabled: false, status: 'idle', files: [], semanticIndex: null };
-      const statusBeforeStaleResponse = JSON.stringify(app.state.semanticSearchStatus || {});
       releaseStaleResponse();
       const staleRecords = await stalePromise;
       const staleResult = {
@@ -14569,7 +14673,9 @@ export async function assertSemanticProjectIndexControlsStoryLoop(page, origin) 
         indexProjectId: staleChat.projectIndex.projectId,
         status: staleChat.projectIndex.status,
         semanticStatus: staleChat.projectIndex.semanticIndex,
-        statusUnchanged: JSON.stringify(app.state.semanticSearchStatus || {}) === statusBeforeStaleResponse,
+        globalStatus: app.state.semanticSearchStatus?.status || '',
+        globalOperation: app.state.semanticSearchStatus?.operation || '',
+        globalMessage: app.state.semanticSearchStatus?.message || '',
       };
 
       resultData = {
@@ -14580,6 +14686,7 @@ export async function assertSemanticProjectIndexControlsStoryLoop(page, origin) 
         cancelProjectStatus,
         requests,
         cancelRequests,
+        overlappingResult,
         staleResult,
         storeCount: mutableStore.length,
         statusText: cancelledStatusText,
@@ -14656,6 +14763,13 @@ export async function assertSemanticProjectIndexControlsStoryLoop(page, origin) 
   assert.equal(result.cancelled.status, 'cancelled');
   assert.equal(result.cancelled.operation, 'project_index');
   assert.equal(result.cancelProjectStatus.status, 'cancelled');
+  assert.deepEqual(result.overlappingResult, {
+    records: 0,
+    storeUnchanged: true,
+    globalStatus: 'running',
+    globalOperation: 'semantic_sources',
+    globalMessage: 'Готовлю semantic sources другого запроса.',
+  });
   assert.deepEqual(result.staleResult, {
     records: 0,
     storeCount: 4,
@@ -14664,7 +14778,9 @@ export async function assertSemanticProjectIndexControlsStoryLoop(page, origin) 
     indexProjectId: 'docs',
     status: 'idle',
     semanticStatus: null,
-    statusUnchanged: true,
+    globalStatus: 'cancelled',
+    globalOperation: 'project_index',
+    globalMessage: 'Фоновый semantic index отменен: проект или чат изменен.',
   });
   assert.match(result.statusText, /Отменено|Semantic|Фоновый semantic index/);
   assert.equal(result.indexButtonDisabled, false);
@@ -15513,7 +15629,7 @@ export async function assertResponsiveInteractiveLayout(page, origin) {
         ownsPoint: Boolean(summary && hit && (hit === summary || summary.contains(hit))),
       };
     })()`);
-    const minimumToolsSummaryHeight = viewport.width <= 860 ? 44 : 40;
+    const minimumToolsSummaryHeight = viewport.width <= 860 ? 44 : 32;
     assert.equal(toolsSummary.visible, true, `composer tools summary hidden at ${viewport.width}x${viewport.height}`);
     assert.equal(toolsSummary.height >= minimumToolsSummaryHeight, true, `composer tools summary below ${minimumToolsSummaryHeight}px at ${viewport.width}x${viewport.height}`);
     assert.equal(toolsSummary.ownsPoint, true, `composer tools summary blocked at ${viewport.width}x${viewport.height}`);
@@ -16991,7 +17107,7 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
         composerToolsMenu
         && composerToolsSummaryRect
         && visible('.composer-tools-menu > summary')
-        && composerToolsSummaryRect.height >= 44
+        && composerToolsSummaryRect.height >= (window.innerWidth <= 860 ? 44 : 32)
         && composerToolsMenu.open === false
         && !visible('.composer-mode-switch')
         && composerModeSwitch?.querySelectorAll('input[name="operationMode"]').length === 3

@@ -129,13 +129,14 @@
       <div class="card"><div class="card-title"><span>Файлы и интернет</span><span class="card-note">что уходит в запрос</span></div><p class="mini-help">В простом режиме доступны основные источники; лимиты находятся в расширенном.</p><div class="fields">
         <div class="toggle-row"><div class="toggle-copy"><span class="toggle-title">Только по файлам</span><span class="toggle-desc">Модель получает строгую инструкцию отвечать только по источникам [F1], [F2]...</span></div><label class="toggle"><input id="filesOnlyToggle" type="checkbox"><span></span></label></div>
         <div class="toggle-row" data-settings-advanced-only><div class="toggle-copy"><span class="toggle-title">Цитирование по файлам</span><span class="toggle-desc">Просит указывать ссылки [F1], [F2] рядом с выводами.</span></div><label class="toggle"><input id="citeFilesToggle" type="checkbox" checked><span></span></label></div>
-        <div class="field" data-settings-advanced-only><label for="sourceContextModeSelect">Режим чтения источников</label><select class="select" id="sourceContextModeSelect"><option value="auto">Авто: по задаче</option><option value="focused">Точный поиск chunks</option><option value="full">Полный контекст с лимитом</option></select><div class="field-desc">Управляет вложениями: авто выбирает по запросу, точный режим не тащит весь файл, полный режим читает файл в пределах бюджета.</div></div>
+        <div class="field" data-settings-advanced-only><label for="sourceContextModeSelect">Передача содержимого вложений</label><select class="select" id="sourceContextModeSelect"><option value="auto">Авто: по задаче</option><option value="focused">Только найденные фрагменты</option><option value="full">Полный контекст с лимитом</option></select><div class="field-desc">Определяет, сколько текста вложений уйдёт модели: авто выбирает фрагменты и при необходимости добавляет новые вложения; точный режим передаёт только найденные фрагменты; полный — текст в пределах лимита. Ручной поиск по библиотеке работает отдельно.</div></div>
         <div class="toggle-row"><div class="toggle-copy"><span class="toggle-title">Поиск в интернете</span><span class="toggle-desc">Добавляет короткие внешние источники [W1], [W2] только к текущему запросу.</span></div><label class="toggle"><input id="webSearchToggle" type="checkbox"><span></span></label></div>
         <div class="field" data-settings-advanced-only><label for="webSearchResultCount">Лимит web-источников</label><input class="input" id="webSearchResultCount" type="number" min="1" max="8" step="1" value="5"><div class="field-desc">В prompt попадают только сниппеты и URL, без полных страниц.</div></div>
         <div class="toggle-row" data-settings-advanced-only><div class="toggle-copy"><span class="toggle-title">Автосжатие истории</span><span class="toggle-desc">После ответа модели старые сообщения сжимаются в краткую сводку, последние остаются полными.</span></div><label class="toggle"><input id="autoCompactToggle" type="checkbox" checked><span></span></label></div>
         <details class="settings-advanced" data-settings-advanced-only><summary>Умный поиск по файлам <span class="settings-advanced-note">embeddings и лимиты</span></summary><div class="settings-advanced-body">
-          <p class="mini-help">Ищет по смыслу и отправляет в запрос только подходящие фрагменты, а не файл целиком. Значения по умолчанию подходят для обычной работы.</p>
-          <div class="field"><label for="semanticEmbeddingModelInput">Модель для векторного поиска</label><input class="input" id="semanticEmbeddingModelInput" placeholder="text-embedding-3-small"><div class="field-desc">Отдельная embeddings-модель у того же провайдера. Пусто — умный поиск не используется.</div></div>
+          <div class="toggle-row"><div class="toggle-copy"><label class="toggle-title" for="semanticSearchEnabled">Умный поиск по файлам</label><span class="toggle-desc">Поиск по смыслу через embeddings выбранного провайдера.</span></div><label class="toggle"><input id="semanticSearchEnabled" type="checkbox" checked aria-label="Умный поиск по файлам"><span></span></label></div>
+          <p class="mini-help">Использует прикреплённые к текущему чату файлы, файлы активного агента и индекс текущего проекта. Вся библиотека автоматически не просматривается. Выключение останавливает вызовы embeddings и фоновую индексацию; обычный поиск по словам остаётся доступен.</p>
+          <div class="field"><label for="semanticEmbeddingModelInput">Модель для векторного поиска</label><input class="input" id="semanticEmbeddingModelInput" placeholder="text-embedding-3-small"><div class="field-desc">Отдельная embeddings-модель у того же провайдера. Пустое поле использует модель по умолчанию. Выключить поиск можно переключателем выше.</div></div>
           <div class="compact-settings-grid">
             <div class="field"><label for="semanticTopKInput">Фрагментов в запрос</label><input class="input" id="semanticTopKInput" type="number" min="1" max="12" step="1" value="6"><div class="field-desc">Сколько лучших найденных фрагментов добавлять к вопросу.</div></div>
             <div class="field"><label for="semanticMaxIndexBatchInput">Новых фрагментов за ответ</label><input class="input" id="semanticMaxIndexBatchInput" type="number" min="1" max="128" step="1" value="48"><div class="field-desc">Предел индексации за один запрос, чтобы не тратить лишние вызовы.</div></div>
@@ -289,7 +290,7 @@
                 </label>
                 <div class="composer-file-actions">
                   <button class="btn btn-secondary btn-sm project-files-toggle" id="projectFilesToggleBtn" type="button" title="Кодовая папка" aria-label="Открыть кодовую папку для ИИ" aria-expanded="false" aria-controls="projectFilesPanel" aria-hidden="true" tabindex="-1" hidden><span class="project-files-toggle-text">Кодовая папка</span> <span class="project-files-toggle-badge" id="projectFilesToggleCount" hidden></span></button>
-                  <button class="btn btn-secondary btn-sm" id="fileSearchBtn" type="button" title="Файлы в текущих чатах и вложениях" aria-label="Файлы: поиск по вложениям текущих чатов">Файлы чатов</button>
+                  <button class="btn btn-secondary btn-sm" id="fileSearchBtn" type="button" title="Локальный поиск по библиотеке и вложениям чатов" aria-label="Поиск по файлам">Поиск по файлам</button>
                   <button class="btn btn-secondary btn-sm" id="fileRegistryBtn" type="button" title="Библиотека: сохранённый реестр для повторного прикрепления" aria-label="Библиотека: сохранённые файлы для повторного прикрепления">Библиотека</button>
                 </div>
               </div>
@@ -479,8 +480,8 @@
 
 <div class="dialog-backdrop" id="fileSearchBackdrop" aria-hidden="true">
   <div class="dialog large" id="fileSearchBox" role="dialog" aria-modal="true" aria-labelledby="fileSearchTitle">
-    <h2 id="fileSearchTitle">Файлы в чатах</h2>
-    <p class="mini-help" id="fileSearchHelp">Поиск по вложениям сообщений, снимкам старых вложений и сохранённой библиотеке.</p>
+    <h2 id="fileSearchTitle">Поиск по файлам</h2>
+    <p class="mini-help" id="fileSearchHelp">Ищет локально по библиотеке и снимкам вложений в чатах. Фильтр «только текущий чат» исключает библиотеку. Результат сам не отправляется модели: нажмите «Прикрепить» или вставьте «Цитату».</p>
     <div class="fields">
       <input class="input" id="fileSearchInput" placeholder="Введите запрос по имени или содержимому файла">
       <div class="grid-3"><select class="select" id="fileSearchProjectFilter"></select><input class="input" id="fileSearchTypeFilter" placeholder="тип: pdf/docx/txt"><label style="display:flex;align-items:center;gap:.4rem"><input id="fileSearchCurrentChatOnly" type="checkbox">только текущий чат</label></div>
@@ -501,6 +502,12 @@
     </div>
     <div class="fields">
       <input class="input" id="fileRegistrySearchInput" type="search" placeholder="Поиск по названию или содержимому" autocomplete="off" aria-controls="fileRegistryList">
+      <div class="file-registry-toolbar">
+        <label class="file-registry-select"><input id="fileRegistrySelectVisible" type="checkbox">Выбрать показанные</label>
+        <span id="fileRegistrySelectionStatus" class="file-registry-sub" role="status" aria-live="polite">Выбрано: 0</span>
+        <button class="btn btn-danger btn-sm" id="fileRegistryDeleteSelected" type="button" disabled>Удалить выбранные</button>
+        <button class="btn btn-danger btn-sm" id="fileRegistryDeleteAll" type="button" disabled>Удалить все</button>
+      </div>
       <div class="file-registry-empty hidden" id="fileRegistryEmpty">Библиотека пуста. Добавьте файл в сообщение, и он сохранится здесь для повторного прикрепления.</div>
       <div class="file-registry-list" id="fileRegistryList"></div>
     </div>
