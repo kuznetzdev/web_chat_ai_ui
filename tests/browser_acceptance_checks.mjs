@@ -538,12 +538,7 @@ export async function assertCurrentStreamComposerDraftAndBlockCopy(page, origin)
     });
     document.querySelector('#messageList').appendChild(largeStable);
     const largeCopyButtons = Array.from(largeStable.querySelectorAll('[data-copy-stream-block]'));
-    const secondButton = largeCopyButtons[1];
-    secondButton?.click();
-    await Promise.resolve();
-    const secondButtonRect = secondButton?.getBoundingClientRect();
     const largeButtons = largeCopyButtons.length;
-    const copied = window.__streamBlockCopied || '';
     largeStable.remove();
     const fenceMarker = String.fromCharCode(96).repeat(3);
 
@@ -562,6 +557,10 @@ export async function assertCurrentStreamComposerDraftAndBlockCopy(page, origin)
     const fenceCodeCopies = openFence.querySelectorAll('.code-block [data-copy-stream-block]').length;
     const fenceRendered = Boolean(openFence.querySelector('.code-block[data-code-state="streaming"]'));
     const fenceHasRawMarker = openFence.textContent.includes(fenceMarker + 'js');
+    const codeCopy = openFence.querySelector('[data-copy-code]');
+    codeCopy?.click();
+    await Promise.resolve();
+    const copied = window.__streamBlockCopied || '';
     openFence.remove();
 
     const chatScroll = document.querySelector('#chatScroll');
@@ -628,7 +627,7 @@ export async function assertCurrentStreamComposerDraftAndBlockCopy(page, origin)
       stickyDelta,
       stickyPosition,
       stickyTop,
-      touchTargetOk: Boolean(secondButtonRect && secondButtonRect.width >= 36 && secondButtonRect.height >= 36),
+      ordinaryCodeCopy: Boolean(codeCopy),
     };
   })()`);
   await page.setViewport({ width: 1366, height: 900, mobile: false });
@@ -637,15 +636,15 @@ export async function assertCurrentStreamComposerDraftAndBlockCopy(page, origin)
   assert.deepEqual(copyResultBase, {
     microButtons: 0,
     tailButtons: 0,
-    largeButtons: 2,
-    copied: 'Второй раздел\n\nВторой крупный блок отделен заголовком, содержит самостоятельную смысловую секцию и должен копироваться отдельно от первого раздела.\nЭта секция нужна пользователю без текста предыдущего раздела и без незавершенного хвоста текущего ответа.',
+    largeButtons: 0,
+    copied: 'const value = 1;',
     tailHasCopy: false,
     fenceButtons: 0,
     fenceTailCopy: false,
     fenceCodeCopies: 0,
     fenceRendered: true,
     fenceHasRawMarker: false,
-    touchTargetOk: true,
+    ordinaryCodeCopy: true,
   });
   assert.ok(stickyDelta >= 0 && stickyDelta <= 4, `sticky code bar must stay pinned while scrolling, got delta=${stickyDelta}`);
   assert.equal(stickyPosition, 'sticky');
@@ -1816,6 +1815,44 @@ export async function assertPartialStreamFailureKeepsSourceManifest(page, origin
     codeState: 'incomplete',
     rawFence: false,
   });
+}
+
+export async function assertStreamingTableDom(page) {
+  await closeTransientUi(page);
+  const result = await page.evaluate(`(async () => {
+    const app=window.LocalChatAI.app, originalFetch=window.fetch, encoder=new TextEncoder();
+    const settings={...app.state.chats[0].settings,baseUrl:location.origin,modelId:'browser-mock',stream:true,thinkingMode:false,autoCompact:false,filesOnly:false,compareMode:false,citeFiles:true};
+    const chat=await app.createChat({switchTo:true});chat.settings=settings;
+    chat.messages=[{id:'table-stream-user',role:'user',content:'table-stream-dom',attachments:[{id:'table-source',sourceId:'F1',name:'table-source.txt',type:'text/plain',text:'Table source evidence',size:21}],createdAt:new Date().toISOString(),status:'complete'}];
+    app.applySettings(settings,{keepApiKey:true});app.renderAll();
+    window.fetch=async(input,init={})=>{
+      const url=new URL(typeof input==='string'?input:input.url,location.origin);
+      if(url.pathname!=='/chat/completions')return originalFetch(input,init);
+      return new Response(new ReadableStream({start(controller){
+        const write=content=>{const bytes=encoder.encode('data: '+JSON.stringify({choices:[{delta:{content}}]})+'\\n\\n');controller.enqueue(bytes.slice(0,13));controller.enqueue(bytes.slice(13));};
+        write('| Name | Value |\\n| --- | --- |\\n| selected | '+ 'wide-value-'.repeat(25)+' [F1] |\\n');
+        setTimeout(()=>write('| appended | nex'),300);
+        setTimeout(()=>write('t |\\n\\n'+String.fromCharCode(96).repeat(3)+'file name="result.txt"\\nartifact body\\n'+String.fromCharCode(96).repeat(3)),450);
+        setTimeout(()=>{controller.enqueue(encoder.encode('data: '+JSON.stringify({choices:[],usage:{prompt_tokens:10,completion_tokens:20,total_tokens:30}})+'\\n\\ndata: [DONE]\\n\\n'));controller.close();},700);
+      }}),{headers:{'Content-Type':'text/event-stream'}});
+    };
+    try{
+      const request=app.startAssistantRequest(chat.id,settings);
+      const wait=async fn=>{const end=Date.now()+4000;while(!fn()){if(Date.now()>end)throw new Error('Table stream did not settle');await new Promise(r=>setTimeout(r,10));}};
+      await wait(()=>document.querySelector('.msg-assistant .md-table-wrap td'));
+      const wrap=document.querySelector('.msg-assistant .md-table-wrap'),cell=wrap.querySelector('td'),table=wrap.querySelector('table');
+      wrap.style.maxWidth='100px';wrap.scrollLeft=24;
+      const range=document.createRange();range.selectNodeContents(cell.firstChild);document.getSelection().removeAllRanges();document.getSelection().addRange(range);
+      await wait(()=>document.querySelector('.msg-assistant .md-table-wrap').textContent.includes('appended'));
+      const during={sameTable:wrap.querySelector('table')===table,sameCell:wrap.querySelector('td')===cell,selection:document.getSelection().toString(),scroll:wrap.scrollLeft>0};
+      await wait(()=>document.querySelector('.msg-assistant').textContent.includes('artifact body'));
+      const artifactAbsentDuring=!document.querySelector('.msg-assistant .ai-file-card');
+      await request;
+      const finalWrap=document.querySelector('.msg-assistant .md-table-wrap');
+      return {...during,artifactAbsentDuring,artifactFinal:Boolean(document.querySelector('.msg-assistant .ai-file-card [data-download-file]')),usage:document.querySelector('.msg-assistant .token-info')?.textContent||'',finalTable:finalWrap.querySelector('table')===table,finalCell:finalWrap.querySelector('td')===cell,finalSelection:document.getSelection().toString(),citation:Boolean(finalWrap.querySelector('[data-source-citation]')),complete:chat.messages.at(-1).status==='complete',cursorGone:!document.querySelector('.msg-assistant .stream-cursor')};
+    }finally{window.fetch=originalFetch;document.getSelection().removeAllRanges();}
+  })()`);
+  assert.deepEqual(result,{sameTable:true,sameCell:true,selection:'selected',scroll:true,artifactAbsentDuring:true,artifactFinal:true,usage:'10→20',finalTable:true,finalCell:true,finalSelection:'selected',citation:true,complete:true,cursorGone:true});
 }
 
 export async function assertComposerIsCleanByDefault(page) {
@@ -3356,6 +3393,8 @@ export async function assertMobileTopbarCompact(page) {
     const inputRect = modelInput?.getBoundingClientRect();
     const hamburgerRect = hamburger?.getBoundingClientRect();
     const commandRect = command?.getBoundingClientRect();
+    const controls = [hamburger, document.querySelector('#themeBtn'), command, document.querySelector('#quickConnectionBtn'), modelInput];
+    const controlRects = controls.map((node) => node?.getBoundingClientRect());
     const insideViewport = (box) => Boolean(box
       && box.width > 0
       && box.height > 0
@@ -3370,19 +3409,17 @@ export async function assertMobileTopbarCompact(page) {
     };
     return {
       noPageOverflow: document.documentElement.scrollWidth <= window.innerWidth + 1,
-      heightOk: Boolean(rect && rect.height <= 154),
+      heightOk: Boolean(rect && rect.height <= 104),
       modelVisible: Boolean(modelPicker && pickerRect.width > 0 && pickerRect.height > 0 && getComputedStyle(modelPicker).display !== 'none'),
       modelInputHeightOk: Boolean(inputRect && inputRect.height >= 44),
       modelInsideViewport: insideViewport(pickerRect) && insideViewport(inputRect),
       modelCenterOwned: ownsCenter(modelInput, inputRect),
       sublineHidden: Boolean(subline && getComputedStyle(subline).display === 'none'),
-      primaryContained: [hamburgerRect, pickerRect, inputRect, commandRect].every((box) => insideViewport(box)),
-      primaryNonOverlapping: Boolean(hamburgerRect && pickerRect && commandRect
-        && hamburgerRect.right <= pickerRect.left + 1
-        && pickerRect.right <= commandRect.left + 1),
-      primaryCentersOwned: ownsCenter(hamburger, hamburgerRect)
-        && ownsCenter(modelInput, inputRect)
-        && ownsCenter(command, commandRect),
+      primaryContained: controlRects.every(insideViewport),
+      primaryNonOverlapping: controlRects.every((a, index) => a && controlRects.slice(index + 1).every((b) => b && (a.right <= b.left + 1 || b.right <= a.left + 1 || a.bottom <= b.top + 1 || b.bottom <= a.top + 1))),
+      primaryRects: controlRects.map((box) => box?.toJSON()),
+      primaryTouchTargets: controlRects.every((box) => box && box.height >= 44),
+      primaryCentersOwned: controls.every((node, index) => ownsCenter(node, controlRects[index])),
       payloadVisible: Boolean(document.querySelector('#payloadIndicator')?.getBoundingClientRect().height > 0),
       safetyRiskVisible: Boolean(
         document.querySelector('#storageSafetyStatus')?.dataset.mobileSafety
@@ -3401,6 +3438,7 @@ export async function assertMobileTopbarCompact(page) {
   assert.equal(state.sublineHidden, true);
   assert.equal(state.primaryContained, true, `mobile primary topbar controls outside viewport: ${JSON.stringify(state)}`);
   assert.equal(state.primaryNonOverlapping, true, `mobile primary topbar controls overlap: ${JSON.stringify(state)}`);
+  assert.equal(state.primaryTouchTargets, true, `mobile primary topbar controls require 44px targets: ${JSON.stringify(state)}`);
   assert.equal(state.primaryCentersOwned, true, `mobile primary topbar controls fail center hit ownership: ${JSON.stringify(state)}`);
   assert.equal(state.payloadVisible || state.safetyRiskVisible, true, `mobile topbar requires payload or safety signal: ${JSON.stringify(state)}`);
   assert.match(state.payloadText, /[0-9]/);
@@ -3516,8 +3554,8 @@ export async function assertTopbarStatusIsCompact(page) {
         && storageSafetyStatus.getBoundingClientRect().height > 0
         && getComputedStyle(storageSafetyStatus).display !== 'none'
       ),
-      themeHidden: Boolean(themeRect && themeRect.width === 0 && themeRect.height === 0),
-      themeModeHidden: Boolean(themeModeRect && themeModeRect.width === 0 && themeModeRect.height === 0),
+      themeVisible: Boolean(themeRect && themeRect.width >= 32 && themeRect.height >= 32 && theme.contains(document.elementFromPoint(themeRect.left + themeRect.width / 2, themeRect.top + themeRect.height / 2))),
+      themeModeInSidebar: Boolean(themeMode?.closest('.sidebar-foot') && !themeMode.closest('.topbar') && themeModeRect && themeModeRect.width > 0 && themeModeRect.height > 0),
       commandVisible: Boolean(commandRect && commandRect.width >= 32 && commandRect.height >= 32),
       commandAriaLabel: command?.getAttribute('aria-label') || '',
       commandControls: command?.getAttribute('aria-controls') || '',
@@ -3531,8 +3569,8 @@ export async function assertTopbarStatusIsCompact(page) {
   assert.equal(result.textTitle, result.text);
   assert.match(result.dotClass, /streaming|sending/);
   assert.equal(result.storageSafetyStatusVisible, true);
-  assert.equal(result.themeHidden, true);
-  assert.equal(result.themeModeHidden, true);
+  assert.equal(result.themeVisible, true, 'direct theme action is visible and owns its center');
+  assert.equal(result.themeModeInSidebar, true, 'view mode remains visible in the sidebar footer');
   assert.equal(result.commandVisible, true);
   assert.equal(result.commandAriaLabel, 'Открыть меню');
   assert.equal(result.commandControls, 'commandBackdrop');
@@ -3583,7 +3621,9 @@ export async function assertTopbarLongStatusLayoutStress(page) {
       ariaLabel: status?.getAttribute('aria-label') || '',
       textTitle: statusText?.getAttribute('title') || '',
       statusVisible: Boolean(statusRect && statusRect.width > 0 && statusRect.height > 0),
-      themeHidden: Boolean(themeRect && themeRect.width === 0 && themeRect.height === 0),
+      statusRect: statusRect?.toJSON(), topbarRect: topbarRect?.toJSON(),
+      actionsRect: document.querySelector('.top-actions')?.getBoundingClientRect().toJSON(), statusStyle: {height:getComputedStyle(status).height,position:getComputedStyle(status).position,align:getComputedStyle(status).alignSelf},
+      themeVisible: Boolean(themeRect && themeRect.width >= 32 && themeRect.height >= 32 && theme.contains(document.elementFromPoint(themeRect.left + themeRect.width / 2, themeRect.top + themeRect.height / 2))),
       commandVisible: Boolean(commandRect && commandRect.width >= 32 && commandRect.height >= 32),
       statusInsideTopbar: Boolean(topbarRect && statusRect &&
         statusRect.left >= topbarRect.left - 1 &&
@@ -3614,9 +3654,9 @@ export async function assertTopbarLongStatusLayoutStress(page) {
   assert.equal(result.ariaLabel, longText);
   assert.equal(result.textTitle, longText);
   assert.equal(result.statusVisible, true);
-  assert.equal(result.themeHidden, true);
+  assert.equal(result.themeVisible, true, 'long status preserves the direct theme action');
   assert.equal(result.commandVisible, true);
-  assert.equal(result.statusInsideTopbar, true);
+  assert.equal(result.statusInsideTopbar, true, JSON.stringify(result));
   assert.equal(result.commandInsideTopbar, true);
   assert.equal(result.statusCommandSeparated, true);
   assert.equal(result.pageNoOverflow, true);
@@ -3797,7 +3837,7 @@ async function openSidebarForDataMenu(page, viewport) {
   await page.click('#openSidebarBtn');
   try {
     await page.waitFor(
-      'document.querySelector("#sidebar")?.classList.contains("open") && document.querySelector("#openSidebarBtn")?.getAttribute("aria-expanded") === "true"',
+      'document.querySelector("#sidebar")?.classList.contains("open") && document.querySelector("#openSidebarBtn")?.getAttribute("aria-expanded") === "true" && Math.abs(document.querySelector("#sidebar").getBoundingClientRect().left) <= 1',
       5_000,
     );
   } catch (error) {
@@ -3839,6 +3879,18 @@ export async function assertSidebarDataMenuContract(page, origin) {
         const trigger = document.querySelector('#dataMenuTrigger');
         const triggerRect = trigger?.getBoundingClientRect();
         const style = trigger ? getComputedStyle(trigger) : null;
+        const controls = ['themeModeBtn', 'openSettingsBtn', 'dataMenuTrigger'].map((id) => {
+          const node = document.getElementById(id);
+          const rect = node?.getBoundingClientRect();
+          const hit = rect ? document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2) : null;
+          return {
+            id, label: node?.textContent.trim() || '',
+            visible: Boolean(rect && footer && rect.width > 0 && rect.height > 0 && rect.left >= footer.left && rect.right <= footer.right + 1 && rect.top >= footer.top && rect.bottom <= footer.bottom + 1),
+            fits: Boolean(node && node.scrollWidth <= node.clientWidth + 1 && node.scrollHeight <= node.clientHeight + 1),
+            hit: Boolean(node && hit && node.contains(hit)),
+            left: rect?.left || 0, right: rect?.right || 0, top: rect?.top || 0, bottom: rect?.bottom || 0,
+          };
+        });
         return {
           triggerExists: trigger instanceof HTMLButtonElement,
           triggerText: trigger?.textContent?.trim() || '',
@@ -3849,6 +3901,7 @@ export async function assertSidebarDataMenuContract(page, origin) {
           },
           sidebarWidth: sidebar?.width || 0,
           footerHeight: footer?.height || 0,
+          controls,
           desktopColumnsAligned: ${viewport.mobile ? 'true' : 'Math.abs((main?.left || 0) - (sidebar?.right || 0)) <= 1'},
           appFits: (app?.width || 0) <= innerWidth + 1,
           triggerFullyVisible: Boolean(triggerRect && footer && triggerRect.left >= footer.left && triggerRect.right <= footer.right && triggerRect.top >= footer.top && triggerRect.bottom <= footer.bottom),
@@ -3862,7 +3915,19 @@ export async function assertSidebarDataMenuContract(page, origin) {
       assert.equal(closed.appFits, true, `${viewport.width}/${theme}: app fits viewport`);
       assert.equal(closed.desktopColumnsAligned, true, `${viewport.width}/${theme}: main starts after sidebar`);
       if (!viewport.mobile) assert.equal(closed.sidebarWidth <= 344, true, `${viewport.width}/${theme}: sidebar stays compact`);
-      assert.equal(closed.footerHeight <= 72, true, `${viewport.width}/${theme}: footer stays compact`);
+      assert.equal(closed.footerHeight <= 128, true, `${viewport.width}/${theme}: three controls stay within the compact two-row footer ${JSON.stringify(closed)}`);
+      assert.match(closed.controls[0].label, /^(Компактный вид|Обычный вид)$/);
+      assert.equal(closed.controls[1].label, 'Настройки');
+      assert.equal(closed.controls[2].label, 'Данные и копии');
+      for (const control of closed.controls) {
+        assert.equal(control.visible && control.fits && control.hit, true, `${viewport.width}/${theme}: ${control.id} full label and target are visible ${JSON.stringify(control)}`);
+      }
+      for (let i = 0; i < closed.controls.length; i++) {
+        for (let j = i + 1; j < closed.controls.length; j++) {
+          const a = closed.controls[i], b = closed.controls[j];
+          assert.equal(a.right <= b.left + 1 || b.right <= a.left + 1 || a.bottom <= b.top + 1 || b.bottom <= a.top + 1, true, `${viewport.width}/${theme}: footer controls do not overlap`);
+        }
+      }
       assert.equal(closed.triggerFullyVisible, true, `${viewport.width}/${theme}: trigger is fully visible`);
       assert.equal(closed.triggerOneLine, true, `${viewport.width}/${theme}: trigger label is one line`);
       assert.equal(closed.triggerHeight >= (viewport.mobile ? 44 : 40), true, `${viewport.width}/${theme}: trigger target height`);
@@ -3874,6 +3939,7 @@ export async function assertSidebarDataMenuContract(page, origin) {
       assert.equal(await page.evaluate(`document.querySelector('#dataMenuTrigger')?.matches(':focus-visible') === true`), true, `${viewport.width}/${theme}: trigger keyboard focus visible`);
       await dispatchKey(page, 'Enter');
       await page.waitFor(`!document.querySelector('#dataMenuDropdown')?.classList.contains('hidden') && document.activeElement === document.querySelector('#dataMenuDropdown [role="menuitem"]')`);
+      await page.waitFor(`document.querySelector('#dataMenuDropdown').getAnimations().every((animation) => animation.playState === 'finished')`);
       const opened = await page.evaluate(`(() => {
         const menu = document.querySelector('#dataMenuDropdown');
         const trigger = document.querySelector('#dataMenuTrigger');
@@ -4012,7 +4078,7 @@ export async function assertSidebarDataMenuContract(page, origin) {
     };
     return { theme: hidden('#themeBtn'), mode: hidden('#themeModeBtn') };
   })()`);
-  assert.deepEqual(hiddenThemeControls, { theme: true, mode: true });
+  assert.deepEqual(hiddenThemeControls, { theme: false, mode: false });
   await runCommandMenuAction(page, 'theme');
   await page.waitFor(`document.documentElement.getAttribute('data-theme') !== ${JSON.stringify(originalTheme)}`);
   await runCommandMenuAction(page, 'theme');
@@ -5398,6 +5464,73 @@ export async function assertAdditionalDocumentRecognitionStoryLoop(page, origin)
   assert.deepEqual(payloadState, { hasPptx: true, hasOdt: true, hasRtf: true, hasSources: true });
 }
 
+export async function assertResponseSourceCitations(page, origin) {
+  await page.navigate(`${origin}/`);
+  await waitForAppReady(page);
+  const initial=await page.evaluate(`(async()=>{
+    const app=window.LocalChatAI.app;
+    const chat=await app.createChat({switchTo:true});
+    const raw='[F1] [F2] [F3] [F99] [P1] [S1] [A1] [W1]';
+    const manifest=[{kind:'attached_file',sourceId:'F1',title:'same.txt',inclusionVerified:true},{kind:'attached_file',sourceId:'F2',title:'same.txt',inclusionVerified:true},{kind:'attached_file',sourceId:'F3',title:'<img onerror="boom">.txt',inclusionVerified:true},{kind:'project',sourceId:'P1',title:'legacy.txt',path:'src/a.js',includedInPayload:true},{kind:'semantic',sourceId:'S1',title:'search.txt',inclusionVerified:true},{kind:'agent',sourceId:'A1',title:'agent.txt',inclusionVerified:true},{kind:'web',sourceId:'W1',title:'bad URL',url:'javascript:alert(1)',inclusionVerified:true}];
+    chat.messages=[{id:'citation-stream',role:'assistant',content:raw,status:'streaming',createdAt:new Date().toISOString(),sourceManifest:manifest},{id:'citation-other',role:'assistant',content:'[F1]',status:'complete',createdAt:new Date().toISOString(),sourceManifest:[{kind:'attached_file',sourceId:'F1',title:'other.txt',inclusionVerified:true}]}];
+    app.renderAll();
+    const streamed=document.querySelector('[data-message-id="citation-stream"] [data-message-content]');
+    const streamLiteral=streamed.textContent===raw&&streamed.querySelectorAll('[data-source-citation]').length===0;
+    updateStreamingMessage(chat.id,'citation-stream',raw,'',{final:true});
+    const article=document.querySelector('[data-message-id="citation-stream"]');
+    const buttons=[...article.querySelectorAll('[data-source-citation]')];
+    const before=window.__browserAcceptance.requests.length;
+    article.querySelector('[data-source-citation="P1"]').click();
+    const localRow=document.activeElement;
+    const noAutomaticRead=window.__browserAcceptance.requests.slice(before).every(request=>!request.path.includes('project-read'));
+    let copied='';
+    Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{copied=text;}}});
+    article.querySelector('[data-copy-message]').click();
+    await new Promise(resolve=>setTimeout(resolve,30));
+    article.querySelector('details.source-manifest').open=false;
+    article.querySelector('[data-source-citation="F2"]').focus();
+    await persistChat(chat);await persistMeta();
+    window.__citationChatId=chat.id;
+    return{streamLiteral,count:buttons.length,duplicateNames:buttons.filter(button=>button.textContent==='same.txt').length,missing:article.querySelector('.source-citation-missing')?.textContent,legacy:article.querySelector('[data-source-citation="P1"]').textContent,localFocused:localRow?.dataset.sourceRow==='P1',noAutomaticRead,safe:!article.querySelector('img[onerror],a[href^="javascript:"]'),copied,raw:chat.messages[0].content,other:document.querySelector('[data-message-id="citation-other"] [data-source-citation="F1"]').textContent};
+  })()`);
+  assert.equal(initial.streamLiteral,true);
+  assert.equal(initial.count,7);
+  assert.equal(initial.duplicateNames,2);
+  assert.equal(initial.missing,'Источник не найден');
+  assert.match(initial.legacy,/не проверено/);
+  assert.equal(initial.localFocused,true);
+  assert.equal(initial.noAutomaticRead,true);
+  assert.equal(initial.safe,true);
+  assert.equal(initial.copied,initial.raw);
+  assert.equal(initial.other,'other.txt');
+  for(const type of ['keyDown','keyUp'])await page.connection.send('Input.dispatchKeyEvent',{type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13,...(type==='keyDown'?{text:'\r'}:{})},page.sessionId);
+  assert.deepEqual(await page.evaluate(`({focused:document.activeElement?.dataset.sourceRow,open:document.activeElement?.closest('details')?.open,owner:document.activeElement?.closest('article')?.dataset.messageId})`),{focused:'F2',open:true,owner:'citation-stream'});
+  await page.navigate(`${origin}/`);
+  await waitForAppReady(page);
+  const restored=await page.evaluate(`(async()=>{
+    const app=window.LocalChatAI.app;
+    const chat=app.state.chats.find(chat=>chat.messages.some(message=>message.id==='citation-stream'));
+    app.setCurrentChat(chat.id);app.renderAll();
+    const reloaded=document.querySelector('[data-message-id="citation-other"] [data-source-citation="F1"]')?.textContent;
+    const imported=normalizeImportedChat({chat});
+    app.state.chats.unshift(imported);app.setCurrentChat(imported.id);app.renderAll();
+    const importNode=document.querySelector('[data-message-id="'+CSS.escape(imported.messages[0].id)+'"]');
+    const importNames=[...importNode.querySelectorAll('[data-source-citation]')].map(button=>button.textContent);
+    app.state.compareUi.results=[{id:'citation-cmp1',modelId:'first',status:'complete',content:'[F1]',sourceManifest:[{kind:'attached_file',sourceId:'F1',title:'compare-first.txt',inclusionVerified:true}]},{id:'citation-cmp2',modelId:'second',status:'complete',content:'[F1]',sourceManifest:[{kind:'attached_file',sourceId:'F1',title:'compare-second.txt',includedInPayload:true}]}];
+    app.renderComparePanel();
+    const cols=[...document.querySelectorAll('#compareColumns .compare-col')];
+    cols[1].querySelector('[data-source-citation]').click();
+    return{reloaded,importNames,importRaw:imported.messages[0].content,compareNames:cols.map(col=>col.querySelector('[data-source-citation]').textContent),compareFocus:document.activeElement?.closest('.compare-col')?.dataset.compareCol,compareOpen:cols.map(col=>col.querySelector('details').open)};
+  })()`);
+  assert.equal(restored.reloaded,'other.txt');
+  assert.equal(restored.importNames.length,7);
+  assert.equal(restored.importNames[0],'same.txt');
+  assert.equal(restored.importRaw,initial.raw);
+  assert.deepEqual(restored.compareNames,['compare-first.txt','compare-second.txt · не проверено']);
+  assert.equal(restored.compareFocus,'1');
+  assert.deepEqual(restored.compareOpen,[false,true]);
+}
+
 export async function assertWebSearchSourcesStoryLoop(page, origin) {
   await page.navigate(`${origin}/`);
   await waitForAppReady(page);
@@ -5540,7 +5673,8 @@ export async function assertWebSearchSourcesStoryLoop(page, origin) {
       payloadHasW1: payloadText.includes('--- WEB SOURCE [W1]'),
       payloadHasWebUrl: payloadText.includes('https://example.com/fresh'),
       payloadHasWebSnippet: payloadText.includes('Fresh web snippet for WEB-001 task.'),
-      payloadHasAttached: payloadText.includes('Attached note remains available as file context.') && payloadText.includes('[F1]'),
+      payloadHasAttached: payloadText.includes('--- SOURCE [F1]'),
+      payloadHasSemanticAttached: (chatRequest?.body?.messages || []).some(message => typeof message.content === 'string' && message.content.includes('--- SEMANTIC SOURCE [S1]') && message.content.includes('content:\\nAttached note remains available as file context.')),
       payloadHasWebCitationInstruction: payloadText.includes('web sources as [W1], [W2]'),
       storedHasWebSnippet: JSON.stringify(storedChat?.messages || []).includes('Fresh web snippet for WEB-001 task.'),
       manifestIds: sourceManifest.map((source) => source.sourceId),
@@ -5583,15 +5717,16 @@ export async function assertWebSearchSourcesStoryLoop(page, origin) {
   assert.equal(result.payloadHasW1, true);
   assert.equal(result.payloadHasWebUrl, true);
   assert.equal(result.payloadHasWebSnippet, true);
-  assert.equal(result.payloadHasAttached, true);
+  assert.equal(result.payloadHasAttached, false, 'semantic attachment search replaces the raw F1 source body');
+  assert.equal(result.payloadHasSemanticAttached, true);
   assert.equal(result.payloadHasWebCitationInstruction, true);
   assert.equal(result.storedHasWebSnippet, false);
-  assert.deepEqual(result.manifestIds, ['F1', 'S1', 'W1', 'W2']);
-  assert.deepEqual(result.manifestKinds, ['attached_file', 'semantic', 'web', 'web']);
+  assert.deepEqual(result.manifestIds, ['S1', 'W1', 'W2']);
+  assert.deepEqual(result.manifestKinds, ['semantic', 'web', 'web']);
   assert.equal(result.manifestIncluded, true);
   assert.equal(result.sourcePanelVisible, true);
   assert.match(result.sourcePanelText, /Источники/);
-  assert.match(result.sourcePanelText, /\[F1\]/);
+  assert.doesNotMatch(result.sourcePanelText, /\[F1\]/);
   assert.match(result.sourcePanelText, /\[S1\]/);
   assert.match(result.sourcePanelText, /\[W1\]/);
   assert.equal(result.webSaveButtonVisible, true);
@@ -7617,14 +7752,102 @@ export async function assertSettingsSimpleAdvancedModeContract(page, origin) {
   assert.equal(responsive.every((result) => result.pageFits && result.panelFits && result.contentFits), true);
 
   await page.click('#settingsModeAdvanced');
+  assert.equal(await page.evaluate(`Array.from(document.querySelectorAll('.settings-disclosure')).every(node => !node.parentElement.closest('.settings-disclosure'))`), true, 'all five settings disclosures must open independently');
   const advanced = await page.evaluate(`(() => ({
     visibleGroups: Array.from(document.querySelectorAll('[data-settings-group]')).filter((node) => node.getBoundingClientRect().height > 0).length,
     visibleHeadings: Array.from(document.querySelectorAll('.settings-group-heading')).filter((node) => getComputedStyle(node).display !== 'none').length,
     presetCount: document.querySelectorAll('[data-response-preset]').length,
     activePresetCount: document.querySelectorAll('[data-response-preset][aria-pressed="true"]').length,
   }))()`);
-  assert.deepEqual(advanced, { visibleGroups: 5, visibleHeadings: 5, presetCount: 3, activePresetCount: 1 });
+  assert.deepEqual(advanced, { visibleGroups: 7, visibleHeadings: 5, presetCount: 3, activePresetCount: 1 });
   await page.click('#closeSettingsBtn');
+}
+
+export async function assertStageFiveQuickActions(page, origin) {
+  await page.connection.send('Page.bringToFront',{},page.sessionId);
+  const nativeKey=async(key,code,keyCode)=>{
+    await page.connection.send('Input.dispatchKeyEvent',{type:'keyDown',key,code,windowsVirtualKeyCode:keyCode,text:key==='Enter'?'\r':key===' '?' ':''},page.sessionId);
+    await page.connection.send('Input.dispatchKeyEvent',{type:'keyUp',key,code,windowsVirtualKeyCode:keyCode},page.sessionId);
+  };
+  await configureMockConnection(page, origin);
+  await closeTransientUi(page);
+  await page.setViewport({ width: 1440, height: 900, mobile: false });
+  const beforeRename = await page.evaluate(`(() => {
+    const chat = window.LocalChatAI.app.state.chats.find(item => item.id === window.LocalChatAI.app.state.currentChatId);
+    return { title: chat.title, manualTitle: chat.manualTitle, updatedAt: chat.updatedAt };
+  })()`);
+  await page.click('#renameTopBtn');
+  assert.deepEqual(await page.evaluate(`({ value: document.querySelector('#chatRenameInput').value, max: document.querySelector('#chatRenameInput').maxLength, disabled: document.querySelector('#dialogOk').disabled })`), { value: beforeRename.title, max: 90, disabled: true });
+  await page.fill('#chatRenameInput', '   ');
+  assert.equal(await page.evaluate(`document.querySelector('#dialogOk').disabled`), true);
+  await page.click('#dialogCancel');
+  assert.deepEqual(await page.evaluate(`(() => { const chat = window.LocalChatAI.app.state.chats.find(item => item.id === window.LocalChatAI.app.state.currentChatId); return {title:chat.title,manualTitle:chat.manualTitle,updatedAt:chat.updatedAt}; })()`), beforeRename);
+  const renameOpener=await page.evaluate(`(() => {const node=document.querySelector('[data-chat-menu="'+CSS.escape(window.LocalChatAI.app.state.currentChatId)+'"]');node.focus();node.click();return node.dataset.chatMenu;})()`);
+  await page.evaluate(`document.querySelector('[data-chat-menu-action="rename"]').focus()`);
+  await nativeKey('Enter','Enter',13);
+  await page.waitFor(`document.activeElement.id==='chatRenameInput'`);
+  await nativeKey('Escape','Escape',27);
+  await page.waitFor(`document.activeElement.dataset.chatMenu===${JSON.stringify(renameOpener)}&&!document.querySelector('#dialogBackdrop').classList.contains('visible')`);
+  assert.deepEqual(await page.evaluate(`(() => {const chat=window.LocalChatAI.app.state.chats.find(item=>item.id===window.LocalChatAI.app.state.currentChatId);return {title:chat.title,manualTitle:chat.manualTitle,updatedAt:chat.updatedAt};})()`),beforeRename);
+  await page.waitFor(`!window.isConnectionProfileMutationPending()&&!document.querySelector('#quickConnectionBtn').disabled`);
+  await page.evaluate(`document.querySelector('#quickConnectionBtn').focus()`);
+  await page.waitFor(`document.activeElement.id==='quickConnectionBtn'`);
+  await nativeKey('Enter','Enter',13);
+  await page.waitFor(`document.activeElement.id==='quickConnectionSelect'`);
+  await nativeKey('Escape','Escape',27);
+  await page.waitFor(`document.activeElement.id==='quickConnectionBtn'&&!document.querySelector('#dialogBackdrop').classList.contains('visible')`);
+
+  const beforeConnection = await page.evaluate(`({ profile: window.LocalChatAI.app.state.currentProfileId, model: document.querySelector('#modelInput').value, requests: window.__browserAcceptance.requests.length })`);
+  await page.click('#quickConnectionBtn');
+  assert.equal(await page.evaluate(`document.querySelector('#quickConnectionSelect').value`), beforeConnection.profile);
+  await page.click('#dialogOk');
+  await page.waitFor(`!window.isConnectionProfileMutationPending()`);
+  assert.deepEqual(await page.evaluate(`({ profile: window.LocalChatAI.app.state.currentProfileId, model: document.querySelector('#modelInput').value, requests: window.__browserAcceptance.requests.length })`), beforeConnection);
+  await page.click('#quickConnectionBtn');
+  const switchedChat = await page.evaluate(`(() => {
+    const state=window.LocalChatAI.app.state, original=state.chats.find(item=>item.id===state.currentChatId);
+    const chat={...original,id:'quick-connection-other-chat',settings:{...original.settings},connectionProfileId:null};
+    state.chats.push(chat);state.currentChatId=chat.id;
+    return {originalId:original.id,settings:JSON.stringify(chat.settings),profile:chat.connectionProfileId};
+  })()`);
+  await page.click('#dialogOk');
+  assert.deepEqual(await page.evaluate(`(() => {const chat=window.LocalChatAI.app.state.chats.find(item=>item.id==='quick-connection-other-chat');return {settings:JSON.stringify(chat.settings),profile:chat.connectionProfileId};})()`), {settings:switchedChat.settings,profile:switchedChat.profile}, 'a chooser opened for another chat must not mutate the new current chat');
+  await page.evaluate(`window.LocalChatAI.app.state.currentChatId=${JSON.stringify(switchedChat.originalId)}`);
+
+  if (await page.evaluate(`document.querySelector('#thinkingToggle').checked`)) await page.click('#thinkingToggle + span');
+  await page.click('#thinkingToggle + span');
+  const thinking = await page.evaluate(`({ requested: document.querySelector('#thinkingToggle').checked, effective: document.querySelector('#thinkingStatus').dataset.effective, status: document.querySelector('#thinkingStatus').textContent, budget: document.querySelector('#thinkingBudget').value })`);
+  assert.equal(thinking.requested, true);
+  assert.equal(thinking.effective, 'false');
+  assert.equal(thinking.status, 'недоступны');
+  await page.click('#themeBtn');
+  const theme = await page.evaluate(`document.documentElement.dataset.theme`);
+  assert.equal(await page.evaluate(`document.querySelector('#themeBtn').getAttribute('aria-label')`), theme === 'dark' ? 'Включить светлую тему' : 'Включить тёмную тему');
+  await page.click('#commandMenuBtn');
+  assert.deepEqual(await page.evaluate(`Array.from(document.querySelectorAll('.command-category')).map(item => item.textContent)`), ['Чат', 'Контекст и файлы', 'Данные', 'Приложение']);
+  await nativeKey('ArrowDown','ArrowDown',40);
+  assert.equal(await page.evaluate(`document.querySelector('#commandSearch').getAttribute('aria-activedescendant') === document.querySelector('.command-item.active').id`), true);
+  await page.fill('#commandSearch','тема');
+  assert.equal(await page.evaluate(`Array.from(document.querySelectorAll('.command-item')).every(node=>node.textContent.toLowerCase().includes('тема'))`),true);
+  await nativeKey('Escape','Escape',27);
+  await page.waitFor(`document.activeElement.id==='commandMenuBtn'&&!document.querySelector('#commandBackdrop').classList.contains('visible')`);
+  await page.click('#openSettingsBtn');
+  await page.click('#settingsModeAdvanced');
+  const disclosureState=await page.evaluate(`({scroll:document.querySelector('#chatScroll').scrollTop,budget:document.querySelector('#thinkingBudget').value,groups:Array.from(document.querySelectorAll('.settings-disclosure')).map(node=>node.dataset.settingsGroup)})`);
+  for(const group of disclosureState.groups){
+    await page.evaluate(`(() => {const node=document.querySelector('.settings-disclosure[data-settings-group="'+${JSON.stringify(group)}+'"]');node.open=false;node.querySelector(':scope>summary').focus();})()`);
+    await nativeKey(' ','Space',32);
+    await page.waitFor(`document.querySelector('.settings-disclosure[data-settings-group="'+${JSON.stringify(group)}+'"]').open`);
+  }
+  await page.connection.send('Input.dispatchMouseEvent',{type:'mouseWheel',x:1380,y:500,deltaX:0,deltaY:450},page.sessionId);
+  assert.equal(await page.evaluate(`document.querySelector('#chatScroll').scrollTop`),disclosureState.scroll);
+  assert.equal(await page.evaluate(`document.querySelector('#thinkingBudget').value`),disclosureState.budget);
+  await nativeKey('Escape','Escape',27);
+  await page.waitFor(`!document.querySelector('#settingsPanel').classList.contains('open')`);
+  await page.waitFor(`window.LocalChatAI.app.state.chats.find(item => item.id === window.LocalChatAI.app.state.currentChatId).settings.thinkingMode === true`);
+  await page.navigate(`${origin}/`);
+  await waitForAppReady(page);
+  assert.deepEqual(await page.evaluate(`({ requested: document.querySelector('#thinkingToggle').checked, budget: document.querySelector('#thinkingBudget').value, theme: document.documentElement.dataset.theme })`), { requested:true, budget:thinking.budget, theme });
 }
 
 export async function assertSettingsPanelLayout(page) {
@@ -8681,14 +8904,6 @@ export async function assertChatMenuAndProjectActionDialog(page) {
     app.renderAll();
   })()`);
   await page.waitFor('document.querySelector("[data-chat-menu=\\"menu-action-source\\"]")');
-  await page.evaluate(`(() => {
-    window.__ui004OriginalPrompt = window.prompt;
-    window.__ui004PromptCalls = [];
-    window.prompt = (message, value) => {
-      window.__ui004PromptCalls.push({ message: String(message || ''), value: String(value || '') });
-      return 'Renamed menu action';
-    };
-  })()`);
   await page.click('[data-chat-menu="menu-action-source"]');
   await page.waitFor('!document.querySelector("#chatMenuDropdown")?.classList.contains("hidden")');
   const actionMenuInventory = await page.evaluate(`(() => ({
@@ -8698,18 +8913,18 @@ export async function assertChatMenuAndProjectActionDialog(page) {
   assert.deepEqual(actionMenuInventory.actions, ['rename', 'tags', 'select', 'pin', 'compact', 'clone', 'move', 'copy', 'delete-project-chats', 'delete']);
   assert.equal(actionMenuInventory.compactDisabled, false);
   await page.click('[data-chat-menu-action="rename"]');
+  await page.waitFor(`!document.querySelector('#dialogBackdrop').classList.contains('hidden') && document.querySelector('#dialogExtra input')`);
+  const renameDefault = await page.evaluate(`document.querySelector('#dialogExtra input').value`);
+  await page.fill('#dialogExtra input', 'Renamed menu action');
+  await page.click('#dialogOk');
   await page.waitFor('window.LocalChatAI.app.state.chats.find((chat) => chat.id === "menu-action-source")?.title === "Renamed menu action"');
   const afterRename = await page.evaluate(`(() => {
     const app = window.LocalChatAI.app;
     const chat = app.state.chats.find((item) => item.id === 'menu-action-source');
-    const calls = window.__ui004PromptCalls || [];
-    window.prompt = window.__ui004OriginalPrompt;
-    delete window.__ui004OriginalPrompt;
-    delete window.__ui004PromptCalls;
     return {
       title: chat?.title || '',
       manualTitle: Boolean(chat?.manualTitle),
-      promptDefault: calls.at(-1)?.value || '',
+      promptDefault: ${JSON.stringify(renameDefault)},
     };
   })()`);
   assert.deepEqual(afterRename, { title: 'Renamed menu action', manualTitle: true, promptDefault: 'Menu action source' });
@@ -12643,6 +12858,68 @@ export async function assertAgentFileRetrievalPayloadUsesChunks(page) {
   })()`);
 }
 
+export async function assertCompactRailAndNetworkDiagnostics(page, origin) {
+  await page.navigate(`${origin}/`);await waitForAppReady(page);await configureMockConnection(page,origin);await closeTransientUi(page);
+  await page.evaluate(`(()=>{
+    const app=window.LocalChatAI.app,chat=app.state.chats.find(chat=>chat.id===app.state.currentChatId);
+    window.__railChatId=chat.id;
+    window.__railReset=()=>{chat.messages=Array.from({length:24},(_,index)=>({id:'rail-'+index,role:index%2?'assistant':'user',content:('History '+index+' facts and decisions. ').repeat(160),status:'complete',createdAt:new Date().toISOString()}));chat.compact={summary:'',throughMessageId:null};chat.settings={...chat.settings,modelId:'browser-mock',stream:false,autoCompact:false};app.renderAll();};
+    window.__railReset();
+    window.__railOriginalFetch=window.fetch;window.__railProviderCount=0;
+    window.fetch=async(input,init={})=>{const url=new URL(typeof input==='string'?input:input.url,location.href);if(url.pathname.endsWith('/chat/completions')){window.__railProviderCount++;if(window.__railNetworkFailure)throw new TypeError('Failed to fetch https://user:password@example.com/v1?key=private#secret');return new Promise(resolve=>{window.__railRelease=()=>resolve(new Response(JSON.stringify({choices:[{message:{content:'# Summary: retained facts'}}]}),{status:200,headers:{'Content-Type':'application/json'}}))});}return window.__railOriginalFetch(input,init);};
+    window.__railNodes=[...document.querySelectorAll('#messageList article')];
+    document.querySelector('.composer-tools-menu').open=true;
+  })()`);
+  await page.click('#compactContextBtn');
+  await page.waitFor('document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
+  await page.click('#dialogOk');
+  await page.waitFor('typeof window.__railRelease === "function"');
+  const running=await page.evaluate(`(()=>{
+    const scroll=document.querySelector('#chatScroll');scroll.style.scrollBehavior='auto';scroll.scrollTop=100;
+    const text=document.querySelector('[data-message-id="rail-1"] [data-message-content] p').firstChild,range=document.createRange();range.setStart(text,0);range.setEnd(text,8);getSelection().removeAllRanges();getSelection().addRange(range);
+    window.__railSelected=getSelection().toString();window.__railTop=scroll.scrollTop;
+    const rail=document.querySelector('#compactStatusRail'),rect=rail.getBoundingClientRect();
+    window.__railOriginalStatus=setCompactStatus;window.__railPhases=[];
+    setCompactStatus=(chatId,status)=>{window.__railOriginalStatus(chatId,status);window.__railPhases.push({phase:status?.phase,stable:window.__railNodes.every(node=>node.isConnected),selected:getSelection().toString()===window.__railSelected,scroll:Math.abs(scroll.scrollTop-window.__railTop)<2,top:scroll.scrollTop,expectedTop:window.__railTop,height:scroll.clientHeight,fullHeight:scroll.scrollHeight,text:rail.textContent,visible:rail.getBoundingClientRect().top<innerHeight&&rail.getBoundingClientRect().bottom>0});};
+    return{visible:!rail.hidden&&rect.top<innerHeight&&rect.bottom>0,nearComposer:rect.bottom<=document.querySelector('#composer').getBoundingClientRect().top+1,nodesStable:window.__railNodes.every(node=>node.isConnected),disabled:document.querySelector('#messageInput').disabled,reason:rail.textContent,scroll:scroll.scrollTop};
+  })()`);
+  assert.equal(running.visible,true);assert.equal(running.nearComposer,true);assert.equal(running.nodesStable,true);assert.equal(running.disabled,true);assert.match(running.reason,/Ввод временно недоступен/);assert.ok(running.scroll>0);
+  await page.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>{const scroll=document.querySelector("#chatScroll");scroll.scrollTop=100;window.__railTop=scroll.scrollTop;resolve();})))');
+  await page.evaluate('window.__railRelease()');
+  await page.waitFor('!document.querySelector("#messageInput").disabled && window.LocalChatAI.app.state.compactStatus?.[window.__railChatId]?.phase === "success"');
+  const success=await page.evaluate(`(async()=>{const app=window.LocalChatAI.app,chat=app.state.chats.find(chat=>chat.id===window.__railChatId),stored=await idbGet(CHAT_STORE,chat.id);const before=document.querySelector('#compactStatusRail').textContent;const other=await app.createChat({switchTo:true});const switchedHidden=document.querySelector('#compactStatusRail').hidden;app.setCurrentChat(chat.id);return{phases:window.__railPhases,storedSummary:stored.compact.summary,liveSummary:chat.compact.summary,metrics:stored.compact.metrics,text:before,switchedHidden,restored:document.querySelector('#compactStatusRail').textContent===before};})()`);
+  assert.equal(success.storedSummary,success.liveSummary);assert.ok(success.metrics.afterTokens<success.metrics.beforeTokens,JSON.stringify(success));
+  assert.ok(success.phases.some(phase=>phase.phase==='check'));assert.ok(success.phases.some(phase=>phase.phase==='save'));assert.ok(success.phases.some(phase=>phase.phase==='success'));
+  assert.ok(success.phases.every(phase=>phase.stable&&phase.selected&&phase.scroll&&phase.visible),'all compaction phase updates preserve history, selection, scroll and viewport status '+JSON.stringify(success.phases));
+  assert.doesNotMatch(success.text,/%/);assert.match(success.text,/Было.*стало/);assert.equal(success.switchedHidden,true);assert.equal(success.restored,true);
+  const outcomes=await page.evaluate(`(async()=>{
+    const app=window.LocalChatAI.app,chat=app.state.chats.find(chat=>chat.id===window.__railChatId);
+    setCompactStatus=window.__railOriginalStatus;
+    const originals={confirmDialog,persistChat,normalizeCompactCandidate};confirmDialog=async()=>true;
+    const result={};
+    try{
+      window.__railReset();chat.compact={summary:'PREVIOUS_SAVED_SUMMARY',throughMessageId:null};await originals.persistChat(chat);
+      persistChat=async(value,options)=>{if(options?.sourceChat)throw new Error('controlled compact save failure');return originals.persistChat(value,options)};
+      const saving=app.manualCompactContext(chat.id);await new Promise(resolve=>setTimeout(resolve,30));window.__railRelease();await saving;
+      const stored=await idbGet(CHAT_STORE,chat.id);result.saveFailure={live:chat.compact.summary,stored:stored.compact.summary,phase:app.state.compactStatus[chat.id].phase,unlocked:!document.querySelector('#messageInput').disabled,text:document.querySelector('#compactStatusRail').textContent};
+      persistChat=originals.persistChat;
+      window.__railReset();chat.settings.modelId='';const beforeLocal=window.__railProviderCount;await app.manualCompactContext(chat.id);result.local={method:chat.compact.method,phase:app.state.compactStatus[chat.id].phase,unlocked:!document.querySelector('#messageInput').disabled,requests:window.__railProviderCount-beforeLocal,text:document.querySelector('#compactStatusRail').textContent};
+      window.__railReset();chat.settings.modelId='';normalizeCompactCandidate=()=>({ok:false,metrics:{beforeTokens:1000,afterTokens:1000}});await app.manualCompactContext(chat.id);result.noEconomy={summary:chat.compact.summary,phase:app.state.compactStatus[chat.id].phase,unlocked:!document.querySelector('#messageInput').disabled,text:document.querySelector('#compactStatusRail').textContent};
+    }finally{confirmDialog=originals.confirmDialog;persistChat=originals.persistChat;normalizeCompactCandidate=originals.normalizeCompactCandidate}
+    const profile=app.state.profiles.find(profile=>profile.id===chat.connectionProfileId);profile.name='Original failed recipient';window.__railNetworkFailure=true;
+    let failure;try{await fetchWithTimeout('https://user:password@example.com/v1/chat/completions?key=private#secret',{},1000,'/chat/completions',{profileId:profile.id})}catch(error){failure=error}
+    profile.name='Changed current recipient';addErrorMessage(chat,normalizeThrown(failure,'/chat/completions'));await persistChat(chat);
+    const error=chat.messages.at(-1),node=document.querySelector('[data-message-id="'+CSS.escape(error.id)+'"]');
+    result.network={text:node.textContent,serialized:JSON.stringify((await idbGet(CHAT_STORE,chat.id)).messages.at(-1)),hasAction:!!node.querySelector('[data-error-settings]'),before:window.__railProviderCount};node.querySelector('[data-error-settings]').click();result.network.after=window.__railProviderCount;result.network.settingsOpen=document.querySelector('#settingsPanel').classList.contains('open');
+    window.fetch=window.__railOriginalFetch;
+    return result;
+  })()`);
+  assert.equal(outcomes.saveFailure.live,'PREVIOUS_SAVED_SUMMARY');assert.equal(outcomes.saveFailure.stored,'PREVIOUS_SAVED_SUMMARY');assert.equal(outcomes.saveFailure.phase,'error');assert.equal(outcomes.saveFailure.unlocked,true);assert.match(outcomes.saveFailure.text,/save failure/);
+  assert.equal(outcomes.local.method,'local-compact');assert.equal(outcomes.local.phase,'success');assert.equal(outcomes.local.unlocked,true);assert.equal(outcomes.local.requests,0);assert.match(outcomes.local.text,/локально/);
+  assert.equal(outcomes.noEconomy.summary,'');assert.equal(outcomes.noEconomy.phase,'not-applied');assert.equal(outcomes.noEconomy.unlocked,true);assert.match(outcomes.noEconomy.text,/не стал меньше/);
+  assert.match(outcomes.network.text,/Original failed recipient/);assert.match(outcomes.network.text,/https:\/\/example\.com\/v1\/chat\/completions/);assert.doesNotMatch(outcomes.network.text+outcomes.network.serialized,/password|private|#secret|Changed current recipient/);assert.equal(outcomes.network.hasAction,true);assert.equal(outcomes.network.after,outcomes.network.before);assert.equal(outcomes.network.settingsOpen,true);
+}
+
 export async function assertAiCompactContext(page, origin) {
   await page.navigate(`${origin}/`);
   await waitForAppReady(page);
@@ -12821,7 +13098,7 @@ export async function assertAiCompactContext(page, origin) {
   assert.equal(compactState.sendDisabled, false);
   assert.equal(compactState.showSummaryButton, true);
   assert.match(compactState.bannerText, /browser-mock/);
-  assert.match(compactState.bannerText, /%|safe/);
+  assert.match(compactState.bannerText, /Было.*стало/);
   assert.match(compactState.inspectorText, /"includedInPayload": true/);
   assert.match(compactState.inspectorText, /"compactState"/);
   assert.match(compactState.inspectorText, /"status": "safe"/);
@@ -15682,6 +15959,7 @@ export async function assertResponsiveInteractiveLayout(page, origin) {
         choicesAccessible: choices.every((choice) => choice.getBoundingClientRect().height >= 44 && ownsPoint(choice)),
         fileActionsVisible: visible(fileSearch) && visible(fileRegistry),
         fileActionsAccessible: ownsPoint(fileSearch) && ownsPoint(fileRegistry),
+        fileRects: [fileSearchBox, fileRegistryBox, popoverBox].map((box) => box?.toJSON()),
         fileActionsSeparate: Boolean(fileSearchBox && fileRegistryBox && (fileSearchBox.right <= fileRegistryBox.left || fileRegistryBox.right <= fileSearchBox.left || fileSearchBox.bottom <= fileRegistryBox.top || fileRegistryBox.bottom <= fileSearchBox.top)),
         popoverFits: Boolean(popoverBox && popoverBox.left >= 0 && popoverBox.top >= 0 && popoverBox.right <= window.innerWidth + 1 && popoverBox.bottom <= window.innerHeight + 1),
         noPageOverflow: document.documentElement.scrollWidth <= window.innerWidth + 1 && document.body.scrollWidth <= window.innerWidth + 1,
@@ -15690,7 +15968,14 @@ export async function assertResponsiveInteractiveLayout(page, origin) {
     assert.equal(operationModes.visibleChoiceCount, 3, `visible operation modes at ${viewport.width}x${viewport.height}`);
     assert.equal(operationModes.choicesAccessible, true, `operation modes below 44px or blocked at ${viewport.width}x${viewport.height}`);
     assert.equal(operationModes.fileActionsVisible, true, `composer file actions hidden at ${viewport.width}x${viewport.height}`);
-    assert.equal(operationModes.fileActionsAccessible, true, `composer file actions blocked at ${viewport.width}x${viewport.height}`);
+    await page.evaluate(`document.querySelector('#fileRegistryBtn').scrollIntoView({block:'nearest',behavior:'instant'})`);
+    const fileActionsAccessible = await page.evaluate(`['fileSearchBtn','fileRegistryBtn'].every((id) => {
+      const node = document.getElementById(id), box = node.getBoundingClientRect();
+      const panel = document.querySelector('.composer-tools-popover').getBoundingClientRect();
+      const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      return box.height >= 44 && box.top >= panel.top && box.bottom <= panel.bottom + 1 && hit && node.contains(hit);
+    })`);
+    assert.equal(fileActionsAccessible, true, `composer file actions blocked after scrolling at ${viewport.width}x${viewport.height}`);
     assert.equal(operationModes.fileActionsSeparate, true, `composer file actions overlap at ${viewport.width}x${viewport.height}`);
     assert.equal(operationModes.popoverFits, true, `composer tools popover overflow at ${viewport.width}x${viewport.height}`);
     assert.equal(operationModes.noPageOverflow, true, `composer tools caused page overflow at ${viewport.width}x${viewport.height}`);
@@ -21101,8 +21386,8 @@ export async function assertTogglesStoryLoop(page, origin) {
   assert.equal(backToInitialMode, 'normal', 'theme mode command must toggle back');
   assert.ok(themeLoop.themeAccessibleName.length > 0, 'theme button must expose an accessible name');
   assert.ok(themeLoop.modeAccessibleName.length > 0, 'theme mode button must expose an accessible name');
-  assert.equal(themeLoop.themeHidden, true, 'legacy theme button must stay hidden');
-  assert.equal(themeLoop.modeHidden, true, 'legacy theme mode button must stay hidden');
+  assert.equal(themeLoop.themeHidden, false, 'direct theme button must remain visible');
+  assert.equal(themeLoop.modeHidden, false, 'sidebar view mode button must remain visible');
   assert.deepEqual(restoredViewState, originalViewState, 'theme story must restore its incoming state');
 
   await openSettingsPanel(page);

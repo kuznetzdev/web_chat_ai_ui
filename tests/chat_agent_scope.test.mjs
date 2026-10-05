@@ -148,6 +148,22 @@ const normalizedImportedChat = importNormalizerContext.normalizeImportedChat({
   chat: { title: 'Импортированный scope', messages: [] },
 });
 assert.equal(normalizedImportedChat.agentId, '', 'single-chat import must explicitly start without an agent');
+const importedSources=importNormalizerContext.normalizeImportedChat({chat:{messages:[{role:'assistant',content:'[F1] [F2]',sourceManifest:[
+  {kind:'attached_file',sourceId:'F1',title:'original.txt',includedInPayload:true,inclusionVerified:true,chars:12,tokens:3,text:'PRIVATE_BODY',snippet:'PRIVATE_SNIPPET',image:{dataUrl:'data:base64,PRIVATE_IMAGE'},__sourceRanges:[1],unexpected:'PRIVATE_FIELD'},
+  {kind:'attached_file',sourceId:'F2',title:'legacy.txt',includedInPayload:true},
+]}]}}).messages[0];
+assert.equal(importedSources.content,'[F1] [F2]');
+assert.deepEqual(JSON.parse(JSON.stringify(importedSources.sourceManifest)),[
+  {kind:'attached_file',sourceId:'F1',title:'original.txt',chars:12,tokens:3,includedInPayload:true,inclusionVerified:true},
+  {kind:'attached_file',sourceId:'F2',title:'legacy.txt',includedInPayload:true},
+]);
+assert.ok(!JSON.stringify(importedSources).includes('PRIVATE_'),'single-chat import must retain only source metadata');
+const boundedImport=importNormalizerContext.normalizeImportedMessage({sourceManifest:Array.from({length:50},(_,i)=>({sourceId:`F${i+1}`,title:'x'.repeat(600),inclusionVerified:'true'}))});
+assert.equal(boundedImport.sourceManifest.length,40);
+assert.equal(boundedImport.sourceManifest[0].title.length,512);
+assert.equal('inclusionVerified' in boundedImport.sourceManifest[0],false,'import must not turn strings into proof');
+const dataUrlImport=importNormalizerContext.normalizeImportedMessage({sourceManifest:[{sourceId:'W1',title:'image',url:'data:image/png;base64,PRIVATE_IMAGE'}]});
+assert.equal('url' in dataUrlImport.sourceManifest[0],false,'source metadata must not persist a base64 data URL');
 context.migrateLegacyChatAgentScope([normalizedImportedChat], 'agent-a', context.state.agents);
 assert.equal(normalizedImportedChat.agentId, '', 'legacy migration must not assign the previous chat agent to an imported chat');
 

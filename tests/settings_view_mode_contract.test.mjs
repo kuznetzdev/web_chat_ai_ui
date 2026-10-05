@@ -39,6 +39,11 @@ assert.equal((html.match(/class="btn btn-primary settings-primary-action"/g) || 
 assert.equal((html.match(/data-settings-group=/g) || []).length >= 5, true, 'advanced settings must expose five clear groups');
 assert.equal((html.match(/data-response-preset=/g) || []).length, 3, 'simple mode must expose exactly three response presets');
 
+for(const label of ['Ответ и формат','Файлы и поиск','Сжатие истории','Проект и инструкции','Диагностика модели'])assert.ok(html.includes(label));
+assert.equal((html.match(/<details class="settings-group settings-disclosure"/g)||[]).length,5,'five native settings disclosures');
+assert.match(html,/<div class="composer-toolbar-left">[\s\S]*?id="thinkingToggle"[\s\S]*?<\/div>/,'the single requested thinking toggle belongs to composer');
+assert.equal((html.match(/id="thinkingToggle"/g)||[]).length,1);
+assert.match(html,/id="thinkingStatus"/,'requested preference must have an explicit effective status');
 assert.match(views, /let settingsViewMode='simple'/);
 assert.match(views, /function setSettingsViewMode\(/);
 assert.match(views, /function renderSettingsViewMode\(/);

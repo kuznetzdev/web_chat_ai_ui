@@ -22,6 +22,63 @@ function loadMarkdown() {
 const md = loadMarkdown();
 
 {
+  const md = loadMarkdown();
+  const manifest=[{sourceId:'F1',title:'same.txt',inclusionVerified:true},{sourceId:'F2',title:'same.txt',inclusionVerified:true},{sourceId:'F3',title:'<img onerror="boom">.txt',inclusionVerified:true},{sourceId:'P1',title:'legacy.txt',includedInPayload:true},...['S1','A1','W1'].map(sourceId=>({sourceId,title:sourceId+' name',inclusionVerified:true}))];
+  const raw='# [F1]\n\n- [F2]\n\n> [F3]\n\n| Source | Other |\n| --- | --- |\n| [S1] | [A1] |\n\n[W1] [P1] [F99]';
+  const html=md.renderMarkdown(raw,{sourceManifest:manifest});
+  assert.equal((html.match(/data-source-citation=/g)||[]).length,7,'citations use the response snapshot across all prose structures');
+  assert.match(html,/data-source-citation="F1"[^>]*>same\.txt/);
+  assert.match(html,/data-source-citation="F2"[^>]*>same\.txt/);
+  assert.match(html,/&lt;img onerror=&quot;boom&quot;&gt;\.txt/);
+  assert.doesNotMatch(html,/<img onerror=/);
+  assert.match(html,/legacy\.txt.*не проверено/);
+  assert.match(html,/Источник не найден/);
+  assert.doesNotMatch(html,/data-source-citation="F99"/);
+  assert.match(md.renderMarkdown('[F1]',{sourceManifest:[{sourceId:'F1',title:'other.txt',inclusionVerified:true}]}),/>other\.txt/);
+  assert.match(md.renderMarkdown('[F1]',{sourceManifest:[]}),/Источник не найден/);
+  const protectedText='`[F1]` [label [F2]](https://example.com/[F3]) ![alt [F1]](https://example.com/image.png) https://example.com/[F1]\n\n```txt\n[F1]\n```\n\n```file name="[F1].txt"\n[F2]\n```';
+  const protectedHtml=md.renderMarkdown(protectedText,{sourceManifest:manifest,allowFileArtifacts:true});
+  assert.doesNotMatch(protectedHtml,/data-source-citation=/,'code, links, URLs, image labels and artifacts remain literal');
+  assert.match(protectedHtml,/<a [^>]*>label \[F2\]<\/a>/);
+  assert.doesNotMatch(md.renderStreamingMarkdown('[F1]',{sourceManifest:manifest}),/data-source-citation=/);
+  assert.match(md.renderMarkdown('[**bold** and *italic*](https://example.com "[F1]")',{sourceManifest:manifest}),/<a [^>]*><strong>bold<\/strong> and <em>italic<\/em><\/a>/,'link label formatting survives citation protection');
+  assert.doesNotMatch(md.renderMarkdown('[label](https://example.com "[F1]")',{sourceManifest:manifest}),/data-source-citation=/,'link titles stay literal');
+  assert.match(md.renderMarkdown('[F1]',{sourceManifest:[manifest[0],{sourceId:'F1',title:'ambiguous.txt'}]}),/Источник не найден/,'duplicate IDs within one response must not invent a target');
+  assert.equal(raw.includes('[F1]'),true,'rendering must not change raw content');
+}
+
+{
+  for (const render of [md.renderMarkdown, md.renderStreamingMarkdown]) {
+    for (const indent of ['', ' ', '  ', '   ', '    ', '\t']) {
+      const source = Array.from({ length: indent ? 3 : 20 }, (_, i) =>
+        `${i + 1}. Query\n\n${indent}\`\`\`sql\n  SELECT ${i};  \n${indent}\`\`\`\n\n`).join('');
+      const html = render(source);
+      assert.equal((html.match(/class="code-block"/g) || []).length, indent ? 3 : 20,
+        `${render.name}: SQL blocks after numbered items, indentation=${JSON.stringify(indent)}`);
+      assert.doesNotMatch(html, /```sql/, 'fence markers must not leak into prose');
+      assert.match(html, /<code>  [\s\S]*?;  <\/code>/, 'literal code spaces must survive');
+    }
+    for (const marker of ['```', '~~~~', '\\```', '\\`\\`\\`']) {
+      const source = `Before\r\n\r\n  ${marker}text\r\n\t literal  \r\n  ${marker}\r\n\r\nAfter`;
+      const html = render(source);
+      assert.match(html, /<pre><code>\t literal  <\/code><\/pre>/, 'CRLF preserves code spaces');
+      assert.match(html, /<p>Before<\/p>/);
+      assert.match(html, /<p>After<\/p>/, 'scanner offsets preserve trailing prose');
+    }
+    for (const closer of ['~~~~', '```', '````suffix', '\\````']) {
+      const html = render(`  \`\`\`\`text\n body\n  ${closer}\n  \`\`\`\`\n\nAfter`);
+      assert.match(html, /data-code-state="complete"/, 'invalid closer must remain code until matching closer');
+      assert.match(html, /<p>After<\/p>/);
+      assert.ok(html.replace(/<[^>]*>/g, '').includes(` body\n  ${closer}`), 'invalid closer is literal body');
+    }
+    const unclosed = render('    ```text\n  <script>alert(1)</script>  ');
+    assert.match(unclosed, /data-code-state="(?:streaming|incomplete)"/);
+    assert.match(unclosed.replace(/<span[^>]*>|<\/span>/g, ''), /<code>  &lt;script&gt;alert\(1\)&lt;\/script&gt;  <\/code>/);
+    assert.doesNotMatch(unclosed, /<script>/);
+  }
+}
+
+{
   const html = md.renderMarkdown([
     '1. Bugs and errors',
     '- Check exceptions',

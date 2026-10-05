@@ -115,7 +115,7 @@ async function prepareWebSearchSources(chat,settings,{signal=null}={}){
     throw error;
   }
 }
-function formatWebSearchSourcesForModel(sources,{maxTokens=700}={}){
+function formatWebSearchSourcesForModel(sources,{maxTokens=700,onSource}={}){
   if(!Array.isArray(sources)||!sources.length)return'';
   let used=0;
   const parts=['\n\n[Web search sources. Short search results were fetched for the current task. Use source ids like [W1] when citing.]'];
@@ -132,7 +132,9 @@ function formatWebSearchSourcesForModel(sources,{maxTokens=700}={}){
     if(source.publishedAt)parts.push(`date: ${String(source.publishedAt).slice(0,80)}`);
     if(Number.isFinite(Number(source.score)))parts.push(`score: ${Number(source.score).toFixed(3)}`);
     parts.push(`snippet${snippetTrim.truncated?'; truncated: true':''}:`);
-    parts.push(typeof safeSourceContentForModel==='function'?safeSourceContentForModel(snippetTrim.text):snippetTrim.text);
+    const body=typeof safeSourceContentForModel==='function'?safeSourceContentForModel(snippetTrim.text):snippetTrim.text;
+    parts.push(body);
+    if(onSource)recordFormattedSource(onSource,{...source,truncated:source.truncated||snippetTrim.truncated,sourceNoteChars:snippetTrim.sourceNoteChars||0},parts,body);
   }
   parts.push('\n[End web search sources]');
   return parts.join('\n');

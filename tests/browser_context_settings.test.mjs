@@ -27,6 +27,7 @@ import {
   assertDesktopAndPayload,
   assertResponseParametersPayloadStoryLoop,
   assertAiCompactContext,
+  assertCompactRailAndNetworkDiagnostics,
   assertLocalPersistenceAfterReload,
   assertLocalUserEntryStoryLoop,
   assertSemanticSettingsPersistAndRenderStatus,
@@ -76,6 +77,7 @@ export async function runSuite() {
     await assertWorkspaceBackupBrowserRuntimeContract(page, origin);
     await assertBrowserImportJsonCreatesSanitizedChat(page, origin);
     await assertResponseParametersPayloadStoryLoop(page, origin);
+    await assertCompactRailAndNetworkDiagnostics(page, origin);
 
     return [
       'uploadTextFixtures',
@@ -102,6 +104,7 @@ export async function runSuite() {
       'assertConnectionSettingsProfileStoryLoop',
       'assertDesktopAndPayload',
       'assertAiCompactContext',
+      'assertCompactRailAndNetworkDiagnostics',
       'assertLocalPersistenceAfterReload',
       'assertLocalUserEntryStoryLoop',
       'assertSemanticSettingsPersistAndRenderStatus',

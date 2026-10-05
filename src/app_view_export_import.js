@@ -171,6 +171,13 @@ function createExportImportController(deps) {
       favorite: Boolean(message?.favorite),
       variant: message?.variant || '',
       compare: Boolean(message?.compare),
+      sourceManifest: Array.isArray(message?.sourceManifest) ? message.sourceManifest.slice(0,40).filter(source => source && typeof source === 'object' && /^[FPSAW]\d+$/.test(source.sourceId)).map(source => {
+        const metadata={};
+        for(const [key,limit] of [['kind',32],['sourceId',32],['title',512],['url',2048],['path',1024],['publishedAt',64],['extractor',64],['warning',512]])if(typeof source[key]==='string'&&!(key==='url'&&/^\s*data:/i.test(source[key])))metadata[key]=source[key].slice(0,limit);
+        for(const key of ['chars','tokens','score','startLine','endLine','chunkIndex'])if(typeof source[key]==='number'&&Number.isFinite(source[key]))metadata[key]=source[key];
+        for(const key of ['includedInPayload','inclusionVerified','truncated'])if(typeof source[key]==='boolean')metadata[key]=source[key];
+        return metadata;
+      }) : [],
     };
   }
 

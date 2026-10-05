@@ -303,13 +303,15 @@
     return selected.map((chunk, index) => ({ ...chunk, originalSourceId: chunk.sourceId, sourceId: `A${index + 1}` }));
   }
 
-  function formatAgentSourcesForModel(chunks) {
+  function formatAgentSourcesForModel(chunks, { onSource } = {}) {
     if (!Array.isArray(chunks) || !chunks.length) return '';
     const parts = ['\n\n[Agent retrieval sources. Use source ids like [A1] when citing.]'];
     chunks.forEach((chunk) => {
       parts.push(`\n--- SOURCE [${chunk.sourceId || '?'}]: ${safeSourceLabelForModel(chunk.fileName || 'agent source')} ---`);
       parts.push(`type: ${chunk.type || 'text/plain'}; chars: ${String(chunk.text || '').length}; score: ${(Number(chunk.score) || 0).toFixed(3)}`);
-      parts.push(`content:\n${safeSourceContentForModel(chunk.text)}`);
+      const body = safeSourceContentForModel(chunk.text);
+      parts.push(`content:\n${body}`);
+      if (onSource && body.trim()) onSource(chunk, parts.join('\n').length - body.length, body);
     });
     parts.push('\n[End agent retrieval sources]');
     return parts.join('\n');

@@ -10,7 +10,18 @@ const requestDiagnosticSecrets=new Set();
 /** @param {string} key */
 function rememberRequestDiagnosticKey(key){if(!key)return;requestDiagnosticSecrets.add(String(key));while(requestDiagnosticSecrets.size>256)requestDiagnosticSecrets.delete(requestDiagnosticSecrets.values().next().value)}
 /** @param {unknown} value @returns {string} */
-function redactConnectionDiagnosticText(value){let text=String(value||'');const keys=[...new Set([...requestDiagnosticSecrets,...[...sessionConnectionKeys.values()].map(credential=>credential.key),...(state.profiles||[]).map(profile=>profile.apiKey)])].map(rawKey=>String(rawKey||'')).filter(Boolean).sort((left,right)=>right.length-left.length);for(const key of keys){if(key.length>=2){text=text.split(key).join('[скрытый ключ]');continue}const escaped=key.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');const boundary='(?<![\\p{L}\\p{N}_])';const trailing='(?![\\p{L}\\p{N}_])';text=text.replace(new RegExp(`${boundary}${escaped}${trailing}`,'gu'),(match,offset,whole)=>{const index=Number(offset);const segment=String(whole).slice(String(whole).lastIndexOf(' ',index-1)+1,index);return segment.includes('://')?match:'[скрытый ключ]'})}return text}
+function redactConnectionDiagnosticText(value){let text=String(value||'').replace(/https?:\/\/[^\s<>"']+/gi,raw=>{try{const url=new URL(raw);url.username='';url.password='';url.search='';url.hash='';return url.href}catch{return '[адрес скрыт]'}});const keys=[...new Set([...requestDiagnosticSecrets,...[...sessionConnectionKeys.values()].map(credential=>credential.key),...(state.profiles||[]).map(profile=>profile.apiKey)])].map(rawKey=>String(rawKey||'')).filter(Boolean).sort((left,right)=>right.length-left.length);for(const key of keys){if(key.length>=2){text=text.split(key).join('[скрытый ключ]');continue}const escaped=key.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');const boundary='(?<![\\p{L}\\p{N}_])';const trailing='(?![\\p{L}\\p{N}_])';text=text.replace(new RegExp(`${boundary}${escaped}${trailing}`,'gu'),(match,offset,whole)=>{const index=Number(offset);const segment=String(whole).slice(String(whole).lastIndexOf(' ',index-1)+1,index);return segment.includes('://')?match:'[скрытый ключ]'})}return text}
+
+function sanitizeRequestDiagnosticSnapshot(snapshot){
+  if(!snapshot||typeof snapshot!=='object')return null;
+  let endpoint='';
+  try{const url=new URL(String(snapshot.endpoint||''),typeof location!=='undefined'?location.origin:undefined);if(!/^https?:$/.test(url.protocol))return null;url.username='';url.password='';url.search='';url.hash='';endpoint=redactConnectionDiagnosticText(url.href).slice(0,2048)}catch{return null}
+  return{endpoint,recipient:redactConnectionDiagnosticText(snapshot.recipient||'').slice(0,160)};
+}
+function requestDiagnosticSnapshot(url,settings={}){
+  const profile=(state.profiles||[]).find(profile=>profile.id===(settings?.connectionProfileId||settings?.profileId));
+  return sanitizeRequestDiagnosticSnapshot({endpoint:url,recipient:profile?.name||settings?.modelId||''});
+}
 
 /** @param {unknown} value @returns {string} */
 function normalizeConnectionBaseUrl(value){

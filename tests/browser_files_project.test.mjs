@@ -19,6 +19,7 @@ import {
   assertFileSearchFindsChatSnapshotsAndRegistry,
   assertFileRegistryNoMatchState,
   assertWebSearchSourcesStoryLoop,
+  assertResponseSourceCitations,
   assertFilesOnlySourceBoundaryStoryLoop,
   assertGeneratedImagePreviewsAndLightbox,
   assertMarkdownImagePreviewSafety,
@@ -53,6 +54,7 @@ export async function runSuite() {
     await assertDropOverlayRecovery(page);
     await assertIndependentDraftFilesModesAndProjectSources(page);
     await assertProjectPathChangeClearsProjectFileSelections(page);
+    await assertResponseSourceCitations(page, origin);
 
     return [
       'assertProjectFilesPanelToggleUx',
@@ -78,6 +80,7 @@ export async function runSuite() {
       'assertDropOverlayRecovery',
       'assertIndependentDraftFilesModesAndProjectSources',
       'assertProjectPathChangeClearsProjectFileSelections',
+      'assertResponseSourceCitations',
     ];
   });
 }

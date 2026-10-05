@@ -65,7 +65,27 @@ async function persistProjectDeletion(meta,chats,files){
     return completion;
   });
 }
-async function persistChat(chat){if(!chat)return;if(!state.storage.enabled)return;if(typeof getChatSearchText==='function')getChatSearchText(chat);const stored=typeof clone==='function'?clone(chat):structuredClone(chat);await idbPut(CHAT_STORE,stored)}
+const pendingCompactSaves=new WeakMap();
+async function persistChat(chat,{sourceChat=null,sourceRevision=null,onCommitted=null}={}){
+  if(!chat)return;if(!state.storage.enabled){if(onCommitted)onCommitted();return;}
+  if(!sourceChat){
+    const pending=pendingCompactSaves.get(chat);
+    if(pending){try{await pending;}catch{/* The compact caller reports its failure; this save still owns the current chat changes. */}if(getChat(chat.id)!==chat)return;}
+    if(typeof getChatSearchText==='function')getChatSearchText(chat);
+    await idbPut(CHAT_STORE,typeof clone==='function'?clone(chat):structuredClone(chat));return;
+  }
+  if(typeof getChatSearchText==='function')getChatSearchText(chat);
+  const stored=typeof clone==='function'?clone(chat):structuredClone(chat);
+  const saving=idbTransaction([CHAT_STORE],'readwrite',transaction=>new Promise((resolve,reject)=>{
+    if(getChat(chat.id)!==sourceChat||(sourceRevision!==null&&JSON.stringify([sourceChat.messages,sourceChat.compact])!==sourceRevision)){transaction.abort();reject(new Error('Чат удалён или изменён во время сжатия.'));return;}
+    transaction.oncomplete=()=>{try{if(onCommitted)onCommitted();resolve();}catch(error){reject(error);}};
+    transaction.onabort=transaction.onerror=()=>reject(transaction.error||new Error('Не удалось сохранить сжатый контекст.'));
+    transaction.objectStore(CHAT_STORE).put(stored);
+  }));
+  // A queued draft save must snapshot the committed compact, not its previous value.
+  pendingCompactSaves.set(sourceChat,saving);
+  try{await saving;}finally{pendingCompactSaves.delete(sourceChat);}
+}
 function reportPersistFailure(error){const message=String(error?.message||error||'IndexedDB persist failed');const duplicate=state?.storage?.lastReportedPersistFailure===message;if(state?.storage){state.storage.lastError=message;state.storage.lastErrorAt=typeof nowIso==='function'?nowIso():new Date().toISOString();state.storage.lastReportedPersistFailure=message}if(typeof updateStorageBadge==='function'){try{updateStorageBadge()}catch{}}if(!duplicate&&typeof toast==='function'){try{toast(`Не удалось сохранить данные: ${message}`.slice(0,220),'warn',7000)}catch{}}if(!duplicate)console.warn('persist failed',error)}
 function clearPersistFailure(){if(!state?.storage)return;if(!state.storage.lastError)return;state.storage.lastError='';state.storage.lastErrorAt='';state.storage.lastReportedPersistFailure='';if(typeof updateStorageBadge==='function'){try{updateStorageBadge()}catch{}}}
 function isDirtyChatIdSet(value){return Boolean(value&&typeof value.add==='function'&&typeof value.clear==='function'&&typeof value[Symbol.iterator]==='function'&&typeof value.has==='function')}

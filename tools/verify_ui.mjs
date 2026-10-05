@@ -40,7 +40,6 @@ const expectedScriptSources = [
   'src/app_view_dialogs.js',
   'src/app_insights.js',
   'src/app_view_export_import.js',
-  'src/app_view_stream_blocks.js',
   'src/app_view_scroll.js',
   'src/app_views.js',
   'assets/vendor/anime.umd.min.js',
@@ -201,7 +200,7 @@ const requiredLifecycleFragments = [
 for (const fragment of requiredLifecycleFragments) requireText(fragment, fragment);
 
 const stage11Fragments = [
-  "APP_VERSION='0.22.2'",
+  "APP_VERSION='0.23.0'",
   'FILE_STORE',
   'DEFAULT_SETTINGS_STAGE11',
   'AGENT_BUILDER_SYSTEM_PROMPT',
@@ -261,7 +260,7 @@ const stage12Fragments = [
   'agentSources',
   'formatAgentSourcesForModel',
   'data-show-compact',
-  'compaction-banner',
+  'compactStatusRail',
 ];
 for (const fragment of stage12Fragments) requireText(fragment, fragment);
 
@@ -327,7 +326,10 @@ for (const marker of ['buildCompactSource', 'buildLlmCompactPayload', 'runLlmCom
 for (const marker of ['compact.metrics', 'beforeTokens', 'afterTokens', 'reductionPercent', 'getCompactState', 'COMPACT_CAN_NEW_TOKENS', 'COMPACT_RECOMMENDED_NEW_TOKENS', 'can-compact', 'recommended', 'setCompactStatus', 'isCompacting']) {
   requireText(marker, `compact metrics/status marker ${marker}`);
 }
-requireText('updatePayloadIndicator();await persistChat', 'manual compact payload indicator refresh marker');
+requireText('id="compactStatusRail" class="compact-status-rail" role="status" aria-live="polite" hidden', 'compact status rail live semantics');
+requireText('rail.hidden=!status', 'compact status rail visibility follows current status');
+requireText('await persistChat({...chat,compact:candidate,updatedAt},{sourceChat:chat,sourceRevision,onCommitted});if(chat.id===state.currentChatId)updatePayloadIndicator()', 'compact persists guarded candidate before refreshing current-chat payload indicator');
+requireText('getChat(chat.id)!==chat||(sourceRevision!==null&&compactSourceRevision(chat)!==sourceRevision)', 'compact commit checks source identity and revision');
 for (const marker of ["chat:'/chat/completions'", "images:'/images/generations'", "embeddings:'/embeddings'", 'buildEndpointUrl']) {
   requireText(marker, `endpoint compatibility marker ${marker}`);
 }

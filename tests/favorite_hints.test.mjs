@@ -8,7 +8,6 @@ const viewHelperSources = [
   'src/app_view_markdown_preview.js',
   'src/app_view_dialogs.js',
   'src/app_view_export_import.js',
-  'src/app_view_stream_blocks.js',
   'src/app_view_scroll.js',
 ].map((file) => ({ file, source: readFileSync(resolve(root, file), 'utf8') }));
 const appViewsJs = readFileSync(resolve(root, 'src/app_views.js'), 'utf8');

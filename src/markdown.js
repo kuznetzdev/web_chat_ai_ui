@@ -1,4 +1,4 @@
-﻿'use strict';
+'use strict';
 
 const _aiFileBlocks = new Map();
 let _aiFileBlockCtr = 0;
@@ -108,18 +108,34 @@ function looksLikeTableLine(line) {
   return hasTablePipe(line) || isTableSep(line);
 }
 
-function renderInlineMarkdown(text) {
+function renderInlineMarkdown(text, options = {}) {
   const code = [];
+  const protectedHtml = [];
+  const protect = html => `\u0000IH${protectedHtml.push(html) - 1}\u0000`;
   const source = String(text ?? '');
   let t = restoreEscapedCharacterReferences(mdEscapeHtml(source.replace(/`([^`\n]+)`/g, (_, c) => `\u0000IC${code.push(c) - 1}\u0000`)));
-  t = t.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_m, alt, u) => {
+  t = t.replace(/!\[((?:[^\[\]]|\[[^\]]*\])*)\]\(([^)\s]+)(?:\s+(?:&quot;.*?&quot;|&#39;.*?&#39;|'[^']*'))?\)/g, (_m, alt, u) => {
     const s = safeUrl(u);
-    return s ? renderImagePreview(s, alt) : mdEscapeHtml(alt);
+    return protect(s ? renderImagePreview(s, alt) : alt);
   });
-  t = t.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_m, l, u) => {
+  t = t.replace(/\[((?:[^\[\]]|\[[^\]]*\])+)\]\(([^)\s]+)(?:\s+(?:&quot;(.*?)&quot;|&#39;(.*?)&#39;|'([^']*)'))?\)/g, (_m, l, u, doubleTitle, encodedSingleTitle, singleTitle) => {
     const s = safeUrl(u);
-    return s ? `<a href="${mdEscapeHtml(s)}" target="_blank" rel="noopener noreferrer">${l}</a>` : l;
+    const title = doubleTitle ?? encodedSingleTitle ?? singleTitle;
+    const label = renderInlineMarkdown(l);
+    return protect(s ? `<a href="${mdEscapeHtml(s)}"${title === undefined ? '' : ` title="${mdEscapeHtml(title)}"`} target="_blank" rel="noopener noreferrer">${label}</a>` : label);
   });
+  t = t.replace(/(?:https?:\/\/|mailto:)[^\s\u0000]+/gi, protect);
+  if (Array.isArray(options.sourceManifest) && options.codeState !== 'streaming') {
+    t = t.replace(/\[(F|P|S|A|W)(\d+)\]/g, (token, prefix, number) => {
+      const id = prefix + number;
+      const matches = options.sourceManifest.filter(item => item?.sourceId === id);
+      const source = matches.length === 1 ? matches[0] : null;
+      if (!source) return protect(`<span class="source-citation-missing" title="${token}">Источник не найден</span>`);
+      const name = mdEscapeHtml(source.title || source.path || source.url || id);
+      const status = source.inclusionVerified === true ? '' : ' · не проверено';
+      return protect(`<button type="button" class="source-citation" data-source-citation="${id}" title="${token}" aria-label="Показать источник ${name}${status}">${name}${status}</button>`);
+    });
+  }
   t = t
     .replace(/\*\*\*(.+?)\*\*\*/g, '<strong><em>$1</em></strong>')
     .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
@@ -127,7 +143,8 @@ function renderInlineMarkdown(text) {
     .replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>')
     .replace(/(^|[^_])_([^_\n]+)_/g, '$1<em>$2</em>')
     .replace(/~~(.+?)~~/g, '<del>$1</del>');
-  return t.replace(/\u0000IC(\d+)\u0000/g, (_m, i) => `<code class="inline-code">${mdEscapeHtml(code[+i])}</code>`);
+  return t.replace(/\u0000IH(\d+)\u0000/g, (_m, i) => protectedHtml[+i])
+    .replace(/\u0000IC(\d+)\u0000/g, (_m, i) => `<code class="inline-code">${mdEscapeHtml(code[+i])}</code>`);
 }
 
 function highlightCode(code, lang = '') {
@@ -173,7 +190,7 @@ function highlightCode(code, lang = '') {
 }
 
 function fenceMarker(line) {
-  const match = String(line || '').match(/^(?:(\\?)([`~]{3,})|((?:\\[`~]){3,}))([^\r\n]*)$/);
+  const match = String(line || '').match(/^[ \t]*(?:(\\?)([`~]{3,})|((?:\\[`~]){3,}))([^\r\n]*)$/);
   if (!match) return null;
   const marker = (match[3] || match[2]).replace(/\\/g, '');
   if (new Set(marker).size !== 1) return null;
@@ -254,14 +271,14 @@ function extractFencedBlocks(raw) {
   return { text: out.join(''), blocks };
 }
 
-function renderTable(rows) {
+function renderTable(rows, options = {}) {
   if (rows.length < 2 || !isTableSep(rows[1])) return null;
   const header = splitTableRow(rows[0]);
   const aligns = tableAlignments(rows[1]);
   if (header.length < 2 || header.length !== aligns.length) return null;
 
   let t = '<div class="md-table-wrap"><table><thead><tr>';
-  t += header.map((c, i) => `<th style="text-align:${aligns[i] || 'left'}">${renderInlineMarkdown(c)}</th>`).join('');
+  t += header.map((c, i) => `<th style="text-align:${aligns[i] || 'left'}">${renderInlineMarkdown(c, options)}</th>`).join('');
   t += '</tr></thead><tbody>';
   if (rows.slice(2).some((r) => r.trim() && splitTableRow(r).length > header.length)) return null;
   rows.slice(2).forEach((r) => {
@@ -269,7 +286,7 @@ function renderTable(rows) {
     const cells = splitTableRow(r);
     t += '<tr>';
     for (let i = 0; i < header.length; i += 1) {
-      t += `<td style="text-align:${aligns[i] || 'left'}">${renderInlineMarkdown(cells[i] || '')}</td>`;
+      t += `<td style="text-align:${aligns[i] || 'left'}">${renderInlineMarkdown(cells[i] || '', options)}</td>`;
     }
     t += '</tr>';
   });
@@ -443,12 +460,12 @@ function renderMarkdown(raw, options = {}) {
     if (!tableAcc.length) return;
     const rows = tableAcc;
     tableAcc = [];
-    const table = renderTable(rows);
+    const table = renderTable(rows, opts);
     if (table) {
       out.push(table);
       return;
     }
-    rows.forEach((r) => para.push(renderInlineMarkdown(r)));
+    rows.forEach((r) => para.push(renderInlineMarkdown(r, opts)));
   };
 
   for (const line of lines) {
@@ -488,14 +505,14 @@ function renderMarkdown(raw, options = {}) {
       flushPara();
       orderedListContinuation = null;
       closeList();
-      out.push(`<h${m[1].length}>${renderInlineMarkdown(m[2])}</h${m[1].length}>`);
+      out.push(`<h${m[1].length}>${renderInlineMarkdown(m[2], opts)}</h${m[1].length}>`);
       continue;
     }
     if ((m = line.match(/^>\s?(.*)$/))) {
       flushPara();
       orderedListContinuation = null;
       closeList();
-      out.push(`<blockquote>${renderInlineMarkdown(m[1])}</blockquote>`);
+      out.push(`<blockquote>${renderInlineMarkdown(m[1], opts)}</blockquote>`);
       continue;
     }
     if ((m = line.match(/^\s*[-*+]\s+(.+)$/))) {
@@ -506,7 +523,7 @@ function renderMarkdown(raw, options = {}) {
         out.push('<ul>');
         list = { type: 'ul' };
       }
-      out.push(`<li>${renderInlineMarkdown(m[1])}</li>`);
+      out.push(`<li>${renderInlineMarkdown(m[1], opts)}</li>`);
       continue;
     }
     if ((m = line.match(/^\s*(\d+)[.)]\s+(.+)$/))) {
@@ -520,13 +537,13 @@ function renderMarkdown(raw, options = {}) {
         out.push(start === 1 ? '<ol>' : `<ol start="${start}">`);
         list = { type: 'ol', start, next: start };
       }
-      out.push(`<li>${renderInlineMarkdown(m[2])}</li>`);
+      out.push(`<li>${renderInlineMarkdown(m[2], opts)}</li>`);
       list.next += 1;
       continue;
     }
     orderedListContinuation = null;
     closeList();
-    para.push(renderInlineMarkdown(line));
+    para.push(renderInlineMarkdown(line, opts));
   }
 
   flushTable();

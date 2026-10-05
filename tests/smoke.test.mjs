@@ -36,7 +36,6 @@ const appScriptOrder = [
   'src/app_view_dialogs.js',
   'src/app_insights.js',
   'src/app_view_export_import.js',
-  'src/app_view_stream_blocks.js',
   'src/app_view_scroll.js',
   'src/app_views.js',
   'assets/vendor/anime.umd.min.js',
@@ -152,7 +151,7 @@ const requiredSnippets = [
   'response_format',
   'Ctrl+Shift+K — команды',
   'MAX_FILES=15',
-  "APP_VERSION='0.22.2'",
+  "APP_VERSION='0.23.0'",
   'Продуктовый аналитик',
   'Новый чат: код-ревью',
   // Stage 10

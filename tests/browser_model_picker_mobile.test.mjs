@@ -69,7 +69,7 @@ export async function runSuite() {
     })()`);
 
     assert.equal(state.viewport.width, 390);
-    assert.equal(state.topbar.height <= 56, true, `mobile topbar must remain compact: ${JSON.stringify(state)}`);
+    assert.equal(state.topbar.height <= 104, true, `two-row mobile topbar must remain compact: ${JSON.stringify(state)}`);
     assert.equal(state.topbar.overflow, 'visible', `topbar must not clip the model picker: ${JSON.stringify(state)}`);
     assert.equal(state.results.hidden, false, `model picker must be open: ${JSON.stringify(state)}`);
     assert.equal(state.results.left >= 0, true, `model picker left edge must stay in viewport: ${JSON.stringify(state)}`);
