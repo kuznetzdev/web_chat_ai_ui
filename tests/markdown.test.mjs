@@ -22,6 +22,17 @@ function loadMarkdown() {
 const md = loadMarkdown();
 
 {
+  const html = md.renderMarkdown('file_name.sql Foo_bar_baz 3_name and _italic_ plus __bold__');
+  assert.match(html, /file_name\.sql Foo_bar_baz 3_name/,'embedded underscores in identifiers must stay literal');
+  assert.match(html, /<em>italic<\/em>/,'single underscore emphasis remains supported');
+  assert.match(html, /<strong>bold<\/strong>/,'double underscore emphasis remains supported');
+  assert.equal((md.renderMarkdown('_one_ _two_').match(/<em>/g) || []).length, 2,
+    'adjacent underscore emphasis spans must both render');
+  assert.match(md.renderMarkdown('cafe\u0301_name_'), /cafe\u0301_name_/,
+    'a decomposed combining mark continues the preceding identifier');
+}
+
+{
   const md = loadMarkdown();
   const manifest=[{sourceId:'F1',title:'same.txt',inclusionVerified:true},{sourceId:'F2',title:'same.txt',inclusionVerified:true},{sourceId:'F3',title:'<img onerror="boom">.txt',inclusionVerified:true},{sourceId:'P1',title:'legacy.txt',includedInPayload:true},...['S1','A1','W1'].map(sourceId=>({sourceId,title:sourceId+' name',inclusionVerified:true}))];
   const raw='# [F1]\n\n- [F2]\n\n> [F3]\n\n| Source | Other |\n| --- | --- |\n| [S1] | [A1] |\n\n[W1] [P1] [F99]';

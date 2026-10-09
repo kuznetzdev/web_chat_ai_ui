@@ -141,7 +141,7 @@ function renderInlineMarkdown(text, options = {}) {
     .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
     .replace(/__(.+?)__/g, '<strong>$1</strong>')
     .replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>')
-    .replace(/(^|[^_])_([^_\n]+)_/g, '$1<em>$2</em>')
+    .replace(/(^|[^\p{L}\p{M}\p{N}_])_([^_\n]+)_(?=$|[^\p{L}\p{M}\p{N}_])/gu, '$1<em>$2</em>')
     .replace(/~~(.+?)~~/g, '<del>$1</del>');
   return t.replace(/\u0000IH(\d+)\u0000/g, (_m, i) => protectedHtml[+i])
     .replace(/\u0000IC(\d+)\u0000/g, (_m, i) => `<code class="inline-code">${mdEscapeHtml(code[+i])}</code>`);

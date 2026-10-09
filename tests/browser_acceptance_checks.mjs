@@ -3536,11 +3536,9 @@ export async function assertTopbarStatusIsCompact(page) {
     const statusText = document.querySelector('#appStatus');
     const storageSafetyStatus = document.querySelector('#storageSafetyStatus');
     const theme = document.querySelector('#themeBtn');
-    const themeMode = document.querySelector('#themeModeBtn');
     const command = document.querySelector('#commandMenuBtn');
     const statusRect = status?.getBoundingClientRect();
     const themeRect = theme?.getBoundingClientRect();
-    const themeModeRect = themeMode?.getBoundingClientRect();
     const commandRect = command?.getBoundingClientRect();
     const text = statusText?.textContent || '';
     return {
@@ -3555,7 +3553,6 @@ export async function assertTopbarStatusIsCompact(page) {
         && getComputedStyle(storageSafetyStatus).display !== 'none'
       ),
       themeVisible: Boolean(themeRect && themeRect.width >= 32 && themeRect.height >= 32 && theme.contains(document.elementFromPoint(themeRect.left + themeRect.width / 2, themeRect.top + themeRect.height / 2))),
-      themeModeInSidebar: Boolean(themeMode?.closest('.sidebar-foot') && !themeMode.closest('.topbar') && themeModeRect && themeModeRect.width > 0 && themeModeRect.height > 0),
       commandVisible: Boolean(commandRect && commandRect.width >= 32 && commandRect.height >= 32),
       commandAriaLabel: command?.getAttribute('aria-label') || '',
       commandControls: command?.getAttribute('aria-controls') || '',
@@ -3570,7 +3567,6 @@ export async function assertTopbarStatusIsCompact(page) {
   assert.match(result.dotClass, /streaming|sending/);
   assert.equal(result.storageSafetyStatusVisible, true);
   assert.equal(result.themeVisible, true, 'direct theme action is visible and owns its center');
-  assert.equal(result.themeModeInSidebar, true, 'view mode remains visible in the sidebar footer');
   assert.equal(result.commandVisible, true);
   assert.equal(result.commandAriaLabel, 'Открыть меню');
   assert.equal(result.commandControls, 'commandBackdrop');
@@ -3879,7 +3875,7 @@ export async function assertSidebarDataMenuContract(page, origin) {
         const trigger = document.querySelector('#dataMenuTrigger');
         const triggerRect = trigger?.getBoundingClientRect();
         const style = trigger ? getComputedStyle(trigger) : null;
-        const controls = ['themeModeBtn', 'openSettingsBtn', 'dataMenuTrigger'].map((id) => {
+        const controls = ['openSettingsBtn', 'dataMenuTrigger'].map((id) => {
           const node = document.getElementById(id);
           const rect = node?.getBoundingClientRect();
           const hit = rect ? document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2) : null;
@@ -3915,10 +3911,9 @@ export async function assertSidebarDataMenuContract(page, origin) {
       assert.equal(closed.appFits, true, `${viewport.width}/${theme}: app fits viewport`);
       assert.equal(closed.desktopColumnsAligned, true, `${viewport.width}/${theme}: main starts after sidebar`);
       if (!viewport.mobile) assert.equal(closed.sidebarWidth <= 344, true, `${viewport.width}/${theme}: sidebar stays compact`);
-      assert.equal(closed.footerHeight <= 128, true, `${viewport.width}/${theme}: three controls stay within the compact two-row footer ${JSON.stringify(closed)}`);
-      assert.match(closed.controls[0].label, /^(Компактный вид|Обычный вид)$/);
-      assert.equal(closed.controls[1].label, 'Настройки');
-      assert.equal(closed.controls[2].label, 'Данные и копии');
+      assert.equal(closed.footerHeight <= 128, true, `${viewport.width}/${theme}: footer controls stay within the compact footer ${JSON.stringify(closed)}`);
+      assert.equal(closed.controls[0].label, 'Настройки');
+      assert.equal(closed.controls[1].label, 'Данные и копии');
       for (const control of closed.controls) {
         assert.equal(control.visible && control.fits && control.hit, true, `${viewport.width}/${theme}: ${control.id} full label and target are visible ${JSON.stringify(control)}`);
       }
@@ -4076,9 +4071,9 @@ export async function assertSidebarDataMenuContract(page, origin) {
       const rect = node?.getBoundingClientRect();
       return Boolean(node && rect?.width === 0 && rect?.height === 0 && getComputedStyle(node).display === 'none');
     };
-    return { theme: hidden('#themeBtn'), mode: hidden('#themeModeBtn') };
+    return { theme: hidden('#themeBtn') };
   })()`);
-  assert.deepEqual(hiddenThemeControls, { theme: false, mode: false });
+  assert.deepEqual(hiddenThemeControls, { theme: false });
   await runCommandMenuAction(page, 'theme');
   await page.waitFor(`document.documentElement.getAttribute('data-theme') !== ${JSON.stringify(originalTheme)}`);
   await runCommandMenuAction(page, 'theme');
@@ -21351,23 +21346,21 @@ export async function assertTogglesStoryLoop(page, origin) {
     attribute: document.documentElement.getAttribute('data-theme-mode'),
     state: window.LocalChatAI?.app?.state?.themeMode || '',
   }))()`);
+  const persistedMode = await page.evaluate(`(async()=>{for(let i=0;i<40;i++){if((await idbGet('meta','app'))?.themeMode==='minimal')return true;await new Promise(resolve=>setTimeout(resolve,50))}return false})()`);
   await runCommandMenuAction(page, 'toggle-minimal');
   const backToInitialMode = await page.evaluate(`document.documentElement.getAttribute('data-theme-mode')`);
 
   const themeLoop = await page.evaluate(`(() => {
     const themeBtn = document.querySelector('#themeBtn');
-    const modeBtn = document.querySelector('#themeModeBtn');
     const hidden = (node) => {
       const rect = node?.getBoundingClientRect();
       const style = node ? getComputedStyle(node) : null;
       return Boolean(rect && rect.width === 0 && rect.height === 0 && style?.display === 'none');
     };
     return {
-      available: themeBtn instanceof HTMLElement && modeBtn instanceof HTMLElement,
+      available: themeBtn instanceof HTMLElement,
       themeHidden: hidden(themeBtn),
-      modeHidden: hidden(modeBtn),
       themeAccessibleName: (themeBtn?.getAttribute('aria-label') || themeBtn?.getAttribute('title') || '').trim(),
-      modeAccessibleName: (modeBtn?.getAttribute('aria-label') || modeBtn?.getAttribute('title') || '').trim(),
     };
   })()`);
 
@@ -21378,16 +21371,15 @@ export async function assertTogglesStoryLoop(page, origin) {
     mode: document.documentElement.getAttribute('data-theme-mode'),
   }))()`);
 
-  assert.equal(themeLoop.available, true, 'theme and theme mode buttons must exist');
+  assert.equal(themeLoop.available, true, 'direct theme action must exist');
   assert.deepEqual(initialViewState, { theme: 'light', mode: 'normal' }, 'theme story must begin from a deterministic state');
   assert.notEqual(afterThemeToggle, initialViewState.theme, 'theme command must switch the colour scheme');
   assert.equal(backToInitialTheme, initialViewState.theme, 'theme command must toggle back');
   assert.deepEqual(afterModeToggle, { attribute: 'minimal', state: 'minimal' }, 'theme mode command must switch runtime and DOM state');
+  assert.equal(persistedMode, true, 'theme mode command must persist without a sidebar button');
   assert.equal(backToInitialMode, 'normal', 'theme mode command must toggle back');
   assert.ok(themeLoop.themeAccessibleName.length > 0, 'theme button must expose an accessible name');
-  assert.ok(themeLoop.modeAccessibleName.length > 0, 'theme mode button must expose an accessible name');
   assert.equal(themeLoop.themeHidden, false, 'direct theme button must remain visible');
-  assert.equal(themeLoop.modeHidden, false, 'sidebar view mode button must remain visible');
   assert.deepEqual(restoredViewState, originalViewState, 'theme story must restore its incoming state');
 
   await openSettingsPanel(page);

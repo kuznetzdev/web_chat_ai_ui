@@ -100,7 +100,7 @@ export async function runSuite() {
     for(const width of [320,390,1024,1440])for(const theme of ['dark','light'])for(const mode of ['normal','minimal']){
       await page.setViewport({width,height:900,mobile:width<600});
       await page.evaluate(`window.setTheme(${JSON.stringify(theme)});window.setThemeMode(${JSON.stringify(mode)});document.querySelector('#toastBox').replaceChildren()`);
-      assert.deepEqual(await page.evaluate(`({theme:document.documentElement.dataset.theme,mode:document.documentElement.dataset.themeMode,themeAction:document.querySelector('#themeBtn').getAttribute('aria-label'),modeAction:document.querySelector('#themeModeBtn').textContent})`),{theme,mode,themeAction:theme==='dark'?'Включить светлую тему':'Включить тёмную тему',modeAction:mode==='minimal'?'Обычный вид':'Компактный вид'});
+      assert.deepEqual(await page.evaluate(`({theme:document.documentElement.dataset.theme,mode:document.documentElement.dataset.themeMode,themeAction:document.querySelector('#themeBtn').getAttribute('aria-label')})`),{theme,mode,themeAction:theme==='dark'?'Включить светлую тему':'Включить тёмную тему'});
       await page.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
       const geometry=await page.evaluate(`(() => {
         const rect=id=>document.querySelector(id).getBoundingClientRect(),composer=rect('#composer'),box=rect('#composerBox'),rail=rect('#compactStatusRail');
