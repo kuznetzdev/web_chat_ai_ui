@@ -228,3 +228,25 @@ test('memory-only chat can be cleared with an explicit non-durable warning', asy
   assert.ok(notifications.some(([text, kind]) => kind === 'warn' && /не сохранятся|текущем сеансе/i.test(text)));
   assert.equal(notifications.some(([text]) => text === 'Чат очищен'), false);
 });
+
+test('model picker never exposes an empty aria-activedescendant', () => {
+  const source=extract(viewsSource,'function updatePickerActiveDescendant(','function setPickerActive(');
+  const attrs=new Map();
+  const input={
+    setAttribute:(key,value)=>attrs.set(key,value),
+    removeAttribute:key=>attrs.delete(key),
+  };
+  let active=null;
+  const results={querySelector:()=>active};
+  const context=vm.createContext({dom:{topModelSearchResults:results,topModelSearchInput:input}});
+  vm.runInContext(source,context);
+  context.results=results;
+  vm.runInContext('updatePickerActiveDescendant(results)',context);
+  assert.equal(attrs.has('aria-activedescendant'),false,'empty lists must clear the invalid ARIA reference');
+  active={id:'model-item-2'};
+  vm.runInContext('updatePickerActiveDescendant(results)',context);
+  assert.equal(attrs.get('aria-activedescendant'),'model-item-2');
+  active=null;
+  vm.runInContext('updatePickerActiveDescendant(results)',context);
+  assert.equal(attrs.has('aria-activedescendant'),false,'list updates must remove a stale ARIA reference');
+});
