@@ -89,6 +89,17 @@ async function persistConnectionMigration(chats){
     return completion;
   });
 }
+async function persistChatProjectMoveAtomically(chat,activeProjectId){
+  if(!state.storage.enabled)throw new Error('Локальное хранилище недоступно.');
+  const savedChat=typeof clone==='function'?clone(chat):structuredClone(chat);
+  const meta={...currentAppMetaRecord(),activeProjectId};
+  await idbTransaction([META_STORE,CHAT_STORE],'readwrite',transaction=>{
+    const committed=waitForTransaction(transaction);
+    transaction.objectStore(CHAT_STORE).put(savedChat);
+    transaction.objectStore(META_STORE).put(meta);
+    return committed;
+  });
+}
 async function persistChatCreationAtomically(chat,{switchTo=true}={}){
   if(!state.storage.enabled)throw new Error('Локальное хранилище недоступно.');
   const savedChat=typeof clone==='function'?clone(chat):structuredClone(chat);
