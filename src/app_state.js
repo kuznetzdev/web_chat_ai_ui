@@ -318,10 +318,11 @@ async function createChat({switchTo=true}={}){
   if(!isConnectionProfileViewMode()&&!(await requestConnectionProfileClose()))return null;
   saveSettingsToCurrentChat();
   saveDraft(state.currentChatId);
+  const previousChat=getCurrentChat();
   const chat=createEmptyChat();
   const durable=Boolean(state.storage?.enabled);
   if(durable){
-    try{await persistChatCreationAtomically(chat,{switchTo})}
+    try{await persistChatCreationAtomically(chat,{switchTo,previousChat})}
     catch(error){
       console.warn('Не удалось создать чат',error);
       toast('Не удалось сохранить новый чат. Повторите попытку.','error');
@@ -476,6 +477,7 @@ async function duplicateChat(id){
   try{
   if(typeof isConnectionProfileViewMode==='function'&&!isConnectionProfileViewMode()&&!(await requestConnectionProfileClose()))return null;
   saveDraft(state.currentChatId);
+  const previousChat=getCurrentChat();
   const copy=clone(source);
   copy.id=uid('chat');
   copy.title=`${source.title||'Чат'} — копия`.slice(0,90);
@@ -489,7 +491,7 @@ async function duplicateChat(id){
   rebuildChatSearchText(copy);
   const durable=Boolean(state.storage?.enabled);
   if(durable){
-    try{await persistChatCreationAtomically(copy,{switchTo:true})}
+    try{await persistChatCreationAtomically(copy,{switchTo:true,previousChat})}
     catch(error){
       console.warn('Не удалось скопировать чат',error);
       toast('Не удалось сохранить копию чата. Повторите попытку.','error');
