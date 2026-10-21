@@ -430,7 +430,7 @@ assert.match(
 );
 assert.match(
   extractFunction(appViewsSource, 'forkFromMessage'),
-  /state\.currentChatId=f\.id;syncActiveAgentForCurrentChat\(\)/,
+  /state\.currentChatId=fork\.id;\s*state\.activeProjectId=fork\.projectId;\s*syncActiveAgentForCurrentChat\(\)/,
   'forking a chat must synchronize the active-agent mirror for the new current chat',
 );
 assert.match(
