@@ -309,6 +309,7 @@ async function createChat({switchTo=true}={}){
     state.activeProjectId=chat.projectId;
     syncActiveAgentForCurrentChat();
     if(chat.settings)applySettings(chat.settings,{keepApiKey:true});
+    if(typeof syncCurrentChatConnection==='function')syncCurrentChatConnection();
     if(typeof resetWebSearchStatus==='function')resetWebSearchStatus(chat.id);
     restoreDraft(chat.id);
   }
@@ -361,6 +362,7 @@ async function deleteChats(ids,{confirmTitle='',confirmText='',confirmAction='У
   state.chats=nextChats;
   if(deletedCurrent){
     state.currentChatId=currentChatId;
+    state.activeProjectId=currentChat?.projectId||'inbox';
     if(currentChat?.settings)applySettings(currentChat.settings,{keepApiKey:false});
     if(typeof syncCurrentChatConnection==='function')syncCurrentChatConnection();
     syncActiveAgentForCurrentChat();
@@ -438,8 +440,10 @@ async function duplicateChat(id){
   }
   state.chats.unshift(copy);
   state.currentChatId=copy.id;
+  state.activeProjectId=copy.projectId;
   syncActiveAgentForCurrentChat();
   if(copy.settings)applySettings(copy.settings,{keepApiKey:true});
+  if(typeof syncCurrentChatConnection==='function')syncCurrentChatConnection();
   restoreDraft(copy.id);
   renderAll();
   toast(durable?'Чат дублирован':'Копия создана только в текущем сеансе. После перезапуска она не сохранится.',durable?'success':'warn');
