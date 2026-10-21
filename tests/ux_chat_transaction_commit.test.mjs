@@ -50,3 +50,85 @@ test('an abort after request.onsuccess rejects the write',async()=>{
   await assert.rejects(app.put({key:'app'}),/rolled back/);
   assert.equal(app.records.size,0);
 });
+
+function workspaceTransactionHarness(){
+  const stores={meta:new Map([['app',{key:'app',currentChatId:'old'}]]),chats:new Map([['old',{id:'old',messages:[{id:'m1',content:'original'}]}]])};
+  let abortNext=false;
+  const fakeDb={
+    transaction(names,mode){
+      assert.equal(mode,'readwrite');
+      const staged=Object.fromEntries(names.map(name=>[name,new Map(stores[name])]));
+      const tx={
+        oncomplete:null,onabort:null,onerror:null,error:null,
+        objectStore(name){
+          assert.ok(staged[name]);
+          return{
+            put(record){staged[name].set(record.key||record.id,structuredClone(record));return{}},
+            delete(id){staged[name].delete(id);return{}},
+          };
+        },
+      };
+      queueMicrotask(()=>{
+        if(abortNext){
+          abortNext=false;
+          tx.error=new Error('synthetic abort after requests queued');
+          tx.onabort?.();
+        }else{
+          for(const name of names)stores[name]=staged[name];
+          tx.oncomplete?.();
+        }
+      });
+      return tx;
+    },
+  };
+  const a=source.indexOf('async function persistChatCreationAtomically(');
+  const b=source.indexOf('\nasync function persistProjectDeletion(',a);
+  const w=source.indexOf('function waitForTransaction(');
+  const we=source.indexOf('\nfunction ',w+10);
+  assert.ok(a>=0&&b>a&&w>=0&&we>w);
+  const state={storage:{enabled:true},currentChatId:'old'};
+  const ctx=vm.createContext({
+    state,META_STORE:'meta',CHAT_STORE:'chats',
+    currentAppMetaRecord:()=>({key:'app',currentChatId:state.currentChatId,activeProjectId:'inbox',currentProfileId:'A'}),
+    sanitizeSettingsForStorage:value=>value,
+    clone:structuredClone,
+    idbPut:async()=>{throw new Error('unexpected independent write')},
+    idbTransaction:async(names,mode,work)=>work(fakeDb.transaction(names,mode)),
+  });
+  vm.runInContext(source.slice(w,we)+'\n'+source.slice(a,b),ctx);
+  return{
+    stores,abort:()=>{abortNext=true},
+    create:(chat,opts)=>ctx.persistChatCreationAtomically(chat,opts),
+    remove:(ids,opts)=>ctx.persistChatDeletionAtomically(ids,opts),
+  };
+}
+test('creation transaction commits chat, recipient and metadata together for reinitialization',async()=>{
+  const app=workspaceTransactionHarness();
+  const chat={id:'copy-B',connectionProfileId:'B',projectId:'other',agentId:'agent-b',
+    settings:{modelId:'mb',temperature:0.3},messages:[{id:'m2',content:'history B'}]};
+  app.abort();
+  await assert.rejects(app.create(chat,{switchTo:true}),/synthetic abort/);
+  assert.equal(app.stores.chats.has('copy-B'),false);
+  assert.equal(app.stores.meta.get('app').currentChatId,'old');
+  await app.create(chat,{switchTo:true});
+  const reloadedChat=app.stores.chats.get(app.stores.meta.get('app').currentChatId);
+  assert.equal(reloadedChat.id,'copy-B');
+  assert.equal(reloadedChat.connectionProfileId,'B');
+  assert.equal(reloadedChat.messages[0].content,'history B');
+  assert.equal(app.stores.meta.get('app').currentProfileId,'B');
+  assert.equal(app.stores.meta.get('app').activeProjectId,'other');
+  assert.equal(app.stores.meta.get('app').settings.modelId,'mb');
+});
+test('deletion abort rolls back all removals and replacement active chat',async()=>{
+  const app=workspaceTransactionHarness();
+  const fallback={id:'fallback',connectionProfileId:'A',projectId:'inbox',messages:[],settings:{}};
+  app.abort();
+  await assert.rejects(app.remove(['old'],{currentChatId:'fallback',currentChat:fallback,fallbackChat:fallback}),/synthetic abort/);
+  assert.equal(app.stores.chats.has('old'),true);
+  assert.equal(app.stores.chats.has('fallback'),false);
+  assert.equal(app.stores.meta.get('app').currentChatId,'old');
+  await app.remove(['old'],{currentChatId:'fallback',currentChat:fallback,fallbackChat:fallback});
+  assert.equal(app.stores.chats.has('old'),false);
+  assert.equal(app.stores.chats.has('fallback'),true);
+  assert.equal(app.stores.meta.get('app').currentChatId,'fallback');
+});
