@@ -592,7 +592,54 @@ function compareVariantLabel(index){let value=Math.max(0,Number(index)||0);let l
 function ensureCompareSummary(results){let summary=dom.compareBox?.querySelector('.compare-summary');if(results.length&&!summary){summary=document.createElement('div');summary.className='compare-summary';dom.compareColumns.before(summary)}if(!summary)return;summary.hidden=!results.length;summary.innerHTML=results.length?`<span class="compare-summary-label">A/B</span><span>Сравнение без автоматического победителя</span><span>${results.length} отв.</span>`:''}
 function renderComparePanel(){if(!dom.compareBackdrop||!dom.compareColumns)return;const results=state.compareUi.results||[];dom.comparePromptBlock.textContent=state.compareUi.lastPrompt||'';dom.comparePromptBlock.classList.toggle('collapsed',Boolean(state.compareUi.promptCollapsed));dom.comparePromptToggleBtn.textContent=state.compareUi.promptCollapsed?'Показать запрос':'Свернуть запрос';dom.compareColumns.innerHTML=results.map((r,idx)=>{const status=r.status==='complete'?'Готово':r.status==='stopped'?'Остановлено':'Ошибка';const statusClass=r.status==='complete'?'ok':r.status==='stopped'?'warn':'bad';const label=compareVariantLabel(idx);const sourcePanel=typeof renderSourceManifestPanel==='function'?renderSourceManifestPanel(r.sourceManifest||[],r.content||''):'';const err=r.error||r.compareError||null;const body=r.collapsed?'':(err||r.status==='error'?`<div class="compare-error-card" role="alert"><strong>${escapeHtml(err?.title||'Ошибка')}</strong><p>${escapeHtml(err?.message||r.content||'')}</p>${err?.hint?`<p class="compare-error-hint">${escapeHtml(err.hint)}</p>`:''}</div>`:`${renderMarkdown(r.content||'',{sourceManifest:r.sourceManifest||[]})}${sourcePanel}`);return`<section class="compare-col ${r.collapsed?'compare-result-collapsed':''}${err||r.status==='error'?' compare-col-error':''}" data-compare-col="${idx}"><header class="compare-col-head"><div class="compare-model-title"><span class="compare-model-badge" aria-label="Вариант ${label}">${label}</span><span class="compare-status ${statusClass}">${status}</span><div class="compare-col-title model-id-full" title="${escapeHtml(r.modelId)}">${escapeHtml(r.modelId)}</div></div><div class="compare-actions"><button class="btn btn-secondary btn-sm" data-compare-collapse="${idx}">${r.collapsed?'Развернуть':'Свернуть'}</button><button class="btn btn-secondary btn-sm" data-compare-copy="${idx}">Копировать</button><button class="btn btn-primary btn-sm" data-compare-pick="${idx}">В чат</button></div></header><div class="compare-col-metrics"><span>${r.meta?.durationMs||0} мс</span><span>≈${approxTokens(r.content||'')} ток.</span><span>${(r.content||'').length} зн.</span>${r.meta?.skipped?'<span>пропуск</span>':''}</div><div class="compare-col-body md">${body}</div></section>`}).join('');ensureCompareSummary(results);bindCompareSyncScroll();if(results.length){if(dom.compareBackdrop.classList.contains('visible'))dom.compareBackdrop.classList.add('visible');else showDialogBackdrop(dom.compareBackdrop,{focusTarget:dom.compareCloseBtn,opener:dom.sendBtn})}}
 async function toggleFavoriteMessage(id){const c=getCurrentChat();const m=c?.messages.find(x=>x.id===id);if(!m)return;m.favorite=!m.favorite;c.updatedAt=nowIso();markChatSearchDirty(c);renderAll();await persistChat(c).catch(console.warn)}
-async function forkFromMessage(id){const found=findMessageInChats(id);const src=found?.chat,idx=found?.index??-1;if(!src||idx<0)return;if(isBusy(src.id)){toast('Сначала остановите генерацию.','warn');return}saveDraft(state.currentChatId);const f=clone(src);f.id=uid('chat');f.title=`${src.title||'Чат'} — fork`.slice(0,90);f.createdAt=nowIso();f.updatedAt=f.createdAt;f.pinned=false;f.messages=f.messages.slice(0,idx+1).map(m=>({...m,id:uid('msg'),attachments:(m.attachments||[]).map(x=>({...x,id:uid('file')}))}));f.compact={summary:'',throughMessageId:null,updatedAt:null,sourceCount:0};f.draft=normalizeChatDraft({},f);rebuildChatSearchText(f);state.chats.unshift(f);state.currentChatId=f.id;syncActiveAgentForCurrentChat();if(f.settings)applySettings(f.settings,{keepApiKey:true});restoreDraft(f.id);renderAll();await persistChat(f).catch(console.warn);await persistMeta().catch(console.warn);toast('Создана новая ветка','success')}
+async function forkFromMessage(id){
+  const found=findMessageInChats(id);
+  const source=found?.chat;
+  const index=found?.index??-1;
+  if(!source||index<0)return null;
+  if(state.storage?.loading){toast('Локальные данные ещё загружаются.','warn');return null}
+  if(chatMutationLock.busy){toast('Дождитесь завершения операции с чатами.','warn');return null}
+  if(isBusy(source.id)){toast('Сначала остановите генерацию.','warn');return null}
+  chatMutationLock.busy=true;
+  try{
+    if(typeof isConnectionProfileViewMode==='function'&&!isConnectionProfileViewMode()&&!(await requestConnectionProfileClose()))return null;
+    saveDraft(state.currentChatId);
+    const previousChat=getCurrentChat();
+    const fork=clone(source);
+    fork.id=uid('chat');
+    fork.title=`${source.title||'Чат'} — fork`.slice(0,90);
+    fork.createdAt=nowIso();
+    fork.updatedAt=fork.createdAt;
+    fork.pinned=false;
+    fork.messages=fork.messages.slice(0,index+1).map(message=>({
+      ...message,
+      id:uid('msg'),
+      attachments:(message.attachments||[]).map(file=>({...file,id:uid('file')}))
+    }));
+    fork.compact={summary:'',throughMessageId:null,updatedAt:null,sourceCount:0};
+    fork.draft=normalizeChatDraft({},fork);
+    rebuildChatSearchText(fork);
+    const durable=Boolean(state.storage?.enabled);
+    if(durable)await persistChatCreationAtomically(fork,{switchTo:true,previousChat});
+    state.chats.unshift(fork);
+    state.currentChatId=fork.id;
+    state.activeProjectId=fork.projectId;
+    syncActiveAgentForCurrentChat();
+    if(fork.settings)applySettings(fork.settings,{keepApiKey:true});
+    if(typeof syncCurrentChatConnection==='function')syncCurrentChatConnection();
+    if(typeof resetWebSearchStatus==='function')resetWebSearchStatus(fork.id);
+    restoreDraft(fork.id);
+    renderAll();
+    toast(durable?'Создана новая ветка':'Ветка создана только в текущем сеансе. После перезапуска она не сохранится.',durable?'success':'warn');
+    return fork;
+  }catch(error){
+    console.warn('Не удалось сохранить новую ветку',error);
+    toast('Не удалось сохранить ветку чата. Исходная история сохранена.','error');
+    return null;
+  }finally{
+    chatMutationLock.busy=false;
+  }
+}
 // =============================================================================
 // TEMPLATES / STATISTICS / DIALOGS
 // =============================================================================
