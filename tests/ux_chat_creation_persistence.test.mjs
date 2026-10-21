@@ -17,7 +17,7 @@ const duplicateSource=section(stateSource,'async function duplicateChat(','\nasy
 
 function scenario({enabled=true,persist=async()=>{}}={}){
   const existing={id:'old',title:'Original',projectId:'inbox',messages:[],compact:{summary:''},settings:{}};
-  const state={storage:{loading:false,enabled},chats:[existing],currentChatId:'old',activeProjectId:'inbox',currentProfileId:'A'};
+  const state={storage:{loading:false,enabled},chats:[existing],currentChatId:'old',activeProjectId:'inbox',currentProfileId:'A',profiles:[{id:'A'},{id:'B'}]};
   const notifications=[];
   let rendered=0;
   const context=vm.createContext({
@@ -29,7 +29,7 @@ function scenario({enabled=true,persist=async()=>{}}={}){
     saveDraft:()=>{},
     createEmptyChat:()=>({id:'new',projectId:'inbox',agentId:'',settings:{},messages:[]}),
     syncActiveAgentForCurrentChat:()=>{},
-    syncCurrentChatConnection:()=>{const chat=state.chats.find(c=>c.id===state.currentChatId);state.currentProfileId=chat?.connectionProfileId||'';},
+    syncCurrentChatConnection:()=>{const chat=state.chats.find(c=>c.id===state.currentChatId);state.currentProfileId=state.profiles?.some(p=>p.id===chat?.connectionProfileId)?chat.connectionProfileId:'';},
     applySettings:()=>{},
     resetWebSearchStatus:()=>{},
     restoreDraft:()=>{},
@@ -183,6 +183,6 @@ test('deleted or missing profile stays unresolved and does not silently use anot
     messages:[],compact:{summary:''},settings:{}});
   const copy=await app.duplicate('unbound');
   assert.equal(copy.connectionProfileId,'missing');
-  assert.equal(app.state.currentProfileId,'missing','isolated sync simulation mirrors the stored value');
+  assert.equal(app.state.currentProfileId,'','deleted connection must not be selected in UI');
   assert.throws(()=>requestBinding(app,copy.id),/Выберите подключение/);
 });
