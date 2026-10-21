@@ -124,3 +124,60 @@ test('thinking budget rejects values above the visible limit only when enabled',
   const disabled = vm.runInContext('readSettingsFormSnapshot()', context);
   assert.equal(disabled.numericErrors.some(message => message.includes('Бюджет размышлений')), false);
 });
+
+test('clearing chat leaves messages untouched when storage rejects the write', async () => {
+  const chat = { id: 'c1', messages: [{ id: 'm1', content: 'Keep me' }], compact: { summary: 'keep' }, updatedAt: 'before' };
+  const messages = chat.messages;
+  const state = { storage: { enabled: true } };
+  const notifications = [];
+  const context = vm.createContext({
+    state,
+    getCurrentChat: () => chat,
+    activeRequests: new Map(),
+    confirmDialog: async () => true,
+    persistChat: async () => { throw new Error('quota exceeded'); },
+    nowIso: () => 'after',
+    markChatSearchDirty: () => {},
+    renderAll: () => {},
+    toast: (...args) => notifications.push(args),
+    console,
+  });
+  vm.runInContext(extract(stateSource, 'async function clearCurrentChat(', '\nfunction cloneChatMessagesWithIdMap('), context);
+  await vm.runInContext('clearCurrentChat()', context);
+  assert.equal(chat.messages, messages);
+  assert.equal(chat.messages[0].content, 'Keep me');
+  assert.equal(chat.compact.summary, 'keep');
+  assert.equal(notifications.some(([message]) => message === 'Чат очищен'), false);
+  assert.ok(notifications.some(([message]) => message.includes('Не удалось очистить')));
+});
+
+test('clearing chat does not report completion until the committed write', async () => {
+  const chat = { id: 'c1', messages: [{ id: 'm1', content: 'Keep me' }], compact: { summary: 'keep' }, updatedAt: 'before' };
+  const messages = chat.messages;
+  let release;
+  const notifications = [];
+  const context = vm.createContext({
+    state: { storage: { enabled: true } },
+    getCurrentChat: () => chat,
+    activeRequests: new Map(),
+    confirmDialog: async () => true,
+    persistChat: (next, options) => new Promise(resolve => { release = () => { options.onCommitted(); resolve(); }; }),
+    nowIso: () => 'after',
+    markChatSearchDirty: () => {},
+    renderAll: () => {},
+    toast: (...args) => notifications.push(args),
+    console,
+  });
+  vm.runInContext(extract(stateSource, 'async function clearCurrentChat(', '\nfunction cloneChatMessagesWithIdMap('), context);
+  const pending = vm.runInContext('clearCurrentChat()', context);
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(chat.messages, messages);
+  assert.equal(notifications.length, 0);
+  release();
+  await pending;
+  assert.equal(chat.messages.length, 0);
+  assert.equal(chat.compact.summary, '');
+  assert.equal(chat.updatedAt, 'after');
+  assert.equal(notifications.filter(([message]) => message === 'Чат очищен').length, 1);
+});
