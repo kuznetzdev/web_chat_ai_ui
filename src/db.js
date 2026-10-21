@@ -49,6 +49,19 @@ async function persistConnectionMigration(chats){
     return completion;
   });
 }
+async function persistChatDeletionAtomically(chatIds,{currentChatId,fallbackChat=null,currentChat=null}={}){
+  if(!state.storage.enabled)throw new Error('Локальное хранилище недоступно.');
+  const meta={...currentAppMetaRecord(),currentChatId:currentChatId||state.currentChatId};
+  if(currentChat?.settings)meta.settings=sanitizeSettingsForStorage(currentChat.settings);
+  await idbTransaction([META_STORE,CHAT_STORE],'readwrite',transaction=>{
+    const completion=waitForTransaction(transaction);
+    const store=transaction.objectStore(CHAT_STORE);
+    for(const id of chatIds)store.delete(id);
+    if(fallbackChat)store.put(typeof clone==='function'?clone(fallbackChat):structuredClone(fallbackChat));
+    transaction.objectStore(META_STORE).put(meta);
+    return completion;
+  });
+}
 async function persistProjectDeletion(meta,chats,files){
   if(!state.storage.enabled)throw new Error('Локальное сохранение недоступно; проект оставлен без изменений.');
   await idbTransaction([META_STORE,CHAT_STORE,FILE_STORE],'readwrite',transaction=>{
