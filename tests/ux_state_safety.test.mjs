@@ -116,7 +116,7 @@ test('thinking budget rejects values above the visible limit only when enabled',
     normalizeSourceContextMode: value => value,
     getOperationMode: () => 'chat', THINKING_BUDGET_MIN: 1024, THINKING_BUDGET_MAX: 100000,
   });
-  vm.runInContext(extract(settingsSource, 'function readSettingsFormSnapshot(', '\nfunction readSettingsSnapshot('), context);
+  vm.runInContext(extract(settingsSource, 'const THINKING_BUDGET_MIN=', '\nfunction readSettingsSnapshot('), context);
   const invalid = vm.runInContext('readSettingsFormSnapshot()', context);
   assert.ok(invalid.numericErrors.some(message => message.includes('100000')));
   assert.ok(invalid.thinkingBudget <= 100000);
