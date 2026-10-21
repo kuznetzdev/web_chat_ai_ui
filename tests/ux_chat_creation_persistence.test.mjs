@@ -186,3 +186,14 @@ test('deleted or missing profile stays unresolved and does not silently use anot
   assert.equal(app.state.currentProfileId,'','deleted connection must not be selected in UI');
   assert.throws(()=>requestBinding(app,copy.id),/Выберите подключение/);
 });
+
+test('new chat and duplication both pass outgoing draft for atomic persistence',async()=>{
+  const writes=[];
+  const app=scenario({persist:async(_chat,options)=>{writes.push(options)}});
+  app.state.chats[0].draft={text:'draft before create'};
+  await app.create();
+  assert.equal(writes[0].previousChat.id,'old');
+  assert.equal(writes[0].previousChat.draft.text,'draft before create');
+  await app.duplicate('old');
+  assert.equal(writes[1].previousChat.id,'new');
+});
