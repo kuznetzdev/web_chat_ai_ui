@@ -60,7 +60,7 @@ for (const required of [
   'ConvertFrom-Json',
   'ISCC.exe',
   'WebChatAIUI-$appVersion-win-x64-Setup.exe',
-  'Get-FileHash',
+  'Get-InstallerSha256',
   'SHA256',
   '/DAppVersion=',
   '/DSourceRoot=',
@@ -68,6 +68,10 @@ for (const required of [
 ]) {
   requireText(builder, required);
 }
+
+assert.match(builder, /\[System\.Security\.Cryptography\.SHA256\]::Create\(\)/, 'installer must use SHA256 available in Windows PowerShell 5.1');
+assert.match(builder, /ComputeHash\(\$stream\)/, 'installer must hash the complete setup file');
+assert.doesNotMatch(builder, /Get-FileHash\b/, 'setup checksum must not rely on a missing PowerShell command');
 
 const workflow = readRequired('.github/workflows/release-windows.yml');
 const installerCriticalBrowser = readRequired('tests/browser_installer_critical.test.mjs');
