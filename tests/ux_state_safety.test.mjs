@@ -18,7 +18,7 @@ test('new chat does not bypass unsaved connection editor', async () => {
   const state = { storage: { loading: false }, chats: [], currentChatId: 'old', activeProjectId: null };
   let prompts = 0;
   let saves = 0;
-  const context = vm.createContext({
+  const context = vm.createContext({ chatMutationLock:{busy:false},
     state,
     isConnectionProfileViewMode: () => false,
     requestConnectionProfileClose: async () => { prompts++; return false; },
@@ -45,7 +45,7 @@ test('new chat waits for discard confirmation before mutating state', async () =
   const state = { storage: { loading: false, enabled: true }, chats: [], currentChatId: 'old' };
   let resolveDecision;
   let persistCalls = 0;
-  const context = vm.createContext({
+  const context = vm.createContext({ chatMutationLock:{busy:false},
     state,
     isConnectionProfileViewMode: () => false,
     requestConnectionProfileClose: () => new Promise(resolve => { resolveDecision = resolve; }),
@@ -75,7 +75,7 @@ test('failed global instruction save retains draft, restores previous state and 
   const state = { storage: { enabled: true }, globalSystemPrompt: 'previous', globalSystemPromptEnabled: false };
   const dom = { globalSystemPrompt: { value: 'new draft' } };
   const toastCalls = [];
-  const context = vm.createContext({
+  const context = vm.createContext({ chatMutationLock:{busy:false},
     state, dom,
     DEFAULT_GLOBAL_SYSTEM_PROMPT: 'default',
     persistMeta: async () => { throw new Error('IndexedDB rejected write'); },
@@ -109,7 +109,7 @@ test('thinking budget rejects values above the visible limit only when enabled',
     autoCompactToggle: { checked: true }, thinkingToggle: { checked: true },
     thinkingBudget: control(100001),
   };
-  const context = vm.createContext({
+  const context = vm.createContext({ chatMutationLock:{busy:false},
     dom, state: {}, DEFAULT_SETTINGS: { webSearchResultCount: 4, semanticEmbeddingModelId: '' },
     clamp: (value, min, max) => Math.max(min, Math.min(max, value)),
     normalizeBaseUrl: value => value,
@@ -130,7 +130,7 @@ test('clearing chat leaves messages untouched when storage rejects the write', a
   const messages = chat.messages;
   const state = { storage: { enabled: true } };
   const notifications = [];
-  const context = vm.createContext({
+  const context = vm.createContext({ chatMutationLock:{busy:false},
     state,
     getCurrentChat: () => chat,
     activeRequests: new Map(),
@@ -156,7 +156,7 @@ test('clearing chat does not report completion until the committed write', async
   const messages = chat.messages;
   let release;
   const notifications = [];
-  const context = vm.createContext({
+  const context = vm.createContext({ chatMutationLock:{busy:false},
     state: { storage: { enabled: true } },
     getCurrentChat: () => chat,
     activeRequests: new Map(),
@@ -195,7 +195,7 @@ test('Escape closes model options without triggering the parent overlay', () => 
     setAttribute: (name, value) => attrs.set(name, value),
     removeAttribute: name => attrs.delete(name),
   };
-  const context = vm.createContext({ dom: { topModelSearchResults: results, topModelSearchInput: input }, console });
+  const context = vm.createContext({ chatMutationLock:{busy:false}, dom: { topModelSearchResults: results, topModelSearchInput: input }, console });
   const pickerFns = extract(viewsSource, 'function hideTopModelSearchResults(', '\nfunction selectModelById(');
   vm.runInContext(pickerFns, context);
   let preventDefault = 0;
@@ -213,7 +213,7 @@ test('memory-only chat can be cleared with an explicit non-durable warning', asy
   const chat = { id: 'local', messages: [{ id: 'm1' }], compact: { summary: 'old' }, updatedAt: 'before' };
   let saved = false;
   const notifications = [];
-  const context = vm.createContext({
+  const context = vm.createContext({ chatMutationLock:{busy:false},
     state: { storage: { enabled: false } }, getCurrentChat: () => chat,
     activeRequests: new Map(), confirmDialog: async () => true,
     persistChat: async () => { saved = true; },
@@ -238,7 +238,7 @@ test('model picker never exposes an empty aria-activedescendant', () => {
   };
   let active=null;
   const results={querySelector:()=>active};
-  const context=vm.createContext({dom:{topModelSearchResults:results,topModelSearchInput:input}});
+  const context=vm.createContext({ chatMutationLock:{busy:false},dom:{topModelSearchResults:results,topModelSearchInput:input}});
   vm.runInContext(source,context);
   context.results=results;
   vm.runInContext('updatePickerActiveDescendant(results)',context);
