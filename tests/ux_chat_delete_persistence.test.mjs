@@ -19,6 +19,7 @@ function scenario({ durable = true, persist = async () => {} } = {}) {
   let renders = 0;
   const context = vm.createContext({
     state,
+    chatMutationLock:{busy:false},
     toast: (...args) => notifications.push(args),
     uniqueExistingChatIds: ids => [...new Set(ids)].filter(id => state.chats.some(c => c.id === id)),
     confirmDialog: async () => true,
