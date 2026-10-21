@@ -32,6 +32,8 @@ function scenario({enabled=true,persist=async()=>{}}={}){
     restoreDraft:()=>{},
     renderAll:()=>{rendered++},
     persistChatCreationAtomically:persist,
+    persistChat:async()=>{},
+    persistMeta:async()=>{},
     toast:(...args)=>notifications.push(args),
     console:{warn:()=>{}},
     getChat:id=>state.chats.find(chat=>chat.id===id),
