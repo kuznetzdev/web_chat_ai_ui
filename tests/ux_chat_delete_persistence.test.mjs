@@ -4,6 +4,7 @@ import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
 
 const source = await readFile(new URL('../src/app_state.js', import.meta.url), 'utf8');
+const dbSource = await readFile(new URL('../src/db.js', import.meta.url), 'utf8');
 const from = source.indexOf('async function deleteChats(');
 const to = source.indexOf('\nasync function deleteChat(', from);
 assert.ok(from >= 0 && to > from, 'deleteChats() is required');
@@ -89,4 +90,40 @@ test('memory-only delete states explicitly that it will not be persisted', async
   assert.deepEqual(Array.from(sample.state.chats, x => x.id), ['second']);
   assert.equal(sample.notifications.some(x => x[1] === 'success'), false);
   assert.ok(sample.notifications.some(x => x[1] === 'warn' && /сеансе|не сохранятся/i.test(x[0])));
+});
+
+test('IndexedDB deletes, fallback and replacement agent share one readwrite transaction', async () => {
+  const fromDb = dbSource.indexOf('async function persistChatDeletionAtomically(');
+  const toDb = dbSource.indexOf('\nasync function persistProjectDeletion(', fromDb);
+  assert.ok(fromDb >= 0 && toDb > fromDb);
+  const operations = [];
+  const dbStore = name => ({
+    put(record) { operations.push({ action: 'put', name, record }); },
+    delete(id) { operations.push({ action: 'delete', name, id }); },
+  });
+  const context = vm.createContext({
+    state: { storage: { enabled: true }, currentChatId: 'first' },
+    META_STORE: 'meta', CHAT_STORE: 'chats',
+    currentAppMetaRecord: () => ({ key: 'app', currentChatId: 'first', activeAgentId: 'old-agent' }),
+    sanitizeSettingsForStorage: settings => settings,
+    clone: value => JSON.parse(JSON.stringify(value)),
+    waitForTransaction: () => Promise.resolve(),
+    idbTransaction: async (stores, mode, work) => {
+      operations.push({ action: 'transaction', stores: Array.from(stores), mode });
+      return work({ objectStore: dbStore });
+    },
+  });
+  vm.runInContext(dbSource.slice(fromDb, toDb), context);
+  const fallbackChat = { id: 'fallback', agentId: '', settings: { temperature: 0.7 } };
+  context.deletedIds = ['first', 'second'];
+  context.newChat = fallbackChat;
+  await vm.runInContext("persistChatDeletionAtomically(deletedIds,{currentChatId:'fallback',currentChat:newChat,fallbackChat:newChat})", context);
+  assert.deepEqual(operations[0], { action: 'transaction', stores: ['meta', 'chats'], mode: 'readwrite' });
+  assert.deepEqual(operations.filter(x => x.action === 'delete').map(x => x.id), ['first', 'second']);
+  const storedFallback = operations.find(x => x.action === 'put' && x.name === 'chats');
+  assert.equal(storedFallback.record.id, 'fallback');
+  const storedMeta = operations.find(x => x.action === 'put' && x.name === 'meta').record;
+  assert.equal(storedMeta.currentChatId, 'fallback');
+  assert.equal(storedMeta.activeAgentId, '');
+  assert.equal(storedMeta.settings.temperature, 0.7);
 });
