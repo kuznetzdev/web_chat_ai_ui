@@ -42,7 +42,7 @@ test('new chat does not bypass unsaved connection editor', async () => {
 });
 
 test('new chat waits for discard confirmation before mutating state', async () => {
-  const state = { storage: { loading: false }, chats: [], currentChatId: 'old' };
+  const state = { storage: { loading: false, enabled: true }, chats: [], currentChatId: 'old' };
   let resolveDecision;
   let persistCalls = 0;
   const context = vm.createContext({
@@ -56,7 +56,7 @@ test('new chat waits for discard confirmation before mutating state', async () =
     syncActiveAgentForCurrentChat: () => {},
     restoreDraft: () => {},
     renderAll: () => {},
-    persistChat: async () => { persistCalls++; },
+    persistChatCreationAtomically: async () => { persistCalls++; },
     persistMeta: async () => {},
   });
   vm.runInContext(extract(stateSource, 'async function createChat(', '\nfunction cleanTitleInput('), context);
