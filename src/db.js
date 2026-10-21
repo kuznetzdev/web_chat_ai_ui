@@ -104,9 +104,10 @@ async function persistChatMovesAtomically(chats,activeProjectId){
 async function persistChatProjectMoveAtomically(chat,activeProjectId){
   return persistChatMovesAtomically([chat],activeProjectId);
 }
-async function persistChatCreationAtomically(chat,{switchTo=true}={}){
+async function persistChatCreationAtomically(chat,{switchTo=true,previousChat=null}={}){
   if(!state.storage.enabled)throw new Error('Локальное хранилище недоступно.');
   const savedChat=typeof clone==='function'?clone(chat):structuredClone(chat);
+  const savedPrevious=previousChat&&previousChat.id!==chat.id?(typeof clone==='function'?clone(previousChat):structuredClone(previousChat)):null;
   if(!switchTo){
     await idbPut(CHAT_STORE,savedChat);
     return;
@@ -121,7 +122,9 @@ async function persistChatCreationAtomically(chat,{switchTo=true}={}){
   };
   await idbTransaction([META_STORE,CHAT_STORE],'readwrite',transaction=>{
     const committed=waitForTransaction(transaction);
-    transaction.objectStore(CHAT_STORE).put(savedChat);
+    const store=transaction.objectStore(CHAT_STORE);
+    if(savedPrevious)store.put(savedPrevious);
+    store.put(savedChat);
     transaction.objectStore(META_STORE).put(meta);
     return committed;
   });
