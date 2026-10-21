@@ -35,9 +35,10 @@ function harness(){
     projects:[{id:'inbox'},{id:'project-b'}],profiles:[{id:'A'},{id:'B'}],
   };
   const notices=[],stored=new Map(state.chats.map(chat=>[chat.id,structuredClone(chat)]));
+  const activeRequests=new Map(),stopped=[];
   let meta={currentChatId:'A',currentProfileId:'A'};
   const api={
-    state,notices,stored,get meta(){return meta},
+    state,notices,stored,activeRequests,stopped,get meta(){return meta},
     failNext(){willFail=true},gateCreate(g){createGate=g},gatePersist(g){renameGate=g},
     call:(fn,...args)=>vm.runInContext(fn,ctx)(...args)
   };
@@ -77,7 +78,7 @@ function harness(){
       return commit(()=>{stored.set(chat.id,structuredClone(chat));onCommitted?.()});
     },
     persistMeta:async()=>commit(()=>{meta={currentChatId:state.currentChatId,currentProfileId:state.currentProfileId}}),
-    activeRequests:new Map(),stopAssistantRequest:async()=>{},
+    activeRequests,stopAssistantRequest:async id=>{stopped.push(id);activeRequests.delete(id)},
     chatDrafts:new Map(),forgetWebSearchStatus:()=>{},
     confirmDialog:async()=>true,
     markChatSearchDirty:()=>{},rebuildChatSearchText:()=>{},
@@ -203,4 +204,42 @@ test('bulk move and project copy are rollback-safe',async()=>{
   assert.equal(app.state.chats[0].projectId,'project-b');
   assert.equal(app.stored.get('A').projectId,'project-b');
   assert.equal(app.meta.activeProjectId,'project-b');
+});
+
+test('second duplication waits out an unfinished copy without creating an extra chat',async()=>{
+  const app=harness(),gate=deferred();
+  app.gateCreate(gate);
+  const first=app.call('duplicateChat','B');
+  await Promise.resolve();
+  const second=await app.call('duplicateChat','B');
+  assert.equal(second,null);
+  gate.resolve();
+  const saved=await first;
+  assert.ok(saved);
+  assert.equal(app.state.chats.filter(c=>c.id===saved.id).length,1);
+  assert.equal(app.stored.size,3);
+});
+
+test('deletion failure after stopping active generation preserves original history',async()=>{
+  const app=harness();
+  app.activeRequests.set('A',{aborting:false});
+  app.failNext();
+  const result=await app.call('deleteChats',['A']);
+  assert.equal(result.deleted,0);
+  assert.deepEqual(app.stopped,['A']);
+  assert.equal(app.activeRequests.has('A'),false);
+  assert.equal(app.state.currentChatId,'A');
+  assert.equal(app.state.chats[0].messages[0].content,'from A');
+  assert.equal(app.stored.get('A').messages[0].content,'from A');
+});
+
+test('chat clearing does not lose history on aborted storage transaction',async()=>{
+  const app=harness();
+  app.failNext();
+  assert.equal(await app.call('clearCurrentChat'),false);
+  assert.equal(app.state.chats[0].messages[0].content,'from A');
+  assert.equal(app.stored.get('A').messages[0].content,'from A');
+  app.activeRequests.set('A',{aborting:false});
+  assert.equal(await app.call('clearCurrentChat'),false);
+  assert.equal(app.state.chats[0].messages.length,1);
 });
