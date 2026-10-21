@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 
 const stateSource=await readFile(new URL('../src/app_state.js',import.meta.url),'utf8');
 const dbSource=await readFile(new URL('../src/db.js',import.meta.url),'utf8');
+const connectionSource=await readFile(new URL('../src/app_connections.js',import.meta.url),'utf8');
 
 function section(text,start,end){
   const a=text.indexOf(start),b=text.indexOf(end,a+start.length);
@@ -144,4 +145,44 @@ test('created active chat and metadata commit in one IndexedDB transaction',asyn
   assert.equal(meta.currentProfileId,'B');
   assert.equal(meta.activeProjectId,'other');
   assert.equal(meta.settings.temperature,0.4);
+});
+
+function requestBinding(app,chatId){
+  const a=connectionSource.indexOf('function resolveRequestConnection(');
+  const b=connectionSource.indexOf('\nfunction ',a+10);
+  assert.ok(a>=0&&b>a);
+  const ctx=vm.createContext({
+    state:app.state,
+    getChat:id=>app.state.chats.find(chat=>chat.id===id)||null,
+    normalizeConnectionBaseUrl:value=>new URL(value).href.replace(/\\/+$/,''),
+    connectionKeyForProfile:()=>'',connectionAuthRevision:()=> 'v1',
+  });
+  vm.runInContext(connectionSource.slice(a,b),ctx);
+  return ctx.resolveRequestConnection({chatId,strict:true});
+}
+test('request recipient uses copied chat binding rather than previously active A',async()=>{
+  const app=scenario();
+  app.state.chats[0].connectionProfileId='A';
+  app.state.profiles=[
+    {id:'A',baseUrl:'https://server-a.example/v1',authMode:'none'},
+    {id:'B',baseUrl:'https://server-b.example/v1',authMode:'none'},
+  ];
+  app.state.chats.push({id:'source-b',title:'B',connectionProfileId:'B',projectId:'inbox',
+    messages:[{id:'mb',content:'History B'}],compact:{summary:''},settings:{modelId:'model-b'}});
+  const copy=await app.duplicate('source-b');
+  const recipient=requestBinding(app,copy.id);
+  assert.equal(recipient.profileId,'B');
+  assert.equal(recipient.baseUrl,'https://server-b.example/v1');
+  assert.equal(app.state.profiles[0].baseUrl,'https://server-a.example/v1');
+});
+test('deleted or missing profile stays unresolved and does not silently use another API',async()=>{
+  const app=scenario();
+  app.state.currentProfileId='A';
+  app.state.profiles=[{id:'A',baseUrl:'https://server-a.example/v1',authMode:'none'}];
+  app.state.chats.push({id:'unbound',title:'Orphan',connectionProfileId:'missing',projectId:'inbox',
+    messages:[],compact:{summary:''},settings:{}});
+  const copy=await app.duplicate('unbound');
+  assert.equal(copy.connectionProfileId,'missing');
+  assert.equal(app.state.currentProfileId,'missing','isolated sync simulation mirrors the stored value');
+  assert.throws(()=>requestBinding(app,copy.id),/Выберите подключение/);
 });
