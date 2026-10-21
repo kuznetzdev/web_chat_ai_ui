@@ -49,6 +49,27 @@ async function persistConnectionMigration(chats){
     return completion;
   });
 }
+async function persistChatCreationAtomically(chat,{switchTo=true}={}){
+  if(!state.storage.enabled)throw new Error('Локальное хранилище недоступно.');
+  const savedChat=typeof clone==='function'?clone(chat):structuredClone(chat);
+  if(!switchTo){
+    await idbPut(CHAT_STORE,savedChat);
+    return;
+  }
+  const meta={
+    ...currentAppMetaRecord(),
+    currentChatId:chat.id,
+    activeProjectId:chat.projectId,
+    activeAgentId:chat.agentId||'',
+    settings:sanitizeSettingsForStorage(chat.settings)
+  };
+  await idbTransaction([META_STORE,CHAT_STORE],'readwrite',transaction=>{
+    const committed=waitForTransaction(transaction);
+    transaction.objectStore(CHAT_STORE).put(savedChat);
+    transaction.objectStore(META_STORE).put(meta);
+    return committed;
+  });
+}
 async function persistChatDeletionAtomically(chatIds,{currentChatId,fallbackChat=null,currentChat=null}={}){
   if(!state.storage.enabled)throw new Error('Локальное хранилище недоступно.');
   const meta={...currentAppMetaRecord(),currentChatId:currentChatId||state.currentChatId,activeAgentId:currentChat?.agentId||'',currentProfileId:currentChat?.connectionProfileId||''};
