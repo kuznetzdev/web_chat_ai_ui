@@ -352,8 +352,6 @@ if(featureBaseOpenChatMenu){openChatMenu=function(chatId,btn){featureBaseOpenCha
 
 // === ФИЧА 2: ГЛОБАЛЬНЫЙ ДЕФОЛТНЫЙ СИСТЕМНЫЙ ПРОМПТ ===
 function defaultGlobalSystemPrompt(){return state.globalSystemPrompt||DEFAULT_SETTINGS.systemPrompt||'Ты полезный ассистент. Отвечай точно, структурированно и без выдуманных фактов.'}
-function saveGlobalSystemPrompt(text){state.globalSystemPrompt=String(text||'').trim()||DEFAULT_SETTINGS.systemPrompt;state.globalSystemPromptEnabled=true;persistMeta().catch(console.warn);updateGlobalSystemPromptUi();toast('Глобальный системный промпт сохранён','success')}
-function applyGlobalSystemPromptToCurrentChat(){if(!dom.systemPrompt)return;dom.systemPrompt.value=defaultGlobalSystemPrompt();if(dom.systemPromptToggle)dom.systemPromptToggle.checked=true;saveSettingsToCurrentChat();updateGlobalSystemPromptUi();updatePayloadIndicator();toast('Глобальный промпт применён к текущему чату','success')}
 function updateGlobalSystemPromptUi(){if(dom.globalSystemPrompt&&!dom.globalSystemPrompt.matches(':focus'))dom.globalSystemPrompt.value=defaultGlobalSystemPrompt();if(dom.systemPromptDefaultStatus){const same=String(dom.systemPrompt?.value||'').trim()===String(defaultGlobalSystemPrompt()).trim();dom.systemPromptDefaultStatus.textContent=same?'✓ Глобальный':'• Переопределён';dom.systemPromptDefaultStatus.classList.toggle('overridden',!same)}}
 
 // === ФИЧА 3: PERSONA ===
@@ -944,8 +942,22 @@ if(dom.topModelSearchResults)dom.topModelSearchResults.addEventListener('click',
 if(dom.topModelSelect){dom.topModelSelect.addEventListener('change',()=>{const v=dom.topModelSelect.value;if(v)selectModelById(v)});dom.topModelSelect.addEventListener('mousedown',()=>{silentLoadModels().catch(console.warn)})}
 [dom.baseUrl,dom.systemPrompt,dom.maxTokens,dom.jsonSchemaEditor,dom.compareModels].forEach(el=>el.addEventListener('input',()=>{if(el===dom.baseUrl){const isProfileMode=typeof isConnectionProfileViewMode==='function'&&isConnectionProfileViewMode();if(isProfileMode)captureConnectionProfilePendingSave();else saveSettingsToCurrentChat();invalidateModelCatalogForConnectionChange('Адрес API изменён. Обновите список моделей для нового подключения.')}else saveSettingsToCurrentChat();updateTopMeta();updatePayloadIndicator();updateCapabilityUi();renderCompareSelection()}));
 if(dom.systemPrompt)dom.systemPrompt.addEventListener('input',updateGlobalSystemPromptUi);
-if(dom.saveGlobalSystemPromptBtn)dom.saveGlobalSystemPromptBtn.addEventListener('click',()=>saveGlobalSystemPrompt(dom.globalSystemPrompt?.value||''));
-if(dom.applyGlobalSystemPromptBtn)dom.applyGlobalSystemPromptBtn.addEventListener('click',applyGlobalSystemPromptToCurrentChat);
+if(dom.saveGlobalSystemPromptBtn)dom.saveGlobalSystemPromptBtn.addEventListener('click',async()=>{
+  const button=dom.saveGlobalSystemPromptBtn;
+  if(button.disabled)return;
+  button.disabled=true;
+  try{
+    await saveGlobalSystemPrompt(dom.globalSystemPrompt?.value||'');
+    updateGlobalSystemPromptUi();
+    toast('Глобальная инструкция сохранена','success');
+  }catch(error){
+    console.warn('Не удалось сохранить глобальную инструкцию',error);
+    toast('Не удалось сохранить глобальную инструкцию. Повторите попытку.','error');
+  }finally{
+    button.disabled=false;
+  }
+});
+if(dom.applyGlobalSystemPromptBtn)dom.applyGlobalSystemPromptBtn.addEventListener('click',()=>{const applied=applyGlobalSystemPromptToCurrentChat();if(applied){updateGlobalSystemPromptUi();toast('Глобальная инструкция применена к текущему чату','info')}});
 [dom.operationChatRadio,dom.operationImageRadio,dom.operationEmbeddingsRadio].forEach(el=>{if(el)el.addEventListener('change',()=>{if(el.checked){setOperationMode(el.value);syncWebSearchControls()}})});
 if(dom.imageSizeSelect)dom.imageSizeSelect.addEventListener('change',()=>{saveSettingsToCurrentChat();updatePayloadIndicator()});
 if(dom.imageCountInput)dom.imageCountInput.addEventListener('input',()=>{saveSettingsToCurrentChat();updatePayloadIndicator()});
