@@ -101,3 +101,61 @@ test('number input steps align with integer validation', () => {
     assert.match(match[0], /step="1"/, id + ' must accept any valid integer in range');
   }
 });
+
+test('inline error exposes reason, opens advanced settings, focuses the field and clears after correction', () => {
+  const f = fixture();
+  const nodes = new Map();
+  let opened = 0, focused = 0, switched = null, scrolled = 0;
+  const details = { open: false, parentElement: null };
+  const parent = {
+    appendChild(node) { nodes.set(node.id, node); node.remove = () => nodes.delete(node.id); },
+  };
+  const attrs = new Map([['aria-describedby', 'existing-help']]);
+  const target = f.dom.maxTokens;
+  target.value = '-5';
+  target.parentElement = parent;
+  target.getAttribute = name => attrs.get(name) || null;
+  target.setAttribute = (name, value) => attrs.set(name, value);
+  target.removeAttribute = name => attrs.delete(name);
+  target.closest = selector => selector === '.field' ? parent : selector === 'details' ? details : null;
+  target.focus = () => focused++;
+  target.scrollIntoView = () => scrolled++;
+  const document = {
+    getElementById: id => nodes.get(id) || null,
+    createElement: () => ({ setAttribute(name, value) { this[name] = value; } }),
+  };
+  // All other numeric controls need the same minimal accessibility interface.
+  for (const id of ['temperature', 'semanticTopKInput', 'semanticMaxIndexBatchInput', 'semanticMaxProjectFilesInput', 'semanticMaxBackgroundProjectFilesInput', 'semanticMaxCacheRecordsInput', 'webSearchResultCount', 'thinkingBudget']) {
+    const control = f.dom[id];
+    control.getAttribute = () => null;
+    control.removeAttribute = () => {};
+    control.setAttribute = () => {};
+  }
+  f.dom.settingsPanel = { classList: { contains: () => false } };
+  f.dom.sendBtn = {};
+  const context = vm.createContext({
+    dom: f.dom, state: f.state, document, openSettings: () => opened++,
+    setSettingsViewMode: mode => { switched = mode; },
+    DEFAULT_SETTINGS: { webSearchResultCount: 5, semanticEmbeddingModelId: '' },
+    clamp: (v, a, b) => Math.max(a, Math.min(b, v)),
+    normalizeBaseUrl: v => v, normalizeSourceContextMode: v => v,
+    getOperationMode: () => f.state.mode,
+  });
+  const start = settingsSource.indexOf('const THINKING_BUDGET_MIN=');
+  const end = settingsSource.indexOf('\nfunction readSettingsSnapshot(', start);
+  vm.runInContext(settingsSource.slice(start, end), context);
+  vm.runInContext('renderNumericSettingsErrors({focusFirst:true})', context);
+  assert.equal(opened, 1);
+  assert.equal(switched, 'advanced');
+  assert.equal(focused, 1);
+  assert.equal(scrolled, 1);
+  assert.equal(details.open, true);
+  assert.equal(attrs.get('aria-invalid'), 'true');
+  assert.match(nodes.get('settings-error-maxTokens').textContent, /Max tokens/);
+  assert.equal(attrs.get('aria-describedby'), 'existing-help settings-error-maxTokens');
+  target.value = '256';
+  vm.runInContext('renderNumericSettingsErrors()', context);
+  assert.equal(nodes.has('settings-error-maxTokens'), false);
+  assert.equal(attrs.has('aria-invalid'), false);
+  assert.equal(attrs.get('aria-describedby'), 'existing-help');
+});
