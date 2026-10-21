@@ -288,7 +288,34 @@ function getChatFavoriteCount(chat){if(!chat)return 0;if(typeof chat.favoriteCou
 function setChatTags(chatId,tags){const chat=getChat(chatId);if(!chat)return null;chat.tags=normalizeTags(tags);chat.updatedAt=nowIso();markChatSearchDirty(chat);if(typeof renderChatList==='function'&&dom.chatList)renderChatList();if(chat.id===state.currentChatId&&typeof updateCurrentHeader==='function'&&dom.currentChatTitle)updateCurrentHeader();schedulePersist(chat.id);return chat.tags}
 function sortChats(){return(Array.isArray(state.chats)?state.chats:[]).map((chat,index)=>({chat,index})).sort((a,b)=>{if(Boolean(a.chat?.pinned)!==Boolean(b.chat?.pinned))return a.chat?.pinned?-1:1;const activityDelta=getChatActivityAt(b.chat)-getChatActivityAt(a.chat);return activityDelta||a.index-b.index}).map(item=>item.chat)}
 function setCurrentChat(id,{applyStoredSettings=true}={}){if(!getChat(id)||state.storage?.loading)return;if(!isConnectionProfileViewMode()){requestConnectionProfileClose().then(allowed=>{if(allowed)setCurrentChat(id,{applyStoredSettings})});return}saveSettingsToCurrentChat();saveDraft(state.currentChatId);state.currentChatId=id;syncActiveAgentForCurrentChat();if(applyStoredSettings&&getCurrentChat()?.settings)applySettings(getCurrentChat().settings,{keepApiKey:true});if(typeof syncCurrentChatConnection==='function')syncCurrentChatConnection();if(typeof resetWebSearchStatus==='function')resetWebSearchStatus(id);restoreDraft(id);renderAll();persistMeta().catch(console.warn)}
-async function createChat({switchTo=true}={}){if(state.storage?.loading){toast('Локальные данные ещё загружаются.','warn');return null}if(!isConnectionProfileViewMode()&&!(await requestConnectionProfileClose()))return null;saveSettingsToCurrentChat();saveDraft(state.currentChatId);const c=createEmptyChat();state.chats.unshift(c);if(switchTo){state.currentChatId=c.id;state.activeProjectId=c.projectId;syncActiveAgentForCurrentChat();if(c.settings)applySettings(c.settings,{keepApiKey:true});if(typeof resetWebSearchStatus==='function')resetWebSearchStatus(c.id);restoreDraft(c.id)}renderAll();await persistChat(c).catch(console.warn);await persistMeta().catch(console.warn);return c}
+async function createChat({switchTo=true}={}){
+  if(state.storage?.loading){toast('Локальные данные ещё загружаются.','warn');return null}
+  if(!isConnectionProfileViewMode()&&!(await requestConnectionProfileClose()))return null;
+  saveSettingsToCurrentChat();
+  saveDraft(state.currentChatId);
+  const chat=createEmptyChat();
+  const durable=Boolean(state.storage?.enabled);
+  if(durable){
+    try{await persistChatCreationAtomically(chat,{switchTo})}
+    catch(error){
+      console.warn('Не удалось создать чат',error);
+      toast('Не удалось сохранить новый чат. Повторите попытку.','error');
+      return null;
+    }
+  }
+  state.chats.unshift(chat);
+  if(switchTo){
+    state.currentChatId=chat.id;
+    state.activeProjectId=chat.projectId;
+    syncActiveAgentForCurrentChat();
+    if(chat.settings)applySettings(chat.settings,{keepApiKey:true});
+    if(typeof resetWebSearchStatus==='function')resetWebSearchStatus(chat.id);
+    restoreDraft(chat.id);
+  }
+  renderAll();
+  if(!durable)toast('Новый чат создан только в текущем сеансе. После перезапуска он не сохранится.','warn');
+  return chat;
+}
 function cleanTitleInput(t){return String(t||'').replace(/```[\s\S]*?```/g,' ').replace(/https?:\/\/\S+/g,' ').replace(/[*_`#[\](){}<>]/g,' ').replace(/\s+/g,' ').trim()}
 function titleWordSlice(text,min=2,max=6){const words=cleanTitleInput(text).split(/\s+/).filter(Boolean).filter(w=>!/^(и|или|а|но|по|для|без|над|под|the|a|an)$/i.test(w));return words.slice(0,Math.max(min,max)).join(' ')}
 function fileTitleFromText(text,files=[]){const first=files?.[0]?.name||'';const fromText=String(text||'').match(/(?:файл|документ|pdf|docx?)\s+["'«»]?([^"'«»\n\r]+?\.(?:pdf|docx?|xlsx?|txt|md|json|csv))/i)?.[1]||first;if(!fromText)return'';const base=fromText.replace(/\.[a-z0-9]+$/i,'').replace(/[-_]+/g,' ').trim();return titleWordSlice(base,1,2)}
@@ -384,7 +411,40 @@ async function clearCurrentChat(){
 }
 function cloneChatMessagesWithIdMap(messages){const idMap=new Map();const cloned=(messages||[]).map(m=>{const nextId=uid('msg');if(m?.id)idMap.set(m.id,nextId);return{...m,id:nextId,attachments:(m.attachments||[]).map(f=>({...f,id:uid('file')}))}});return{messages:cloned,idMap}}
 function remapCopiedCompact(compact,idMap){const empty={summary:'',throughMessageId:null,updatedAt:null,sourceCount:0};const summary=String(compact?.summary||'').trim();const throughMessageId=compact?.throughMessageId||null;if(!summary)return empty;const mappedId=throughMessageId?idMap.get(throughMessageId):null;if(!mappedId)return empty;return{...compact,summary,throughMessageId:mappedId,warning:''}}
-async function duplicateChat(id){const src=getChat(id);if(!src)return;saveDraft(state.currentChatId);const cp=clone(src);cp.id=uid('chat');cp.title=`${src.title||'Чат'} — копия`.slice(0,90);cp.createdAt=nowIso();cp.updatedAt=cp.createdAt;cp.pinned=false;const cloned=cloneChatMessagesWithIdMap(cp.messages);cp.messages=cloned.messages;cp.compact=remapCopiedCompact(src.compact,cloned.idMap);cp.draft=normalizeChatDraft({},cp);rebuildChatSearchText(cp);state.chats.unshift(cp);state.currentChatId=cp.id;syncActiveAgentForCurrentChat();if(cp.settings)applySettings(cp.settings,{keepApiKey:true});restoreDraft(cp.id);renderAll();await persistChat(cp).catch(console.warn);await persistMeta().catch(console.warn);toast('Чат дублирован','success')}
+async function duplicateChat(id){
+  const source=getChat(id);
+  if(!source||state.storage?.loading)return null;
+  if(typeof isConnectionProfileViewMode==='function'&&!isConnectionProfileViewMode()&&!(await requestConnectionProfileClose()))return null;
+  saveDraft(state.currentChatId);
+  const copy=clone(source);
+  copy.id=uid('chat');
+  copy.title=`${source.title||'Чат'} — копия`.slice(0,90);
+  copy.createdAt=nowIso();
+  copy.updatedAt=copy.createdAt;
+  copy.pinned=false;
+  const cloned=cloneChatMessagesWithIdMap(copy.messages);
+  copy.messages=cloned.messages;
+  copy.compact=remapCopiedCompact(source.compact,cloned.idMap);
+  copy.draft=normalizeChatDraft({},copy);
+  rebuildChatSearchText(copy);
+  const durable=Boolean(state.storage?.enabled);
+  if(durable){
+    try{await persistChatCreationAtomically(copy,{switchTo:true})}
+    catch(error){
+      console.warn('Не удалось скопировать чат',error);
+      toast('Не удалось сохранить копию чата. Повторите попытку.','error');
+      return null;
+    }
+  }
+  state.chats.unshift(copy);
+  state.currentChatId=copy.id;
+  syncActiveAgentForCurrentChat();
+  if(copy.settings)applySettings(copy.settings,{keepApiKey:true});
+  restoreDraft(copy.id);
+  renderAll();
+  toast(durable?'Чат дублирован':'Копия создана только в текущем сеансе. После перезапуска она не сохранится.',durable?'success':'warn');
+  return copy;
+}
 async function togglePinChat(id){const c=getChat(id);if(!c)return;c.pinned=!c.pinned;c.updatedAt=nowIso();renderAll();await persistChat(c).catch(console.warn)}
 function resolveNameConflict(title,targetProjectId){const existing=new Set(state.chats.filter(c=>(c.projectId||'inbox')===targetProjectId).map(c=>c.title));if(!existing.has(title))return title;let i=2;while(existing.has(`${title} (${i})`))i++;return`${title} (${i})`}
 async function moveChat(chatId,targetProjectId){const c=getChat(chatId);if(!c)return;const srcName=projectName(c.projectId);const tgtName=projectName(targetProjectId);const ok=await confirmDialog('Переместить чат?',`«${c.title}» будет перемещён из «${srcName}» в «${tgtName}».`,'Переместить');if(!ok)return;c.projectId=targetProjectId;c.projectIndex=emptyProjectIndex(targetProjectId);c.updatedAt=nowIso();markChatSearchDirty(c);renderAll();await persistChat(c).catch(console.warn);await persistMeta().catch(console.warn);toast(`Чат перемещён в «${tgtName}»`,'success')}
