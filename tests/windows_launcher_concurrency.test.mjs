@@ -76,6 +76,7 @@ function run(file, args) {
 const psArgs = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA'];
 const ownProcesses = "@(Get-CimInstance Win32_Process -Filter \"Name = 'node.exe'\" | Where-Object { $_.ExecutablePath -eq $env:WEB_CHAT_CONCURRENT_NODE -and $_.CommandLine -match 'server\\.js' })";
 
+let primaryFailure = null;
 try {
   await mkdir(join(portableRoot, 'tools'));
   await mkdir(dirname(nodePath), { recursive: true });
@@ -157,21 +158,31 @@ try {
   ].join('\n')]);
   assert.equal(lockCheck.code, 0, lockCheck.stderr);
   console.log('PASS: concurrent CMD + PowerShell launches share one ready process');
+} catch (error) {
+  primaryFailure = error;
+  throw error;
 } finally {
   clearInterval(heartbeatTimer);
-  // Stop only node.exe copied into this unique fixture, never a port owner or a generic node process.
-  const cleanup = await run(powershell, [...psArgs, '-Command', `${ownProcesses} | ForEach-Object { Stop-Process -Id $_.ProcessId -ErrorAction Stop }`]);
-  assert.equal(cleanup.code, 0, cleanup.stderr);
-  assert.ok(portableRoot.startsWith(join(tmpdir(), 'web-chat-concurrent-')));
-  await rm(portableRoot, { recursive: true, force: true, maxRetries: 8, retryDelay: 200 });
+  // Cleanup failures must never hide the assertion that originally failed.
+  let cleanupFailure = null;
+  try {
+    // Stop only node.exe copied into this unique fixture, never a port owner or a generic node process.
+    const cleanup = await run(powershell, [...psArgs, '-Command', `${ownProcesses} | ForEach-Object { Stop-Process -Id $_.ProcessId -ErrorAction Stop }`]);
+    assert.equal(cleanup.code, 0, cleanup.stderr);
+    assert.ok(portableRoot.startsWith(join(tmpdir(), 'web-chat-concurrent-')));
+    await rm(portableRoot, { recursive: true, force: true, maxRetries: 8, retryDelay: 200 });
+  } catch (error) { cleanupFailure = error; }
   if (canonicalOccupierOwned) {
-    const closePromise = new Promise((resolveClose, rejectClose) => {
-      canonicalOccupier.close((error) => {
-        if (error) rejectClose(error);
-        else resolveClose();
+    try {
+      const closePromise = new Promise((resolveClose, rejectClose) => {
+        canonicalOccupier.close((error) => error ? rejectClose(error) : resolveClose());
       });
-    });
-    for (const socket of canonicalOccupierSockets) socket.destroy();
-    await closePromise;
+      for (const socket of canonicalOccupierSockets) socket.destroy();
+      await closePromise;
+    } catch (error) { cleanupFailure ||= error; }
+  }
+  if (cleanupFailure) {
+    if (primaryFailure) console.error('Additional fixture cleanup failure:', cleanupFailure);
+    else throw cleanupFailure;
   }
 }
