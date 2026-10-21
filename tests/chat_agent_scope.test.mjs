@@ -61,6 +61,8 @@ const persistFailures = [];
 const deletePayloads = [];
 const context = {
   console,
+  chatMutationLock:{busy:false},
+  chatSelectionRevision:0,
   structuredClone,
   state: {
     chats: [
@@ -273,6 +275,7 @@ assert.equal(saveAgentContext.dialogClosed, false, 'failed existing-agent save k
 
 const deleteContext = {
   console,
+  chatMutationLock:{busy:false},
   state: {
     storage: { loading: false, enabled: true },
     chats: [
