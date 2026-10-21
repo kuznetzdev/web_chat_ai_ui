@@ -114,7 +114,7 @@ test('thinking budget rejects values above the visible limit only when enabled',
     clamp: (value, min, max) => Math.max(min, Math.min(max, value)),
     normalizeBaseUrl: value => value,
     normalizeSourceContextMode: value => value,
-    getOperationMode: () => 'chat',
+    getOperationMode: () => 'chat', THINKING_BUDGET_MIN: 1024, THINKING_BUDGET_MAX: 100000,
   });
   vm.runInContext(extract(settingsSource, 'function readSettingsFormSnapshot(', '\nfunction readSettingsSnapshot('), context);
   const invalid = vm.runInContext('readSettingsFormSnapshot()', context);
