@@ -208,3 +208,23 @@ test('Escape closes model options without triggering the parent overlay', () => 
   assert.equal(preventDefault, 1);
   assert.equal(stopPropagation, 1);
 });
+
+test('memory-only chat can be cleared with an explicit non-durable warning', async () => {
+  const chat = { id: 'local', messages: [{ id: 'm1' }], compact: { summary: 'old' }, updatedAt: 'before' };
+  let saved = false;
+  const notifications = [];
+  const context = vm.createContext({
+    state: { storage: { enabled: false } }, getCurrentChat: () => chat,
+    activeRequests: new Map(), confirmDialog: async () => true,
+    persistChat: async () => { saved = true; },
+    nowIso: () => 'after', markChatSearchDirty: () => {}, renderAll: () => {},
+    toast: (...args) => notifications.push(args), console,
+  });
+  vm.runInContext(extract(stateSource, 'const pendingChatClearIds=new Set();', '\nfunction cloneChatMessagesWithIdMap('), context);
+  await vm.runInContext('clearCurrentChat()', context);
+  assert.equal(chat.messages.length, 0);
+  assert.equal(chat.compact.summary, '');
+  assert.equal(saved, false);
+  assert.ok(notifications.some(([text, kind]) => kind === 'warn' && /не сохранятся|текущем сеансе/i.test(text)));
+  assert.equal(notifications.some(([text]) => text === 'Чат очищен'), false);
+});
