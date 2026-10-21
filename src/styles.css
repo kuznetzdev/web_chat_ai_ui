@@ -6478,3 +6478,7 @@ input[type="checkbox"],input[type="radio"],input[type="range"]{accent-color:var(
 .chat-name{white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;}
 [data-theme-mode="minimal"] .msg-head>.time{display:none;}
 @media(min-width:861px){[data-theme-mode="minimal"] .top-meta{display:none;}}
+
+/* Numeric errors point to the exact setting rather than only a toast. */
+.settings-field-error{color:var(--danger);font-weight:650}
+.settings-panel input[aria-invalid="true"]{border-color:var(--danger);outline-color:var(--danger)}
