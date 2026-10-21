@@ -302,7 +302,36 @@ async function deleteChats(ids,{confirmTitle='',confirmText='',confirmAction='У
 async function deleteChat(id){const c=getChat(id);if(!c)return;await deleteChats([id])}
 function chatsInProject(projectId){const id=projectId||'inbox';return state.chats.filter(chat=>(chat.projectId||'inbox')===id)}
 async function deleteProjectChats(projectId){const projectIdSafe=projectId||'inbox';const project=state.projects.find(item=>item.id===projectIdSafe);const chats=chatsInProject(projectIdSafe);if(!chats.length){toast('В проекте нет чатов для удаления.','info');return}const name=project?.name||projectName(projectIdSafe);const result=await deleteChats(chats.map(chat=>chat.id),{confirmTitle:'Удалить чаты проекта?',confirmText:`Будут удалены все чаты проекта «${name}»: ${chats.length}. Сам проект останется.`,confirmAction:'Удалить чаты',successText:`Удалено чатов: ${chats.length}`});if(result.deleted&&state.projectFilterId===projectIdSafe)renderChatList()}
-async function clearCurrentChat(){const c=getCurrentChat();if(!c)return;if(activeRequests.has(c.id)){toast('Сначала остановите генерацию.','warn');return}const ok=await confirmDialog('Очистить чат?','История текущего чата будет удалена.','Очистить');if(!ok)return;c.messages=[];c.compact={summary:'',throughMessageId:null,updatedAt:null,sourceCount:0};c.updatedAt=nowIso();markChatSearchDirty(c);renderAll();await persistChat(c).catch(console.warn);toast('Чат очищен','success')}
+const pendingChatClearIds=new Set();
+async function clearCurrentChat(){
+  const chat=getCurrentChat();
+  if(!chat||pendingChatClearIds.has(chat.id))return false;
+  if(activeRequests.has(chat.id)){toast('Сначала остановите генерацию.','warn');return false}
+  pendingChatClearIds.add(chat.id);
+  try{
+    const accepted=await confirmDialog('Очистить чат?','История текущего чата будет удалена.','Очистить');
+    if(!accepted)return false;
+    if(!state.storage?.enabled)throw new Error('Локальное хранилище недоступно');
+    const next={...chat,messages:[],compact:{summary:'',throughMessageId:null,updatedAt:null,sourceCount:0},updatedAt:nowIso()};
+    const revision=JSON.stringify([chat.messages,chat.compact]);
+    await persistChat(next,{sourceChat:chat,sourceRevision:revision,onCommitted:()=>{
+      chat.messages=next.messages;
+      chat.compact=next.compact;
+      chat.updatedAt=next.updatedAt;
+    }});
+    markChatSearchDirty(chat);
+    if(getCurrentChat()?.id===chat.id)renderAll();
+    else renderChatList();
+    toast('Чат очищен','success');
+    return true;
+  }catch(error){
+    console.warn('Не удалось очистить чат',error);
+    toast('Не удалось очистить чат. История сохранена.','error');
+    return false;
+  }finally{
+    pendingChatClearIds.delete(chat.id);
+  }
+}
 function cloneChatMessagesWithIdMap(messages){const idMap=new Map();const cloned=(messages||[]).map(m=>{const nextId=uid('msg');if(m?.id)idMap.set(m.id,nextId);return{...m,id:nextId,attachments:(m.attachments||[]).map(f=>({...f,id:uid('file')}))}});return{messages:cloned,idMap}}
 function remapCopiedCompact(compact,idMap){const empty={summary:'',throughMessageId:null,updatedAt:null,sourceCount:0};const summary=String(compact?.summary||'').trim();const throughMessageId=compact?.throughMessageId||null;if(!summary)return empty;const mappedId=throughMessageId?idMap.get(throughMessageId):null;if(!mappedId)return empty;return{...compact,summary,throughMessageId:mappedId,warning:''}}
 async function duplicateChat(id){const src=getChat(id);if(!src)return;saveDraft(state.currentChatId);const cp=clone(src);cp.id=uid('chat');cp.title=`${src.title||'Чат'} — копия`.slice(0,90);cp.createdAt=nowIso();cp.updatedAt=cp.createdAt;cp.pinned=false;const cloned=cloneChatMessagesWithIdMap(cp.messages);cp.messages=cloned.messages;cp.compact=remapCopiedCompact(src.compact,cloned.idMap);cp.draft=normalizeChatDraft({},cp);rebuildChatSearchText(cp);state.chats.unshift(cp);state.currentChatId=cp.id;syncActiveAgentForCurrentChat();if(cp.settings)applySettings(cp.settings,{keepApiKey:true});restoreDraft(cp.id);renderAll();await persistChat(cp).catch(console.warn);await persistMeta().catch(console.warn);toast('Чат дублирован','success')}
