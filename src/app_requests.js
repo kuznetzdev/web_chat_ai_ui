@@ -245,6 +245,7 @@ function handleComposerKeydown(e){if(e.key!=='Enter'||e.isComposing)return;if(e.
 async function sendMessageFromComposer(){if(state.storage?.loading){toast('Локальные данные ещё загружаются.','warn');return}
   const importContext=typeof fileImportContext==='function'?fileImportContext():null;
   if(importContext&&!(await waitForCurrentFileImports(importContext)))return;
+  if(chatMutationLock.busy){toast('Дождитесь завершения операции с чатами.','warn');return}
   if(isBusy()||isCompacting())return;
   if(state.editMode.active){await saveAndResend();return}
   const chat=getCurrentChat()||await createChat({switchTo:true});
