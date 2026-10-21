@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
-import { cp, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -87,6 +87,9 @@ try {
     cp(join(root, 'tools', 'start-web-chat.ps1'), join(portableRoot, 'tools', 'start-web-chat.ps1')),
     cp(join(root, 'tools', 'stop-web-chat.ps1'), join(portableRoot, 'tools', 'stop-web-chat.ps1')),
   ]);
+  // Win32_Process.ExecutablePath is canonical, but Windows TEMP can use a short 8.3 alias.
+  // Compare canonical binary paths, not a textual spelling of the same file.
+  launchEnvironment.WEB_CHAT_CONCURRENT_NODE = await realpath(nodePath);
 
   // Both entry points reach the same launcher before either has published metadata.
   const launches = await Promise.all([
@@ -98,6 +101,11 @@ try {
   const inspection = await run(powershell, [...psArgs, '-Command', `${ownProcesses} | Select-Object -ExpandProperty ProcessId`]);
   const pids = inspection.stdout.trim().split(/\s+/).filter(Boolean).map(Number);
   console.log(JSON.stringify({ launches: launches.map(({ code }) => code), urls, pids, metadataPid: metadata.pid, metadataUrl: metadata.url }));
+  if(!pids.length){
+    const diagnosis = await run(powershell,[...psArgs,'-Command',
+      `Get-CimInstance Win32_Process -Filter "ProcessId = ${Number(metadata.pid)}" | Select-Object ProcessId,ExecutablePath,CommandLine | ConvertTo-Json -Compress`]);
+    console.error('Owned server process diagnostic:',JSON.stringify({ expectedPath: launchEnvironment.WEB_CHAT_CONCURRENT_NODE, inspection: inspection.stdout, inspectionError: inspection.stderr, process: diagnosis.stdout, diagnosticError: diagnosis.stderr }));
+  }
   for (const result of launches) assert.equal(result.code, 0, result.stderr);
   assert.ok(urls.every(Boolean), 'both launchers must return a ready URL');
   assert.equal(new Set(urls).size, 1, 'concurrent entry points must reuse one URL');
@@ -136,7 +144,9 @@ try {
   const forgedStop = await run(powershell, [...psArgs, '-File', join(portableRoot, 'tools', 'stop-web-chat.ps1'), '-NoPopup']);
   assert.equal(forgedStop.code, 0, forgedStop.stderr);
   assert.equal((await fetch(`http://127.0.0.1:${foreignPort}/`, { method: 'HEAD' })).ok, true, 'foreign full-path Node listener must remain alive');
+  const foreignExited = new Promise(resolveExit => foreign.once('exit', resolveExit));
   foreign.kill();
+  await foreignExited;
 
   const launcherSource = await readFile(join(portableRoot, 'tools', 'start-web-chat.ps1'), 'utf8');
   const lockFunction = launcherSource.match(/function Enter-WebChatLaunchLock \{[\s\S]*?\r?\n\}/)?.[0];
@@ -167,7 +177,7 @@ try {
   let cleanupFailure = null;
   try {
     // Stop only node.exe copied into this unique fixture, never a port owner or a generic node process.
-    const cleanup = await run(powershell, [...psArgs, '-Command', `${ownProcesses} | ForEach-Object { Stop-Process -Id $_.ProcessId -ErrorAction Stop }`]);
+    const cleanup = await run(powershell, [...psArgs, '-Command', `${ownProcesses} | ForEach-Object { Stop-Process -Id $_.ProcessId -ErrorAction Stop; Wait-Process -Id $_.ProcessId -Timeout 10 -ErrorAction SilentlyContinue }`]);
     assert.equal(cleanup.code, 0, cleanup.stderr);
     assert.ok(portableRoot.startsWith(join(tmpdir(), 'web-chat-concurrent-')));
     await rm(portableRoot, { recursive: true, force: true, maxRetries: 8, retryDelay: 200 });
