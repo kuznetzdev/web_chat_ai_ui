@@ -40,6 +40,7 @@ function scenario({enabled=true,persist=async()=>{}}={}){
     toast:(...args)=>notifications.push(args),
     console:{warn:()=>{}},
     getChat:id=>state.chats.find(chat=>chat.id===id),
+    getCurrentChat:()=>state.chats.find(chat=>chat.id===state.currentChatId)||null,
     clone:obj=>JSON.parse(JSON.stringify(obj)),
     uid:()=> 'copy',
     nowIso:()=> '2026-10-21T00:00:00.000Z',
