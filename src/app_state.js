@@ -287,9 +287,34 @@ function getChatSearchText(chat){if(!chat)return'';if(typeof chat.searchText==='
 function getChatFavoriteCount(chat){if(!chat)return 0;if(typeof chat.favoriteCount==='number'&&chat.searchTextDirty!==true)return chat.favoriteCount;rebuildChatSearchText(chat);return chat.favoriteCount||0}
 function setChatTags(chatId,tags){const chat=getChat(chatId);if(!chat)return null;chat.tags=normalizeTags(tags);chat.updatedAt=nowIso();markChatSearchDirty(chat);if(typeof renderChatList==='function'&&dom.chatList)renderChatList();if(chat.id===state.currentChatId&&typeof updateCurrentHeader==='function'&&dom.currentChatTitle)updateCurrentHeader();schedulePersist(chat.id);return chat.tags}
 function sortChats(){return(Array.isArray(state.chats)?state.chats:[]).map((chat,index)=>({chat,index})).sort((a,b)=>{if(Boolean(a.chat?.pinned)!==Boolean(b.chat?.pinned))return a.chat?.pinned?-1:1;const activityDelta=getChatActivityAt(b.chat)-getChatActivityAt(a.chat);return activityDelta||a.index-b.index}).map(item=>item.chat)}
-function setCurrentChat(id,{applyStoredSettings=true}={}){if(!getChat(id)||state.storage?.loading)return;if(!isConnectionProfileViewMode()){requestConnectionProfileClose().then(allowed=>{if(allowed)setCurrentChat(id,{applyStoredSettings})});return}saveSettingsToCurrentChat();saveDraft(state.currentChatId);state.currentChatId=id;syncActiveAgentForCurrentChat();if(applyStoredSettings&&getCurrentChat()?.settings)applySettings(getCurrentChat().settings,{keepApiKey:true});if(typeof syncCurrentChatConnection==='function')syncCurrentChatConnection();if(typeof resetWebSearchStatus==='function')resetWebSearchStatus(id);restoreDraft(id);renderAll();persistMeta().catch(console.warn)}
+const chatMutationLock={busy:false};
+let chatSelectionRevision=0;
+function setCurrentChat(id,{applyStoredSettings=true}={}){
+  if(chatMutationLock.busy){toast('Дождитесь завершения операции с чатами.','warn');return}
+  const previousChatId=state.currentChatId;
+if(!getChat(id)||state.storage?.loading)return;if(!isConnectionProfileViewMode()){requestConnectionProfileClose().then(allowed=>{if(allowed)setCurrentChat(id,{applyStoredSettings})});return}saveSettingsToCurrentChat();saveDraft(state.currentChatId);state.currentChatId=id;state.activeProjectId=getCurrentChat()?.projectId||'inbox';syncActiveAgentForCurrentChat();if(applyStoredSettings&&getCurrentChat()?.settings)applySettings(getCurrentChat().settings,{keepApiKey:true});if(typeof syncCurrentChatConnection==='function')syncCurrentChatConnection();if(typeof resetWebSearchStatus==='function')resetWebSearchStatus(id);restoreDraft(id);renderAll();
+  const revision=++chatSelectionRevision;
+  persistMeta().catch(error=>{
+    console.warn('Не удалось сохранить выбранный чат',error);
+    if(chatSelectionRevision!==revision||state.currentChatId!==id)return;
+    const previous=getChat(previousChatId);
+    if(previous){
+      state.currentChatId=previousChatId;
+      state.activeProjectId=previous.projectId||'inbox';
+      syncActiveAgentForCurrentChat();
+      if(previous.settings)applySettings(previous.settings,{keepApiKey:true});
+      if(typeof syncCurrentChatConnection==='function')syncCurrentChatConnection();
+      restoreDraft(previousChatId);
+      renderAll();
+    }
+    toast('Не удалось сохранить выбор чата. Предыдущий чат восстановлен.','error');
+  })
+}
 async function createChat({switchTo=true}={}){
   if(state.storage?.loading){toast('Локальные данные ещё загружаются.','warn');return null}
+  if(chatMutationLock.busy){toast('Дождитесь завершения операции с чатами.','warn');return null}
+  chatMutationLock.busy=true;
+  try{
   if(!isConnectionProfileViewMode()&&!(await requestConnectionProfileClose()))return null;
   saveSettingsToCurrentChat();
   saveDraft(state.currentChatId);
@@ -316,6 +341,7 @@ async function createChat({switchTo=true}={}){
   renderAll();
   if(!durable)toast('Новый чат создан только в текущем сеансе. После перезапуска он не сохранится.','warn');
   return chat;
+  }finally{chatMutationLock.busy=false}
 }
 function cleanTitleInput(t){return String(t||'').replace(/```[\s\S]*?```/g,' ').replace(/https?:\/\/\S+/g,' ').replace(/[*_`#[\](){}<>]/g,' ').replace(/\s+/g,' ').trim()}
 function titleWordSlice(text,min=2,max=6){const words=cleanTitleInput(text).split(/\s+/).filter(Boolean).filter(w=>!/^(и|или|а|но|по|для|без|над|под|the|a|an)$/i.test(w));return words.slice(0,Math.max(min,max)).join(' ')}
@@ -330,6 +356,9 @@ async function deleteChats(ids,{confirmTitle='',confirmText='',confirmAction='У
   if(state.storage?.loading){toast('Локальные данные ещё загружаются.','warn');return{deleted:0,cancelled:true}}
   const chatIds=uniqueExistingChatIds(ids);
   if(!chatIds.length)return{deleted:0,cancelled:false};
+  if(chatMutationLock.busy){toast('Дождитесь завершения операции с чатами.','warn');return{deleted:0,cancelled:true}}
+  chatMutationLock.busy=true;
+  try{
   if(confirmTitle){
     const accepted=await confirmDialog(confirmTitle,confirmText||`Будет удалено чатов: ${chatIds.length}.`,confirmAction);
     if(!accepted)return{deleted:0,cancelled:true};
@@ -372,6 +401,7 @@ async function deleteChats(ids,{confirmTitle='',confirmText='',confirmAction='У
   if(!durable)toast('Чаты удалены только в текущем сеансе. Изменения не сохранятся после перезапуска.','warn');
   else if(successText)toast(successText,'success');
   return{deleted:chatIds.length,cancelled:false};
+  }finally{chatMutationLock.busy=false}
 }
 async function deleteChat(id){const c=getChat(id);if(!c)return;await deleteChats([id])}
 function chatsInProject(projectId){const id=projectId||'inbox';return state.chats.filter(chat=>(chat.projectId||'inbox')===id)}
@@ -380,8 +410,10 @@ const pendingChatClearIds=new Set();
 async function clearCurrentChat(){
   const chat=getCurrentChat();
   if(!chat||pendingChatClearIds.has(chat.id))return false;
+  if(chatMutationLock.busy){toast('Дождитесь завершения операции с чатами.','warn');return false}
   if(activeRequests.has(chat.id)){toast('Сначала остановите генерацию.','warn');return false}
   pendingChatClearIds.add(chat.id);
+  chatMutationLock.busy=true;
   try{
     const accepted=await confirmDialog('Очистить чат?','История текущего чата будет удалена.','Очистить');
     if(!accepted)return false;
@@ -409,6 +441,7 @@ async function clearCurrentChat(){
     return false;
   }finally{
     pendingChatClearIds.delete(chat.id);
+    chatMutationLock.busy=false;
   }
 }
 function cloneChatMessagesWithIdMap(messages){const idMap=new Map();const cloned=(messages||[]).map(m=>{const nextId=uid('msg');if(m?.id)idMap.set(m.id,nextId);return{...m,id:nextId,attachments:(m.attachments||[]).map(f=>({...f,id:uid('file')}))}});return{messages:cloned,idMap}}
@@ -416,6 +449,9 @@ function remapCopiedCompact(compact,idMap){const empty={summary:'',throughMessag
 async function duplicateChat(id){
   const source=getChat(id);
   if(!source||state.storage?.loading)return null;
+  if(chatMutationLock.busy){toast('Дождитесь завершения операции с чатами.','warn');return null}
+  chatMutationLock.busy=true;
+  try{
   if(typeof isConnectionProfileViewMode==='function'&&!isConnectionProfileViewMode()&&!(await requestConnectionProfileClose()))return null;
   saveDraft(state.currentChatId);
   const copy=clone(source);
@@ -448,6 +484,7 @@ async function duplicateChat(id){
   renderAll();
   toast(durable?'Чат дублирован':'Копия создана только в текущем сеансе. После перезапуска она не сохранится.',durable?'success':'warn');
   return copy;
+  }finally{chatMutationLock.busy=false}
 }
 async function togglePinChat(id){const c=getChat(id);if(!c)return;c.pinned=!c.pinned;c.updatedAt=nowIso();renderAll();await persistChat(c).catch(console.warn)}
 function resolveNameConflict(title,targetProjectId){const existing=new Set(state.chats.filter(c=>(c.projectId||'inbox')===targetProjectId).map(c=>c.title));if(!existing.has(title))return title;let i=2;while(existing.has(`${title} (${i})`))i++;return`${title} (${i})`}
