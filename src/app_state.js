@@ -560,8 +560,73 @@ async function moveChat(chatId,targetProjectId){
     return false;
   }finally{chatMutationLock.busy=false}
 }
-async function moveChats(chatIds,targetProjectId,{confirmTitle='',confirmText='',confirmAction='Переместить',successText=''}={}){const ids=uniqueExistingChatIds(chatIds);const target=String(targetProjectId||'').trim();if(!ids.length||!state.projects.some(project=>project.id===target))return{moved:0,cancelled:false};const movable=ids.map(id=>getChat(id)).filter(chat=>chat&&((chat.projectId||'inbox')!==target));if(!movable.length)return{moved:0,cancelled:false};if(confirmTitle){const ok=await confirmDialog(confirmTitle,confirmText||`Будет перемещено чатов: ${movable.length}.`,confirmAction);if(!ok)return{moved:0,cancelled:true}}for(const chat of movable){chat.projectId=target;chat.projectIndex=emptyProjectIndex(target);chat.updatedAt=nowIso();markChatSearchDirty(chat);await persistChat(chat).catch(console.warn)}renderAll();await persistMeta().catch(console.warn);if(successText)toast(successText,'success');return{moved:movable.length,cancelled:false}}
-async function copyChat(chatId,targetProjectId){const src=getChat(chatId);if(!src)return;const cp=clone(src);cp.id=uid('chat');cp.title=resolveNameConflict((src.title||'Чат')+' — копия',targetProjectId).slice(0,90);cp.projectId=targetProjectId;cp.projectIndex=emptyProjectIndex(targetProjectId);cp.createdAt=nowIso();cp.updatedAt=cp.createdAt;cp.pinned=false;const cloned=cloneChatMessagesWithIdMap(cp.messages);cp.messages=cloned.messages;cp.compact=remapCopiedCompact(src.compact,cloned.idMap);rebuildChatSearchText(cp);state.chats.unshift(cp);renderAll();await persistChat(cp).catch(console.warn);await persistMeta().catch(console.warn);toast(`Копия создана в «${projectName(targetProjectId)}»`,'success')}
+async function moveChats(chatIds,targetProjectId,{confirmTitle='',confirmText='',confirmAction='Переместить',successText=''}={}){
+  const ids=uniqueExistingChatIds(chatIds);
+  const target=String(targetProjectId||'').trim();
+  if(!ids.length||!state.projects.some(project=>project.id===target))return{moved:0,cancelled:false};
+  const movable=ids.map(id=>getChat(id)).filter(chat=>chat&&(chat.projectId||'inbox')!==target);
+  if(!movable.length)return{moved:0,cancelled:false};
+  if(chatMutationLock.busy){toast('Дождитесь завершения операции с чатами.','warn');return{moved:0,cancelled:true}}
+  chatMutationLock.busy=true;
+  try{
+    if(confirmTitle){
+      const accepted=await confirmDialog(confirmTitle,confirmText||`Будет перемещено чатов: ${movable.length}.`,confirmAction);
+      if(!accepted)return{moved:0,cancelled:true};
+    }
+    if(movable.some(chat=>getChat(chat.id)!==chat))return{moved:0,cancelled:true};
+    const changed=movable.map(chat=>{
+      const updated={...chat,projectId:target,projectIndex:emptyProjectIndex(target),updatedAt:nowIso()};
+      markChatSearchDirty(updated);
+      return updated;
+    });
+    const selected=movable.some(chat=>chat.id===state.currentChatId);
+    const nextProject=selected?target:state.activeProjectId;
+    if(state.storage?.enabled)await persistChatMovesAtomically(changed,nextProject);
+    for(let i=0;i<movable.length;i++){
+      Object.assign(movable[i],{projectId:target,projectIndex:changed[i].projectIndex,updatedAt:changed[i].updatedAt});
+      markChatSearchDirty(movable[i]);
+    }
+    if(selected)state.activeProjectId=target;
+    renderAll();
+    if(!state.storage?.enabled)toast('Перемещение действует только в текущем сеансе.','warn');
+    else if(successText)toast(successText,'success');
+    return{moved:movable.length,cancelled:false};
+  }catch(error){
+    console.warn('Не удалось переместить чаты',error);
+    toast('Не удалось сохранить перемещение чатов.','error');
+    return{moved:0,cancelled:false,error:true};
+  }finally{chatMutationLock.busy=false}
+}
+async function copyChat(chatId,targetProjectId){
+  const source=getChat(chatId);
+  if(!source||!state.projects.some(project=>project.id===targetProjectId))return null;
+  if(chatMutationLock.busy){toast('Дождитесь завершения операции с чатами.','warn');return null}
+  chatMutationLock.busy=true;
+  try{
+    const copy=clone(source);
+    copy.id=uid('chat');
+    copy.title=resolveNameConflict((source.title||'Чат')+' — копия',targetProjectId).slice(0,90);
+    copy.projectId=targetProjectId;
+    copy.projectIndex=emptyProjectIndex(targetProjectId);
+    copy.createdAt=nowIso();
+    copy.updatedAt=copy.createdAt;
+    copy.pinned=false;
+    const cloned=cloneChatMessagesWithIdMap(copy.messages);
+    copy.messages=cloned.messages;
+    copy.compact=remapCopiedCompact(source.compact,cloned.idMap);
+    rebuildChatSearchText(copy);
+    const durable=Boolean(state.storage?.enabled);
+    if(durable)await persistChatCreationAtomically(copy,{switchTo:false});
+    state.chats.unshift(copy);
+    renderAll();
+    toast(durable?`Копия создана в «${projectName(targetProjectId)}»`:'Копия создана только в текущем сеансе.',durable?'success':'warn');
+    return copy;
+  }catch(error){
+    console.warn('Не удалось сохранить копию чата в проект',error);
+    toast('Не удалось сохранить копию чата.','error');
+    return null;
+  }finally{chatMutationLock.busy=false}
+}
 let _chatMenuRepositionCleanup=null;
 function setChatMenuVisibility(visible){const dd=dom.chatMenuDropdown;if(!dd)return;const setter=window.LocalChatAI?.viewDialogs?.setVisibility;if(typeof setter!=='function')return;setter(dd,Boolean(visible),{hiddenClass:'hidden',syncAriaHidden:true})}
 function stopChatMenuReposition(){if(typeof _chatMenuRepositionCleanup==='function'){_chatMenuRepositionCleanup();_chatMenuRepositionCleanup=null}}
