@@ -155,6 +155,8 @@ assert.match(serverTest, /const expectedEnvRoot = await realpath\(projectRoot\)/
 assert.match(serverTest, /const rootsDiagnostic = [\s\S]*rootsPayload[\s\S]*serverErrorOutput[\s\S]*port[\s\S]*WEB_CHAT_PROJECT_ROOTS root must be exposed/);
 
 const lifecycle = readRequired('tools/test-windows-installer-lifecycle.ps1');
+assert.match(lifecycle, /foreign-4173\.cjs/, 'test sentinel must run CommonJS require in .cjs despite package type module');
+assert.doesNotMatch(lifecycle, /foreign-4173\.js'/, 'the sentinel filename must not inherit the ESM package mode');
 for (const required of [
   '--diagnostic',
   'X-Web-Chat-Server',
