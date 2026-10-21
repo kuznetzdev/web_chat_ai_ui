@@ -82,7 +82,7 @@ test('failed global instruction save retains draft, restores previous state and 
     updateSystemPromptGlobalIndicator: () => {},
     toast: (...args) => toastCalls.push(args),
   });
-  vm.runInContext(extract(settingsSource, 'function saveGlobalSystemPrompt(', '\nfunction applyGlobalSystemPromptToCurrentChat('), context);
+  vm.runInContext(extract(settingsSource, 'async function saveGlobalSystemPrompt(', '\nfunction applyGlobalSystemPromptToCurrentChat('), context);
   await assert.rejects(vm.runInContext("saveGlobalSystemPrompt('new draft')", context), /IndexedDB rejected write/);
   assert.equal(state.globalSystemPrompt, 'previous');
   assert.equal(state.globalSystemPromptEnabled, false);
@@ -170,8 +170,8 @@ test('clearing chat does not report completion until the committed write', async
   });
   vm.runInContext(extract(stateSource, 'const pendingChatClearIds=new Set();', '\nfunction cloneChatMessagesWithIdMap('), context);
   const pending = vm.runInContext('clearCurrentChat()', context);
-  await Promise.resolve();
-  await Promise.resolve();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(typeof release, 'function', 'storage transaction must start before releasing it');
   assert.equal(chat.messages, messages);
   assert.equal(notifications.length, 0);
   release();
