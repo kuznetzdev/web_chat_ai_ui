@@ -16,7 +16,8 @@ const code=[
   part('const pendingChatClearIds=new Set();','\nfunction cloneChatMessagesWithIdMap('),
   part('function cloneChatMessagesWithIdMap(','\nasync function togglePinChat('),
   part('async function togglePinChat(','\nfunction resolveNameConflict('),
-  part('async function moveChat(','\nasync function moveChats('),
+  part('function resolveNameConflict(','\nasync function moveChat('),
+  part('async function moveChat(','\nlet _chatMenuRepositionCleanup='),
 ].join('\n');
 function deferred(){
   let resolve,reject;
@@ -70,6 +71,7 @@ function harness(){
       meta={currentChatId,currentProfileId:currentChat?.connectionProfileId||''};
     }),
     persistChatProjectMoveAtomically:async(chat,projectId)=>commit(()=>{stored.set(chat.id,structuredClone(chat));meta={...meta,activeProjectId:projectId}}),
+    persistChatMovesAtomically:async(chats,projectId)=>commit(()=>{for(const chat of chats)stored.set(chat.id,structuredClone(chat));meta={...meta,activeProjectId:projectId}}),
     persistChat:async(chat,{onCommitted}={})=>{
       if(renameGate)await renameGate.promise;
       return commit(()=>{stored.set(chat.id,structuredClone(chat));onCommitted?.()});
@@ -181,4 +183,24 @@ test('failed selection restores previous active chat and profile',async()=>{
   assert.equal(app.state.currentProfileId,'A');
   assert.equal(app.meta.currentChatId,'A');
   assert.ok(app.notices.some(n=>n[1]==='error'));
+});
+
+test('bulk move and project copy are rollback-safe',async()=>{
+  const app=harness();
+  app.failNext();
+  const copy=await app.call('copyChat','B','inbox');
+  assert.equal(copy,null);
+  assert.equal(app.stored.size,2);
+  assert.equal(app.state.chats.length,2);
+  assert.equal(app.stored.get('B').messages[0].content,'from B');
+  app.failNext();
+  const failed=await app.call('moveChats',['A'],'project-b');
+  assert.equal(failed.moved,0);
+  assert.equal(app.state.chats[0].projectId,'inbox');
+  assert.equal(app.stored.get('A').projectId,'inbox');
+  const good=await app.call('moveChats',['A'],'project-b');
+  assert.equal(good.moved,1);
+  assert.equal(app.state.chats[0].projectId,'project-b');
+  assert.equal(app.stored.get('A').projectId,'project-b');
+  assert.equal(app.meta.activeProjectId,'project-b');
 });
