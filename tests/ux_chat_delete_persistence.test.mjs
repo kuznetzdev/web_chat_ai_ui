@@ -47,7 +47,7 @@ test('failed permanent storage keeps chats and never reports deletion', async ()
   const sample = scenario({ persist: async () => { throw new Error('disk refused delete'); } });
   const result = await sample.remove(['first'], { successText: 'Удалено' });
   assert.equal(result.deleted, 0);
-  assert.deepEqual(sample.state.chats.map(x => x.id), ['first', 'second']);
+  assert.deepEqual(Array.from(sample.state.chats, x => x.id), ['first', 'second']);
   assert.equal(sample.state.currentChatId, 'first');
   assert.equal(sample.notifications.some(x => x[1] === 'success'), false);
   assert.ok(sample.notifications.some(x => x[1] === 'error' || x[1] === 'warn'));
@@ -60,12 +60,12 @@ test('delete does not mutate visible chat until durable transaction commits', as
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(typeof release, 'function');
   assert.equal(sample.state.currentChatId, 'first');
-  assert.deepEqual(sample.state.chats.map(x => x.id), ['first', 'second']);
+  assert.deepEqual(Array.from(sample.state.chats, x => x.id), ['first', 'second']);
   assert.equal(sample.notifications.length, 0);
   release();
   const result = await pending;
   assert.equal(result.deleted, 1);
-  assert.deepEqual(sample.state.chats.map(x => x.id), ['second']);
+  assert.deepEqual(Array.from(sample.state.chats, x => x.id), ['second']);
   assert.equal(sample.state.currentChatId, 'second');
   assert.ok(sample.notifications.some(x => x[1] === 'success'));
 });
@@ -77,7 +77,7 @@ test('deleting every chat persists a fallback in the same transaction', async ()
   assert.deepEqual([...next.ids], ['first', 'second']);
   assert.equal(next.currentChatId, 'fallback');
   assert.equal(next.fallbackChat.id, 'fallback');
-  assert.deepEqual(sample.state.chats.map(x => x.id), ['fallback']);
+  assert.deepEqual(Array.from(sample.state.chats, x => x.id), ['fallback']);
 });
 
 test('memory-only delete states explicitly that it will not be persisted', async () => {
@@ -86,7 +86,7 @@ test('memory-only delete states explicitly that it will not be persisted', async
   const result = await sample.remove(['first'], { successText: 'Удалено навсегда' });
   assert.equal(result.deleted, 1);
   assert.equal(calls, 0);
-  assert.deepEqual(sample.state.chats.map(x => x.id), ['second']);
+  assert.deepEqual(Array.from(sample.state.chats, x => x.id), ['second']);
   assert.equal(sample.notifications.some(x => x[1] === 'success'), false);
   assert.ok(sample.notifications.some(x => x[1] === 'warn' && /сеансе|не сохранятся/i.test(x[0])));
 });
