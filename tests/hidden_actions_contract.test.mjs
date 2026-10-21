@@ -41,8 +41,10 @@ assert.match(css, /\.toggle input:focus-visible\+span\s*\{[^}]*outline:\s*2px\s+
 for (const scriptName of [
   'npm run test:project_context_persistence',
   'npm run test:onest_font_assets',
-  'npm run test:composer_frame',
 ]) assert.ok(nonBrowser.includes(scriptName), `${scriptName} must run in the non-browser gate`);
+assert.ok(!nonBrowser.includes('npm run test:composer_frame'), 'browser-dependent composer focus checks must stay out of non-browser tests');
+assert.ok(packageJson.scripts['test:browser:installer-critical'].split(' && ').includes('npm run test:composer_frame'),
+  'composer frame focus must run on the mandatory real-browser installer gate');
 assert.ok(browserLive.includes('npm run test:browser_model_picker_mobile'),
   'mobile model picker must run in the browser gate');
 assert.ok(browserLive.includes('npm run test:browser_toggle_contrast'),
