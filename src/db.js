@@ -4,7 +4,47 @@ function isRecoverableDbError(error){const message=String(error?.message||error|
 function invalidateStorageDb(db){if(state?.storage?.db===db)state.storage.db=null}
 async function reconnectStorageDb(){if(!state?.storage?.enabled)throw new Error('IndexedDB storage is disabled');if(state.storage.reconnectPromise)return state.storage.reconnectPromise;state.storage.reconnectPromise=(async()=>{const previous=state.storage.db;invalidateStorageDb(previous);try{if(previous&&typeof previous.close==='function')previous.close()}catch{}const db=await openDb();state.storage.db=db;return db})().finally(()=>{state.storage.reconnectPromise=null});return state.storage.reconnectPromise}
 function idbStore(s,m='readonly',db=state.storage.db){if(!db||typeof db.transaction!=='function')throw new Error('IndexedDB connection is unavailable');return db.transaction(s,m).objectStore(s)}
-async function idbRequest(s,m,run){let retried=false;for(;;){const db=state?.storage?.db;if(!db){if(retried)throw new Error('IndexedDB connection is unavailable');retried=true;await reconnectStorageDb();continue}try{return await new Promise((resolve,reject)=>{let request;try{request=run(idbStore(s,m,db))}catch(error){reject(error);return}request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error||new Error('IndexedDB request failed'))})}catch(error){const invalidated=state?.storage?.db!==db;if(retried||(!invalidated&&!isRecoverableDbError(error)))throw error;retried=true;invalidateStorageDb(db);await reconnectStorageDb()}}}
+async function idbRequest(s,m,run){
+  let retried=false;
+  for(;;){
+    const db=state?.storage?.db;
+    if(!db){
+      if(retried)throw new Error('IndexedDB connection is unavailable');
+      retried=true;
+      await reconnectStorageDb();
+      continue;
+    }
+    try{
+      return await new Promise((resolve,reject)=>{
+        let transaction,request;
+        try{
+          transaction=db.transaction(s,m);
+          request=run(transaction.objectStore(s));
+        }catch(error){reject(error);return}
+        const awaitCommit=m==='readwrite'&&'oncomplete' in transaction;
+        let value;
+        let requestSucceeded=false;
+        request.onsuccess=()=>{
+          requestSucceeded=true;
+          value=request.result;
+          if(!awaitCommit)resolve(value);
+        };
+        request.onerror=()=>reject(request.error||new Error('IndexedDB request failed'));
+        if(awaitCommit){
+          transaction.oncomplete=()=>requestSucceeded?resolve(value):reject(new Error('IndexedDB completed without a successful request'));
+          transaction.onabort=()=>reject(transaction.error||request.error||new Error('IndexedDB transaction aborted'));
+          transaction.onerror=()=>{if(transaction.error)reject(transaction.error)};
+        }
+      });
+    }catch(error){
+      const invalidated=state?.storage?.db!==db;
+      if(retried||(!invalidated&&!isRecoverableDbError(error)))throw error;
+      retried=true;
+      invalidateStorageDb(db);
+      await reconnectStorageDb();
+    }
+  }
+}
 async function idbTransaction(stores,m,run){let retried=false;for(;;){const db=state?.storage?.db;if(!db){if(retried)throw new Error('IndexedDB connection is unavailable');retried=true;await reconnectStorageDb();continue}try{const transaction=db.transaction(stores,m);return await run(transaction)}catch(error){const invalidated=state?.storage?.db!==db;if(retried||(!invalidated&&!isRecoverableDbError(error)))throw error;retried=true;invalidateStorageDb(db);await reconnectStorageDb()}}}
 function idbPut(s,v){return idbRequest(s,'readwrite',store=>store.put(v))}
 function idbDelete(s,k){return idbRequest(s,'readwrite',store=>store.delete(k))}
