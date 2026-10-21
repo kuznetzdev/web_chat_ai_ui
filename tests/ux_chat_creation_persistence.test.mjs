@@ -154,7 +154,7 @@ function requestBinding(app,chatId){
   const ctx=vm.createContext({
     state:app.state,
     getChat:id=>app.state.chats.find(chat=>chat.id===id)||null,
-    normalizeConnectionBaseUrl:value=>new URL(value).href.replace(/\\/+$/,''),
+    normalizeConnectionBaseUrl:value=>String(value).endsWith('/')?String(value).slice(0,-1):String(value),
     connectionKeyForProfile:()=>'',connectionAuthRevision:()=> 'v1',
   });
   vm.runInContext(connectionSource.slice(a,b),ctx);
