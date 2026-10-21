@@ -21,6 +21,7 @@ function scenario({enabled=true,persist=async()=>{}}={}){
   let rendered=0;
   const context=vm.createContext({
     state,
+    chatMutationLock:{busy:false},
     isConnectionProfileViewMode:()=>true,
     requestConnectionProfileClose:async()=>true,
     saveSettingsToCurrentChat:()=>{},
