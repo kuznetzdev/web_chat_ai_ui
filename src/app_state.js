@@ -298,7 +298,52 @@ function buildSmartTitlePayload(modelId,userContent){return{model:modelId,stream
 async function maybeGenerateSmartTitle(chatId,userContent,settings,localFallback){const chat=getChat(chatId);if(!chat||chat.manualTitle||!settings?.baseUrl||(settings?.authMode!=='none'&&!settings?.apiKey)||!settings?.modelId)return;const expected=localFallback||chat.title;let timer=null;try{const ctrl=new AbortController();timer=setTimeout(()=>ctrl.abort(),6500);const payload=buildSmartTitlePayload(settings.modelId,userContent);const r=await fetch(buildEndpointUrl(settings.baseUrl,'chat'),{method:'POST',headers:headersFor(settings),body:JSON.stringify(payload),signal:ctrl.signal});if(!r.ok)return;const json=await parseJsonStrict(r,'/chat title');const {text}=extractNonStreamContent(json);const title=sanitizeAutoTitle(text);const cur=getChat(chatId);if(!cur||cur.manualTitle||cur.title!==expected||!title)return;cur.title=title;cur.updatedAt=nowIso();markChatSearchDirty(cur);renderChatList();updateCurrentHeader();await persistChat(cur).catch(console.warn)}catch(e){console.warn('smart title skipped',e)}finally{if(timer)clearTimeout(timer)}}
 async function renameChat(id,title){const c=getChat(id);const t=String(title||'').trim();if(!c||!t||t.slice(0,90)===c.title)return;c.title=t.slice(0,90);c.manualTitle=true;c.updatedAt=nowIso();markChatSearchDirty(c);renderChatList();updateCurrentHeader();await persistChat(c).catch(console.warn)}
 function uniqueExistingChatIds(ids){const seen=new Set(),out=[];for(const id of Array.isArray(ids)?ids:[]){const chatId=String(id||'').trim();if(!chatId||seen.has(chatId)||!getChat(chatId))continue;seen.add(chatId);out.push(chatId)}return out}
-async function deleteChats(ids,{confirmTitle='',confirmText='',confirmAction='Удалить',successText=''}={}){if(state.storage?.loading){toast('Локальные данные ещё загружаются.','warn');return{deleted:0,cancelled:true}}const chatIds=uniqueExistingChatIds(ids);if(!chatIds.length)return{deleted:0,cancelled:false};if(confirmTitle){const ok=await confirmDialog(confirmTitle,confirmText||`Будет удалено чатов: ${chatIds.length}.`,confirmAction);if(!ok)return{deleted:0,cancelled:true}}const currentDeleted=chatIds.includes(state.currentChatId);for(const id of chatIds){if(typeof forgetWebSearchStatus==='function')forgetWebSearchStatus(id);if(activeRequests.has(id))await stopAssistantRequest(id);chatDrafts.delete(id)}state.chats=state.chats.filter(chat=>!chatIds.includes(chat.id));if(!state.chats.length){const previousActiveProjectId=state.activeProjectId;state.activeProjectId='inbox';state.chats.push(createEmptyChat());state.activeProjectId=previousActiveProjectId}if(currentDeleted||!getChat(state.currentChatId)){state.currentChatId=state.chats[0].id;if(getCurrentChat()?.settings)applySettings(getCurrentChat().settings,{keepApiKey:false});if(typeof syncCurrentChatConnection==='function')syncCurrentChatConnection();syncActiveAgentForCurrentChat();restoreDraft(state.currentChatId)}if(state.storage.enabled)await Promise.all(chatIds.map(id=>idbDelete(CHAT_STORE,id).catch(console.warn)));renderAll();await persistMeta().catch(console.warn);if(successText)toast(successText,'success');return{deleted:chatIds.length,cancelled:false}}
+async function deleteChats(ids,{confirmTitle='',confirmText='',confirmAction='Удалить',successText=''}={}){
+  if(state.storage?.loading){toast('Локальные данные ещё загружаются.','warn');return{deleted:0,cancelled:true}}
+  const chatIds=uniqueExistingChatIds(ids);
+  if(!chatIds.length)return{deleted:0,cancelled:false};
+  if(confirmTitle){
+    const accepted=await confirmDialog(confirmTitle,confirmText||`Будет удалено чатов: ${chatIds.length}.`,confirmAction);
+    if(!accepted)return{deleted:0,cancelled:true};
+  }
+  for(const id of chatIds)if(activeRequests.has(id))await stopAssistantRequest(id);
+  const remaining=state.chats.filter(chat=>!chatIds.includes(chat.id));
+  let fallbackChat=null;
+  if(!remaining.length){
+    const activeProjectId=state.activeProjectId;
+    try{state.activeProjectId='inbox';fallbackChat=createEmptyChat()}
+    finally{state.activeProjectId=activeProjectId}
+  }
+  const nextChats=remaining.length?remaining:[fallbackChat];
+  const deletedCurrent=chatIds.includes(state.currentChatId)||!nextChats.some(chat=>chat.id===state.currentChatId);
+  const currentChatId=deletedCurrent?nextChats[0].id:state.currentChatId;
+  const currentChat=nextChats.find(chat=>chat.id===currentChatId)||null;
+  const durable=Boolean(state.storage?.enabled);
+  if(durable){
+    try{await persistChatDeletionAtomically(chatIds,{currentChatId,currentChat,fallbackChat})}
+    catch(error){
+      console.warn('Не удалось удалить чаты',error);
+      toast('Не удалось удалить чаты. Исходные данные сохранены.','error');
+      return{deleted:0,cancelled:false,error:true};
+    }
+  }
+  for(const id of chatIds){
+    if(typeof forgetWebSearchStatus==='function')forgetWebSearchStatus(id);
+    chatDrafts.delete(id);
+  }
+  state.chats=nextChats;
+  if(deletedCurrent){
+    state.currentChatId=currentChatId;
+    if(currentChat?.settings)applySettings(currentChat.settings,{keepApiKey:false});
+    if(typeof syncCurrentChatConnection==='function')syncCurrentChatConnection();
+    syncActiveAgentForCurrentChat();
+    restoreDraft(currentChatId);
+  }
+  renderAll();
+  if(!durable)toast('Чаты удалены только в текущем сеансе. Изменения не сохранятся после перезапуска.','warn');
+  else if(successText)toast(successText,'success');
+  return{deleted:chatIds.length,cancelled:false};
+}
 async function deleteChat(id){const c=getChat(id);if(!c)return;await deleteChats([id])}
 function chatsInProject(projectId){const id=projectId||'inbox';return state.chats.filter(chat=>(chat.projectId||'inbox')===id)}
 async function deleteProjectChats(projectId){const projectIdSafe=projectId||'inbox';const project=state.projects.find(item=>item.id===projectIdSafe);const chats=chatsInProject(projectIdSafe);if(!chats.length){toast('В проекте нет чатов для удаления.','info');return}const name=project?.name||projectName(projectIdSafe);const result=await deleteChats(chats.map(chat=>chat.id),{confirmTitle:'Удалить чаты проекта?',confirmText:`Будут удалены все чаты проекта «${name}»: ${chats.length}. Сам проект останется.`,confirmAction:'Удалить чаты',successText:`Удалено чатов: ${chats.length}`});if(result.deleted&&state.projectFilterId===projectIdSafe)renderChatList()}
