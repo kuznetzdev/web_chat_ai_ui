@@ -311,18 +311,23 @@ async function clearCurrentChat(){
   try{
     const accepted=await confirmDialog('Очистить чат?','История текущего чата будет удалена.','Очистить');
     if(!accepted)return false;
-    if(!state.storage?.enabled)throw new Error('Локальное хранилище недоступно');
     const next={...chat,messages:[],compact:{summary:'',throughMessageId:null,updatedAt:null,sourceCount:0},updatedAt:nowIso()};
-    const revision=JSON.stringify([chat.messages,chat.compact]);
-    await persistChat(next,{sourceChat:chat,sourceRevision:revision,onCommitted:()=>{
+    const applyCommitted=()=>{
       chat.messages=next.messages;
       chat.compact=next.compact;
       chat.updatedAt=next.updatedAt;
-    }});
+    };
+    const durable=Boolean(state.storage?.enabled);
+    if(durable){
+      const revision=JSON.stringify([chat.messages,chat.compact]);
+      await persistChat(next,{sourceChat:chat,sourceRevision:revision,onCommitted:applyCommitted});
+    }else{
+      applyCommitted();
+    }
     markChatSearchDirty(chat);
     if(getCurrentChat()?.id===chat.id)renderAll();
     else renderChatList();
-    toast('Чат очищен','success');
+    toast(durable?'Чат очищен':'Чат очищен в текущем сеансе. Изменения не сохранятся после перезапуска.',durable?'success':'warn');
     return true;
   }catch(error){
     console.warn('Не удалось очистить чат',error);
