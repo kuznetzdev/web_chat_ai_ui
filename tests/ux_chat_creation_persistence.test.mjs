@@ -16,7 +16,7 @@ const duplicateSource=section(stateSource,'async function duplicateChat(','\nasy
 
 function scenario({enabled=true,persist=async()=>{}}={}){
   const existing={id:'old',title:'Original',projectId:'inbox',messages:[],compact:{summary:''},settings:{}};
-  const state={storage:{loading:false,enabled},chats:[existing],currentChatId:'old',activeProjectId:'inbox'};
+  const state={storage:{loading:false,enabled},chats:[existing],currentChatId:'old',activeProjectId:'inbox',currentProfileId:'A'};
   const notifications=[];
   let rendered=0;
   const context=vm.createContext({
@@ -27,6 +27,7 @@ function scenario({enabled=true,persist=async()=>{}}={}){
     saveDraft:()=>{},
     createEmptyChat:()=>({id:'new',projectId:'inbox',agentId:'',settings:{},messages:[]}),
     syncActiveAgentForCurrentChat:()=>{},
+    syncCurrentChatConnection:()=>{const chat=state.chats.find(c=>c.id===state.currentChatId);state.currentProfileId=chat?.connectionProfileId||'';},
     applySettings:()=>{},
     resetWebSearchStatus:()=>{},
     restoreDraft:()=>{},
@@ -40,7 +41,7 @@ function scenario({enabled=true,persist=async()=>{}}={}){
     clone:obj=>JSON.parse(JSON.stringify(obj)),
     uid:()=> 'copy',
     nowIso:()=> '2026-10-21T00:00:00.000Z',
-    cloneChatMessagesWithIdMap:()=>({messages:[],idMap:new Map()}),
+    cloneChatMessagesWithIdMap:messages=>({messages:(messages||[]).map(m=>({...m,id:'copy-'+m.id})),idMap:new Map((messages||[]).map(m=>[m.id,'copy-'+m.id]))}),
     remapCopiedCompact:()=>({summary:''}),
     normalizeChatDraft:()=>({text:''}),
     rebuildChatSearchText:()=>{},
@@ -95,6 +96,23 @@ test('memory-only create and duplicate disclose non-durable state',async()=>{
   assert.equal(app.notifications.some(x=>x[1]==='success'),false);
 });
 
+test('duplicating chat B while A is selected synchronizes recipient without rewriting source binding',async()=>{
+  const app=scenario();
+  app.state.chats[0].connectionProfileId='A';
+  app.state.chats.push({id:'other',title:'Chat B',projectId:'other-project',
+    connectionProfileId:'B',messages:[{id:'msg-b',content:'B history'}],
+    compact:{summary:''},settings:{baseUrl:'https://server-b.example/v1',modelId:'model-b'}});
+  const copy=await app.duplicate('other');
+  assert.equal(app.state.currentChatId,copy.id);
+  assert.equal(copy.connectionProfileId,'B');
+  assert.equal(app.state.currentProfileId,'B','active profile must switch to B');
+  assert.equal(app.state.activeProjectId,'other-project');
+  assert.equal(copy.messages[0].content,'B history');
+  assert.equal(copy.messages[0].id,'copy-msg-b');
+  assert.equal(app.state.chats.find(c=>c.id==='old').connectionProfileId,'A');
+  assert.equal(app.state.chats.find(c=>c.id==='other').connectionProfileId,'B');
+});
+
 test('created active chat and metadata commit in one IndexedDB transaction',async()=>{
   const a=dbSource.indexOf('async function persistChatCreationAtomically(');
   const b=dbSource.indexOf('\nasync function persistChatDeletionAtomically(',a);
@@ -114,7 +132,7 @@ test('created active chat and metadata commit in one IndexedDB transaction',asyn
     },
   });
   vm.runInContext(dbSource.slice(a,b),ctx);
-  ctx.newChat={id:'new',agentId:'agent-x',projectId:'other',settings:{temperature:0.4}};
+  ctx.newChat={id:'new',agentId:'agent-x',connectionProfileId:'B',projectId:'other',settings:{temperature:0.4}};
   await vm.runInContext('persistChatCreationAtomically(newChat,{switchTo:true})',ctx);
   assert.equal(writes[0].mode,'readwrite');
   assert.deepEqual(writes[0].stores,['meta','chats']);
@@ -122,6 +140,7 @@ test('created active chat and metadata commit in one IndexedDB transaction',asyn
   const meta=writes.find(x=>x.name==='meta').value;
   assert.equal(meta.currentChatId,'new');
   assert.equal(meta.activeAgentId,'agent-x');
+  assert.equal(meta.currentProfileId,'B');
   assert.equal(meta.activeProjectId,'other');
   assert.equal(meta.settings.temperature,0.4);
 });
