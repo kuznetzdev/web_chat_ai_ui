@@ -298,10 +298,10 @@ const deleteContext = {
     deleteContext.state.activeAgentId = deleteContext.getChat(deleteContext.state.currentChatId)?.agentId || '';
     return deleteContext.state.activeAgentId;
   },
-  idbDelete: async () => {},
-  CHAT_STORE: 'chats',
+  persistChatDeletionAtomically: async (_chatIds, { currentChat }) => {
+    deleteContext.metaMirrors.push(currentChat?.agentId || '');
+  },
   renderAll: () => {},
-  persistMeta: async () => { deleteContext.metaMirrors.push(deleteContext.state.activeAgentId); },
   toast: () => {},
   syncCount: 0,
   metaMirrors: [],
@@ -313,7 +313,7 @@ await deleteContext.deleteChats(['delete-current']);
 assert.equal(deleteContext.state.currentChatId, 'delete-other');
 assert.equal(deleteContext.syncCount, 1, 'deleting the current chat must resync the active-agent mirror');
 assert.equal(deleteContext.state.activeAgentId, 'agent-b', 'single current-chat deletion must expose the replacement chat agent');
-assert.equal(deleteContext.metaMirrors.at(-1), 'agent-b', 'persistMeta must receive the replacement chat mirror');
+assert.equal(deleteContext.metaMirrors.at(-1), 'agent-b', 'deletion transaction must receive the replacement chat agent mirror');
 
 deleteContext.state.chats = [
   { id: 'delete-current', agentId: 'agent-a', settings: {} },
@@ -327,7 +327,7 @@ await deleteContext.deleteChats(['delete-current', 'delete-other']);
 assert.equal(deleteContext.state.currentChatId, 'delete-fallback');
 assert.equal(deleteContext.syncCount, 1, 'bulk deletion of the current chat must resync the fallback chat mirror');
 assert.equal(deleteContext.state.activeAgentId, '', 'fallback chat must have no active agent');
-assert.equal(deleteContext.metaMirrors.at(-1), '', 'bulk deletion must persist the fallback mirror');
+assert.equal(deleteContext.metaMirrors.at(-1), '', 'deletion transaction must persist the fallback agent mirror');
 
 await context.selectAgent('agent-b', { toggle: false });
 assert.equal(context.state.chats[1].agentId, 'agent-b', 'selection belongs to current chat');
