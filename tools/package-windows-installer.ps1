@@ -88,7 +88,21 @@ if (-not (Test-Path -LiteralPath $setupPath -PathType Leaf)) {
   throw "Inno Setup did not create the exact expected output: $setupPath"
 }
 
-$setupHash = (Get-FileHash -LiteralPath $setupPath -Algorithm SHA256).Hash.ToLowerInvariant()
+function Get-InstallerSha256 {
+  param([Parameter(Mandatory = $true)][string]$Path)
+
+  $algorithm = [System.Security.Cryptography.SHA256]::Create()
+  $stream = $null
+  try {
+    $stream = [System.IO.File]::OpenRead($Path)
+    return ([System.BitConverter]::ToString($algorithm.ComputeHash($stream))).Replace('-', '').ToLowerInvariant()
+  } finally {
+    if ($null -ne $stream) { $stream.Dispose() }
+    $algorithm.Dispose()
+  }
+}
+
+$setupHash = Get-InstallerSha256 -Path $setupPath
 Set-Content -LiteralPath $setupHashPath -Value "$setupHash  $([System.IO.Path]::GetFileName($setupPath))" -Encoding ASCII
 
 [pscustomobject]@{
