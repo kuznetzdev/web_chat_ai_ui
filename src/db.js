@@ -51,7 +51,7 @@ async function persistConnectionMigration(chats){
 }
 async function persistChatDeletionAtomically(chatIds,{currentChatId,fallbackChat=null,currentChat=null}={}){
   if(!state.storage.enabled)throw new Error('Локальное хранилище недоступно.');
-  const meta={...currentAppMetaRecord(),currentChatId:currentChatId||state.currentChatId,activeAgentId:currentChat?.agentId||''};
+  const meta={...currentAppMetaRecord(),currentChatId:currentChatId||state.currentChatId,activeAgentId:currentChat?.agentId||'',currentProfileId:currentChat?.connectionProfileId||''};
   if(currentChat?.settings)meta.settings=sanitizeSettingsForStorage(currentChat.settings);
   await idbTransaction([META_STORE,CHAT_STORE],'readwrite',transaction=>{
     const completion=waitForTransaction(transaction);
