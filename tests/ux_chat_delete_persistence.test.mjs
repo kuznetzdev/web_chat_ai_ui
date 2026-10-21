@@ -104,7 +104,7 @@ test('IndexedDB deletes, fallback and replacement agent share one readwrite tran
   const context = vm.createContext({
     state: { storage: { enabled: true }, currentChatId: 'first' },
     META_STORE: 'meta', CHAT_STORE: 'chats',
-    currentAppMetaRecord: () => ({ key: 'app', currentChatId: 'first', activeAgentId: 'old-agent' }),
+    currentAppMetaRecord: () => ({ key: 'app', currentChatId: 'first', activeAgentId: 'old-agent', currentProfileId: 'old-profile' }),
     sanitizeSettingsForStorage: settings => settings,
     clone: value => JSON.parse(JSON.stringify(value)),
     waitForTransaction: () => Promise.resolve(),
@@ -114,7 +114,7 @@ test('IndexedDB deletes, fallback and replacement agent share one readwrite tran
     },
   });
   vm.runInContext(dbSource.slice(fromDb, toDb), context);
-  const fallbackChat = { id: 'fallback', agentId: '', settings: { temperature: 0.7 } };
+  const fallbackChat = { id: 'fallback', agentId: '', connectionProfileId: 'fallback-profile', settings: { temperature: 0.7 } };
   context.deletedIds = ['first', 'second'];
   context.newChat = fallbackChat;
   await vm.runInContext("persistChatDeletionAtomically(deletedIds,{currentChatId:'fallback',currentChat:newChat,fallbackChat:newChat})", context);
@@ -125,5 +125,6 @@ test('IndexedDB deletes, fallback and replacement agent share one readwrite tran
   const storedMeta = operations.find(x => x.action === 'put' && x.name === 'meta').record;
   assert.equal(storedMeta.currentChatId, 'fallback');
   assert.equal(storedMeta.activeAgentId, '');
+  assert.equal(storedMeta.currentProfileId, 'fallback-profile', 'replacement connection must be persisted with active chat');
   assert.equal(storedMeta.settings.temperature, 0.7);
 });
