@@ -253,7 +253,7 @@ async function sendMessageFromComposer(){if(state.storage?.loading){toast('Ло�
   const settings=settingsForTargetChat(chat);
   const mode=settings.operationMode||getOperationMode();
   const errs=validateForSend(settings,text,files,chat);
-  if(errs.length){toast(errs[0],'error');updateCapabilityUi();return}
+  if(errs.length){if(settings.numericErrors?.length)renderNumericSettingsErrors({focusFirst:true});toast(errs[0],'error');updateCapabilityUi();return}
   saveSettingsToCurrentChat();
   const turnId=uid('turn');
   const fallback=mode==='image'?'Сгенерируй изображение.':mode==='embeddings'?'Рассчитай embeddings.':'Проанализируй прикреплённые файлы.';
