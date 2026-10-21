@@ -142,7 +142,7 @@ test('clearing chat leaves messages untouched when storage rejects the write', a
     toast: (...args) => notifications.push(args),
     console,
   });
-  vm.runInContext(extract(stateSource, 'async function clearCurrentChat(', '\nfunction cloneChatMessagesWithIdMap('), context);
+  vm.runInContext(extract(stateSource, 'const pendingChatClearIds=new Set();', '\nfunction cloneChatMessagesWithIdMap('), context);
   await vm.runInContext('clearCurrentChat()', context);
   assert.equal(chat.messages, messages);
   assert.equal(chat.messages[0].content, 'Keep me');
@@ -168,7 +168,7 @@ test('clearing chat does not report completion until the committed write', async
     toast: (...args) => notifications.push(args),
     console,
   });
-  vm.runInContext(extract(stateSource, 'async function clearCurrentChat(', '\nfunction cloneChatMessagesWithIdMap('), context);
+  vm.runInContext(extract(stateSource, 'const pendingChatClearIds=new Set();', '\nfunction cloneChatMessagesWithIdMap('), context);
   const pending = vm.runInContext('clearCurrentChat()', context);
   await Promise.resolve();
   await Promise.resolve();
