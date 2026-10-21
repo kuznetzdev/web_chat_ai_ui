@@ -153,7 +153,11 @@ async function persistProjectDeletion(meta,chats,files){
 }
 const pendingCompactSaves=new WeakMap();
 async function persistChat(chat,{sourceChat=null,sourceRevision=null,onCommitted=null}={}){
-  if(!chat)return;if(!state.storage.enabled){if(onCommitted)onCommitted();return;}
+  if(!chat)return;
+  if(typeof getChat==='function'&&!getChat(chat.id)){
+    if(sourceChat)throw new Error('Чат удалён до сохранения сжатого контекста.');
+    return;
+  }if(!state.storage.enabled){if(onCommitted)onCommitted();return;}
   if(!sourceChat){
     const pending=pendingCompactSaves.get(chat);
     if(pending){try{await pending;}catch{/* The compact caller reports its failure; this save still owns the current chat changes. */}if(getChat(chat.id)!==chat)return;}
