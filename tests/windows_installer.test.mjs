@@ -21,9 +21,11 @@ assert.equal(packageJson.scripts.test, 'npm run test:nonbrowser && npm run test:
 assert.equal(packageJson.scripts['test:browser:live'], 'npm run test:browser_download_isolation_live && npm run test:browser_settings_view_mode && npm run test:browser_model_picker_mobile && npm run test:browser_toggle_contrast && npm run test:browser_topbar_breakpoints && npm run test:browser_motion && npm run test:browser_toast_dedup && npm run test:browser_agent_editor_tooltips && npm run test:browser_composer_file_actions_grid && npm run test:browser_impeccable_polish && npm run test:browser_acceptance');
 assert.equal(
   packageJson.scripts['test:browser:installer-critical'],
-  'npm run test:browser_download_isolation_live && node tests/browser_installer_critical.test.mjs',
-  'installer release gate must contain only the isolated-download and dedicated critical browser suites',
+  'npm run test:browser_download_isolation_live && npm run test:composer_frame && node tests/browser_installer_critical.test.mjs',
+  'installer release gate must execute the composer focus browser test on a browser-equipped runner',
 );
+assert.equal(packageJson.scripts['test:nonbrowser'].split(' && ').includes('npm run test:composer_frame'), false, 'browser-dependent composer frame must not run in the deterministic non-browser suite');
+assert.ok(packageJson.scripts['test:browser:installer-critical'].split(' && ').includes('npm run test:composer_frame'), 'composer focus test must run in the mandatory browser gate');
 assert.match(packageJson.scripts['test:nonbrowser'], /test:windows_installer/);
 assert.match(packageJson.scripts['test:nonbrowser'], /test:windows_launcher && npm run test:windows_launcher_concurrency && npm run test:windows_installer/);
 assert.match(packageJson.scripts['test:nonbrowser'], /test:menu_model_visual_contract && npm run test:impeccable_polish/);
