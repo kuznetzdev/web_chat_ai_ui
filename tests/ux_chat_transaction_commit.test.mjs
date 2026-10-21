@@ -106,11 +106,13 @@ test('creation transaction commits chat, recipient and metadata together for rei
   const app=workspaceTransactionHarness();
   const chat={id:'copy-B',connectionProfileId:'B',projectId:'other',agentId:'agent-b',
     settings:{modelId:'mb',temperature:0.3},messages:[{id:'m2',content:'history B'}]};
+  const outgoing={id:'old',messages:[{id:'m1',content:'original'}],draft:{text:'unsaved composer draft'}};
   app.abort();
-  await assert.rejects(app.create(chat,{switchTo:true}),/synthetic abort/);
+  await assert.rejects(app.create(chat,{switchTo:true,previousChat:outgoing}),/synthetic abort/);
   assert.equal(app.stores.chats.has('copy-B'),false);
   assert.equal(app.stores.meta.get('app').currentChatId,'old');
-  await app.create(chat,{switchTo:true});
+  await app.create(chat,{switchTo:true,previousChat:outgoing});
+  assert.equal(app.stores.chats.get('old').draft.text,'unsaved composer draft');
   const reloadedChat=app.stores.chats.get(app.stores.meta.get('app').currentChatId);
   assert.equal(reloadedChat.id,'copy-B');
   assert.equal(reloadedChat.connectionProfileId,'B');
