@@ -27,6 +27,7 @@ function scenario({ durable = true, persist = async () => {} } = {}) {
     getChat: id => state.chats.find(chat => chat.id === id) || null,
     getCurrentChat: () => state.chats.find(chat => chat.id === state.currentChatId) || null,
     persistChatDeletionAtomically: persist,
+    CHAT_STORE: 'chats',
     idbDelete: async () => { throw new Error('disk refused delete'); },
     persistMeta: async () => {},
     reportPersistFailure: () => {},
