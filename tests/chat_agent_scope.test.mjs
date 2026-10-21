@@ -422,7 +422,7 @@ assert.doesNotMatch(
 
 assert.match(
   extractFunction(appStateSource, 'duplicateChat'),
-  /state\.currentChatId=cp\.id;syncActiveAgentForCurrentChat\(\)/,
+  /state\.currentChatId=copy\.id;\s*syncActiveAgentForCurrentChat\(\)/,
   'duplicating a chat must synchronize the active-agent mirror for the new current chat',
 );
 assert.match(
