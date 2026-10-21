@@ -156,6 +156,10 @@ assert.match(serverTest, /const rootsDiagnostic = [\s\S]*rootsPayload[\s\S]*serv
 
 const lifecycle = readRequired('tools/test-windows-installer-lifecycle.ps1');
 assert.match(lifecycle, /foreign-4173\.cjs/, 'test sentinel must run CommonJS require in .cjs despite package type module');
+const launcherStart = lifecycle.slice(lifecycle.indexOf('function Start-DiagnosticLauncher'), lifecycle.indexOf('New-Item -ItemType Directory -Path $InstallRoot'));
+assert.match(launcherStart, /\$candidateMetadata\.pid[\s\S]*Get-LocalPortOwnerPid -Port \$metadataPort[\s\S]*Get-ProcessIdentity -ProcessId \$metadataPid[\s\S]*Open-DiagnosticHeartbeat/,
+  'launcher must verify that the metadata PID is the live port owner before accepting the heartbeat URL');
+
 assert.doesNotMatch(lifecycle, /foreign-4173\.js'/, 'the sentinel filename must not inherit the ESM package mode');
 for (const required of [
   '--diagnostic',
