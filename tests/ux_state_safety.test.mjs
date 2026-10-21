@@ -181,3 +181,30 @@ test('clearing chat does not report completion until the committed write', async
   assert.equal(chat.updatedAt, 'after');
   assert.equal(notifications.filter(([message]) => message === 'Чат очищен').length, 1);
 });
+
+test('command menu never advertises unimplemented shortcuts', () => {
+  const definitions = extract(viewsSource, 'function commandDefinitions(', '\nfunction commandVisual(');
+  const advertised = [...definitions.matchAll(/kbd:'([^']+)'/g)].map(match => match[1]);
+  assert.deepEqual(advertised, ['Ctrl+K']);
+});
+
+test('Escape closes model options without triggering the parent overlay', () => {
+  const results = { hidden: false, querySelectorAll: () => [{ classList: { contains: () => true } }] };
+  const attrs = new Map([['aria-expanded', 'true'], ['aria-activedescendant', 'option-1']]);
+  const input = {
+    setAttribute: (name, value) => attrs.set(name, value),
+    removeAttribute: name => attrs.delete(name),
+  };
+  const context = vm.createContext({ dom: { topModelSearchResults: results, topModelSearchInput: input }, console });
+  const pickerFns = extract(viewsSource, 'function hideTopModelSearchResults(', '\nfunction selectModelById(');
+  vm.runInContext(pickerFns, context);
+  let preventDefault = 0;
+  let stopPropagation = 0;
+  context.event = { key: 'Escape', preventDefault: () => preventDefault++, stopPropagation: () => stopPropagation++ };
+  vm.runInContext('handleModelPickerKeydown(event, dom.topModelSearchResults)', context);
+  assert.equal(results.hidden, true);
+  assert.equal(attrs.get('aria-expanded'), 'false');
+  assert.equal(attrs.has('aria-activedescendant'), false);
+  assert.equal(preventDefault, 1);
+  assert.equal(stopPropagation, 1);
+});
