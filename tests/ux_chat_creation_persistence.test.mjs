@@ -198,3 +198,62 @@ test('new chat and duplication both pass outgoing draft for atomic persistence',
   await app.duplicate('old');
   assert.equal(writes[1].previousChat.id,'new');
 });
+
+
+test('template chat is fully initialized before the first durable write',async()=>{
+  let complete;
+  let saved=null;
+  const app=scenario({persist:async chat=>{
+    saved=structuredClone(chat);
+    await new Promise(resolve=>{complete=resolve});
+  }});
+  const pending=app.create({switchTo:true,template:{
+    title:'Ревью кода',systemPrompt:'Проверяй код',prompt:'Проверь этот модуль'
+  }});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(typeof complete,'function');
+  assert.equal(app.state.currentChatId,'old');
+  assert.equal(app.state.chats.length,1,'UI must not show an uncommitted template chat');
+  assert.equal(saved.title,'Ревью кода');
+  assert.equal(saved.settings.systemPrompt,'Проверяй код');
+  assert.equal(saved.draft.text,'Проверь этот модуль');
+  complete();
+  const chat=await pending;
+  assert.equal(chat.title,saved.title);
+  assert.equal(chat.settings.systemPrompt,saved.settings.systemPrompt);
+  assert.equal(chat.draft.text,saved.draft.text);
+  assert.equal(app.state.currentChatId,chat.id);
+});
+
+test('template creation failure does not leave a partial chat or report success',async()=>{
+  const app=scenario({persist:async()=>{throw Error('transaction aborted')}});
+  const result=await app.create({switchTo:true,template:{
+    title:'Анализ',systemPrompt:'Анализируй',prompt:'Изучи документ'
+  }});
+  assert.equal(result,null);
+  assert.equal(app.state.currentChatId,'old');
+  assert.deepEqual(app.state.chats.map(chat=>chat.id),['old']);
+  assert.equal(app.notifications.some(message=>message[1]==='success'),false);
+  assert.ok(app.notifications.some(message=>message[1]==='error'));
+});
+
+test('template command passes initial data to createChat and reports success only on success',async()=>{
+  const viewsSource=await readFile(new URL('../src/app_views.js',import.meta.url),'utf8');
+  const wrapper=section(viewsSource,'async function createChatFromTemplate(','\nfunction showChatStatistics(');
+  const notices=[],calls=[];
+  let failed=true;
+  const context=vm.createContext({
+    TEMPLATES:[{id:'review',title:'Ревью',systemPrompt:'Проверь',prompt:'Текст'}],
+    createChat:async options=>{calls.push(options);return failed?null:{id:'created'}},
+    toast:(...args)=>notices.push(args),
+  });
+  vm.runInContext(wrapper,context);
+  assert.equal(await context.createChatFromTemplate('review'),null);
+  assert.equal(notices.some(message=>message[1]==='success'),false);
+  assert.equal(calls[0].template.title,'Ревью');
+  assert.equal(calls[0].template.prompt,'Текст');
+  assert.equal(calls[0].template.systemPrompt,'Проверь');
+  failed=false;
+  assert.equal((await context.createChatFromTemplate('review')).id,'created');
+  assert.equal(notices.filter(message=>message[1]==='success').length,1);
+});
