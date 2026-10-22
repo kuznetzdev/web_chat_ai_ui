@@ -310,7 +310,7 @@ if(!getChat(id)||state.storage?.loading)return;if(!isConnectionProfileViewMode()
     toast('Не удалось сохранить выбор чата. Предыдущий чат восстановлен.','error');
   })
 }
-async function createChat({switchTo=true}={}){
+async function createChat({switchTo=true,template=null}={}){
   if(state.storage?.loading){toast('Локальные данные ещё загружаются.','warn');return null}
   if(chatMutationLock.busy){toast('Дождитесь завершения операции с чатами.','warn');return null}
   chatMutationLock.busy=true;
@@ -320,6 +320,12 @@ async function createChat({switchTo=true}={}){
   saveDraft(state.currentChatId);
   const previousChat=getCurrentChat();
   const chat=createEmptyChat();
+  if(template){
+    chat.title=String(template.title||chat.title).slice(0,90);
+    chat.settings={...chat.settings,systemPrompt:String(template.systemPrompt||'')};
+    chat.draft={...(chat.draft||{}),text:String(template.prompt||'')};
+    rebuildChatSearchText(chat);
+  }
   const durable=Boolean(state.storage?.enabled);
   if(durable){
     try{await persistChatCreationAtomically(chat,{switchTo,previousChat})}
