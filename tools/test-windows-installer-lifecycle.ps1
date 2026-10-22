@@ -47,7 +47,7 @@ $launcherPath = Join-Path $InstallRoot 'Web Chat.exe'
 $nodePath = Join-Path $InstallRoot 'runtime\node\node.exe'
 $metadataPath = Join-Path $InstallRoot '.local\web-chat.json'
 $sentinelPath = Join-Path $InstallRoot '.local\installer-lifecycle.sentinel'
-$foreignScriptPath = Join-Path $InstallRoot '.local\foreign-4173.js'
+$foreignScriptPath = Join-Path $InstallRoot '.local\foreign-4173.cjs'
 $portSentinel = $null
 $setupInvocation = 0
 $externalInvocation = 0
@@ -506,9 +506,17 @@ function Start-DiagnosticLauncher {
       try {
         $candidateMetadata = Get-Content -LiteralPath $metadataPath -Raw | ConvertFrom-Json
         if (-not [string]::IsNullOrWhiteSpace([string]$candidateMetadata.url)) {
-          Open-DiagnosticHeartbeat -Url ([string]$candidateMetadata.url)
-          $metadata = $candidateMetadata
-          break
+          # The old metadata file may still point at a server that exited.
+          # An HTTP response alone cannot prove that the recorded PID owns this port.
+          $metadataPid = [int]$candidateMetadata.pid
+          $metadataPort = ([uri]([string]$candidateMetadata.url)).Port
+          $actualPid = Get-LocalPortOwnerPid -Port $metadataPort
+          if ($metadataPid -gt 0 -and $actualPid -eq $metadataPid -and $null -ne (Get-ProcessIdentity -ProcessId $metadataPid)) {
+            Open-DiagnosticHeartbeat -Url ([string]$candidateMetadata.url)
+            $metadata = $candidateMetadata
+            break
+          }
+          $heartbeatError = "Stale diagnostic metadata: recorded PID $metadataPid; port $metadataPort owner PID $actualPid."
         }
       } catch {
         $heartbeatError = $_.Exception.Message

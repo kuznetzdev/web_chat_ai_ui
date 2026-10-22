@@ -21,9 +21,11 @@ assert.equal(packageJson.scripts.test, 'npm run test:nonbrowser && npm run test:
 assert.equal(packageJson.scripts['test:browser:live'], 'npm run test:browser_download_isolation_live && npm run test:browser_settings_view_mode && npm run test:browser_model_picker_mobile && npm run test:browser_toggle_contrast && npm run test:browser_topbar_breakpoints && npm run test:browser_motion && npm run test:browser_toast_dedup && npm run test:browser_agent_editor_tooltips && npm run test:browser_composer_file_actions_grid && npm run test:browser_impeccable_polish && npm run test:browser_acceptance');
 assert.equal(
   packageJson.scripts['test:browser:installer-critical'],
-  'npm run test:browser_download_isolation_live && node tests/browser_installer_critical.test.mjs',
-  'installer release gate must contain only the isolated-download and dedicated critical browser suites',
+  'npm run test:browser_download_isolation_live && npm run test:composer_frame && node tests/browser_installer_critical.test.mjs',
+  'installer release gate must execute the composer focus browser test on a browser-equipped runner',
 );
+assert.equal(packageJson.scripts['test:nonbrowser'].split(' && ').includes('npm run test:composer_frame'), false, 'browser-dependent composer frame must not run in the deterministic non-browser suite');
+assert.ok(packageJson.scripts['test:browser:installer-critical'].split(' && ').includes('npm run test:composer_frame'), 'composer focus test must run in the mandatory browser gate');
 assert.match(packageJson.scripts['test:nonbrowser'], /test:windows_installer/);
 assert.match(packageJson.scripts['test:nonbrowser'], /test:windows_launcher && npm run test:windows_launcher_concurrency && npm run test:windows_installer/);
 assert.match(packageJson.scripts['test:nonbrowser'], /test:menu_model_visual_contract && npm run test:impeccable_polish/);
@@ -60,7 +62,7 @@ for (const required of [
   'ConvertFrom-Json',
   'ISCC.exe',
   'WebChatAIUI-$appVersion-win-x64-Setup.exe',
-  'Get-FileHash',
+  'Get-InstallerSha256',
   'SHA256',
   '/DAppVersion=',
   '/DSourceRoot=',
@@ -68,6 +70,10 @@ for (const required of [
 ]) {
   requireText(builder, required);
 }
+
+assert.match(builder, /\[System\.Security\.Cryptography\.SHA256\]::Create\(\)/, 'installer must use SHA256 available in Windows PowerShell 5.1');
+assert.match(builder, /ComputeHash\(\$stream\)/, 'installer must hash the complete setup file');
+assert.doesNotMatch(builder, /Get-FileHash\b/, 'setup checksum must not rely on a missing PowerShell command');
 
 const workflow = readRequired('.github/workflows/release-windows.yml');
 const installerCriticalBrowser = readRequired('tests/browser_installer_critical.test.mjs');
@@ -149,6 +155,12 @@ assert.match(serverTest, /const expectedEnvRoot = await realpath\(projectRoot\)/
 assert.match(serverTest, /const rootsDiagnostic = [\s\S]*rootsPayload[\s\S]*serverErrorOutput[\s\S]*port[\s\S]*WEB_CHAT_PROJECT_ROOTS root must be exposed/);
 
 const lifecycle = readRequired('tools/test-windows-installer-lifecycle.ps1');
+assert.match(lifecycle, /foreign-4173\.cjs/, 'test sentinel must run CommonJS require in .cjs despite package type module');
+const launcherStart = lifecycle.slice(lifecycle.indexOf('function Start-DiagnosticLauncher'), lifecycle.indexOf('New-Item -ItemType Directory -Path $InstallRoot'));
+assert.match(launcherStart, /\$candidateMetadata\.pid[\s\S]*Get-LocalPortOwnerPid -Port \$metadataPort[\s\S]*Get-ProcessIdentity -ProcessId \$metadataPid[\s\S]*Open-DiagnosticHeartbeat/,
+  'launcher must verify that the metadata PID is the live port owner before accepting the heartbeat URL');
+
+assert.doesNotMatch(lifecycle, /foreign-4173\.js'/, 'the sentinel filename must not inherit the ESM package mode');
 for (const required of [
   '--diagnostic',
   'X-Web-Chat-Server',

@@ -4,7 +4,47 @@ function isRecoverableDbError(error){const message=String(error?.message||error|
 function invalidateStorageDb(db){if(state?.storage?.db===db)state.storage.db=null}
 async function reconnectStorageDb(){if(!state?.storage?.enabled)throw new Error('IndexedDB storage is disabled');if(state.storage.reconnectPromise)return state.storage.reconnectPromise;state.storage.reconnectPromise=(async()=>{const previous=state.storage.db;invalidateStorageDb(previous);try{if(previous&&typeof previous.close==='function')previous.close()}catch{}const db=await openDb();state.storage.db=db;return db})().finally(()=>{state.storage.reconnectPromise=null});return state.storage.reconnectPromise}
 function idbStore(s,m='readonly',db=state.storage.db){if(!db||typeof db.transaction!=='function')throw new Error('IndexedDB connection is unavailable');return db.transaction(s,m).objectStore(s)}
-async function idbRequest(s,m,run){let retried=false;for(;;){const db=state?.storage?.db;if(!db){if(retried)throw new Error('IndexedDB connection is unavailable');retried=true;await reconnectStorageDb();continue}try{return await new Promise((resolve,reject)=>{let request;try{request=run(idbStore(s,m,db))}catch(error){reject(error);return}request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error||new Error('IndexedDB request failed'))})}catch(error){const invalidated=state?.storage?.db!==db;if(retried||(!invalidated&&!isRecoverableDbError(error)))throw error;retried=true;invalidateStorageDb(db);await reconnectStorageDb()}}}
+async function idbRequest(s,m,run){
+  let retried=false;
+  for(;;){
+    const db=state?.storage?.db;
+    if(!db){
+      if(retried)throw new Error('IndexedDB connection is unavailable');
+      retried=true;
+      await reconnectStorageDb();
+      continue;
+    }
+    try{
+      return await new Promise((resolve,reject)=>{
+        let transaction,request;
+        try{
+          transaction=db.transaction(s,m);
+          request=run(transaction.objectStore(s));
+        }catch(error){reject(error);return}
+        const awaitCommit=m==='readwrite'&&'oncomplete' in transaction;
+        let value;
+        let requestSucceeded=false;
+        request.onsuccess=()=>{
+          requestSucceeded=true;
+          value=request.result;
+          if(!awaitCommit)resolve(value);
+        };
+        request.onerror=()=>reject(request.error||new Error('IndexedDB request failed'));
+        if(awaitCommit){
+          transaction.oncomplete=()=>requestSucceeded?resolve(value):reject(new Error('IndexedDB completed without a successful request'));
+          transaction.onabort=()=>reject(transaction.error||request.error||new Error('IndexedDB transaction aborted'));
+          transaction.onerror=()=>{if(transaction.error)reject(transaction.error)};
+        }
+      });
+    }catch(error){
+      const invalidated=state?.storage?.db!==db;
+      if(retried||(!invalidated&&!isRecoverableDbError(error)))throw error;
+      retried=true;
+      invalidateStorageDb(db);
+      await reconnectStorageDb();
+    }
+  }
+}
 async function idbTransaction(stores,m,run){let retried=false;for(;;){const db=state?.storage?.db;if(!db){if(retried)throw new Error('IndexedDB connection is unavailable');retried=true;await reconnectStorageDb();continue}try{const transaction=db.transaction(stores,m);return await run(transaction)}catch(error){const invalidated=state?.storage?.db!==db;if(retried||(!invalidated&&!isRecoverableDbError(error)))throw error;retried=true;invalidateStorageDb(db);await reconnectStorageDb()}}}
 function idbPut(s,v){return idbRequest(s,'readwrite',store=>store.put(v))}
 function idbDelete(s,k){return idbRequest(s,'readwrite',store=>store.delete(k))}
@@ -49,6 +89,59 @@ async function persistConnectionMigration(chats){
     return completion;
   });
 }
+async function persistChatMovesAtomically(chats,activeProjectId){
+  if(!state.storage.enabled)throw new Error('Локальное хранилище недоступно.');
+  const stored=chats.map(chat=>typeof clone==='function'?clone(chat):structuredClone(chat));
+  const meta={...currentAppMetaRecord(),activeProjectId};
+  await idbTransaction([META_STORE,CHAT_STORE],'readwrite',transaction=>{
+    const committed=waitForTransaction(transaction);
+    const store=transaction.objectStore(CHAT_STORE);
+    for(const chat of stored)store.put(chat);
+    transaction.objectStore(META_STORE).put(meta);
+    return committed;
+  });
+}
+async function persistChatProjectMoveAtomically(chat,activeProjectId){
+  return persistChatMovesAtomically([chat],activeProjectId);
+}
+async function persistChatCreationAtomically(chat,{switchTo=true,previousChat=null}={}){
+  if(!state.storage.enabled)throw new Error('Локальное хранилище недоступно.');
+  const savedChat=typeof clone==='function'?clone(chat):structuredClone(chat);
+  const savedPrevious=previousChat&&previousChat.id!==chat.id?(typeof clone==='function'?clone(previousChat):structuredClone(previousChat)):null;
+  if(!switchTo){
+    await idbPut(CHAT_STORE,savedChat);
+    return;
+  }
+  const meta={
+    ...currentAppMetaRecord(),
+    currentChatId:chat.id,
+    activeProjectId:chat.projectId,
+    currentProfileId:chat.connectionProfileId||'',
+    activeAgentId:chat.agentId||'',
+    settings:sanitizeSettingsForStorage(chat.settings)
+  };
+  await idbTransaction([META_STORE,CHAT_STORE],'readwrite',transaction=>{
+    const committed=waitForTransaction(transaction);
+    const store=transaction.objectStore(CHAT_STORE);
+    if(savedPrevious)store.put(savedPrevious);
+    store.put(savedChat);
+    transaction.objectStore(META_STORE).put(meta);
+    return committed;
+  });
+}
+async function persistChatDeletionAtomically(chatIds,{currentChatId,fallbackChat=null,currentChat=null}={}){
+  if(!state.storage.enabled)throw new Error('Локальное хранилище недоступно.');
+  const meta={...currentAppMetaRecord(),currentChatId:currentChatId||state.currentChatId,activeProjectId:currentChat?.projectId||'inbox',activeAgentId:currentChat?.agentId||'',currentProfileId:currentChat?.connectionProfileId||''};
+  if(currentChat?.settings)meta.settings=sanitizeSettingsForStorage(currentChat.settings);
+  await idbTransaction([META_STORE,CHAT_STORE],'readwrite',transaction=>{
+    const completion=waitForTransaction(transaction);
+    const store=transaction.objectStore(CHAT_STORE);
+    for(const id of chatIds)store.delete(id);
+    if(fallbackChat)store.put(typeof clone==='function'?clone(fallbackChat):structuredClone(fallbackChat));
+    transaction.objectStore(META_STORE).put(meta);
+    return completion;
+  });
+}
 async function persistProjectDeletion(meta,chats,files){
   if(!state.storage.enabled)throw new Error('Локальное сохранение недоступно; проект оставлен без изменений.');
   await idbTransaction([META_STORE,CHAT_STORE,FILE_STORE],'readwrite',transaction=>{
@@ -67,7 +160,11 @@ async function persistProjectDeletion(meta,chats,files){
 }
 const pendingCompactSaves=new WeakMap();
 async function persistChat(chat,{sourceChat=null,sourceRevision=null,onCommitted=null}={}){
-  if(!chat)return;if(!state.storage.enabled){if(onCommitted)onCommitted();return;}
+  if(!chat)return;
+  if(typeof getChat==='function'&&!getChat(chat.id)){
+    if(sourceChat)throw new Error('Чат удалён до сохранения сжатого контекста.');
+    return;
+  }if(!state.storage.enabled){if(onCommitted)onCommitted();return;}
   if(!sourceChat){
     const pending=pendingCompactSaves.get(chat);
     if(pending){try{await pending;}catch{/* The compact caller reports its failure; this save still owns the current chat changes. */}if(getChat(chat.id)!==chat)return;}

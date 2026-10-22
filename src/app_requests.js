@@ -245,6 +245,7 @@ function handleComposerKeydown(e){if(e.key!=='Enter'||e.isComposing)return;if(e.
 async function sendMessageFromComposer(){if(state.storage?.loading){toast('Локальные данные ещё загружаются.','warn');return}
   const importContext=typeof fileImportContext==='function'?fileImportContext():null;
   if(importContext&&!(await waitForCurrentFileImports(importContext)))return;
+  if(chatMutationLock.busy){toast('Дождитесь завершения операции с чатами.','warn');return}
   if(isBusy()||isCompacting())return;
   if(state.editMode.active){await saveAndResend();return}
   const chat=getCurrentChat()||await createChat({switchTo:true});
@@ -253,7 +254,7 @@ async function sendMessageFromComposer(){if(state.storage?.loading){toast('Ло�
   const settings=settingsForTargetChat(chat);
   const mode=settings.operationMode||getOperationMode();
   const errs=validateForSend(settings,text,files,chat);
-  if(errs.length){toast(errs[0],'error');updateCapabilityUi();return}
+  if(errs.length){if(settings.numericErrors?.length)renderNumericSettingsErrors({focusFirst:true});toast(errs[0],'error');updateCapabilityUi();return}
   saveSettingsToCurrentChat();
   const turnId=uid('turn');
   const fallback=mode==='image'?'Сгенерируй изображение.':mode==='embeddings'?'Рассчитай embeddings.':'Проанализируй прикреплённые файлы.';
