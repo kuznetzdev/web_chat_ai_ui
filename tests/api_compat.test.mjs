@@ -623,6 +623,7 @@ assert.equal(sanitizedCatalog.authFingerprint, appContext.modelAuthFingerprint(a
     currentProfileId: reloadProfileId,
     profiles: [{ id: reloadProfileId, name: 'Reload profile', baseUrl: reloadBaseUrl, modelId: 'manual-model', saveKey: false, apiKey: '' }],
     settings: { baseUrl: reloadBaseUrl, modelId: 'manual-model', operationMode: 'chat' },
+    themeMode: 'minimal',
     modelCatalog: persistedCatalog,
   };
   let runtimeSettings = { ...modelTestBaseSettings, baseUrl: reloadBaseUrl, apiKey: '', modelId: 'manual-model' };
@@ -665,13 +666,13 @@ assert.equal(sanitizedCatalog.authFingerprint, appContext.modelAuthFingerprint(a
     appContext.readSettingsSnapshot = () => ({ ...runtimeSettings, profileId: appState.currentProfileId });
     appContext.setTheme = () => {};
     installToastDomMock(appContext);
-    // initStorage restores the theme mode and the settings view mode, both of which touch real DOM controls.
-    appContext.setThemeMode = () => {};
+    // initStorage restores the color theme and settings view mode.
     appContext.setSettingsViewMode = () => {};
     appContext.migrateLegacyAttachments = () => false;
     appContext.restoreDraft = () => {};
     appContext.loadAgents = async () => {};
     await vm.runInContext('initStorage()', appContext);
+    assert.equal('themeMode' in appState, false, 'legacy META mode must be ignored during startup');
     vm.runInContext('window.__toastNodes.length = 0', appContext);
     appContext.toast('same message', 'error', 1000);
     const firstToastNode = appContext.window.__toastNodes[0];
@@ -768,8 +769,7 @@ assert.equal(sanitizedCatalog.authFingerprint, appContext.modelAuthFingerprint(a
     appContext.readSettingsSnapshot = () => ({ ...runtimeSettings, profileId: appState.currentProfileId });
     appContext.setTheme = () => {};
     installToastDomMock(appContext);
-    // initStorage restores the theme mode and the settings view mode, both of which touch real DOM controls.
-    appContext.setThemeMode = () => {};
+    // initStorage restores the color theme and settings view mode.
     appContext.setSettingsViewMode = () => {};
     appContext.migrateLegacyAttachments = () => false;
     appContext.restoreDraft = () => {};
@@ -821,7 +821,7 @@ assert.equal(sanitizedCatalog.authFingerprint, appContext.modelAuthFingerprint(a
     Object.assign(appState, { models: [], modelDetails: {}, modelCatalog: null, modelCatalogUi: { status: 'idle', scopeKey: '', profileId: '', profileName: '', message: '', updatedAt: '' }, modelCheckCache: {}, chats: [], fileRegistry: [] });
     appContext.openDb = async () => ({}); appContext.idbAll = async (store) => (store === 'chats' ? [reloadChat] : []); appContext.idbGet = async () => persistedMeta; appContext.idbAllFiles = async () => [];
     appContext.applyCompactionSettingsToControls = () => {}; appContext.applySettings = (settings = {}) => { runtimeSettings = { ...runtimeSettings, ...settings, apiKey: '' }; }; appContext.readSettingsSnapshot = () => ({ ...runtimeSettings, profileId: reloadProfileId }); appContext.setTheme = () => {};
-    installToastDomMock(appContext); appContext.setThemeMode = () => {}; appContext.setSettingsViewMode = () => {}; appContext.migrateLegacyAttachments = () => false; appContext.restoreDraft = () => {}; appContext.loadAgents = async () => {};
+    installToastDomMock(appContext); appContext.setSettingsViewMode = () => {}; appContext.migrateLegacyAttachments = () => false; appContext.restoreDraft = () => {}; appContext.loadAgents = async () => {};
     appContext.fetch = async () => { reloadModelFetches += 1; return { ok: true, async text() { return JSON.stringify({ data: [{ id: 'fresh-after-session' }] }); } }; };
     await vm.runInContext('initStorage()', appContext);
     appState.storage.enabled = false;

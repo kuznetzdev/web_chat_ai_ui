@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
-import { resolve } from 'node:path';
+import { resolve, join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { createStaticServer, createProjectRootStore } from '../server.js';
-import { BrowserController, findBrowserExecutable, listen, closeServer, openApp, configureMockConnection, BROWSER_PROJECT_ROOT_TOKEN } from './browser_harness.mjs';
+import { BrowserController, findBrowserExecutable, listen, closeBrowserTestServer, createIsolatedWorkspaceBackupDir, openApp, configureMockConnection, BROWSER_PROJECT_ROOT_TOKEN } from './browser_harness.mjs';
 const root=process.env.ACCEPTANCE_APP_ROOT || resolve(import.meta.dirname,'..');
-const server=createStaticServer(root,{projectRootStore:createProjectRootStore({env:{},argv:[],cwd:root,localFile:resolve(root,'.local/connection-acceptance-roots.json'),token:BROWSER_PROJECT_ROOT_TOKEN})});
+const workspaceBackupDir=await createIsolatedWorkspaceBackupDir('web-chat-connection-acceptance-backups');
+const server=createStaticServer(root,{projectRootStore:createProjectRootStore({env:{},argv:[],cwd:root,localFile:join(tmpdir(),`web-chat-connection-acceptance-roots-${process.pid}.json`),token:BROWSER_PROJECT_ROOT_TOKEN}),workspaceBackupDir});
 let browser;const results=[];
 async function check(name,run){try{await run();results.push({name,status:'PASS'})}catch(error){results.push({name,status:'FAIL',error:error.message})}}
 async function actualClick(page,selector){
@@ -56,6 +58,6 @@ try{
  }
  const stalled=await browser.newPage();await stalled.setViewport({width:1366,height:768});await stalled.addInitScript(`(()=>{const original=window.fetch.bind(window);window.fetch=(input,init)=>{const u=new URL(typeof input==='string'?input:input.url,location.href);if(u.pathname==='/api/runtime-origin'){window.__runtimePending=true;return new Promise((resolve,reject)=>{init?.signal?.addEventListener('abort',()=>{window.__runtimeAborted=true;reject(new DOMException('Aborted','AbortError'))},{once:true})})}if(u.pathname==='/api/project-roots')return Promise.resolve(new Response(JSON.stringify({ok:true,token:'${BROWSER_PROJECT_ROOT_TOKEN}',roots:[]}),{headers:{'Content-Type':'application/json'}}));if(u.origin!==location.origin)return Promise.reject(new Error('External requests blocked'));return original(input,init)}})()`);await stalled.navigate(origin+'/');await stalled.waitFor('window.__runtimePending===true',10000);
  await check('T19 runtime hang allows Settings and aborts optional request',async()=>{await actualClick(stalled,'#openSettingsBtn');await stalled.waitFor(`document.querySelector('#settingsPanel').classList.contains('open')`,1000);await stalled.waitFor('window.__runtimeAborted===true',4500)});
-}finally{if(browser)await browser.close();await closeServer(server)}
+}finally{if(browser)await browser.close();await closeBrowserTestServer(server,workspaceBackupDir)}
 console.log(JSON.stringify({suite:'connection acceptance',results,passed:results.filter(r=>r.status==='PASS').length,failed:results.filter(r=>r.status==='FAIL').length,skipped:0},null,2));
 assert.equal(results.filter(r=>r.status==='FAIL').length,0,'Connection acceptance must pass');

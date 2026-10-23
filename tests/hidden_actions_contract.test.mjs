@@ -11,12 +11,8 @@ const packageJson = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8
 const nonBrowser = packageJson.scripts['test:nonbrowser'].split(' && ');
 const browserLive = packageJson.scripts['test:browser:live'].split(' && ');
 
-assert.match(views, /id:'toggle-minimal'[\s\S]*setThemeMode\(/,
-  'command menu must expose the minimal-mode action through the existing handler');
-assert.doesNotMatch(html, /id="themeModeBtn"/, 'compact view must not occupy the sidebar footer');
-assert.doesNotMatch(views, /dom\.themeModeBtn/, 'theme mode must not depend on a sidebar button');
-assert.match(views, /function setThemeMode\(mode\)[\s\S]*persistMeta\(\)\.catch\(console\.warn\)/,
-  'command menu view mode changes must persist independently of sidebar controls');
+assert.doesNotMatch(html, /Минималистичный режим|settingsThemeModeBtn|data-theme-mode/, 'minimalist mode settings must be removed');
+assert.doesNotMatch(views, /themeMode|setThemeMode|toggle-minimal|data-theme-mode|theme-mode-btn/, 'minimalist mode command and handlers must be removed');
 assert.match(views, /id:'rename-local-user'[\s\S]*handleLocalUserEntry\(\)/,
   'command menu must expose local-name editing through the existing handler');
 assert.match(html, /id="projectFilesToggleBtn"[^>]*aria-hidden="true"[^>]*tabindex="-1"[^>]*\shidden(?:\s|>)/,

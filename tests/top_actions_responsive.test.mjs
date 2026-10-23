@@ -34,7 +34,9 @@ assert.match(acceptance, /async function assertLocalUserTopActionsResponsive\(/)
 assert.match(acceptance, /localUser\.onboarded\s*=\s*false[\s\S]*assertLocalUserTopActionsResponsive[\s\S]*localUser\.onboarded\s*=\s*true[\s\S]*assertLocalUserTopActionsResponsive/);
 assert.match(acceptance, /primaryControlsVisible[\s\S]*primaryControlsClickable[\s\S]*documentNoHorizontalOverflow[\s\S]*accessibleNamesPresent[\s\S]*touchTargetsPreserved/);
 assert.match(acceptance, /primaryControlIds\s*=\s*\['openSidebarBtn', 'topModelSearchInput', 'commandMenuBtn'\]/);
-assert.match(acceptance, /secondaryCommandIds[\s\S]*'open-settings'[\s\S]*'context'[\s\S]*'toggle-minimal'/);
+const secondaryCommandIds = acceptance.match(/const secondaryCommandIds = \[([\s\S]*?)\];/)?.[1] || '';
+assert.match(secondaryCommandIds, /'open-settings'[\s\S]*'context'[\s\S]*'theme'/);
+assert.doesNotMatch(secondaryCommandIds, /toggle-minimal/);
 for (const selector of ['#openSidebarBtn', '#commandMenuBtn', '[data-command-id="context"]']) {
   assert.equal(acceptance.includes(`await page.click('${selector}')`), true, `${selector} must be exercised in the browser contract`);
 }

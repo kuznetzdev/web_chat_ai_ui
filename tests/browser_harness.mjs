@@ -63,6 +63,18 @@ export async function closeServer(server) {
   });
 }
 
+export async function createIsolatedWorkspaceBackupDir(prefix = 'web-chat-browser-test-backups') {
+  return mkdtemp(join(tmpdir(), `${prefix}-${process.pid}-`));
+}
+
+export async function closeBrowserTestServer(server, workspaceBackupDir) {
+  try {
+    await closeServer(server);
+  } finally {
+    await rm(workspaceBackupDir, { recursive: true, force: true });
+  }
+}
+
 function sleep(ms) {
   return new Promise((resolveSleep) => {
     setTimeout(resolveSleep, ms);
@@ -1101,6 +1113,12 @@ export async function assertRuntimeOriginFailureDoesNotBlockStartup(page) {
   }], `browser startup must exercise the unavailable runtime-origin API with the local session token; requests=${JSON.stringify(result.allRequests)}`);
   assert.equal(result.hasPublicLoader, false, 'runtime-origin loader must stay outside window.LocalChatAI.app');
   assert.equal(result.hasPublicStatus, false, 'runtime-origin status must stay outside window.LocalChatAI.app');
+  const browserBackupCount = await page.evaluate(`(async () => {
+    const response = await fetch('/api/workspace-backup', { headers: { 'X-Web-Chat-Token': ${JSON.stringify(BROWSER_PROJECT_ROOT_TOKEN)} } });
+    const data = await response.json();
+    return Array.isArray(data.backups) ? data.backups.length : -1;
+  })()`);
+  assert.equal(browserBackupCount, 0, 'browser tests must use isolated workspace snapshots, never the developer local backups');
 }
 
 export async function closeTransientUi(page) {
@@ -1171,7 +1189,8 @@ export async function runBrowserAcceptanceSuite(suiteName, runChecks) {
     localFile: join(tmpdir(), `web-chat-browser-roots-${process.pid}-${Date.now()}.json`),
     token: BROWSER_PROJECT_ROOT_TOKEN,
   });
-  const server = createStaticServer(resolve(import.meta.dirname, '..'), { projectRootStore, sessionMonitor });
+  const workspaceBackupDir = await mkdtemp(join(tmpdir(), `web-chat-browser-backups-${process.pid}-`));
+  const server = createStaticServer(resolve(import.meta.dirname, '..'), { projectRootStore, sessionMonitor, workspaceBackupDir });
   let browser = null;
 
   try {
@@ -1208,6 +1227,8 @@ export async function runBrowserAcceptanceSuite(suiteName, runChecks) {
       } catch (serverCloseError) {
         if (browserCloseError) throw new AggregateError([browserCloseError, serverCloseError], 'Browser and server cleanup failed');
         throw serverCloseError;
+      } finally {
+        await rm(workspaceBackupDir, { recursive: true, force: true });
       }
     }
     if (browserCloseError) throw browserCloseError;

@@ -48,7 +48,7 @@ function createContext({ healthyAfterReconnect }) {
   const state = {
     currentChatId: 'queued-chat',
     chats: [{ id: 'queued-chat', title: 'Queued', messages: [{ role: 'user', content: 'typed while DB closes' }] }],
-    theme: 'light', themeMode: 'normal', projects: [], profiles: [], localUser: null,
+    theme: 'light', projects: [], profiles: [], localUser: null,
     activeProjectId: 'inbox', projectFilterId: 'all', activeTagFilter: '', favoriteOnly: false,
     favoriteHintsHidden: false, currentProfileId: 'openai', activeAgentId: '', personas: [],
     activePersonaId: null, globalSystemPrompt: '', globalSystemPromptEnabled: true,
@@ -69,6 +69,7 @@ function createContext({ healthyAfterReconnect }) {
     getChatSearchText: () => '', updateStorageBadge: () => {},
     toast: (message, type) => notices.push({ message, type }),
   });
+  context.getSettingsViewMode = () => 'simple';
   new vm.Script(readFileSync(resolve(root, 'src/db.js'), 'utf8'), { filename: 'src/db.js' }).runInContext(context);
   return { context, state, persisted, notices, warnings, get opens() { return opens; } };
 }
@@ -110,7 +111,7 @@ async function createVersionChangeContext() {
   const state = {
     currentChatId: 'versionchanged-chat',
     chats: [{ id: 'versionchanged-chat', title: 'Version changed', messages: [{ role: 'user', content: 'must survive a version change' }] }],
-    theme: 'light', themeMode: 'normal', projects: [], profiles: [], localUser: null,
+    theme: 'light', projects: [], profiles: [], localUser: null,
     activeProjectId: 'inbox', projectFilterId: 'all', activeTagFilter: '', favoriteOnly: false,
     favoriteHintsHidden: false, currentProfileId: 'openai', activeAgentId: '', personas: [],
     activePersonaId: null, globalSystemPrompt: '', globalSystemPromptEnabled: true,
@@ -130,6 +131,7 @@ async function createVersionChangeContext() {
     getCurrentChat: () => state.chats.find((chat) => chat.id === state.currentChatId) || null,
     getChatSearchText: () => '', updateStorageBadge: () => {}, toast: () => {},
   });
+  context.getSettingsViewMode = () => 'simple';
   new vm.Script(readFileSync(resolve(root, 'src/db.js'), 'utf8'), { filename: 'src/db.js' }).runInContext(context);
   state.storage.db = await context.openDb();
   originalDb.onversionchange();
@@ -305,7 +307,7 @@ function createWorkspaceRecoveryContext() {
     chats: [], projects: [], profiles: [], agents: [], personas: [], fileRegistry: [], promptProfiles: [],
     projectMemories: {}, compactionSettings: {}, globalSystemPrompt: '', globalSystemPromptEnabled: true,
     localUser: null, activeProjectId: 'inbox', currentProfileId: '', activePersonaId: null,
-    activeAgentId: 'old-agent', currentChatId: null, theme: 'light', themeMode: 'normal',
+    activeAgentId: 'old-agent', currentChatId: null, theme: 'light', themePreference: 'system',
     storage: { enabled: true, db: closingDb },
   };
   const context = vm.createContext({
@@ -314,7 +316,7 @@ function createWorkspaceRecoveryContext() {
     DB_NAME: 'web-chat-ai-ui-v4', DB_VERSION: 5, CHAT_STORE: 'chats', META_STORE: 'meta',
     AGENT_STORE: 'agents', AGENTFILE_STORE: 'agentfiles', AGENTCHUNK_STORE: 'agentchunks',
     SEMANTICCHUNK_STORE: 'semanticchunks', FILE_STORE: 'files', DEFAULT_COMPACTION_SETTINGS: {},
-    DEFAULT_GLOBAL_SYSTEM_PROMPT: '', DEFAULT_SETTINGS: {}, nowIso: () => '2026-07-24T08:00:00.000Z',
+    DEFAULT_GLOBAL_SYSTEM_PROMPT: '', DEFAULT_SETTINGS: {}, getSettingsViewMode: () => 'simple', nowIso: () => '2026-07-24T08:00:00.000Z',
     uid: () => 'generated-id', readSettingsSnapshot: () => ({}), createEmptyChat: () => ({ id: 'generated-chat' }),
   });
   new vm.Script(readFileSync(resolve(root, 'src/db.js'), 'utf8'), { filename: 'src/db.js' }).runInContext(context);
@@ -376,8 +378,9 @@ for (const initialState of ['closing', 'null', 'versionchange', 'abort']) {
     agents: [{ id: 'new-agent', name: 'Recovered agent' }], personas: [], files: [], projectMemories: {},
     compactionSettings: {}, globalSystemPrompt: '', globalSystemPromptEnabled: true, activeAgentId: 'new-agent',
     activePersonaId: null, currentChatId: 'new-chat', currentProfileId: null, activeProjectId: 'inbox',
-    theme: 'light', themeMode: 'normal', localUser: null,
+    theme: 'light', themePreference: 'system', themeMode: 'minimal', localUser: null,
   }, {});
+  assert.equal(Object.hasOwn(backup, 'themeMode'), false, 'legacy mode must not be re-exported in workspace backups');
   assert.equal(backup.activeAgentId, 'new-agent', 'backup must contain the active agent selection');
   await fixture.context.replaceWorkspaceAtomically(backup);
   assert.equal(fixture.opens, 1, 'a closing restore transaction must reconnect once');
@@ -386,6 +389,19 @@ for (const initialState of ['closing', 'null', 'versionchange', 'abort']) {
   assert.deepEqual([...fixture.database.agents.values()], [{ id: 'new-agent', name: 'Recovered agent' }], 'the successful retry must replace the complete agent collection');
   assert.equal(fixture.database.meta.get('app').activeAgentId, 'new-agent', 'metadata must persist the restored active agent');
   assert.equal(fixture.state.activeAgentId, 'new-agent', 'memory must select an active agent present in the restored workspace');
+  assert.equal(backup.themePreference, 'system', 'workspace backup must carry the system theme preference');
+  assert.equal(fixture.database.meta.get('app').themePreference, 'system', 'atomic restore must persist theme preference in META');
+  for (const preference of ['light', 'dark', 'system']) {
+    const normalized = fixture.context.normalizeWorkspaceBackup({ ...backup, themePreference: preference });
+    assert.equal(normalized.themePreference, preference, `${preference} preference must survive workspace normalization`);
+    await fixture.context.replaceWorkspaceAtomically(normalized);
+    assert.equal(fixture.database.meta.get('app').themePreference, preference, `${preference} preference must survive atomic META restore`);
+    assert.equal(fixture.state.themePreference, preference, `${preference} preference must survive restore in memory`);
+  }
+  const legacyWorkspace = fixture.context.normalizeWorkspaceBackup({ ...backup, themeMode: 'minimal' });
+  assert.equal(Object.hasOwn(legacyWorkspace, 'themeMode'), false, 'legacy workspace mode must be discarded during import normalization');
+  await fixture.context.replaceWorkspaceAtomically(legacyWorkspace);
+  assert.equal(Object.hasOwn(fixture.database.meta.get('app'), 'themeMode'), false, 'atomic restore must not write the removed setting to META');
 
   const missingAgent = fixture.context.normalizeWorkspaceBackup({ ...backup, activeAgentId: 'missing-agent' });
   await fixture.context.replaceWorkspaceAtomically(missingAgent);

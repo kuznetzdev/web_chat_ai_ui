@@ -46,7 +46,8 @@ assert.match(
 );
 assert.match(finalTheme, /@media\(max-width:760px\)[\s\S]*?\.topbar\{[^}]*grid-auto-flow:column/);
 
-assert.match(finalTheme, /\[data-theme-mode="minimal"\] \.msg-assistant \.bubble\{[^}]*background:transparent[^}]*border:0/);
-assert.match(finalTheme, /\[data-theme-mode="minimal"\] \.msg-user \.bubble\{[^}]*background:var\(--surface2\)/);
+assert.doesNotMatch(html, /data-theme-mode|Минималистичный режим|settingsThemeModeBtn/);
+assert.doesNotMatch(views, /themeMode|setThemeMode|toggle-minimal/);
+assert.doesNotMatch(css, /data-theme-mode|theme-mode-btn/);
 
 console.log('topbar_minimal_surface_contract.test.mjs: ok');

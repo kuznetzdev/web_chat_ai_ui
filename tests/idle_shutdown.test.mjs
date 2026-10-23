@@ -245,7 +245,7 @@ assert.ok(
   'launcher must pass the idle shutdown budget to the server process',
 );
 const browserHarnessSource = await readFile(resolve(root, 'tests', 'browser_harness.mjs'), 'utf8');
-assert.match(browserHarnessSource, /createSessionMonitor\(\{\s*idleMs:\s*BROWSER_IDLE_SHUTDOWN_MS,[\s\S]*sessionMonitor\s*\}\)/, 'live browser harness must expose idle shutdown to the browser');
+assert.match(browserHarnessSource, /createSessionMonitor\(\{\s*idleMs:\s*BROWSER_IDLE_SHUTDOWN_MS,[\s\S]*const server = createStaticServer\([^\n]*\{ projectRootStore, sessionMonitor, workspaceBackupDir \}\)/, 'live browser harness must expose idle shutdown while isolating workspace backups');
 assert.match(
   browserHarnessSource,
   /const BROWSER_IDLE_SHUTDOWN_MS = 180_000;[\s\S]*idleShutdownMs: \$\{BROWSER_IDLE_SHUTDOWN_MS\}[\s\S]*createSessionMonitor\(\{ idleMs: BROWSER_IDLE_SHUTDOWN_MS,/,

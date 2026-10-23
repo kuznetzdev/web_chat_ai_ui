@@ -8,8 +8,9 @@ import { createProjectRootStore, createSessionMonitor, createStaticServer } from
 import {
   BROWSER_PROJECT_ROOT_TOKEN,
   BrowserController,
-  closeServer,
+  closeBrowserTestServer,
   configureMockConnection,
+  createIsolatedWorkspaceBackupDir,
   findBrowserExecutable,
   listen,
   openApp,
@@ -28,7 +29,8 @@ export async function runSuite() {
     token: BROWSER_PROJECT_ROOT_TOKEN,
   });
   const sessionMonitor = createSessionMonitor({ idleMs: 120_000, startupGraceMs: 120_000 });
-  const server = createStaticServer(root, { projectRootStore, sessionMonitor });
+  const workspaceBackupDir = await createIsolatedWorkspaceBackupDir('web-chat-model-picker-mobile-backups');
+  const server = createStaticServer(root, { projectRootStore, sessionMonitor, workspaceBackupDir });
   let browser = null;
   try {
     const origin = await listen(server);
@@ -110,7 +112,7 @@ export async function runSuite() {
     console.log(JSON.stringify({ ok: true, suite: 'mobile model picker overflow', origin, state, escaped, lightState }, null, 2));
   } finally {
     if (browser) await browser.close();
-    await closeServer(server);
+    await closeBrowserTestServer(server, workspaceBackupDir);
   }
 }
 

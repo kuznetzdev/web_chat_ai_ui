@@ -97,10 +97,10 @@ export async function runSuite() {
       chat.messages=[{id:'stage6-error',role:'error',title:'Запрос не выполнен',content:'Не удалось связаться с подключением',hint:'Проверьте адрес и доступность подключения.',status:'error',createdAt:new Date().toISOString()}];
       app.renderAll();window.setCompactStatus(chat.id,{phase:'error',message:'Сжатие не применено: недостаточно истории.'});
     })()`);
-    for(const width of [320,390,1024,1440])for(const theme of ['dark','light'])for(const mode of ['normal','minimal']){
+    for(const width of [320,390,1024,1440])for(const theme of ['dark','light']){
       await page.setViewport({width,height:900,mobile:width<600});
-      await page.evaluate(`window.setTheme(${JSON.stringify(theme)});window.setThemeMode(${JSON.stringify(mode)});document.querySelector('#toastBox').replaceChildren()`);
-      assert.deepEqual(await page.evaluate(`({theme:document.documentElement.dataset.theme,mode:document.documentElement.dataset.themeMode,themeAction:document.querySelector('#themeBtn').getAttribute('aria-label')})`),{theme,mode,themeAction:theme==='dark'?'Включить светлую тему':'Включить тёмную тему'});
+      await page.evaluate(`window.setTheme(${JSON.stringify(theme)});document.querySelector('#toastBox').replaceChildren()`);
+      assert.deepEqual(await page.evaluate(`({theme:document.documentElement.dataset.theme,hasLegacyMode:document.documentElement.hasAttribute('data-theme-mode'),themeAction:document.querySelector('#themeBtn').getAttribute('aria-label')})`),{theme,hasLegacyMode:false,themeAction:theme==='dark'?'Включить светлую тему':'Включить тёмную тему'});
       await page.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
       const geometry=await page.evaluate(`(() => {
         const rect=id=>document.querySelector(id).getBoundingClientRect(),composer=rect('#composer'),box=rect('#composerBox'),rail=rect('#compactStatusRail');
@@ -115,16 +115,16 @@ export async function runSuite() {
         const tagOverlap=editorRect.height>0&&editorRect.left<picker.right&&editorRect.right>picker.left&&editorRect.top<picker.bottom&&editorRect.bottom>picker.top;
         return {pageFits:document.documentElement.scrollWidth<=innerWidth+1,summaryFits:summary.scrollWidth<=summary.clientWidth+1&&summaryRect.right<=innerWidth+1,tagOverlap,tagClass:editor.className,tagRect:{left:editorRect.left,right:editorRect.right,top:editorRect.top,bottom:editorRect.bottom},composer:composer.height,box:box.height,railVisible:rail.height>0&&rail.top>=0&&rail.bottom<=innerHeight,errorVisible:rect('.msg-error').height>0,targets};
       })()`);
-      const path=resolve(output,`${width}-${theme}-${mode}.png`),capture=await page.connection.send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false},page.sessionId);
+      const path=resolve(output,`${width}-${theme}.png`),capture=await page.connection.send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false},page.sessionId);
       await writeFile(path,Buffer.from(capture.data,'base64'));
-      assert.equal(geometry.pageFits,true,JSON.stringify({width,theme,mode,geometry}));
-      assert.equal(geometry.summaryFits,true,JSON.stringify({width,theme,mode,geometry}));
-      assert.equal(geometry.tagOverlap,false,JSON.stringify({width,theme,mode,geometry}));
-      assert.equal(geometry.railVisible,true,JSON.stringify({width,theme,mode,geometry}));
+      assert.equal(geometry.pageFits,true,JSON.stringify({width,theme,geometry}));
+      assert.equal(geometry.summaryFits,true,JSON.stringify({width,theme,geometry}));
+      assert.equal(geometry.tagOverlap,false,JSON.stringify({width,theme,geometry}));
+      assert.equal(geometry.railVisible,true,JSON.stringify({width,theme,geometry}));
       assert.equal(geometry.errorVisible,true);
-      for(const target of geometry.targets){assert.equal(target.hit,true,JSON.stringify({width,theme,mode,target}));assert.ok(target.label.trim());if(width<600)assert.ok(target.width>=44&&target.height>=44,JSON.stringify({width,theme,mode,target}));}
+      for(const target of geometry.targets){assert.equal(target.hit,true,JSON.stringify({width,theme,target}));assert.ok(target.label.trim());if(width<600)assert.ok(target.width>=44&&target.height>=44,JSON.stringify({width,theme,target}));}
       if(width<600){assert.ok(geometry.composer<=245,JSON.stringify(geometry));assert.ok(geometry.box<=84,JSON.stringify(geometry));}
-      matrix.push({width,theme,mode,geometry,path});
+      matrix.push({width,theme,geometry,path});
     }
     console.log(JSON.stringify({matrix},null,2));
     console.log(JSON.stringify({ ok: true, suite: 'topbar breakpoint regressions', origin, viewports: VIEWPORTS.map(({ width }) => width) }, null, 2));

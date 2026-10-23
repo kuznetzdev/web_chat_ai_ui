@@ -6,6 +6,7 @@ const root = resolve(import.meta.dirname, '..');
 const styles = readFileSync(resolve(root, 'src/styles.css'), 'utf8');
 const html = readFileSync(resolve(root, 'local_chat_ui.html'), 'utf8');
 const dialogs = readFileSync(resolve(root, 'src/app_view_dialogs.js'), 'utf8');
+const views = readFileSync(resolve(root, 'src/app_views.js'), 'utf8');
 
 assert.doesNotMatch(styles, /\.msg-assistant \.bubble\{[^}]*border-left:3px/s,
   'assistant messages must not use a visual side tab');
@@ -43,6 +44,16 @@ assert.match(styles, /@keyframes streamCursorPulse\{[^}]*opacity:[^}]*transform:
   'streaming cursor animation must stay on compositor-friendly opacity and transform');
 assert.match(styles, /@media\(prefers-reduced-motion:reduce\)\{[\s\S]*?\.stream-cursor::after[\s\S]*?animation:none!important[\s\S]*?opacity:1!important/s,
   'reduced motion must leave the streaming cursor visible without animation');
+assert.ok(/streamRevealPlayed[\s\S]*?classList\.add\('stream-reveal'\)/.test(views),
+  'assistant text reveal must run once when streaming content first appears');
+assert.ok(/\.stream-reveal\{[^}]*animation:streamTextReveal\b/.test(styles),
+  'assistant streaming text must use a soft reveal animation');
+assert.ok(/@keyframes streamTextReveal\{[^}]*opacity:0;transform:translate3d\(0,4px,0\)[^}]*\}/s.test(styles),
+  'assistant text reveal must softly fade and settle with a small transform');
+assert.doesNotMatch(styles.match(/@keyframes streamTextReveal\{[^}]*\}/s)?.[0] || '', /filter:/,
+  'assistant text reveal must not filter the updating response subtree');
+assert.ok(/@media\(prefers-reduced-motion:reduce\)\{[^}]*\.stream-reveal\{animation:none!important/s.test(styles),
+  'reduced motion must disable the assistant text reveal');
 
 assert.match(html, /<img id="imageLightboxImage"[^>]*\bhidden\b/,
   'lightbox image must start hidden until a source is assigned');

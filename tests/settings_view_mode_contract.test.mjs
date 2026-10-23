@@ -15,36 +15,36 @@ const browserSuite = await readFile(new URL('./browser_settings_view_mode.test.m
 const profileState = await readFile(new URL('../src/app_state.js', import.meta.url), 'utf8');
 
 for (const id of [
-  'settingsModeSimple',
-  'settingsModeAdvanced',
+  'settingsNavConnection',
+  'settingsCategoryConnection',
   'connectionProfileSummary',
   'editProfileBtn',
   'profileEditorSaveBtn',
 ]) {
   assert.match(html, new RegExp(`id="${id}"`), `missing settings contract id: ${id}`);
 }
-assert.match(html, /name="settingsViewMode"[\s\S]*value="simple"/);
-assert.match(html, /name="settingsViewMode"[\s\S]*value="advanced"/);
 assert.match(html, /id="profileEditorSaveBtn"[^>]*data-profile-submit="save"[^>]*data-settings-primary-action/);
 assert.doesNotMatch(html, /<button[^>]*id="checkBtn"/, 'legacy check-only button id must not represent the unified save action');
 assert.match(html, /id="connectionProfileCheckStatus"[^>]*role="status"[^>]*aria-live="polite"/);
 assert.doesNotMatch(html, /id="connectionProfileSummaryText"[^>]*role="status"/);
 assert.doesNotMatch(html, /id="connectionProfileSummary"[^>]*role="status"/);
-assert.match(html, /data-settings-group="workspace" data-settings-advanced-only/);
+assert.match(html, /<details class="settings-group settings-disclosure" id="settingsCategoryContextWorkspace" data-settings-group="workspace"/);
+assert.doesNotMatch(html.match(/<details[^>]*id="settingsCategoryContextWorkspace"[^>]*>/)?.[0] || '', /role="tabpanel"|data-settings-category=/);
 for (const headingId of ['settingsConnectionHeading', 'settingsModelHeading', 'settingsResponseHeading', 'settingsSourcesHeading', 'settingsWorkspaceHeading']) {
   assert.match(html, new RegExp(`<h2[^>]*id="${headingId}"`), `missing accessible settings heading: ${headingId}`);
 }
-assert.equal(html.indexOf('id="profileEditorSaveBtn"') > html.indexOf('id="modelInput"'), true, 'the only editor primary action must follow the final profile model field');
+assert.equal(html.indexOf('id="profileEditorSaveBtn"') < html.indexOf('id="settingsCategoryModel"'), true, 'profile editor save action must stay in the always-available connection category');
 assert.equal((html.match(/class="btn btn-primary settings-primary-action"/g) || []).length, 1, 'profile editor must expose one primary save action');
 assert.equal((html.match(/data-settings-group=/g) || []).length >= 5, true, 'advanced settings must expose five clear groups');
 assert.equal((html.match(/data-response-preset=/g) || []).length, 3, 'simple mode must expose exactly three response presets');
 
-for(const label of ['Ответ и формат','Файлы и поиск','Сжатие истории','Проект и инструкции','Диагностика модели'])assert.ok(html.includes(label));
-assert.equal((html.match(/<details class="settings-group settings-disclosure"/g)||[]).length,5,'five native settings disclosures');
+for(const label of ['Ответ и формат','Файлы и поиск','Контекст и инструкции','Проект и инструкции','Диагностика модели'])assert.ok(html.includes(label));
+assert.equal((html.match(/<details class="settings-group settings-disclosure"/g)||[]).length,4,'four native settings disclosures, including nested workspace disclosure');
 assert.match(html,/<div class="composer-toolbar-left">[\s\S]*?id="thinkingToggle"[\s\S]*?<\/div>/,'the single requested thinking toggle belongs to composer');
 assert.equal((html.match(/id="thinkingToggle"/g)||[]).length,1);
 assert.match(html,/id="thinkingStatus"/,'requested preference must have an explicit effective status');
-assert.match(views, /let settingsViewMode='simple'/);
+assert.match(views, /const settingsCategoryIds=\['connection','model','response','sources','context','appearance','diagnostics'\]/);
+assert.match(views, /function activateSettingsCategory\(/);
 assert.match(views, /function setSettingsViewMode\(/);
 assert.match(views, /function renderSettingsViewMode\(/);
 assert.match(app, /setSettingsViewMode\(meta\?\.settingsViewMode/);
@@ -86,9 +86,10 @@ const createProfileSource = profileState.slice(
 assert.doesNotMatch(createProfileSource, /onApplied:[\s\S]*connectionProfileEditorMode='view'/, 'create must not publish view mode before persistence succeeds');
 assert.match(createProfileSource, /await persistConnectionProfileTransaction\([\s\S]*connectionProfileEditorMode='view'/, 'create must stay pending until the atomic write succeeds');
 assert.doesNotMatch(settings, /settingsViewMode|settingsMode/, 'view mode must stay outside chat settings and payload settings');
-assert.match(styles, /\[data-settings-view-mode="simple"\][^{]*\[data-settings-advanced-only\]/);
+assert.match(styles, /\.settings-nav\{[^}]*overflow-y:auto/);
+assert.match(styles, /\.settings-box\{[^}]*overflow-y:auto/);
 assert.match(styles, /data-profile-editor-mode="view"[\s\S]*data-profile-editor-fields/);
-assert.match(browserChecks, /assertSettingsSimpleAdvancedModeContract/);
+assert.match(browserChecks, /assertSettingsCategoryNavigation/);
 assert.match(browserChecks, /const liveStatus = document\.querySelector\('#connectionProfileCheckStatus'\)/);
 assert.match(browserChecks, /liveStatus\.childElementCount === 0/);
 assert.match(browserChecks, /editProfileBtn'\)\?\.closest\('\[role="status"\]'\) === null/);
@@ -168,8 +169,8 @@ assert.match(browserChecks, /settingsOverflowContract/);
 assert.match(browserChecks, /settingsBackgroundScrollStable/);
 assert.match(browserChecks, /settingsScrollDiagnostics/);
 assert.doesNotMatch(browserChecks, /assert\.equal\(panelState\.settingsScrollable, true/);
-assert.match(browserChecks, /'#settingsModeSimple \+ span'/);
-assert.match(browserChecks, /'#settingsModeAdvanced \+ span'/);
+assert.match(browserChecks, /data-settings-nav=\"connection\"/);
+assert.match(browserChecks, /data-settings-nav=\"context\"/);
 assert.match(browserChecks, /'#editProfileBtn'/);
 assert.match(browserChecks, /'#profileEditorSaveBtn'/);
 assert.match(browserChecks, /'#streamToggle \+ span'/);
@@ -182,8 +183,8 @@ const settingsLayoutSource = browserChecks.slice(
   browserChecks.indexOf('export async function assertSettingsPanelLayout(page)'),
   browserChecks.indexOf('export async function assertConnectionSettingsProfileStoryLoop(page, origin)'),
 );
-assert.match(settingsLayoutSource, /const previousMode = await page\.evaluate/);
-assert.match(settingsLayoutSource, /try\s*\{[\s\S]*settingsModeAdvanced[\s\S]*\}\s*finally\s*\{[\s\S]*previousMode/);
+assert.match(settingsLayoutSource, /settings-nav/);
+assert.match(settingsLayoutSource, /settings-box/);
 assert.match(browserChecks, /connectionProfileCheckStatus[\s\S]*dataset\.state === 'success'/);
 assert.match(browserChecks, /connectionProfileCheckStatus[\s\S]*dataset\.state === 'error'/);
 assert.match(profileState, /setConnectionProfileCheckStatus/);
@@ -225,8 +226,8 @@ const deleteProfileSource = profileState.slice(
 assert.match(deleteProfileSource, /await persistConnectionProfileTransaction\(/, 'delete must use the atomic profile and current-chat path');
 assert.match(deleteProfileSource, /beginConnectionProfileMutation\(\)[\s\S]*confirmDialog[\s\S]*finally\{endConnectionProfileMutation\(\)\}/, 'delete must acquire before confirm and always release the shared guard');
 assert.doesNotMatch(deleteProfileSource, /saveSettingsToCurrentChat|persistMeta\(/, 'delete must not perform a second non-atomic profile/chat save');
-assert.match(browserSuite, /runBrowserAcceptanceSuite\('settings simple and advanced modes'/);
-assert.match(browserSuite, /assertSettingsSimpleAdvancedModeContract\(page, origin\)/);
+assert.match(browserSuite, /runBrowserAcceptanceSuite\('settings category navigation'/);
+assert.match(browserSuite, /assertSettingsCategoryNavigation\(page, origin\)/);
 
 assert.equal(packageJson.scripts['test:settings_view_mode_contract'], 'node tests/settings_view_mode_contract.test.mjs');
 assert.equal(packageJson.scripts['test:browser_settings_view_mode'], 'node tests/browser_settings_view_mode.test.mjs');

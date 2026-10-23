@@ -6,8 +6,9 @@ import { tmpdir } from 'node:os';
 import { createProjectRootStore, createSessionMonitor, createStaticServer } from '../server.js';
 import {
   BrowserController,
-  closeServer,
+  closeBrowserTestServer,
   findBrowserExecutable,
+  createIsolatedWorkspaceBackupDir,
   listen,
   openApp,
   waitForAppReady,
@@ -26,7 +27,8 @@ export async function runSuite() {
     token: 'motion-test-root-token',
   });
   const sessionMonitor = createSessionMonitor({ idleMs: 60_000, startupGraceMs: 60_000 });
-  const server = createStaticServer(root, { projectRootStore, sessionMonitor });
+  const workspaceBackupDir = await createIsolatedWorkspaceBackupDir('web-chat-motion-backups');
+  const server = createStaticServer(root, { projectRootStore, sessionMonitor, workspaceBackupDir });
   let browser = null;
   try {
     const origin = await listen(server);
@@ -101,7 +103,7 @@ export async function runSuite() {
     console.log('browser_motion: PASS', JSON.stringify({ runtime, openedStates, closedStates }));
   } finally {
     await browser?.close();
-    await closeServer(server);
+    await closeBrowserTestServer(server, workspaceBackupDir);
   }
 }
 

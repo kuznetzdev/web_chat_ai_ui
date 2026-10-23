@@ -1,5 +1,5 @@
 # Web Chat AI UI — Общий план проекта
-> Актуальный релизный маркер: `0.23.1`. Подтверждены полный `npm.cmd test` в strict Chrome без пропусков, `npm.cmd run verify`, `npm.cmd run test:browser:installer-critical`, `node tests/windows_installer.test.mjs` после проверки динамического пути workflow и `git diff --check`. Локальная Windows-упаковка не запускалась, пакеты не собраны; реальные запросы к провайдерам не проверялись. Текущая архитектура описана в [architecture.md](architecture.md), изменения — в [release notes](releases/0.23.1.md). Исторические stage-разделы ниже сохранены как журнал развития.
+> Актуальный релизный маркер: `0.23.2`. `npm test`, `npm run verify`, `npm run test:browser:installer-critical` и целевые проверки хранилища, настроек и полного списка моделей — PASS. Отдельный `connection_acceptance.test.mjs` вне `npm test` сообщает 5/10 сценариев с неразобранными сбоями каталога и профилей; см. [release notes](releases/0.23.2.md). Локальная Windows-упаковка не запускалась, пакеты не собраны; реальные запросы к провайдерам не проверялись. Текущая архитектура описана в [architecture.md](architecture.md). Исторические stage-разделы ниже сохранены как журнал развития.
 
 ## Релиз 0.21.0 — Windows EXE и завершение по простою
 

@@ -336,9 +336,22 @@ function createExportImportController(deps) {
     lastError: '',
     available: null,
     autoEnabled: true,
+    recoveryBlocked: true,
+    recoveryPending: false,
+    recoveryResolving: false,
+    deferredAutoSnapshot: false,
     backups: [],
     retention: 0,
   };
+
+  function finishWorkspaceRecoveryDecision({ scheduleDeferred = true } = {}) {
+    const shouldSchedule = scheduleDeferred && snapshotRuntime.deferredAutoSnapshot;
+    snapshotRuntime.deferredAutoSnapshot = false;
+    snapshotRuntime.recoveryPending = false;
+    snapshotRuntime.recoveryBlocked = false;
+    notifySnapshotChange();
+    if (shouldSchedule) scheduleAutoWorkspaceSnapshot();
+  }
 
   function notifySnapshotChange() {
     if (typeof onSnapshotChange === 'function') {
@@ -390,6 +403,20 @@ function createExportImportController(deps) {
   }
 
   async function saveWorkspaceSnapshotToDisk({ silent = false } = {}) {
+    if (snapshotRuntime.recoveryBlocked) {
+      if (silent || typeof confirmDialog !== 'function') {
+        const message = 'Автокопирование приостановлено, пока не проверены существующие локальные копии.';
+        if (!silent) toast(message, 'warn', 7000);
+        return null;
+      }
+      const confirmed = await confirmDialog(
+        'Сохранить текущее рабочее пространство?',
+        'Сохранение может вытеснить старые локальные копии по правилу хранения. Если рабочее пространство пустое, это может затруднить восстановление данных.',
+        'Сохранить',
+      );
+      if (!confirmed) return null;
+      finishWorkspaceRecoveryDecision({ scheduleDeferred: false });
+    }
     if (snapshotRuntime.inFlight) return null;
     snapshotRuntime.inFlight = true;
     try {
@@ -422,6 +449,7 @@ function createExportImportController(deps) {
       snapshotRuntime.retention = Number(data.retention) || 0;
       snapshotRuntime.available = true;
       snapshotRuntime.lastError = '';
+      await resolvePendingWorkspaceRecovery();
       notifySnapshotChange();
       return snapshotRuntime.backups;
     } catch (error) {
@@ -434,7 +462,52 @@ function createExportImportController(deps) {
     }
   }
 
-  async function restoreWorkspaceSnapshot(name) {
+  async function resolvePendingWorkspaceRecovery() {
+    if (!snapshotRuntime.recoveryPending || snapshotRuntime.recoveryResolving || snapshotRuntime.available !== true) return;
+    if (!snapshotRuntime.backups.length) {
+      finishWorkspaceRecoveryDecision();
+      return;
+    }
+    if (typeof confirmDialog !== 'function') return;
+    const latest = snapshotRuntime.backups[0];
+    if (!latest?.name) return;
+    snapshotRuntime.recoveryResolving = true;
+    notifySnapshotChange();
+    try {
+      const confirmed = await confirmDialog(
+        'Найдена локальная копия рабочего пространства',
+        `Восстановить последнюю копию (${String(latest.savedAt || latest.name)})? Чаты, профили, настройки и агенты будут заменены данными из копии. Ключи API нужно будет ввести заново.`,
+        'Восстановить',
+      );
+      if (confirmed) {
+        await restoreWorkspaceSnapshot(latest.name, { confirmed: true });
+      } else {
+        snapshotRuntime.recoveryPending = false;
+        return;
+      }
+    } catch (error) {
+      snapshotRuntime.lastError = String(error?.message || error);
+      notifySnapshotChange();
+    } finally {
+      snapshotRuntime.recoveryResolving = false;
+      notifySnapshotChange();
+    }
+  }
+
+  async function prepareWorkspaceRecovery({ shouldCheck = false } = {}) {
+    snapshotRuntime.recoveryPending = Boolean(shouldCheck);
+    snapshotRuntime.recoveryBlocked = Boolean(shouldCheck);
+    if (!shouldCheck) {
+      finishWorkspaceRecoveryDecision();
+      return;
+    }
+    await listWorkspaceSnapshots();
+    if (snapshotRuntime.available !== true) {
+      toast('Не удалось проверить локальные копии. Автокопирование приостановлено, чтобы сохранить старые копии. Повторите проверку в настройках.', 'warn', 9000);
+    }
+  }
+
+  async function restoreWorkspaceSnapshot(name, { confirmed = false } = {}) {
     const requested = String(name || '').trim();
     if (!requested) {
       toast('Выберите копию для восстановления.', 'warn');
@@ -446,7 +519,7 @@ function createExportImportController(deps) {
     try {
       const data = await snapshotRequest(SNAPSHOT_READ_ROUTE, { method: 'POST', body: { name: requested } });
       const backup = normalizeWorkspaceBackup(validateWorkspaceBackupEnvelope(data.backup));
-      if (typeof confirmDialog === 'function') {
+      if (!confirmed && typeof confirmDialog === 'function') {
         const confirmed = await confirmDialog(
           'Восстановить рабочее пространство из локальной копии?',
           `Копия ${requested}. Текущие чаты, проекты, агенты и файлы в этом браузере будут заменены. Ключи API нужно будет ввести заново.`,
@@ -455,6 +528,7 @@ function createExportImportController(deps) {
         if (!confirmed) return null;
       }
       await replaceWorkspaceAtomically(backup);
+      if (snapshotRuntime.recoveryBlocked) finishWorkspaceRecoveryDecision({ scheduleDeferred: false });
       toast('Рабочее пространство восстановлено из локальной копии', 'success');
       return backup;
     } catch (error) {
@@ -476,6 +550,10 @@ function createExportImportController(deps) {
 
   function scheduleAutoWorkspaceSnapshot() {
     if (!snapshotRuntime.autoEnabled) return;
+    if (snapshotRuntime.recoveryBlocked) {
+      snapshotRuntime.deferredAutoSnapshot = true;
+      return;
+    }
     if (!snapshotTransportAvailable()) return;
     if (snapshotRuntime.available === false && snapshotRuntime.lastError) return;
     if (state?.storage && state.storage.enabled === false) return;
@@ -498,6 +576,9 @@ function createExportImportController(deps) {
       lastSavedAtMs: snapshotRuntime.lastSavedAtMs,
       lastSavedName: snapshotRuntime.lastSavedName,
       lastError: snapshotRuntime.lastError,
+      recoveryBlocked: snapshotRuntime.recoveryBlocked,
+      recoveryPending: snapshotRuntime.recoveryPending,
+      recoveryResolving: snapshotRuntime.recoveryResolving,
       retention: snapshotRuntime.retention,
       backups: snapshotRuntime.backups.slice(),
     };
@@ -517,6 +598,7 @@ function createExportImportController(deps) {
     saveWorkspaceSnapshotToDisk,
     listWorkspaceSnapshots,
     restoreWorkspaceSnapshot,
+    prepareWorkspaceRecovery,
     scheduleAutoWorkspaceSnapshot,
     setAutoWorkspaceSnapshotEnabled,
     workspaceSnapshotRuntime,

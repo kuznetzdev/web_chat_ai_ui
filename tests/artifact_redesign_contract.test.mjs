@@ -13,7 +13,7 @@ const packageJson = JSON.parse(packageJsonText);
 
 assert.match(html, /<html\s+lang="ru"\s+data-theme="dark"/);
 assert.doesNotMatch(html, /fonts\.googleapis\.com|fonts\.gstatic\.com/);
-assert.match(html, /href="src\/fonts\.css\?v=0\.23\.1-onest-local-r1"[\s\S]*href="src\/styles\.css/);
+assert.match(html, /href="src\/fonts\.css\?v=0\.23\.2-onest-local-r1"[\s\S]*href="src\/styles\.css/);
 assert.match(html, /<link rel="icon" href="data:,">/);
 assert.match(html, /class="sidebar-projects"/);
 assert.match(html, /class="section-heading-row"[\s\S]*?>Проекты<[\s\S]*?id="newProjectBtn"/);
@@ -133,8 +133,9 @@ assert.match(layer, /\.empty-state,#messageList\{[^}]*max-width:var\(--content-m
 assert.match(layer, /\.composer-inner\{[^}]*max-width:var\(--content-max\)/);
 assert.match(layer, /#storageBadge:not\(\[aria-label\*="выключено"\]\):not\(\[aria-label\*="Ошибка"\]\)[^}]*display:none/);
 assert.match(layer, /#storageBadge\[aria-label\*="выключено"\][^}]*display:inline-flex/);
-assert.match(layer, /\[data-settings-view-mode="simple"\]\s+\[data-settings-group="response"\][^}]*display:none/);
-assert.match(layer, /\[data-settings-view-mode="simple"\]\s+\.model-availability-panel[^}]*display:none/);
+assert.doesNotMatch(layer, /\[data-settings-view-mode="simple"\]/, 'settings categories must not be hidden by a global simple mode');
+assert.doesNotMatch(html, /data-settings-advanced-only/, 'advanced settings must use category-local disclosures');
+assert.match(html, /<details class="settings-advanced"><summary>Сравнение моделей/);
 assert.match(layer, /@media\(hover:hover\) and \(pointer:fine\)/);
 assert.match(layer, /@media\(prefers-reduced-motion:reduce\)[\s\S]*?transition:none!important/);
 assert.doesNotMatch(layer, /linear-gradient|radial-gradient|filter:\s*drop-shadow|text-shadow/);

@@ -6,8 +6,9 @@ import { createProjectRootStore, createSessionMonitor, createStaticServer } from
 import {
   BROWSER_PROJECT_ROOT_TOKEN,
   BrowserController,
-  closeServer,
+  closeBrowserTestServer,
   configureMockConnection,
+  createIsolatedWorkspaceBackupDir,
   findBrowserExecutable,
   listen,
   openApp,
@@ -26,7 +27,8 @@ if (!executablePath) {
     token: BROWSER_PROJECT_ROOT_TOKEN,
   });
   const sessionMonitor = createSessionMonitor({ idleMs: 120_000, startupGraceMs: 120_000 });
-  const server = createStaticServer(root, { projectRootStore, sessionMonitor });
+  const workspaceBackupDir = await createIsolatedWorkspaceBackupDir('web-chat-composer-frame-backups');
+  const server = createStaticServer(root, { projectRootStore, sessionMonitor, workspaceBackupDir });
   let browser = null;
   try {
     const origin = await listen(server);
@@ -95,6 +97,6 @@ if (!executablePath) {
     page.assertNoBrowserErrors();
   } finally {
     if (browser) await browser.close();
-    await closeServer(server);
+    await closeBrowserTestServer(server, workspaceBackupDir);
   }
 }

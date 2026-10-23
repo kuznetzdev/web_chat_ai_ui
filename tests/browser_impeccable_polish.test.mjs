@@ -6,8 +6,9 @@ import { fileURLToPath } from 'node:url';
 import { createProjectRootStore, createSessionMonitor, createStaticServer } from '../server.js';
 import {
   BrowserController,
-  closeServer,
+  closeBrowserTestServer,
   findBrowserExecutable,
+  createIsolatedWorkspaceBackupDir,
   listen,
   openApp,
   waitForAppReady,
@@ -27,7 +28,8 @@ export async function runSuite() {
     token: 'impeccable-polish-test-token',
   });
   const sessionMonitor = createSessionMonitor({ idleMs: 60_000, startupGraceMs: 60_000 });
-  const server = createStaticServer(root, { projectRootStore, sessionMonitor });
+  const workspaceBackupDir = await createIsolatedWorkspaceBackupDir('web-chat-impeccable-backups');
+  const server = createStaticServer(root, { projectRootStore, sessionMonitor, workspaceBackupDir });
   let browser = null;
   try {
     const origin = await listen(server);
@@ -122,7 +124,7 @@ export async function runSuite() {
     console.log('browser_impeccable_polish: PASS', JSON.stringify({ evidence, lightbox }));
   } finally {
     await browser?.close();
-    await closeServer(server);
+    await closeBrowserTestServer(server, workspaceBackupDir);
   }
 }
 

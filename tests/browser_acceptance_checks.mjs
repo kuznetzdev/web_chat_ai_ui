@@ -3701,6 +3701,14 @@ async function readSidebarDataMenuDiagnostics(page, viewport) {
 }
 
 async function assertLocalUserTopActionsResponsive(page, phase) {
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  const dismissRecoveryPrompt = async () => {
+    const visible = await page.evaluate(`document.querySelector("#dialogBackdrop")?.classList.contains("visible") && document.querySelector("#dialogTitle")?.textContent.trim() === "Найдена локальная копия рабочего пространства"`);
+    if (!visible) return;
+    await page.click('#dialogCancel');
+    await page.waitFor('!document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
+  };
+  await dismissRecoveryPrompt();
   const primaryControlIds = ['openSidebarBtn', 'topModelSearchInput', 'commandMenuBtn'];
   const secondaryCommandIds = [
     'open-settings',
@@ -3709,9 +3717,9 @@ async function assertLocalUserTopActionsResponsive(page, phase) {
     'rename-local-user',
     'context',
     'theme',
-    'toggle-minimal',
   ];
   for (const viewport of LOCAL_USER_TOP_ACTION_VIEWPORTS) {
+    await dismissRecoveryPrompt();
     await page.setViewport(viewport);
     const state = await page.evaluate(`(async () => {
       await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -3749,6 +3757,7 @@ async function assertLocalUserTopActionsResponsive(page, phase) {
         viewport: { width: innerWidth, height: innerHeight },
         primaryControlsVisible: controls.every(visible),
         primaryControlsClickable: controls.every(receivesPointer),
+        blockingDialogText: document.querySelector('#dialogBackdrop.visible .dialog')?.innerText || '',
         documentNoHorizontalOverflow: document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1,
         accessibleNamesPresent: controls.every((node) => accessibleName(node).trim().length > 0),
         touchTargetsPreserved: controls.every(touchTargetPreserved),
@@ -3756,6 +3765,7 @@ async function assertLocalUserTopActionsResponsive(page, phase) {
           id: ids[index],
           visible: visible(node),
           clickable: receivesPointer(node),
+          hit: (() => { const rect=node?.getBoundingClientRect(); const hit=rect?document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2):null; return hit?hit.tagName.toLowerCase()+'#'+hit.id+'.'+hit.className+' z='+getComputedStyle(hit).zIndex:''; })(),
           width: node?.getBoundingClientRect().width || 0,
           height: node?.getBoundingClientRect().height || 0,
           accessibleName: accessibleName(node),
@@ -4333,8 +4343,7 @@ export async function assertModelPickerSearchAndCompareSelection(page) {
   })()`);
   await page.click('#openSettingsBtn');
   await page.waitFor('document.querySelector("#settingsPanel")?.classList.contains("open")');
-  await page.click('#settingsModeAdvanced');
-  await page.waitFor('document.querySelector("#settingsPanel")?.dataset.settingsViewMode === "advanced"');
+  await page.click('[data-settings-nav="model"]');
   await page.waitFor('document.querySelector("#loadModelsBtn")?.disabled === false');
   await page.click('#loadModelsBtn');
   await page.waitFor(`window.LocalChatAI.app.state.modelCatalog?.models?.length === ${MOCK_MODELS.length} && window.LocalChatAI.app.state.models.length === ${MOCK_MODELS.length}`);
@@ -7641,33 +7650,26 @@ export async function assertProjectMemoryStoryLoop(page) {
   await page.waitFor('!document.querySelector("#settingsPanel")?.classList.contains("open")');
 }
 
-export async function assertSettingsSimpleAdvancedModeContract(page, origin) {
+export async function assertSettingsCategoryNavigation(page, origin) {
   await page.navigate(`${origin}/`);
   await waitForAppReady(page);
   await closeTransientUi(page);
   await page.click('#openSettingsBtn');
   await page.waitFor('document.querySelector("#settingsPanel")?.classList.contains("open")');
-
   const initial = await page.evaluate(`(() => {
-    const panel = document.querySelector('#settingsPanel');
-    const ids = Array.from(document.querySelectorAll('[id]'), (node) => node.id);
-    const visibleGroups = Array.from(panel?.querySelectorAll('[data-settings-group]') || [])
-      .filter((node) => getComputedStyle(node).display !== 'none');
+    const categories = ['connection','model','response','sources','context','appearance','diagnostics'];
+    const nav = [...document.querySelectorAll('[data-settings-nav]')];
+    const visible = [...document.querySelectorAll('[data-settings-category]')].filter(node => !node.hidden);
+    const layout = document.querySelector('.settings-layout');
     return {
-      mode: panel?.dataset.settingsViewMode || '',
-      simpleChecked: document.querySelector('#settingsModeSimple')?.checked === true,
-      advancedChecked: document.querySelector('#settingsModeAdvanced')?.checked === true,
-      duplicateIds: ids.filter((id, index) => ids.indexOf(id) !== index),
-      simpleAdvancedHidden: Array.from(panel?.querySelectorAll('[data-settings-advanced-only]') || [])
-        .every((node) => getComputedStyle(node).display === 'none'),
-      labelledSwitch: Boolean(document.querySelector('.settings-mode-switch[aria-label]')),
-      visibleGroupsHaveHeadings: visibleGroups.every((group) => {
-        const headingId = group.getAttribute('aria-labelledby');
-        const heading = headingId ? document.getElementById(headingId) : null;
-        return Boolean(heading && /^H[1-6]$/.test(heading.tagName) && getComputedStyle(heading).display !== 'none');
-      }),
-      advancedGroupsHidden: Array.from(panel?.querySelectorAll('[data-settings-group][data-settings-advanced-only]') || [])
-        .every((node) => getComputedStyle(node).display === 'none'),
+      categories: nav.map(node => node.dataset.settingsNav),
+      labels: nav.map(node => node.textContent.trim()),
+      iconsPresent: nav.every(node => node.querySelector('svg[aria-hidden="true"]')),
+      selected: nav.filter(node => node.getAttribute('aria-selected') === 'true').map(node => node.dataset.settingsNav),
+      visibleCategories: [...new Set(visible.map(node => node.dataset.settingsCategory))],
+      duplicateIds: [...document.querySelectorAll('[id]')].map(node => node.id).filter((id, index, all) => all.indexOf(id) !== index),
+      navScroll: getComputedStyle(layout.querySelector('.settings-nav')).overflowY,
+      contentScroll: getComputedStyle(layout.querySelector('.settings-box')).overflowY,
       summaryStatusTextOnly: (() => {
         const liveStatus = document.querySelector('#connectionProfileCheckStatus');
         return liveStatus?.getAttribute('role') === 'status'
@@ -7677,87 +7679,277 @@ export async function assertSettingsSimpleAdvancedModeContract(page, origin) {
           && document.querySelector('#connectionProfileSummary')?.getAttribute('role') === null
           && document.querySelector('#editProfileBtn')?.closest('[role="status"]') === null;
       })(),
+      hasNoModeSwitch: !document.querySelector('.settings-mode-switch'),
+      panelsHaveIds: categories.every(category => document.querySelector('[data-settings-nav="'+category+'"]')?.getAttribute('aria-controls')),
+      navControlsMatchPanel: categories.every(category => {
+        const button = document.querySelector('[data-settings-nav="'+category+'"]');
+        const panel = document.getElementById(button?.getAttribute('aria-controls'));
+        return panel?.getAttribute('role') === 'tabpanel' && panel.dataset.settingsCategory === category;
+      }),
+      tabpanelIds: [...document.querySelectorAll('[role="tabpanel"][data-settings-category]')].map(panel => panel.id).sort(),
+      panelNames: categories.flatMap(category => [...document.querySelectorAll('[role="tabpanel"][data-settings-category="'+category+'"]')]).every(panel => {
+        const label = document.getElementById(panel.getAttribute('aria-labelledby'));
+        return Boolean(label?.textContent.trim());
+      }),
+      settingsCardsHaveCategory: [...document.querySelectorAll('.settings-box .card')].every(card => {
+        let owners = 0;
+        for (let node = card; node; node = node.parentElement) if (node.matches('[data-settings-category]')) owners++;
+        return owners === 1;
+      }),
+      groupsHaveCategory: [...document.querySelectorAll('.settings-box > [data-settings-group], .settings-box > [data-settings-category]')]
+        .filter(node => !node.classList.contains('settings-category-back'))
+        .every(node => Boolean(node.dataset.settingsCategory)),
+      advancedControlsWithoutDisclosure: ['compareToggle','compareModelSearchInput','compareModels','imageSizeSelect','imageCountInput','temperature','maxTokens','thinkingBudget','jsonToggle','structuredToggle','sourceContextModeSelect','webSearchResultCount','semanticSearchEnabled','semanticTopKInput','autoSnapshotToggle','saveLocalSnapshotBtn','restoreLocalSnapshotBtn','tokenMeterFill'].filter(id => {
+        const control = document.getElementById(id);
+        const disclosure = control?.closest('details.settings-advanced, details.settings-data-details');
+        let owners = 0;
+        for (let node = control; node; node = node.parentElement) if (node.matches('[data-settings-category]')) owners++;
+        return owners !== 1 || !disclosure;
+      }),
+      basicSourceControlsVisible: ['filesOnlyToggle','citeFilesToggle','webSearchToggle'].every(id => {
+        const control = document.getElementById(id);
+        return Boolean(control?.closest('[data-settings-category="sources"]') && !control.closest('details.settings-advanced'));
+      }),
     };
   })()`);
-  assert.deepEqual(initial, {
-    mode: 'simple',
-    simpleChecked: true,
-    advancedChecked: false,
-    duplicateIds: [],
-    simpleAdvancedHidden: true,
-    labelledSwitch: true,
-    visibleGroupsHaveHeadings: true,
-    advancedGroupsHidden: true,
-    summaryStatusTextOnly: true,
-  });
+  assert.deepEqual(initial.categories, ['connection','model','response','sources','context','appearance','diagnostics']);
+  assert.deepEqual(initial.labels, ['Подключение','Модель и режимы','Ответы','Источники','Контекст и инструкции','Внешний вид','Диагностика']);
+  assert.equal(initial.iconsPresent, true);
+  assert.deepEqual(initial.selected, ['connection']);
+  assert.deepEqual(initial.visibleCategories, ['connection']);
+  assert.deepEqual(initial.duplicateIds, []);
+  assert.equal(initial.navScroll, 'auto');
+  assert.equal(initial.contentScroll, 'auto');
+  assert.equal(initial.summaryStatusTextOnly, true);
+  assert.equal(initial.hasNoModeSwitch, true);
+  assert.equal(initial.panelsHaveIds, true);
+  assert.equal(initial.navControlsMatchPanel, true, 'each navigation control must reference its matching category tabpanel');
+  assert.deepEqual(initial.tabpanelIds, ['settingsCategoryAppearance','settingsCategoryConnection','settingsCategoryContext','settingsCategoryDiagnostics','settingsCategoryModel','settingsCategoryResponse','settingsCategorySources'], 'each settings tab must have exactly one matching tabpanel');
+  assert.equal(initial.panelNames, true, 'each settings tabpanel must expose a resolvable accessible name');
+  assert.equal(initial.settingsCardsHaveCategory, true, 'every settings card must have exactly one category owner');
+  assert.equal(initial.groupsHaveCategory, true, 'settings groups must not be orphaned outside a category');
+  assert.deepEqual(initial.advancedControlsWithoutDisclosure, [], 'advanced controls must belong to one category and a native disclosure');
+  assert.equal(initial.basicSourceControlsVisible, true, 'file citation and web search controls must stay visible in Sources');
 
-  await page.click('#settingsModeAdvanced');
+  const originalTheme = await page.evaluate(`document.documentElement.dataset.theme`);
+  for (const { category, labels } of [
+    { category: 'context', labels: ['Проект чата', 'Память проекта'] },
+    { category: 'diagnostics', labels: ['Совместимость модели'] },
+  ]) {
+    await page.click(`[data-settings-nav="${category}"]`);
+    for (const theme of ['dark', 'light']) {
+      const visualAudit = await page.evaluate(`(theme => {
+        document.documentElement.dataset.theme = theme;
+        return ${JSON.stringify(labels)}.map(label => {
+        const title = [...document.querySelectorAll('.settings-group > .card > .card-title')]
+          .find(node => node.textContent.trim().startsWith(label));
+        if (!title) return { label, visible: false, alignedLeft: false, background: '' };
+        const text = title.firstElementChild || title.firstChild;
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        const titleBox = title.getBoundingClientRect();
+        const textBox = range.getBoundingClientRect();
+        return {
+          label,
+          visible: getComputedStyle(title).display !== 'none' && textBox.width > 0 && textBox.height > 0,
+          alignedLeft: Math.abs(textBox.left - titleBox.left) <= 2,
+          background: getComputedStyle(title.closest('.card')).backgroundColor,
+        };
+        });
+      })(${JSON.stringify(theme)})`);
+      assert.deepEqual(visualAudit.map(({ label, visible, alignedLeft }) => ({ label, visible, alignedLeft })),
+        labels.map(label => ({ label, visible: true, alignedLeft: true })),
+        `${theme} ${category} card headings must remain visible and left aligned`);
+      for (const card of visualAudit) {
+        assert.equal(card.background, theme === 'light' ? 'rgb(255, 255, 255)' : card.background,
+          'light settings card surface must remain white');
+        assert.notEqual(card.background, 'rgb(21, 30, 44)', 'dark settings cards must not use the legacy navy override');
+      }
+    }
+  }
+  await page.evaluate(`document.documentElement.dataset.theme = ${JSON.stringify(originalTheme)}`);
+
+  for (const category of initial.categories.slice(1)) {
+    await page.click(`[data-settings-nav="${category}"]`);
+    assert.deepEqual(await page.evaluate(`(() => ({
+      selected: [...document.querySelectorAll('[data-settings-nav][aria-selected="true"]')].map(node => node.dataset.settingsNav),
+      visible: [...new Set([...document.querySelectorAll('[data-settings-category]')].filter(node => !node.hidden).map(node => node.dataset.settingsCategory))],
+    }))()`), { selected: [category], visible: [category] });
+  }
+  await page.click('[data-settings-nav="context"]');
+  await page.evaluate(`document.querySelector('#settingsCategoryContextWorkspace').open = false`);
+  assert.deepEqual(await page.evaluate(`(() => {
+    const panel = document.querySelector('#settingsCategoryContext');
+    const workspace = document.querySelector('#settingsCategoryContextWorkspace');
+    const controls = ['autoCompactToggle','projectSelect'].map(id => document.getElementById(id));
+    return {
+      panelTag: panel?.tagName,
+      panelRole: panel?.getAttribute('role'),
+      tabpanelCount: document.querySelectorAll('[role="tabpanel"][data-settings-category="context"]').length,
+      headingVisible: Boolean(document.querySelector('#settingsContextHeading')?.getClientRects().length),
+      firstControlVisible: Boolean(controls[0]?.getClientRects().length),
+      workspaceSummaryVisible: Boolean(workspace?.querySelector(':scope>summary')?.getClientRects().length),
+      workspaceInitiallyCollapsed: workspace?.open === false,
+      nestedControlHidden: controls[1] ? !controls[1].checkVisibility() : false,
+      nestedControlOwnedByPanel: controls[1]?.closest('[data-settings-category="context"]') === panel,
+      workspaceHasNoPanelRole: !workspace?.hasAttribute('role') && !workspace?.hasAttribute('data-settings-category'),
+    };
+  })()`), {
+    panelTag: 'SECTION', panelRole: 'tabpanel', tabpanelCount: 1, headingVisible: true, firstControlVisible: true,
+    workspaceSummaryVisible: true, workspaceInitiallyCollapsed: true, nestedControlHidden: true,
+    nestedControlOwnedByPanel: true, workspaceHasNoPanelRole: true,
+  }, 'Context must show its category content, with Project and instructions as one nested disclosure');
+  await page.click('#settingsCategoryContextWorkspace > summary');
+  assert.equal(await page.evaluate(`(() => {
+    const panel = document.querySelector('#settingsCategoryContext');
+    const workspace = document.querySelector('#settingsCategoryContextWorkspace');
+    const control = document.querySelector('#projectSelect');
+    const bounds = control?.getBoundingClientRect();
+    const viewport = document.querySelector('.settings-box').getBoundingClientRect();
+    return Boolean(workspace.open && control?.getClientRects().length && control.closest('[data-settings-category="context"]') === panel
+      && bounds.left >= viewport.left - 1 && bounds.right <= viewport.right + 1 && document.querySelectorAll('[role="tabpanel"][data-settings-category="context"]').length === 1);
+  })()`), true, 'workspace controls must be visible and inside the single Context tabpanel when expanded');
+  await page.click('[data-settings-nav="diagnostics"]');
+  await page.click('.settings-data-details > summary');
+  assert.equal(await page.evaluate(`['autoSnapshotToggle','saveLocalSnapshotBtn','refreshLocalSnapshotsBtn','localSnapshotSelect','restoreLocalSnapshotBtn'].every(id => {
+    const node = document.getElementById(id);
+    return node?.closest('[data-settings-category="diagnostics"]') && node.getClientRects().length > 0;
+  })`), true, 'snapshot controls must be reachable inside Diagnostics');
+  await page.evaluate(`document.querySelector('[data-settings-nav="connection"]').focus()`);
+  await page.connection.send('Input.dispatchKeyEvent', { type:'keyDown', key:'ArrowDown', code:'ArrowDown', windowsVirtualKeyCode:40 }, page.sessionId);
+  await page.connection.send('Input.dispatchKeyEvent', { type:'keyUp', key:'ArrowDown', code:'ArrowDown', windowsVirtualKeyCode:40 }, page.sessionId);
+  assert.equal(await page.evaluate(`document.activeElement?.dataset.settingsNav`), 'model');
+
+  await page.setViewport({ width:390,height:844,mobile:true,deviceScaleFactor:2 });
+  await page.evaluate(`document.querySelector('.settings-layout').removeAttribute('data-mobile-category')`);
+  assert.equal(await page.evaluate(`getComputedStyle(document.querySelector('.settings-nav')).display !== 'none' && getComputedStyle(document.querySelector('.settings-box')).display === 'none'`), true);
+  assert.equal(await page.evaluate(`(() => {
+    const nav = document.querySelector('.settings-nav')?.getBoundingClientRect();
+    const items = [...document.querySelectorAll('[data-settings-nav]')];
+    return Boolean(nav && items.length === 7 && items.every(node => {
+      const box = node.getBoundingClientRect();
+      return box.width >= 44 && box.height >= 44 && box.left >= nav.left - 2 && box.right <= nav.right + 2 && node.scrollWidth <= node.clientWidth + 2;
+    }));
+  })()`), true, 'mobile category list must fit the viewport with full-size touch targets');
+  await page.click('[data-settings-nav="appearance"]');
+  assert.equal(await page.evaluate(`document.querySelector('.settings-layout').dataset.mobileCategory`), 'appearance');
+  await page.evaluate(`document.querySelector('.settings-layout').removeAttribute('data-mobile-category');document.querySelector('[data-settings-nav="connection"]').focus()`);
+  const activateNavKey = async (key, code, keyCode, text) => {
+    await page.connection.send('Input.dispatchKeyEvent', { type:'keyDown', key, code, windowsVirtualKeyCode:keyCode, text }, page.sessionId);
+    await page.connection.send('Input.dispatchKeyEvent', { type:'keyUp', key, code, windowsVirtualKeyCode:keyCode }, page.sessionId);
+  };
+  await activateNavKey('Enter', 'Enter', 13, '\r');
+  assert.deepEqual(await page.evaluate(`({ focus: document.activeElement?.classList.contains('settings-category-back'), category: document.querySelector('.settings-layout').dataset.mobileCategory })`), { focus: true, category: 'connection' }, 'Enter activation must move focus to visible Back on mobile');
+  await page.click('.settings-category-back');
+  assert.equal(await page.evaluate(`document.activeElement?.dataset.settingsNav`), 'connection');
+  await activateNavKey(' ', 'Space', 32, ' ');
+  assert.deepEqual(await page.evaluate(`({ focus: document.activeElement?.classList.contains('settings-category-back'), category: document.querySelector('.settings-layout').dataset.mobileCategory })`), { focus: true, category: 'connection' }, 'Space activation must move focus to visible Back on mobile');
+  await page.click('.settings-category-back');
+  assert.equal(await page.evaluate(`document.activeElement?.dataset.settingsNav`), 'connection');
+  await page.connection.send('Input.dispatchKeyEvent', { type:'keyDown', key:'ArrowDown', code:'ArrowDown', windowsVirtualKeyCode:40 }, page.sessionId);
+  await page.connection.send('Input.dispatchKeyEvent', { type:'keyUp', key:'ArrowDown', code:'ArrowDown', windowsVirtualKeyCode:40 }, page.sessionId);
+  assert.equal(await page.evaluate(`document.activeElement?.classList.contains('settings-category-back')`), true, 'mobile keyboard selection must keep focus in the visible view');
+  await page.click('.settings-category-back');
+  assert.deepEqual(await page.evaluate(`({ focus: document.activeElement?.dataset.settingsNav, listVisible: getComputedStyle(document.querySelector('.settings-nav')).display !== 'none' })`), { focus: 'model', listVisible: true }, 'Back must restore visible navigation and focus the selected category');
+  assert.equal(await page.evaluate(`!document.querySelector('.settings-layout').hasAttribute('data-mobile-category')`), true);
+  await page.setViewport({ width:1440,height:900,mobile:false });
+  await page.click('[data-settings-nav="appearance"]');
+
+  for (const width of [320,375,390,640,768,960,1098,1100,1920]) {
+    await page.setViewport({ width, height: 900, mobile: width <= 639, deviceScaleFactor: width <= 639 ? 2 : 1 });
+    if (width <= 639) await page.evaluate(`document.querySelector('.settings-layout').removeAttribute('data-mobile-category')`);
+    await page.click('[data-settings-nav="appearance"]');
+    const fits = await page.evaluate(`(() => {
+      const panel = document.querySelector('#settingsPanel')?.getBoundingClientRect();
+      const layout = document.querySelector('.settings-layout');
+      const nav = layout?.querySelector('.settings-nav');
+      const content = layout?.querySelector('.settings-box');
+      const active = layout?.querySelector('[data-settings-category="appearance"]');
+      const navBox = nav?.getBoundingClientRect();
+      const contentBox = content?.getBoundingClientRect();
+      const activeBox = active?.getBoundingClientRect();
+      return Boolean(panel && layout && nav && content && active && navBox && contentBox && activeBox
+        && panel.left >= -1 && panel.right <= window.innerWidth + 1
+        && document.documentElement.scrollWidth <= window.innerWidth + 1
+        && content.scrollWidth <= content.clientWidth + 1
+        && activeBox.left >= contentBox.left - 2 && activeBox.right <= contentBox.right + 2
+        && getComputedStyle(nav).overflowY === 'auto' && getComputedStyle(content).overflowY === 'auto'
+        && (window.innerWidth <= 639 ? navBox.width === 0 && contentBox.width > 0 : navBox.width > 0 && contentBox.width > 0)
+        && (window.innerWidth < 1100 ? panel.width >= window.innerWidth - 2 && panel.left <= 1 : panel.width <= 961 && panel.left >= 80)
+        && (window.innerWidth >= 1100 ? document.querySelector('main')?.getBoundingClientRect().width > 0 : true));
+    })()`);
+    assert.equal(fits, true, `settings category must fit its responsive panel at ${width}px`);
+  }
+
+  await page.setViewport({ width:1440,height:900,mobile:false });
+  await page.click('[data-settings-nav="response"]');
   await page.fill('#maxTokens', '3584');
   await page.fill('#temperature', '0.7');
+  await page.click('[data-settings-nav="sources"]');
   await page.fill('#sourceContextModeSelect', 'focused');
-  await page.click('#settingsModeSimple');
-  await page.evaluate('new Promise((resolve) => setTimeout(resolve, 650))');
+  await page.click('[data-settings-nav="response"]');
+  assert.deepEqual(await page.evaluate(`({ maxTokens: document.querySelector('#maxTokens').value, temperature: document.querySelector('#temperature').value })`), { maxTokens: '3584', temperature: '0.7' }, 'editing values must survive switching settings categories');
+  await page.click('[data-settings-nav="sources"]');
+  assert.equal(await page.evaluate(`document.querySelector('#sourceContextModeSelect').value`), 'focused', 'source setting edits must survive category switches');
+  await page.click('[data-settings-nav="appearance"]');
+
+  for (const preference of ['light','dark','system']) {
+    await page.click(`[data-theme-preference="${preference}"]`);
+    assert.equal(await page.evaluate(`window.LocalChatAI.app.state.themePreference`), preference);
+    assert.equal(await page.evaluate(`document.querySelector('[data-theme-preference="${preference}"]').getAttribute('aria-checked')`), 'true');
+    await page.click('[data-settings-nav="response"]');
+    await page.click('[data-settings-nav="appearance"]');
+    assert.equal(await page.evaluate(`document.querySelector('[data-theme-preference="${preference}"]').getAttribute('aria-checked')`), 'true', `${preference} preference edit must survive category switches`);
+    await page.click('#closeSettingsBtn');
+    await page.navigate(`${origin}/`);
+    await waitForAppReady(page);
+    assert.equal(await page.evaluate(`window.LocalChatAI.app.state.themePreference`), preference, `${preference} theme preference must survive reload`);
+    await page.click('#openSettingsBtn');
+  }
+  await page.connection.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] }, page.sessionId);
+  await page.waitFor(`window.LocalChatAI.app.state.theme === 'dark'`);
+  await page.connection.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] }, page.sessionId);
+  await page.waitFor(`window.LocalChatAI.app.state.theme === 'light'`);
+  assert.equal(await page.evaluate(`window.LocalChatAI.app.state.themePreference`), 'system');
+  const persistedSystemTheme = await page.evaluate(`new Promise((resolve, reject) => {
+    const request = indexedDB.open('web-chat-ai-ui-v4');
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const db = request.result;
+      const read = db.transaction('meta').objectStore('meta').get('app');
+      read.onerror = () => { db.close(); reject(read.error); };
+      read.onsuccess = () => { const value = read.result?.themePreference; db.close(); resolve(value); };
+    };
+  })`);
+  assert.equal(persistedSystemTheme, 'system', 'system preference must be written to existing META record');
+  await page.click('[data-settings-nav="connection"]');
+  await page.click('#closeSettingsBtn');
   await page.navigate(`${origin}/`);
   await waitForAppReady(page);
-  await page.click('#openSettingsBtn');
-  await page.waitFor('document.querySelector("#settingsPanel")?.classList.contains("open")');
-
-  const persisted = await page.evaluate(`(() => {
-    const app = window.LocalChatAI.app;
-    const chat = app.state.chats.find((item) => item.id === app.state.currentChatId);
-    const backup = window.LocalChatAI.db.buildBackupPayload({}, {});
-    return {
-      mode: document.querySelector('#settingsPanel')?.dataset.settingsViewMode || '',
-      maxTokens: document.querySelector('#maxTokens')?.value || '',
-      temperature: document.querySelector('#temperature')?.value || '',
-      sourceMode: document.querySelector('#sourceContextModeSelect')?.value || '',
-      chatHasMode: Object.hasOwn(chat?.settings || {}, 'settingsViewMode') || Object.hasOwn(chat?.settings || {}, 'settingsMode'),
-      exportHasMode: JSON.stringify(backup).includes('settingsViewMode') || JSON.stringify(backup).includes('settingsMode'),
+  assert.equal(await page.evaluate(`window.LocalChatAI.app.state.themePreference`), 'system', 'system preference must survive reload');
+  const systemThemeBeforeQuickAction = await page.evaluate(`window.LocalChatAI.app.state.theme`);
+  await page.click('#themeBtn');
+  const quickActionPreference = await page.evaluate(`window.LocalChatAI.app.state.themePreference`);
+  assert.equal(quickActionPreference, systemThemeBeforeQuickAction === 'dark' ? 'light' : 'dark', 'quick theme action from system mode must choose the explicit opposite theme');
+  const persistedQuickActionTheme = await page.evaluate(`new Promise((resolve, reject) => {
+    const request = indexedDB.open('web-chat-ai-ui-v4');
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const db = request.result;
+      const read = db.transaction('meta').objectStore('meta').get('app');
+      read.onerror = () => { db.close(); reject(read.error); };
+      read.onsuccess = () => { const value = read.result?.themePreference; db.close(); resolve(value); };
     };
-  })()`);
-  assert.deepEqual(persisted, {
-    mode: 'simple',
-    maxTokens: '3584',
-    temperature: '0.7',
-    sourceMode: 'focused',
-    chatHasMode: false,
-    exportHasMode: false,
-  });
-
-  const responsive = [];
-  for (const viewport of [
-    { width: 320, height: 740, mobile: true, deviceScaleFactor: 2 },
-    { width: 390, height: 844, mobile: true, deviceScaleFactor: 2 },
-    { width: 768, height: 1024, mobile: true, deviceScaleFactor: 2 },
-    { width: 1098, height: 870, mobile: false },
-    { width: 1920, height: 1080, mobile: false },
-  ]) {
-    await page.setViewport(viewport);
-    responsive.push(await page.evaluate(`(() => {
-      const panel = document.querySelector('#settingsPanel');
-      const box = panel?.querySelector('.settings-box');
-      const rect = panel?.getBoundingClientRect();
-      return {
-        pageFits: document.documentElement.scrollWidth <= window.innerWidth + 1,
-        panelFits: Boolean(rect && rect.left >= -1 && rect.right <= window.innerWidth + 1),
-        contentFits: Boolean(box && box.scrollWidth <= box.clientWidth + 1),
-      };
-    })()`));
-  }
-  assert.equal(responsive.every((result) => result.pageFits && result.panelFits && result.contentFits), true);
-
-  await page.click('#settingsModeAdvanced');
-  assert.equal(await page.evaluate(`Array.from(document.querySelectorAll('.settings-disclosure')).every(node => !node.parentElement.closest('.settings-disclosure'))`), true, 'all five settings disclosures must open independently');
-  const advanced = await page.evaluate(`(() => ({
-    visibleGroups: Array.from(document.querySelectorAll('[data-settings-group]')).filter((node) => node.getBoundingClientRect().height > 0).length,
-    visibleHeadings: Array.from(document.querySelectorAll('.settings-group-heading')).filter((node) => getComputedStyle(node).display !== 'none').length,
-    presetCount: document.querySelectorAll('[data-response-preset]').length,
-    activePresetCount: document.querySelectorAll('[data-response-preset][aria-pressed="true"]').length,
-  }))()`);
-  assert.deepEqual(advanced, { visibleGroups: 7, visibleHeadings: 5, presetCount: 3, activePresetCount: 1 });
-  await page.click('#closeSettingsBtn');
+  })`);
+  assert.equal(persistedQuickActionTheme, quickActionPreference);
+  await page.navigate(`${origin}/`);
+  await waitForAppReady(page);
+  assert.equal(await page.evaluate(`window.LocalChatAI.app.state.themePreference`), quickActionPreference, 'explicit theme preference must survive reload');
 }
 
+export async function assertSettingsSimpleAdvancedModeContract(page, origin) {
+  await assertSettingsCategoryNavigation(page, origin);
+}
 export async function assertStageFiveQuickActions(page, origin) {
   await page.connection.send('Page.bringToFront',{},page.sessionId);
   const nativeKey=async(key,code,keyCode)=>{
@@ -7827,9 +8019,9 @@ export async function assertStageFiveQuickActions(page, origin) {
   await nativeKey('Escape','Escape',27);
   await page.waitFor(`document.activeElement.id==='commandMenuBtn'&&!document.querySelector('#commandBackdrop').classList.contains('visible')`);
   await page.click('#openSettingsBtn');
-  await page.click('#settingsModeAdvanced');
-  const disclosureState=await page.evaluate(`({scroll:document.querySelector('#chatScroll').scrollTop,budget:document.querySelector('#thinkingBudget').value,groups:Array.from(document.querySelectorAll('.settings-disclosure')).map(node=>node.dataset.settingsGroup)})`);
-  for(const group of disclosureState.groups){
+  const disclosureState=await page.evaluate(`({scroll:document.querySelector('#chatScroll').scrollTop,budget:document.querySelector('#thinkingBudget').value,groups:Array.from(document.querySelectorAll('.settings-disclosure[data-settings-category]')).map(node=>({group:node.dataset.settingsGroup,category:node.dataset.settingsCategory}))})`);
+  for(const {group,category} of disclosureState.groups){
+    await page.click('[data-settings-nav="'+category+'"]');
     await page.evaluate(`(() => {const node=document.querySelector('.settings-disclosure[data-settings-group="'+${JSON.stringify(group)}+'"]');node.open=false;node.querySelector(':scope>summary').focus();})()`);
     await nativeKey(' ','Space',32);
     await page.waitFor(`document.querySelector('.settings-disclosure[data-settings-group="'+${JSON.stringify(group)}+'"]').open`);
@@ -7848,10 +8040,8 @@ export async function assertStageFiveQuickActions(page, origin) {
 export async function assertSettingsPanelLayout(page) {
   await page.click('#openSettingsBtn');
   await page.waitFor('document.querySelector("#settingsPanel")?.classList.contains("open")');
-  const previousMode = await page.evaluate(`document.querySelector('#settingsPanel')?.dataset.settingsViewMode || 'simple'`);
+  await page.click('[data-settings-nav="context"]');
   try {
-    if (previousMode !== 'advanced') await page.click('#settingsModeAdvanced');
-    await page.waitFor(`document.querySelector('#settingsPanel')?.dataset.settingsViewMode === 'advanced'`);
     const layout = await page.evaluate(`(() => {
       const panel = document.querySelector('#settingsPanel');
       const box = panel?.querySelector('.settings-box');
@@ -7892,9 +8082,6 @@ export async function assertSettingsPanelLayout(page) {
       cardsFitPanel: true,
     });
   } finally {
-    const restoreSelector = previousMode === 'advanced' ? '#settingsModeAdvanced' : '#settingsModeSimple';
-    const restored = await page.evaluate(`document.querySelector(${JSON.stringify(restoreSelector)})?.checked === true`);
-    if (!restored) await page.click(restoreSelector);
     await page.click('#closeSettingsBtn');
     await page.waitFor('!document.querySelector("#settingsPanel")?.classList.contains("open")');
   }
@@ -7916,6 +8103,7 @@ export async function assertProfileActionsMenuVisible(page) {
     })()`);
     await page.click('#openSettingsBtn');
     await page.waitFor('document.querySelector("#settingsPanel")?.classList.contains("open")');
+    await page.click('[data-settings-nav="connection"]');
     await page.evaluate(`(() => {
       const summary = document.querySelector('#profileActionsMenu > summary');
       summary?.scrollIntoView({ block: 'center', inline: 'nearest' });
@@ -9975,18 +10163,7 @@ export async function assertOperationRouting(page) {
 
   await page.click('#openSettingsBtn');
   await page.waitFor('document.querySelector("#settingsPanel")?.classList.contains("open")');
-  await page.click('#settingsModeSimple');
-  await page.waitFor('document.querySelector("#settingsPanel")?.dataset.settingsViewMode === "simple"');
-  const simpleImageOptionsHidden = await page.evaluate(`(() => {
-    const imageOptions = document.querySelector('#imageOptions');
-    const rect = imageOptions?.getBoundingClientRect();
-    return Boolean(imageOptions?.hidden === false)
-      && Boolean(rect && rect.width === 0 && rect.height === 0)
-      && window.LocalChatAI?.app?.state?.operationMode === 'image';
-  })()`);
-  assert.equal(simpleImageOptionsHidden, true, 'simple settings must hide advanced image options without changing image mode state');
-  await page.click('#settingsModeAdvanced');
-  await page.waitFor('document.querySelector("#settingsPanel")?.dataset.settingsViewMode === "advanced"');
+  await page.click('[data-settings-nav="model"]');
   const operationLayout = await page.evaluate(`(() => {
     const composer = document.querySelector('#composer');
     const imageOptions = document.querySelector('#imageOptions');
@@ -13842,6 +14019,11 @@ export async function assertLocalUserEntryStoryLoop(page, origin) {
   await page.setViewport({ width: 1366, height: 900, mobile: false });
   await page.navigate(`${origin}/`);
   await waitForAppReady(page);
+  const recoveryPromptVisible = await page.evaluate(`document.querySelector("#dialogBackdrop")?.classList.contains("visible") && document.querySelector("#dialogTitle")?.textContent.trim() === "Найдена локальная копия рабочего пространства"`);
+  if (recoveryPromptVisible) {
+    await page.click('#dialogCancel');
+    await page.waitFor('!document.querySelector("#dialogBackdrop")?.classList.contains("visible")');
+  }
 
   const firstRun = await page.evaluate(`(async () => {
     const app = window.LocalChatAI.app;
@@ -15443,6 +15625,8 @@ export async function assertWorkspaceBackupBrowserRuntimeContract(page, origin) 
       compactionSettings: JSON.parse(JSON.stringify(app.state.compactionSettings || {})),
       globalSystemPrompt: app.state.globalSystemPrompt,
       globalSystemPromptEnabled: app.state.globalSystemPromptEnabled,
+      theme: app.state.theme,
+      themePreference: app.state.themePreference,
       activePersonaId: app.state.activePersonaId,
       modelCatalog: JSON.parse(JSON.stringify(app.state.modelCatalog || null)),
       modelCheckCache: JSON.parse(JSON.stringify(app.state.modelCheckCache || {})),
@@ -15485,6 +15669,14 @@ export async function assertWorkspaceBackupBrowserRuntimeContract(page, origin) 
       app.state.modelCheckCache = { [enteredKey + '|browser-mock|chat']: { status: 'ok', note: enteredKey } };
 
       const backup = db.buildBackupPayload({}, { baseUrl: location.origin, modelId: 'browser-mock', apiKey: enteredKey });
+      const themePreferenceRoundTrips = ['system','light','dark'].map((preference) => {
+        app.state.themePreference = preference;
+        app.state.theme = preference === 'system' ? 'dark' : preference;
+        const themeBackup = db.buildBackupPayload({}, { baseUrl: location.origin, modelId: 'browser-mock', apiKey: enteredKey });
+        const imported = db.normalizeImportPayload(themeBackup);
+        const normalized = db.normalizeWorkspaceBackup({ payload: themeBackup });
+        return { preference, backup: themeBackup.themePreference, imported: imported.themePreference, normalized: normalized.themePreference };
+      });
       const backupText = JSON.stringify(backup);
       const normalizedImport = db.normalizeImportPayload({
         settings: { apiKey: enteredKey, apiKeyConfigured: true },
@@ -15528,6 +15720,7 @@ export async function assertWorkspaceBackupBrowserRuntimeContract(page, origin) 
       return {
         backupSchemaVersion: backup.schemaVersion,
         backupDbSchemaVersion: backup.dbSchemaVersion,
+        themePreferenceRoundTrips,
         runtimeSchemaVersion: db.WORKSPACE_SCHEMA_VERSION,
         runtimeDbSchemaVersion: db.DB_SCHEMA_VERSION,
         backupApiKeyExported: backup.apiKey?.exported,
@@ -15571,6 +15764,8 @@ export async function assertWorkspaceBackupBrowserRuntimeContract(page, origin) 
       app.state.compactionSettings = snapshot.compactionSettings;
       app.state.globalSystemPrompt = snapshot.globalSystemPrompt;
       app.state.globalSystemPromptEnabled = snapshot.globalSystemPromptEnabled;
+      app.state.theme = snapshot.theme;
+      app.state.themePreference = snapshot.themePreference;
       app.state.activePersonaId = snapshot.activePersonaId;
       app.state.modelCatalog = snapshot.modelCatalog;
       app.state.modelCheckCache = snapshot.modelCheckCache;
@@ -15586,6 +15781,7 @@ export async function assertWorkspaceBackupBrowserRuntimeContract(page, origin) 
 
   assert.equal(result.backupSchemaVersion, result.runtimeSchemaVersion);
   assert.equal(result.backupDbSchemaVersion, result.runtimeDbSchemaVersion);
+  assert.deepEqual(result.themePreferenceRoundTrips, ['system','light','dark'].map(preference => ({ preference, backup: preference, imported: preference, normalized: preference })), 'workspace backup/import normalization must preserve every theme preference');
   assert.equal(result.backupApiKeyExported, false);
   assert.equal(result.backupApiKeyConfigured, true);
   assert.equal(result.backupSettingsApiKeyConfigured, true);
@@ -17160,6 +17356,7 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
       document.querySelector('#openSettingsBtn')?.click();
       const settingsOpened = await waitForClass('#settingsPanel', 'open', true);
       await waitForFit('#settingsPanel');
+      document.querySelector('[data-settings-nav="connection"]')?.click();
       const settingsOpenTransformReset = await waitForTransformReset('#settingsPanel');
       const settingsBox = rect('#settingsPanel');
       const settingsScroller = document.querySelector('#settingsPanel .settings-box');
@@ -17221,14 +17418,23 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
         '#settingsPanel input',
         '#settingsPanel select',
         '#settingsPanel textarea',
-        '#settingsPanel button',
+        '#settingsPanel .settings-box button',
       ].join(','))).filter((node) => node instanceof HTMLElement && node.offsetParent !== null);
+      const settingsInternalOverflowDiagnostics = settingsInternalNodes.filter((node) => {
+        const box = node.getBoundingClientRect();
+        return !settingsScrollerBox || box.width <= 0 || box.left < settingsScrollerBox.left - 2 || box.right > settingsScrollerBox.right + 2 || node.scrollWidth > node.clientWidth + 2;
+      }).map((node) => ({ selector: node.id ? '#' + node.id : node.className || node.tagName, rect: node.getBoundingClientRect().toJSON(), scrollWidth: node.scrollWidth, clientWidth: node.clientWidth }));
       const settingsInternalNoOverflow = Boolean(settingsScrollerBox && settingsInternalNodes.length > 0 && settingsInternalNodes.every((node) => {
         const box = node.getBoundingClientRect();
         return box.width > 0 &&
           box.left >= settingsScrollerBox.left - 2 &&
           box.right <= settingsScrollerBox.right + 2 &&
           node.scrollWidth <= node.clientWidth + 2;
+      }));
+      const settingsNavBox = document.querySelector('#settingsPanel .settings-nav')?.getBoundingClientRect();
+      const settingsNavItemsFit = getComputedStyle(document.querySelector('#settingsPanel .settings-nav')).display === 'none' || Boolean(settingsNavBox && document.querySelectorAll('#settingsPanel [data-settings-nav]').length === 7 && Array.from(document.querySelectorAll('#settingsPanel [data-settings-nav]')).every((node) => {
+        const box = node.getBoundingClientRect();
+        return box.width > 0 && box.left >= settingsNavBox.left - 2 && box.right <= settingsNavBox.right + 2 && node.scrollWidth <= node.clientWidth + 2;
       }));
       const settingsPanelInViewport = Boolean(
         settingsPanelBox &&
@@ -17244,34 +17450,31 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
         await sleep(80);
         settingsControlDiagnostics.push(pointerDiagnostic(selector));
       };
-      const waitForSettingsMode = async (mode, timeout = 900) => {
-        const started = performance.now();
-        while (performance.now() - started < timeout) {
-          if (document.querySelector('#settingsPanel')?.dataset.settingsViewMode === mode) return true;
-          await sleep(25);
-        }
-        return document.querySelector('#settingsPanel')?.dataset.settingsViewMode === mode;
-      };
-      for (const selector of ['#closeSettingsBtn', '#settingsModeSimple + span', '#settingsModeAdvanced + span', '#editProfileBtn']) {
-        await captureSettingsControl(selector, selector === '#closeSettingsBtn' ? 'nearest' : 'center');
-      }
-      const settingsModeTouchTargets = window.innerWidth > 860 || settingsControlDiagnostics
-        .filter((item) => item.selector === '#settingsModeSimple + span' || item.selector === '#settingsModeAdvanced + span')
-        .every((item) => item.rect?.height >= 44);
+      const settingsNavItems = [...document.querySelectorAll('[data-settings-nav]')];
+      const settingsModeTouchTargets = settingsNavItems.length === 7 && settingsNavItems.every((node) => Number.parseFloat(getComputedStyle(node).minHeight) >= 44);
+      for (const selector of ['#closeSettingsBtn', '#editProfileBtn']) await captureSettingsControl(selector, selector === '#closeSettingsBtn' ? 'nearest' : 'center');
+      if (window.innerWidth <= 639) await captureSettingsControl('.settings-category-back', 'nearest');
       document.querySelector('#editProfileBtn')?.click();
       await sleep(80);
       await captureSettingsControl('#profileEditorSaveBtn');
       document.querySelector('#profileEditorCancelBtn')?.click();
       await sleep(80);
       const advancedSettingsSelectors = ['[data-response-preset="precise"]', '#streamToggle + span', '#filesOnlyToggle + span', '#webSearchToggle + span'];
-      const settingsAdvancedHiddenInSimple = advancedSettingsSelectors.every((selector) => !visible(selector));
-      document.querySelector('#settingsModeAdvanced + span')?.click();
-      const settingsAdvancedOpened = await waitForSettingsMode('advanced');
-      for (const selector of advancedSettingsSelectors) {
-        await captureSettingsControl(selector);
-      }
-      document.querySelector('#settingsModeSimple + span')?.click();
-      const settingsReturnedToSimple = await waitForSettingsMode('simple');
+      const selectCategory = (category) => {
+        const layout = document.querySelector('.settings-layout');
+        if (window.innerWidth <= 639) layout?.removeAttribute('data-mobile-category');
+        document.querySelector('[data-settings-nav="'+category+'"]')?.click();
+      };
+      selectCategory('response');
+      await captureSettingsControl(advancedSettingsSelectors[0]);
+      await captureSettingsControl(advancedSettingsSelectors[1]);
+      const settingsAdvancedOpened = visible(advancedSettingsSelectors[0]) && visible(advancedSettingsSelectors[1]);
+      selectCategory('sources');
+      await captureSettingsControl(advancedSettingsSelectors[2]);
+      await captureSettingsControl(advancedSettingsSelectors[3]);
+      const settingsAdvancedHiddenInSimple = settingsNavItems.length === 7 && !document.querySelector('.settings-mode-switch');
+      selectCategory('connection');
+      const settingsReturnedToSimple = document.querySelector('[data-settings-nav="connection"]')?.getAttribute('aria-selected') === 'true';
       const settingsControlsClickable = settingsControlDiagnostics.every((item) => item.interactive);
       const settingsBackgroundAfter = {
         chatScrollTop: document.querySelector('#chatScroll')?.scrollTop ?? null,
@@ -17426,6 +17629,8 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
         settingsHeaderStickyVisible,
         settingsScrollContainer,
         settingsInternalNoOverflow,
+        settingsInternalOverflowDiagnostics,
+        settingsNavItemsFit,
         settingsPanelInViewport,
         settingsControlsClickable,
         settingsControlDiagnostics,
@@ -17529,7 +17734,8 @@ export async function assertInteractivePanelsResponsivePolish(page, origin) {
     assert.equal(panelState.settingsNoHorizontalScroll, true, `settings horizontal overflow at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.settingsHeaderStickyVisible, true, `settings header is not sticky/visible at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.settingsScrollContainer, true, `settings internal scroll container broken at ${viewport.width}x${viewport.height}`);
-    assert.equal(panelState.settingsInternalNoOverflow, true, `settings inner controls overflow at ${viewport.width}x${viewport.height}`);
+    assert.equal(panelState.settingsInternalNoOverflow, true, `settings inner controls overflow at ${viewport.width}x${viewport.height}: ${JSON.stringify(panelState.settingsInternalOverflowDiagnostics)}`);
+    assert.equal(panelState.settingsNavItemsFit, true, `settings navigation overflow at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.settingsPanelInViewport, true, `settings panel left viewport at ${viewport.width}x${viewport.height}`);
     assert.equal(panelState.settingsControlsClickable, true, `settings controls blocked at ${viewport.width}x${viewport.height}: ${JSON.stringify(panelState.settingsControlDiagnostics)}`);
     assert.equal(panelState.settingsModeTouchTargets, true, `settings mode touch targets below 44px at ${viewport.width}x${viewport.height}: ${JSON.stringify(panelState.settingsControlDiagnostics)}`);
@@ -21328,27 +21534,18 @@ export async function assertTogglesStoryLoop(page, origin) {
 
   const originalViewState = await page.evaluate(`(() => ({
     theme: document.documentElement.getAttribute('data-theme'),
-    mode: document.documentElement.getAttribute('data-theme-mode'),
+    hasLegacyMode: document.documentElement.hasAttribute('data-theme-mode'),
   }))()`);
   if (originalViewState.theme !== 'light') await runCommandMenuAction(page, 'theme');
-  if (originalViewState.mode !== 'normal') await runCommandMenuAction(page, 'toggle-minimal');
 
   const initialViewState = await page.evaluate(`(() => ({
     theme: document.documentElement.getAttribute('data-theme'),
-    mode: document.documentElement.getAttribute('data-theme-mode'),
+    hasLegacyMode: document.documentElement.hasAttribute('data-theme-mode'),
   }))()`);
   await runCommandMenuAction(page, 'theme');
   const afterThemeToggle = await page.evaluate(`document.documentElement.getAttribute('data-theme')`);
   await runCommandMenuAction(page, 'theme');
   const backToInitialTheme = await page.evaluate(`document.documentElement.getAttribute('data-theme')`);
-  await runCommandMenuAction(page, 'toggle-minimal');
-  const afterModeToggle = await page.evaluate(`(() => ({
-    attribute: document.documentElement.getAttribute('data-theme-mode'),
-    state: window.LocalChatAI?.app?.state?.themeMode || '',
-  }))()`);
-  const persistedMode = await page.evaluate(`(async()=>{for(let i=0;i<40;i++){if((await idbGet('meta','app'))?.themeMode==='minimal')return true;await new Promise(resolve=>setTimeout(resolve,50))}return false})()`);
-  await runCommandMenuAction(page, 'toggle-minimal');
-  const backToInitialMode = await page.evaluate(`document.documentElement.getAttribute('data-theme-mode')`);
 
   const themeLoop = await page.evaluate(`(() => {
     const themeBtn = document.querySelector('#themeBtn');
@@ -21364,30 +21561,38 @@ export async function assertTogglesStoryLoop(page, origin) {
     };
   })()`);
 
-  if (originalViewState.mode !== 'normal') await runCommandMenuAction(page, 'toggle-minimal');
   if (originalViewState.theme !== 'light') await runCommandMenuAction(page, 'theme');
   const restoredViewState = await page.evaluate(`(() => ({
     theme: document.documentElement.getAttribute('data-theme'),
-    mode: document.documentElement.getAttribute('data-theme-mode'),
+    hasLegacyMode: document.documentElement.hasAttribute('data-theme-mode'),
   }))()`);
 
   assert.equal(themeLoop.available, true, 'direct theme action must exist');
-  assert.deepEqual(initialViewState, { theme: 'light', mode: 'normal' }, 'theme story must begin from a deterministic state');
+  assert.deepEqual(initialViewState, { theme: 'light', hasLegacyMode: false }, 'theme story must begin from a deterministic state without legacy mode');
   assert.notEqual(afterThemeToggle, initialViewState.theme, 'theme command must switch the colour scheme');
   assert.equal(backToInitialTheme, initialViewState.theme, 'theme command must toggle back');
-  assert.deepEqual(afterModeToggle, { attribute: 'minimal', state: 'minimal' }, 'theme mode command must switch runtime and DOM state');
-  assert.equal(persistedMode, true, 'theme mode command must persist without a sidebar button');
-  assert.equal(backToInitialMode, 'normal', 'theme mode command must toggle back');
+  assert.equal(initialViewState.hasLegacyMode, false, 'legacy META mode must not return as a runtime setting');
   assert.ok(themeLoop.themeAccessibleName.length > 0, 'theme button must expose an accessible name');
   assert.equal(themeLoop.themeHidden, false, 'direct theme button must remain visible');
   assert.deepEqual(restoredViewState, originalViewState, 'theme story must restore its incoming state');
-
+  await page.evaluate(`document.querySelector('#commandMenuBtn')?.click()`);
+  await page.waitFor('document.querySelector("#commandBackdrop")?.classList.contains("visible")');
+  assert.equal(await page.evaluate(`Boolean(document.querySelector('[data-command-id="toggle-minimal"]'))`), false, 'command menu must not expose the removed mode');
+  await page.connection.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }, page.sessionId);
+  await page.connection.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }, page.sessionId);
   await openSettingsPanel(page);
-  await page.click('#settingsModeAdvanced');
-  await page.waitFor('document.querySelector("#settingsPanel")?.dataset.settingsViewMode === "advanced"');
-  const settingsToggles = await page.evaluate(`(() => {
-    const ids = ['streamToggle', 'compareToggle', 'filesOnlyToggle', 'citeFilesToggle', 'webSearchToggle'];
-    return ids.map((id) => {
+  await page.click('[data-settings-nav="appearance"]');
+  assert.equal(await page.evaluate(`Boolean(document.querySelector('#settingsThemeModeBtn'))`), false, 'settings must not expose the removed mode');
+
+  for (const { id, category } of [
+    { id: 'streamToggle', category: 'response' },
+    { id: 'compareToggle', category: 'model' },
+    { id: 'filesOnlyToggle', category: 'sources' },
+    { id: 'citeFilesToggle', category: 'sources' },
+    { id: 'webSearchToggle', category: 'sources' },
+  ]) {
+    await page.click(`[data-settings-nav="${category}"]`);
+    const toggle = await page.evaluate(`((id) => {
       const input = document.getElementById(id);
       if (!(input instanceof HTMLInputElement)) return { id, present: false };
       if (input.checked) input.click();
@@ -21396,20 +21601,13 @@ export async function assertTogglesStoryLoop(page, origin) {
       const afterClick = input.checked;
       input.click();
       const restored = input.checked;
-      const labelled = Boolean(
-        input.getAttribute('aria-label')
-        || input.closest('label')
-        || (input.id && document.querySelector('label[for="' + input.id + '"]')),
-      );
+      const labelled = Boolean(input.getAttribute('aria-label') || input.closest('label') || document.querySelector('label[for="' + id + '"]'));
       const rect = input.closest('.toggle-row')?.getBoundingClientRect();
       return { id, present: true, initialUnchecked: before === false, visible: Boolean(rect && rect.width > 0 && rect.height > 0), toggled: afterClick === true, restored: restored === false, labelled };
-    });
-  })()`);
-
-  for (const toggle of settingsToggles) {
+    })(${JSON.stringify(id)})`);
     assert.equal(toggle.present, true, `${toggle.id} must exist in settings`);
     assert.equal(toggle.initialUnchecked, true, `${toggle.id} story must start unchecked`);
-    assert.equal(toggle.visible, true, `${toggle.id} must be visible in advanced settings`);
+    assert.equal(toggle.visible, true, `${toggle.id} must be visible in its settings category`);
     assert.equal(toggle.toggled, true, `${toggle.id} must react to a click`);
     assert.equal(toggle.restored, true, `${toggle.id} must return to its previous value`);
     assert.equal(toggle.labelled, true, `${toggle.id} must have an accessible label`);

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -30,7 +31,8 @@ export async function runSuite() {
     token: 'agent-tooltips-test-token',
   });
   const sessionMonitor = createSessionMonitor({ idleMs: 60_000, startupGraceMs: 60_000 });
-  const server = createStaticServer(root, { projectRootStore, sessionMonitor });
+  const workspaceBackupDir = await mkdtemp(join(tmpdir(), `web-chat-agent-tooltip-backups-${process.pid}-`));
+  const server = createStaticServer(root, { projectRootStore, sessionMonitor, workspaceBackupDir });
   let browser = null;
   try {
     const origin = await listen(server);
@@ -268,8 +270,15 @@ export async function runSuite() {
     page.assertNoBrowserErrors();
     console.log('browser_agent_editor_tooltips: PASS');
   } finally {
-    await browser?.close();
-    await closeServer(server);
+    try {
+      await browser?.close();
+    } finally {
+      try {
+        await closeServer(server);
+      } finally {
+        await rm(workspaceBackupDir, { recursive: true, force: true });
+      }
+    }
   }
 }
 
