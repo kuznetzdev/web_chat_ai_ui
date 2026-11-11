@@ -236,4 +236,15 @@ assert.equal(packageJson.scripts['test:browser:live'].split(' && ').includes('np
 assert.equal(packageJson.scripts.verify.split(' && ').includes('npm run test:settings_view_mode_contract'), true);
 assert.equal(packageJson.scripts['test:browser'].split(' && ').includes('npm run test:browser_settings_view_mode'), true);
 
+
+assert.match(html, /id="settingsCurrentSection"/, 'settings header must follow active category');
+assert.match(html, /class="settings-category-back"[^>]*>[\s\S]*?Все разделы/, 'mobile back action needs a clear label');
+for(const theme of ['system','light','dark']){
+  assert.match(html, new RegExp('data-theme-preference="'+theme+'"[^>]*>\\s*<span class="theme-preference-icon"'), 'theme choice needs a vector icon');
+}
+assert.match(views, /if\(content\)content\.scrollTop=0/, 'settings category change must reset scroll');
+assert.match(views, /settings-category-back'\)\?\.focus/, 'mobile category opening must focus a visible control');
+assert.match(views, /input\.setAttribute\('aria-label',label\)/, 'unlabelled switches need accessible names');
+assert.match(styles, /\.theme-preference-icon svg\{/, 'theme icons need normalized sizing');
+
 console.log('settings view mode contract: PASS');

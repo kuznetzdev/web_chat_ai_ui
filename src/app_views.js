@@ -870,7 +870,36 @@ function getSettingsViewMode(){return settingsViewMode}
 function renderSettingsViewMode(){settingsViewMode='advanced';if(dom.settingsPanel)dom.settingsPanel.dataset.settingsViewMode=settingsViewMode;syncTemperatureUi()}
 function setSettingsViewMode(mode,{persist=true,focus=false}={}){settingsViewMode='advanced';renderSettingsViewMode();if(persist)persistMeta().catch(console.warn);return settingsViewMode}
 const settingsCategoryIds=['connection','model','response','sources','context','appearance','diagnostics'];
-function activateSettingsCategory(category,{focus=false,mobileOpen=false}={}){if(!settingsCategoryIds.includes(category))return false;document.querySelectorAll('[data-settings-nav]').forEach(button=>{const selected=button.dataset.settingsNav===category;button.setAttribute('aria-selected',String(selected));button.tabIndex=selected?0:-1;if(selected&&focus)button.focus({preventScroll:true})});document.querySelectorAll('[data-settings-category]').forEach(panel=>{panel.hidden=panel.dataset.settingsCategory!==category});const layout=document.querySelector('.settings-layout');if(mobileOpen)layout?.setAttribute('data-mobile-category',category);if(focus&&mobileOpen&&window.innerWidth<=639)document.querySelector('.settings-category-back')?.focus({preventScroll:true});return true}
+function activateSettingsCategory(category,{focus=false,mobileOpen=false}={}){
+  if(!settingsCategoryIds.includes(category))return false;
+  const layout=document.querySelector('.settings-layout');
+  const previous=layout?.querySelector('[data-settings-nav][aria-selected="true"]')?.dataset.settingsNav;
+  let selectedLabel='';
+  document.querySelectorAll('[data-settings-nav]').forEach(button=>{
+    const selected=button.dataset.settingsNav===category;
+    button.setAttribute('aria-selected',String(selected));
+    button.tabIndex=selected?0:-1;
+    if(selected){
+      selectedLabel=button.textContent.trim();
+      if(focus&&(!mobileOpen||window.innerWidth>639))button.focus({preventScroll:true});
+    }
+  });
+  document.querySelectorAll('[data-settings-category]').forEach(panel=>{
+    panel.hidden=panel.dataset.settingsCategory!==category;
+  });
+  const subtitle=document.getElementById('settingsCurrentSection');
+  if(subtitle)subtitle.textContent=selectedLabel;
+  if(previous!==category){
+    const content=layout?.querySelector('.settings-box');
+    if(content)content.scrollTop=0;
+  }
+  if(mobileOpen)layout?.setAttribute('data-mobile-category',category);
+  if(mobileOpen&&window.innerWidth<=639){
+    // The selected tab is hidden on mobile; focus must remain on a visible action.
+    layout?.querySelector('.settings-category-back')?.focus({preventScroll:true});
+  }
+  return true;
+}
 let activePanelOwner=null;
 function activePanelElement(owner=activePanelOwner){if(owner==='settings')return dom.settingsPanel;if(owner==='insights')return dom.insightsPanel;if(owner==='sidebar')return dom.sidebar;return null}
 function detectedActivePanelOwner(){if(dom.settingsPanel?.classList.contains('open'))return'settings';if(dom.insightsPanel?.classList.contains('open'))return'insights';if(dom.sidebar?.classList.contains('open'))return'sidebar';return null}
@@ -985,6 +1014,15 @@ dom.editProfileBtn?.addEventListener('click',beginConnectionProfileEdit);
 dom.deleteProfileBtn.addEventListener('click',()=>{deleteConnectionProfile().catch(reportConnectionProfilePersistenceError)});
 dom.profileEditorSaveBtn.addEventListener('click',saveAndCheckConnectionProfile);
 const settingsNav=document.querySelector('.settings-nav');settingsNav?.addEventListener('click',event=>{const button=event.target.closest('[data-settings-nav]');if(button)activateSettingsCategory(button.dataset.settingsNav,{focus:event.detail===0&&window.innerWidth<=639,mobileOpen:true})});settingsNav?.addEventListener('keydown',event=>{const keys=['ArrowDown','ArrowRight','ArrowUp','ArrowLeft','Home','End'];if(!keys.includes(event.key))return;const buttons=[...settingsNav.querySelectorAll('[data-settings-nav]')];const current=buttons.indexOf(event.target.closest('[data-settings-nav]'));if(current<0)return;event.preventDefault();const next=event.key==='Home'?0:event.key==='End'?buttons.length-1:((current+(event.key==='ArrowDown'||event.key==='ArrowRight'?1:-1)+buttons.length)%buttons.length);activateSettingsCategory(buttons[next].dataset.settingsNav,{focus:true,mobileOpen:true})});document.querySelector('.settings-category-back')?.addEventListener('click',()=>{document.querySelector('.settings-layout')?.removeAttribute('data-mobile-category');settingsNav?.querySelector('[aria-selected="true"]')?.focus({preventScroll:true})});activateSettingsCategory('connection');
+// Custom switches have an empty label wrapper; use the adjacent visible title.
+document.querySelectorAll('.settings-panel .toggle-row').forEach(row=>{
+  const input=row.querySelector('.toggle input');
+  const title=row.querySelector('.toggle-copy .toggle-title');
+  if(input&&title&&!input.hasAttribute('aria-label')&&!input.hasAttribute('aria-labelledby')){
+    const label=title.textContent.trim();
+    if(label)input.setAttribute('aria-label',label);
+  }
+});
 const themePreferenceGroup=document.querySelector('.theme-preference');themePreferenceGroup?.addEventListener('click',event=>{const option=event.target.closest('[data-theme-preference]');if(option)setThemePreference(option.dataset.themePreference)});themePreferenceGroup?.addEventListener('keydown',event=>{if(!['ArrowRight','ArrowDown','ArrowLeft','ArrowUp','Home','End'].includes(event.key))return;const options=[...themePreferenceGroup.querySelectorAll('[data-theme-preference]')];const current=options.indexOf(event.target.closest('[data-theme-preference]'));if(current<0)return;event.preventDefault();const next=event.key==='Home'?0:event.key==='End'?options.length-1:(current+(['ArrowRight','ArrowDown'].includes(event.key)?1:-1)+options.length)%options.length;options[next].focus();setThemePreference(options[next].dataset.themePreference)});const appearanceQuery=window.matchMedia?.('(prefers-color-scheme: dark)');appearanceQuery?.addEventListener('change',()=>{if(state.themePreference==='system')setThemePreference('system',{persist:false})});
 dom.loadModelsBtn.addEventListener('click',loadModels);
 if(dom.modelSearchLoadBtn)dom.modelSearchLoadBtn.addEventListener('click',loadModels);
