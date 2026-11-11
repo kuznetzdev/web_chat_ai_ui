@@ -44,16 +44,38 @@ assert.match(styles, /@keyframes streamCursorPulse\{[^}]*opacity:[^}]*transform:
   'streaming cursor animation must stay on compositor-friendly opacity and transform');
 assert.match(styles, /@media\(prefers-reduced-motion:reduce\)\{[\s\S]*?\.stream-cursor::after[\s\S]*?animation:none!important[\s\S]*?opacity:1!important/s,
   'reduced motion must leave the streaming cursor visible without animation');
-assert.ok(/streamRevealPlayed[\s\S]*?classList\.add\('stream-reveal'\)/.test(views),
-  'assistant text reveal must run once when streaming content first appears');
-assert.ok(/\.stream-reveal\{[^}]*animation:streamTextReveal\b/.test(styles),
-  'assistant streaming text must use a soft reveal animation');
-assert.ok(/@keyframes streamTextReveal\{[^}]*opacity:0;transform:translate3d\(0,4px,0\)[^}]*\}/s.test(styles),
-  'assistant text reveal must softly fade and settle with a small transform');
-assert.doesNotMatch(styles.match(/@keyframes streamTextReveal\{[^}]*\}/s)?.[0] || '', /filter:/,
-  'assistant text reveal must not filter the updating response subtree');
-assert.ok(/@media\(prefers-reduced-motion:reduce\)\{[^}]*\.stream-reveal\{animation:none!important/s.test(styles),
-  'reduced motion must disable the assistant text reveal');
+assert.doesNotMatch(views, /streamRevealPlayed|scheduleReveal\(cn\)/,
+  'the scan must be scoped to markdown blocks rather than the entire response root');
+assert.match(views, /function streamingStructureClasses\(node\)\{[^}]*filter\(name=>name!=='stream-reveal'\)/,
+  'streaming structural comparison must ignore the scan class');
+assert.match(views, /current\.tagName!==next\.tagName\|\|streamingStructureClasses\(current\)!==streamingStructureClasses\(next\)/,
+  'a scan class must not replace the existing markdown node on the next chunk');
+assert.doesNotMatch(views, /if\(content\.trim\(\)&&cn\.dataset\.streamRevealPlayed\)\{cn\.classList\.add\('stream-reveal'\)/,
+  'stream updates must not restart the reveal animation on already visible text');
+assert.match(views, /if\(!rows\[i\]\)\{section\.appendChild\(nextRows\[i\]\);scheduleReveal\(nextRows\[i\]\)/,
+  'new streamed table rows must reveal as they are appended');
+assert.match(views, /rows\[i\]\.appendChild\(nextCells\[j\]\);scheduleReveal\(nextCells\[j\]\)/,
+  'new streamed table cells must reveal as they are appended');
+assert.match(styles, /\.stream-reveal\{[^}]*opacity:1;transform:none;[^}]*animation:streamBlockIn 240ms cubic-bezier\(\.25,0,\.4,1\) both/,
+  'new stream blocks must use a short, calm fade-in without animating existing content');
+assert.match(styles, /@keyframes streamBlockIn\{0%\{opacity:0;transform:translateY\(3px\)\}100%\{opacity:1;transform:none\}\}/,
+  'the fade-in must only animate compositor-friendly opacity and a small rise');
+assert.doesNotMatch(styles, /\.stream-reveal::before/,
+  'the scan overlay must be fully removed in favor of a plain block fade');
+assert.doesNotMatch(styles, /streamScanSweep/,
+  'the scan sweep animation must be fully removed');
+assert.match(views, /const STREAM_REVEAL_MS=240;/,
+  'the reveal cleanup timer must match the CSS animation duration');
+assert.doesNotMatch(styles, /@keyframes streamTextReveal\{/,
+  'legacy fade/translate reveal must be removed');
+assert.match(styles, /@media\(prefers-reduced-motion:reduce\)\{[^}]*\.stream-reveal\{[^}]*animation:none!important[^}]*opacity:1!important[^}]*transform:none!important/s,
+  'reduced motion must show streamed blocks instantly without animation');
+assert.match(styles, /\.code-block\{[^}]*background:var\(--code-surface\)/,
+  'stream scan must leave the existing code block surface intact');
+assert.match(styles, /\.md table th\{[^}]*background:var\(--surface3\)/,
+  'stream scan must leave the existing markdown table header surface intact');
+assert.match(styles, /\.md-table-wrap\{[^}]*overflow-x:auto/,
+  'stream scan must not introduce clipping on markdown tables');
 
 assert.match(html, /<img id="imageLightboxImage"[^>]*\bhidden\b/,
   'lightbox image must start hidden until a source is assigned');

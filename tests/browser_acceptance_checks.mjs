@@ -8006,7 +8006,7 @@ export async function assertStageFiveQuickActions(page, origin) {
   const thinking = await page.evaluate(`({ requested: document.querySelector('#thinkingToggle').checked, effective: document.querySelector('#thinkingStatus').dataset.effective, status: document.querySelector('#thinkingStatus').textContent, budget: document.querySelector('#thinkingBudget').value })`);
   assert.equal(thinking.requested, true);
   assert.equal(thinking.effective, 'false');
-  assert.equal(thinking.status, 'недоступны');
+  assert.equal(thinking.status, 'не определено');
   await page.click('#themeBtn');
   const theme = await page.evaluate(`document.documentElement.dataset.theme`);
   assert.equal(await page.evaluate(`document.querySelector('#themeBtn').getAttribute('aria-label')`), theme === 'dark' ? 'Включить светлую тему' : 'Включить тёмную тему');
@@ -21386,7 +21386,7 @@ export async function assertSimplifiedInsightsHierarchyContract(page) {
 
 // Text-bearing chrome that must survive hostile content without breaking the layout.
 const LONG_TEXT_TARGETS = [
-  { id: 'chatTitle', selector: '#currentChatTitle', container: '.topbar', hiddenAtWidths: [320, 390, 768] },
+  { id: 'chatTitle', selector: '#currentChatTitle', container: '.topbar', hiddenAtWidths: [] },
   { id: 'chatName', selector: '#chatList .chat-name', container: '#sidebar', hiddenAtWidths: [] },
   { id: 'chatMeta', selector: '#chatList .chat-meta', container: '#sidebar', hiddenAtWidths: [] },
   { id: 'agentName', selector: '#agentList .agent-name', container: '#sidebar', hiddenAtWidths: [] },
