@@ -6110,10 +6110,10 @@ input[type="checkbox"],input[type="radio"],input[type="range"]{accent-color:var(
 @media(min-width:861px){
   :root,[data-theme="dark"],[data-theme="light"]{--top-actions-reserved:440px}
   .top-actions .top-model-picker{
-    width:min(240px,100%);
-    min-width:160px;
-    max-width:240px;
-    flex:0 1 240px;
+    width:min(280px,100%);
+    min-width:280px;
+    max-width:280px;
+    flex:0 0 280px;
   }
   .top-model-results{width:min(360px,calc(100vw - 24px));min-width:360px}
 }
