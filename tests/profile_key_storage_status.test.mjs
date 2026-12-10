@@ -40,5 +40,6 @@ assert.match(views, /renderProfileKeyStorageStatus/);
 assert.match(state, /renderProfileKeyStorageStatus/);
 assert.match(state, /profileSaveKeyToggle[\s\S]{0,100}profile\?\.saveKey/);
 assert.match(settings, /renderProfileKeyStorageStatus\(\)/, 'applying another chat/profile should refresh the key status');
+assert.match(views, /if\(isNone\)dom\.apiKey\.value='';renderProfileKeyStorageStatus\(\);/, 'switching to no-auth must refresh the visible key status after clearing the key');
 
 console.log(JSON.stringify({ ok: true, checks: ['saved, session-only and empty key states', 'profile storage status UI binding'] }, null, 2));

@@ -13,5 +13,7 @@ assert.match(source, /function Get-FileSha256[\s\S]*\[System\.IO\.File\]::OpenRe
 assert.match(source, /function Get-FileSha256[\s\S]*\.ComputeHash\(\$stream\)[\s\S]*\.Dispose\(\)/, 'package checksum must dispose both stream and hash algorithm');
 assert.match(source, /Invoke-WebRequest[\s\S]*-TimeoutSec\s+\d+/, 'Node archive download must have a bounded timeout');
 assert.match(source, /catch[\s\S]*Node\.js ZIP download failed/i, 'Node archive download failures must be reported explicitly');
+assert.match(source, /Add-Type -AssemblyName System\.IO\.Compression\.FileSystem[\s\S]*\[System\.IO\.Compression\.ZipFile\]::ExtractToDirectory\(\$nodeZipPath,\s*\$extractRoot\)/, 'Node ZIP extraction must use the two-argument .NET Framework-compatible overload');
+assert.doesNotMatch(source, /Expand-Archive/i, 'Node ZIP extraction must not depend on the PowerShell Archive module overload');
 
-console.log(JSON.stringify({ ok: true, checks: ['PowerShell 5.1-compatible SHA-256', 'bounded Node archive download'] }));
+console.log(JSON.stringify({ ok: true, checks: ['PowerShell 5.1-compatible SHA-256', 'bounded Node archive download', 'Windows PowerShell/.NET Framework-compatible ZIP extraction'] }));

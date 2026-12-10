@@ -17,8 +17,9 @@ function requireText(source, text, label = text) {
 const packageJson = JSON.parse(readRequired('package.json'));
 assert.equal(packageJson.version, '0.24.0');
 assert.equal(packageJson.scripts['test:windows_installer'], 'node tests/windows_installer.test.mjs');
+assert.equal(packageJson.scripts['test:browser_ui_pr3_regression'], 'node tests/browser_ui_pr3_regression.test.mjs', 'PR #3 browser regression must have a dedicated live-browser runner');
 assert.equal(packageJson.scripts.test, 'npm run test:nonbrowser && npm run test:browser:live');
-assert.equal(packageJson.scripts['test:browser:live'], 'npm run test:browser_download_isolation_live && npm run test:browser_settings_view_mode && npm run test:browser_model_picker_mobile && npm run test:browser_model_picker_all_models && npm run test:browser_toggle_contrast && npm run test:browser_topbar_breakpoints && npm run test:browser_motion && npm run test:browser_toast_dedup && npm run test:browser_agent_editor_tooltips && npm run test:browser_composer_file_actions_grid && npm run test:browser_impeccable_polish && npm run test:browser_acceptance');
+assert.equal(packageJson.scripts['test:browser:live'], 'npm run test:browser_download_isolation_live && npm run test:browser_settings_view_mode && npm run test:browser_model_picker_mobile && npm run test:browser_model_picker_all_models && npm run test:browser_toggle_contrast && npm run test:browser_topbar_breakpoints && npm run test:browser_motion && npm run test:browser_toast_dedup && npm run test:browser_agent_editor_tooltips && npm run test:browser_composer_file_actions_grid && npm run test:browser_ui_pr3_regression && npm run test:browser_impeccable_polish && npm run test:browser_acceptance');
 assert.equal(
   packageJson.scripts['test:browser:installer-critical'],
   'npm run test:browser_download_isolation_live && npm run test:composer_frame && node tests/browser_installer_critical.test.mjs',

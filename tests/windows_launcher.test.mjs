@@ -421,7 +421,7 @@ for (const marker of [
   'build-launcher.ps1',
   'build-app-icon.mjs',
   'GETTING_STARTED.txt',
-  'Expand-Archive',
+  'ExtractToDirectory',
   'System.IO.Compression.ZipFile',
   'WebChatAIUI-',
   'Assert-PathInside',
@@ -431,7 +431,8 @@ for (const marker of [
 requirePattern(packageWindowsPs, /Copy-WebChatItem[\s\S]*'src'[\s\S]*'tools'[\s\S]*'assets'[\s\S]*'server\.js'[\s\S]*'local_chat_ui\.html'/s, 'package script must copy the app entry point and runtime files');
 requirePattern(packageWindowsPs, /foreach \(\$file in @\([\s\S]*\$fallbackLauncherFile[\s\S]*\)\) \{[\s\S]*Copy-WebChatItem -RelativePath \$file/s, 'portable package must include the fallback cmd launcher');
 requirePattern(packageWindowsPs, /build-launcher\.ps1[\s\S]*-OutputPath \(Join-Path \$distRoot 'Web Chat\.exe'\)/s, 'package script must build the native launcher into the distribution');
-requirePattern(packageWindowsPs, /nodejs\.org\/dist[\s\S]*Invoke-WebRequest[\s\S]*Expand-Archive[\s\S]*node\.exe[\s\S]*runtimeNodeRoot/s, 'package script must download and embed portable Node.js');
+requirePattern(packageWindowsPs, /nodejs\.org\/dist[\s\S]*Invoke-WebRequest[\s\S]*ZipFile\]::ExtractToDirectory\(\$nodeZipPath,\s*\$extractRoot\)[\s\S]*node\.exe[\s\S]*runtimeNodeRoot/s, 'package script must download and embed portable Node.js with the .NET Framework-compatible ZIP overload');
+assert.doesNotMatch(packageWindowsPs, /Expand-Archive/i, 'package script must not use the PowerShell Archive module extraction overload');
 assert.doesNotMatch(packageWindowsPs, /Compress-Archive/, 'package script must avoid the slow PowerShell archive pipeline for the embedded Node.js tree');
 requireText(packageWindowsPs, '3C624E9FBE07E3217552EC52A0F84E2BDC2E6FFA7348F3FDFB9FBF8F42E23FCF', 'package script must pin the official Node.js ZIP SHA-256');
 requirePattern(packageWindowsPs, /function Get-FileSha256[\s\S]*SHA256\]::Create[\s\S]*File\]::OpenRead[\s\S]*ComputeHash[\s\S]*Assert-NodeZipChecksum/s, 'package script must verify cached and downloaded Node.js bytes with a PowerShell 5.1-compatible .NET implementation');

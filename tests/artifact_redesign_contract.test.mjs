@@ -145,12 +145,35 @@ const finalTheme = layer.split('/* MTS red theme: single final cascade authority
 assert.ok(finalTheme, 'missing final MTS theme cascade');
 assert.doesNotMatch(finalTheme, /#7dd3fc|#a7e3ff|#256180|#1d4f69|rgba\(125,211,252|rgba\(82,124,153|\b(?:blue|cyan|aqua|turquoise)\b/i);
 assert.doesNotMatch(finalTheme, /color-mix\([^)]*(?:#7dd3fc|#256180|blue|cyan)/i);
-const themeWithoutContextMeterRings = finalTheme
-  .replace(/\.context-window-ring\{[^}]*\}/g, '')
-  .replace(/\.context-window-indicator\.over-limit \.context-window-ring\{[^}]*\}/g, '');
-assert.match(finalTheme, /\.context-window-ring\{[^}]*background:conic-gradient/);
-assert.match(finalTheme, /\.context-window-indicator\.over-limit \.context-window-ring\{[^}]*background:conic-gradient/);
-assert.doesNotMatch(themeWithoutContextMeterRings, /linear-gradient|radial-gradient|conic-gradient|filter:\s*drop-shadow|text-shadow/);
+function assertRedesignEffectsAllowed(theme) {
+  const normalRingGradient = 'background:conic-gradient(var(--primary) var(--context-window-progress),var(--border) 0)';
+  const overLimitRingGradient = 'background:conic-gradient(var(--danger,var(--primary)) 100%,var(--border) 0)';
+  assert.equal(theme.split(normalRingGradient).length - 1, 1, 'normal context ring must use its one approved conic gradient');
+  assert.equal(theme.split(overLimitRingGradient).length - 1, 1, 'over-limit context ring must use its one approved conic gradient');
+  assert.match(theme, /\.context-window-ring\{[^}]*background:conic-gradient\(var\(--primary\) var\(--context-window-progress\),var\(--border\) 0\)/);
+  assert.match(theme, /\.context-window-indicator\.over-limit \.context-window-ring\{[^}]*background:conic-gradient\(var\(--danger,var\(--primary\)\) 100%,var\(--border\) 0\)/);
+  const themeWithoutApprovedRingGradients = theme
+    .replace(normalRingGradient, '')
+    .replace(overLimitRingGradient, '');
+  assert.doesNotMatch(themeWithoutApprovedRingGradients, /(?:linear|radial|conic)-gradient|filter:\s*drop-shadow|text-shadow/);
+}
+
+assertRedesignEffectsAllowed(finalTheme);
+for (const effect of [
+  'background:linear-gradient(red,blue);',
+  'background:radial-gradient(red,blue);',
+  'filter:drop-shadow(0 0 2px red);',
+  'text-shadow:0 0 2px red;',
+]) {
+  const mutatedTheme = finalTheme.replace(
+    '.context-window-ring{',
+    `.context-window-ring{${effect}`,
+  );
+  assert.throws(
+    () => assertRedesignEffectsAllowed(mutatedTheme),
+    `context-window-ring must reject ${effect}`,
+  );
+}
 assert.match(finalTheme, /\.app,\.main,\.chat-scroll\{background:var\(--bg\)/);
 assert.match(finalTheme, /\.sidebar,\.sidebar-head,\.sidebar-actions,\.sidebar-foot,\.topbar,\.composer\{background:var\(--surface\)/);
 assert.match(finalTheme, /\.composer-inner,\.composer-box,\.msg-user \.bubble,\.input,\.select,\.textarea,\.top-model-input\{background(?:-color)?:var\(--surface2\)/);

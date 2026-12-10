@@ -47,6 +47,7 @@ const resolveWindow = views.match(/function compactModelWindow\(settings=\{\}\)\
 assert.ok(resolveWindow, 'effective context window resolver should be present');
 assert.doesNotMatch(resolveWindow[1], /document\.getElementById/, 'context window resolution must not depend on another chat’s live form');
 assert.match(views, /formatPayloadTokenCount\(meter\.budgetTokens\)/, 'displayed denominator should match the percentage budget');
+assert.match(views, /contextWindowTokens\.textContent=`≈\$\{formatPayloadTokenCount\(tokens\)\} токенов · ≈\$\{formatPayloadTokenCount\(meter\.budgetTokens\)\} токенов · \$\{meter\.percent\}%`/, 'visible meter label should use readable token units and separators, not placeholders');
 assert.match(views, /\\u0414\\u043e\\u0441\\u0442\\u0443\\u043f\\u043d\\u044b\\u0439 \\u0431\\u044e\\u0434\\u0436\\u0435\\u0442 \\u0432\\u0445\\u043e\\u0434\\u0430/, 'meter label should clarify that it shows input budget, not total context occupancy');
 assert.match(settings, /contextWindowTokensInput/);
 assert.match(settings, /label:'Окно контекста модели',min:4096,max:2000000,integer:true/);

@@ -174,12 +174,13 @@ if (-not (Test-Path -LiteralPath $nodeZipPath -PathType Leaf)) {
 Assert-NodeZipChecksum -Path $nodeZipPath
 
 $extractRoot = Join-Path $cacheRoot 'extract'
+Add-Type -AssemblyName System.IO.Compression.FileSystem
 if (Test-Path -LiteralPath $extractRoot) {
   Remove-Item -LiteralPath $extractRoot -Recurse -Force
 }
 try {
   New-Item -ItemType Directory -Force -Path $extractRoot | Out-Null
-  Expand-Archive -LiteralPath $nodeZipPath -DestinationPath $extractRoot -Force
+  [System.IO.Compression.ZipFile]::ExtractToDirectory($nodeZipPath, $extractRoot)
   $extractedNodeRoot = Join-Path $extractRoot $nodeFolderName
   if (-not (Test-Path -LiteralPath (Join-Path $extractedNodeRoot 'node.exe') -PathType Leaf)) { throw "node.exe was not found in Node.js archive: $nodeZipPath" }
   New-Item -ItemType Directory -Force -Path (Split-Path -Parent $runtimeNodeRoot) | Out-Null
@@ -188,7 +189,6 @@ try {
   if (Test-Path -LiteralPath $extractRoot) { Remove-Item -LiteralPath $extractRoot -Recurse -Force }
 }
 
-Add-Type -AssemblyName System.IO.Compression.FileSystem
 try {
   [System.IO.Compression.ZipFile]::CreateFromDirectory($distRoot, $archiveTempPath, [System.IO.Compression.CompressionLevel]::Optimal, $false)
   $archive = [System.IO.Compression.ZipFile]::OpenRead($archiveTempPath)
