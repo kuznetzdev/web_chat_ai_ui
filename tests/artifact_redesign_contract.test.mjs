@@ -13,7 +13,7 @@ const packageJson = JSON.parse(packageJsonText);
 
 assert.match(html, /<html\s+lang="ru"\s+data-theme="dark"/);
 assert.doesNotMatch(html, /fonts\.googleapis\.com|fonts\.gstatic\.com/);
-assert.match(html, /href="src\/fonts\.css\?v=0\.23\.4-onest-local-r1"[\s\S]*href="src\/styles\.css/);
+assert.match(html, /href="src\/fonts\.css\?v=0\.24\.0-onest-local-r1"[\s\S]*href="src\/styles\.css/);
 assert.match(html, /<link rel="icon" href="data:,">/);
 assert.match(html, /class="sidebar-projects"/);
 assert.match(html, /class="section-heading-row"[\s\S]*?>Проекты<[\s\S]*?id="newProjectBtn"/);
@@ -145,7 +145,12 @@ const finalTheme = layer.split('/* MTS red theme: single final cascade authority
 assert.ok(finalTheme, 'missing final MTS theme cascade');
 assert.doesNotMatch(finalTheme, /#7dd3fc|#a7e3ff|#256180|#1d4f69|rgba\(125,211,252|rgba\(82,124,153|\b(?:blue|cyan|aqua|turquoise)\b/i);
 assert.doesNotMatch(finalTheme, /color-mix\([^)]*(?:#7dd3fc|#256180|blue|cyan)/i);
-assert.doesNotMatch(finalTheme, /linear-gradient|radial-gradient|conic-gradient|filter:\s*drop-shadow|text-shadow/);
+const themeWithoutContextMeterRings = finalTheme
+  .replace(/\.context-window-ring\{[^}]*\}/g, '')
+  .replace(/\.context-window-indicator\.over-limit \.context-window-ring\{[^}]*\}/g, '');
+assert.match(finalTheme, /\.context-window-ring\{[^}]*background:conic-gradient/);
+assert.match(finalTheme, /\.context-window-indicator\.over-limit \.context-window-ring\{[^}]*background:conic-gradient/);
+assert.doesNotMatch(themeWithoutContextMeterRings, /linear-gradient|radial-gradient|conic-gradient|filter:\s*drop-shadow|text-shadow/);
 assert.match(finalTheme, /\.app,\.main,\.chat-scroll\{background:var\(--bg\)/);
 assert.match(finalTheme, /\.sidebar,\.sidebar-head,\.sidebar-actions,\.sidebar-foot,\.topbar,\.composer\{background:var\(--surface\)/);
 assert.match(finalTheme, /\.composer-inner,\.composer-box,\.msg-user \.bubble,\.input,\.select,\.textarea,\.top-model-input\{background(?:-color)?:var\(--surface2\)/);

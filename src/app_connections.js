@@ -47,6 +47,14 @@ function connectionKeyForProfile(profile){
   const temporary=sessionConnectionKeys.get(connectionCredentialScope(profile.id,profile.baseUrl));
   return temporary?temporary.key:(profile.saveKey?String(profile.apiKey||''):'');
 }
+function connectionKeyStorageStatus(profile,draftKey,saveRequested=Boolean(profile?.saveKey)){
+  if(profile?.authMode==='none'||!String(draftKey||'').trim())return{state:'empty',message:'Ключ не указан.'};
+  const saved=Boolean(profile?.saveKey&&String(profile?.apiKey||'').trim()===String(draftKey).trim());
+  if(saveRequested)return saved
+    ?{state:'saved',message:'Ключ сохранён в профиле на этом устройстве.'}
+    :{state:'pending',message:'Ключ будет сохранён после сохранения профиля.'};
+  return{state:'session',message:'Ключ доступен только в этой сессии и не сохранится после перезапуска.'};
+}
 /** @param {ConnectionProfile} profile @returns {string} */
 function connectionAuthRevision(profile){
   const temporary=sessionConnectionKeys.get(connectionCredentialScope(profile.id,profile.baseUrl));

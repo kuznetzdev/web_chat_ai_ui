@@ -27,7 +27,7 @@ const DEFAULT_GLOBAL_DEFAULTS=Object.freeze({globalSystemPrompt:DEFAULT_GLOBAL_S
 const DEFAULT_PERSONA=Object.freeze({id:'',name:'Ассистент',emoji:'🤖',systemPrompt:'',temperature:0.2,maxTokens:null,memoryNotes:'',createdAt:'',updatedAt:''});
 const SOURCE_CONTEXT_MODES=Object.freeze({auto:'auto',focused:'focused',full:'full'});
 function normalizeSourceContextMode(value){const mode=String(value||SOURCE_CONTEXT_MODES.auto).trim().toLowerCase();return Object.values(SOURCE_CONTEXT_MODES).includes(mode)?mode:SOURCE_CONTEXT_MODES.auto}
-const DEFAULT_SETTINGS=Object.freeze({baseUrl:'https://api.openai.com/v1',modelId:'gpt-4o-mini',semanticSearchEnabled:true,semanticEmbeddingModelId:'text-embedding-3-small',temperature:0.2,maxTokens:null,systemPrompt:DEFAULT_GLOBAL_SYSTEM_PROMPT,stream:true,jsonMode:false,structuredMode:false,jsonSchema:DEFAULT_SCHEMA,compareMode:false,compareModels:'',filesOnly:false,citeFiles:true,sourceContextMode:SOURCE_CONTEXT_MODES.auto,webSearch:false,webSearchResultCount:5,autoCompact:true,thinkingMode:false,thinkingBudget:8000});
+const DEFAULT_SETTINGS=Object.freeze({baseUrl:'https://api.openai.com/v1',modelId:'gpt-4o-mini',semanticSearchEnabled:true,semanticEmbeddingModelId:'text-embedding-3-small',temperature:0.2,maxTokens:null,contextWindowTokens:null,systemPrompt:DEFAULT_GLOBAL_SYSTEM_PROMPT,stream:true,jsonMode:false,structuredMode:false,jsonSchema:DEFAULT_SCHEMA,compareMode:false,compareModels:'',filesOnly:false,citeFiles:true,sourceContextMode:SOURCE_CONTEXT_MODES.auto,webSearch:false,webSearchResultCount:5,autoCompact:true,thinkingMode:false,thinkingBudget:8000});
 
 const DEFAULT_PROJECT_MEMORY=Object.freeze({goals:'',facts:'',decisions:'',constraints:'',openQuestions:'',glossary:'',references:'',raw:'',updatedAt:null,sourceCount:0,enabled:false});
 const DEFAULT_COMPACTION_SETTINGS=Object.freeze({aggressiveness:'medium',triggerChars:COMPACT_TRIGGER_CHARS,recentMessages:RECENT_MESSAGE_LIMIT,maxSummaryChars:MAX_COMPACT_CHARS,retryAttempts:2,llmMode:false,autoTitleLlm:false});
@@ -92,7 +92,7 @@ const DEFAULT_AGENT=Object.freeze({id:'',name:'Новый агент',systemProm
 
 
 // Stage 11/12 public constants for parser, retrieval and tests.
-const APP_VERSION='0.23.4';
+const APP_VERSION='0.24.0';
 const DEFAULT_SETTINGS_STAGE11=DEFAULT_SETTINGS;
 const DEFAULT_AGENT_CONFIG=DEFAULT_AGENT;
 const SUPPORTED_TEXT_EXTENSIONS=Object.freeze(['.txt','.md','.markdown','.mdx','.json','.jsonl','.ipynb','.csv','.tsv','.log','.html','.htm','.xml','.yaml','.yml','.toml','.ini','.cfg','.conf','.properties','.env','.sql']);

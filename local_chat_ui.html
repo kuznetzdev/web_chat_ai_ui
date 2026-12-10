@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Local Chat AI UI</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="src/fonts.css?v=0.23.4-onest-local-r1">
-  <link rel="stylesheet" href="src/styles.css?v=0.23.4-artifact-redesign-r2">
+  <link rel="stylesheet" href="src/fonts.css?v=0.24.0-onest-local-r1">
+  <link rel="stylesheet" href="src/styles.css?v=0.24.0-artifact-redesign-r2">
 </head>
 <body>
 <div class="app" id="app">
@@ -82,7 +82,8 @@
           <div class="field"><label for="baseUrl">Base URL</label><input class="input" id="baseUrl" type="url" placeholder="https://api.example.com/v1"></div>
           <div class="field"><label for="authModeSelect">Авторизация</label><select class="select" id="authModeSelect"><option value="bearer">Ключ Bearer</option><option value="none">Без авторизации</option></select></div>
           <div class="field"><label for="apiKey">API key</label><input class="input" id="apiKey" type="password" placeholder="Bearer token" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
-          <div class="toggle-row"><div class="toggle-copy"><span class="toggle-title">Сохранять ключ в профиле</span><span class="toggle-desc">Только в IndexedDB этого браузера.</span></div><label class="toggle"><input id="profileSaveKeyToggle" type="checkbox"><span></span></label></div>
+          <div class="toggle-row"><div class="toggle-copy"><span class="toggle-title">Сохранять ключ в профиле</span><span class="toggle-desc">По умолчанию ключ остаётся только в этой сессии. При включении он хранится в IndexedDB этого браузера.</span></div><label class="toggle"><input id="profileSaveKeyToggle" type="checkbox"><span></span></label></div>
+          <p class="profile-key-storage-status" id="profileKeyStorageStatus" role="status" aria-live="polite" aria-atomic="true" data-state="empty">Ключ не указан.</p>
           <div class="status-pill connection-compat-status"><span class="dot" id="connDot"></span><span id="connText">Не проверено</span></div>
         </section>
         <div class="profile-editor-status" id="profileEditorStatus" role="status" aria-live="polite" aria-atomic="true" data-profile-editor-status></div>
@@ -119,7 +120,7 @@
       <details class="settings-group settings-disclosure" id="settingsCategoryResponse" role="tabpanel" tabindex="0" data-settings-category="response" data-settings-group="response" open aria-labelledby="settingsResponseHeading"><summary><h2 class="settings-group-heading" id="settingsResponseHeading">Ответ и формат</h2></summary>
       <div class="card"><div class="card-title"><span>Параметры ответа</span><span class="card-note">следующий запрос</span></div><p class="mini-help">Выберите стиль ответа; расширенные лимиты доступны отдельно.</p><div class="fields">
         <div class="field"><details class="settings-advanced"><summary>Температура и лимиты <span class="settings-advanced-note">точные параметры генерации</span></summary><div class="settings-advanced-body"><div class="label-row"><label for="temperature">Температура <span id="temperatureValue" class="value-chip">0.20°</span></label><span class="help-wrap"><button class="help-btn" type="button" aria-describedby="temperatureHelp">?</button><span class="help-tooltip" id="temperatureHelp" role="tooltip">0–0.3 — точные и стабильные ответы. 0.5–0.8 — баланс. 1.0+ — креативнее, но выше риск ошибок.</span></span></div><input id="temperature" class="input" type="range" min="0" max="2" step="0.05" value="0.2"></div></details><div class="settings-response-presets" role="group" aria-label="Стиль ответа"><button class="btn btn-secondary btn-sm" data-response-preset="precise" data-temp="0.2" type="button" aria-pressed="true">Точный</button><button class="btn btn-secondary btn-sm" data-response-preset="balanced" data-temp="0.7" type="button" aria-pressed="false">Сбалансированный</button><button class="btn btn-secondary btn-sm" data-response-preset="creative" data-temp="1.1" type="button" aria-pressed="false">Творческий</button></div></div>
-        <div class="field"><details class="settings-advanced"><summary>Длина ответа</summary><div class="settings-advanced-body"><div class="label-row"><label for="maxTokens">Max tokens <span class="optional-chip">необязательно</span></label><span class="help-wrap"><button class="help-btn" type="button" aria-describedby="maxTokensHelp">?</button><span class="help-tooltip" id="maxTokensHelp" role="tooltip">Максимальная длина ответа. Пустое поле — клиент не ограничивает.</span></span></div><input id="maxTokens" class="input" type="number" min="1" max="262144" step="1" placeholder="Пусто = без ограничения клиента"></div></details></div>
+        <div class="field"><details class="settings-advanced"><summary>&#1054;&#1082;&#1085;&#1086; &#1082;&#1086;&#1085;&#1090;&#1077;&#1082;&#1089;&#1090;&#1072; &#1084;&#1086;&#1076;&#1077;&#1083;&#1080;</summary><div class="settings-advanced-body"><label for="contextWindowTokensInput">&#1051;&#1080;&#1084;&#1080;&#1090; &#1082;&#1086;&#1085;&#1090;&#1077;&#1082;&#1089;&#1090;&#1072;, &#1090;&#1086;&#1082;&#1077;&#1085;&#1086;&#1074;</label><input id="contextWindowTokensInput" class="input" type="number" min="4096" max="2000000" step="1" placeholder="&#1040;&#1074;&#1090;&#1086; &#1087;&#1086; &#1084;&#1086;&#1076;&#1077;&#1083;&#1080;"><div class="field-desc">&#1054;&#1089;&#1090;&#1072;&#1074;&#1100;&#1090;&#1077; &#1087;&#1091;&#1089;&#1090;&#1099;&#1084;, &#1095;&#1090;&#1086;&#1073;&#1099; &#1080;&#1089;&#1087;&#1086;&#1083;&#1100;&#1079;&#1086;&#1074;&#1072;&#1090;&#1100; &#1084;&#1077;&#1090;&#1072;&#1076;&#1072;&#1085;&#1085;&#1099;&#1077; &#1084;&#1086;&#1076;&#1077;&#1083;&#1080; &#1080;&#1083;&#1080; &#1086;&#1094;&#1077;&#1085;&#1082;&#1091; &#1087;&#1086; &#1091;&#1084;&#1086;&#1083;&#1095;&#1072;&#1085;&#1080;&#1102;. &#1069;&#1090;&#1086; &#1085;&#1077; &#1083;&#1080;&#1084;&#1080;&#1090; &#1076;&#1083;&#1080;&#1085;&#1099; &#1086;&#1090;&#1074;&#1077;&#1090;&#1072;.</div></div></details></div><div class="field"><details class="settings-advanced"><summary>Длина ответа</summary><div class="settings-advanced-body"><div class="label-row"><label for="maxTokens">Max tokens <span class="optional-chip">необязательно</span></label><span class="help-wrap"><button class="help-btn" type="button" aria-describedby="maxTokensHelp">?</button><span class="help-tooltip" id="maxTokensHelp" role="tooltip">Максимальная длина ответа. Пустое поле — клиент не ограничивает.</span></span></div><input id="maxTokens" class="input" type="number" min="1" max="262144" step="1" placeholder="Пусто = без ограничения клиента"></div></details></div>
         <div class="toggle-row"><div class="toggle-copy"><span class="toggle-title">Потоковый ответ</span><span class="toggle-desc">Показывает ответ постепенно. При сбое будет резервный режим.</span></div><label class="toggle"><input id="streamToggle" type="checkbox" checked><span></span></label></div>
         <details class="settings-advanced"><summary>Рассуждения и формат</summary><div class="settings-advanced-body"><div class="field hidden" id="thinkingBudgetField"><label for="thinkingBudget">Бюджет токенов размышлений</label><input class="input" id="thinkingBudget" type="number" min="1024" max="100000" step="1" value="8000" placeholder="8000"></div>
         <details class="settings-advanced"><summary>Строгий формат ответа <span class="settings-advanced-note">JSON и схема</span></summary><div class="settings-advanced-body">
@@ -275,7 +276,7 @@
           </div>
         </div>
         <div class="toggle-row composer-toolbar">
-          <div class="composer-toolbar-left"><label class="composer-thinking" title="Размышления"><input id="thinkingToggle" type="checkbox" aria-describedby="thinkingStatus"><span>Размышления</span><small id="thinkingStatus" role="status"></small></label></div>
+          <div class="composer-toolbar-left"><div class="context-window-indicator" id="contextWindowIndicator" role="group" aria-label="Окно контекста ещё не оценено"><span class="context-window-ring" aria-hidden="true"></span><span id="contextWindowTokens">≈0 т.</span></div><label class="composer-thinking" title="Размышления"><input id="thinkingToggle" type="checkbox" aria-describedby="thinkingStatus"><span>Размышления</span><small id="thinkingStatus" role="status"></small></label></div>
           <details class="composer-tools-menu">
             <summary class="btn btn-ghost btn-sm" aria-controls="composerToolsPopover" aria-expanded="false">Контекст и инструменты</summary>
             <div class="composer-tools-popover" id="composerToolsPopover">
@@ -613,32 +614,32 @@
   <div class="chat-menu-sep" role="separator"></div>
   <button class="chat-menu-item chat-menu-item-danger" id="clearChatBtn" type="button" role="menuitem" tabindex="-1">Очистить текущий чат</button>
 </div>
-<script src="src/constants.js?v=0.23.4"></script>
-<script src="src/core.js?v=0.23.4-model-catalog"></script>
-<script src="src/db.js?v=0.23.4-profile-atomic-r2"></script>
-<script src="src/markdown.js?v=0.23.4"></script>
-<script src="src/file_parsers.js?v=0.23.4"></script>
-<script src="src/retrieval.js?v=0.23.4"></script>
-<script src="src/semantic_index.js?v=0.23.4"></script>
-<script src="src/provider_adapter.js?v=0.23.4"></script>
-<script src="src/app_connections.js?v=0.23.4"></script>
-<script src="src/app_settings.js?v=0.23.4"></script>
-<script src="src/app_project_sources.js?v=0.23.4"></script>
-<script src="src/app_web_sources.js?v=0.23.4"></script>
-<script src="src/app_state.js?v=0.23.4-profile-switch-atomic-r1"></script>
-<script src="src/app_files.js?v=0.23.4"></script>
-<script src="src/app_compaction.js?v=0.23.4"></script>
-<script src="src/app_semantic_sources.js?v=0.23.4"></script>
-<script src="src/app_source_manifest.js?v=0.23.4"></script>
-<script src="src/app_requests.js?v=0.23.4-model-catalog-r3"></script>
-<script src="src/app_view_markdown_preview.js?v=0.23.4"></script>
-<script src="src/app_view_dialogs.js?v=0.23.4"></script>
-<script src="src/app_insights.js?v=0.23.4-panel-owner-r1"></script>
-<script src="src/app_view_export_import.js?v=0.23.4-download-guard-r1"></script>
-<script src="src/app_view_scroll.js?v=0.23.4"></script>
-<script src="src/app_views.js?v=0.23.4-profile-switch-atomic-r1"></script>
+<script src="src/constants.js?v=0.24.0"></script>
+<script src="src/core.js?v=0.24.0-model-catalog"></script>
+<script src="src/db.js?v=0.24.0-profile-atomic-r2"></script>
+<script src="src/markdown.js?v=0.24.0"></script>
+<script src="src/file_parsers.js?v=0.24.0"></script>
+<script src="src/retrieval.js?v=0.24.0"></script>
+<script src="src/semantic_index.js?v=0.24.0"></script>
+<script src="src/provider_adapter.js?v=0.24.0"></script>
+<script src="src/app_connections.js?v=0.24.0"></script>
+<script src="src/app_settings.js?v=0.24.0"></script>
+<script src="src/app_project_sources.js?v=0.24.0"></script>
+<script src="src/app_web_sources.js?v=0.24.0"></script>
+<script src="src/app_state.js?v=0.24.0-profile-switch-atomic-r1"></script>
+<script src="src/app_files.js?v=0.24.0"></script>
+<script src="src/app_compaction.js?v=0.24.0"></script>
+<script src="src/app_semantic_sources.js?v=0.24.0"></script>
+<script src="src/app_source_manifest.js?v=0.24.0"></script>
+<script src="src/app_requests.js?v=0.24.0-model-catalog-r3"></script>
+<script src="src/app_view_markdown_preview.js?v=0.24.0"></script>
+<script src="src/app_view_dialogs.js?v=0.24.0"></script>
+<script src="src/app_insights.js?v=0.24.0-panel-owner-r1"></script>
+<script src="src/app_view_export_import.js?v=0.24.0-download-guard-r1"></script>
+<script src="src/app_view_scroll.js?v=0.24.0"></script>
+<script src="src/app_views.js?v=0.24.0-profile-switch-atomic-r1"></script>
 <script src="assets/vendor/anime.umd.min.js?v=4.5.0"></script>
-<script src="src/app_motion.js?v=0.23.4-motion-r1"></script>
-<script src="src/app.js?v=0.23.4-settings-mode-r1"></script>
+<script src="src/app_motion.js?v=0.24.0-motion-r1"></script>
+<script src="src/app.js?v=0.24.0-settings-mode-r1"></script>
 </body>
 </html>
