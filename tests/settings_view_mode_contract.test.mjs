@@ -188,6 +188,13 @@ assert.match(settingsLayoutSource, /settings-box/);
 assert.match(browserChecks, /connectionProfileCheckStatus[\s\S]*dataset\.state === 'success'/);
 assert.match(browserChecks, /connectionProfileCheckStatus[\s\S]*dataset\.state === 'error'/);
 assert.match(profileState, /setConnectionProfileCheckStatus/);
+const connectionCheck = views.match(/async function checkConnection\(\)\{([\s\S]*?)\n\}/)?.[1] || '';
+assert.match(connectionCheck, /setConnectionStatus\('checking','Проверяю подключение…'\)/,
+  'connection checks must show their checking state in the global status indicator');
+assert.match(connectionCheck, /setConnectionStatus\('success',/,
+  'successful connection checks must update the global status indicator');
+assert.match(connectionCheck, /setConnectionStatus\('error',/,
+  'failed connection checks must update the global status indicator');
 assert.match(profileState, /function focusConnectionProfileOpener\(opener=connectionProfileEditorOpener\)/);
 assert.match(profileState, /focusConnectionProfileOpener\(opener\)/, 'profile editor actions must restore focus to the captured opener');
 const applyProfileSource = profileState.slice(
