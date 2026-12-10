@@ -1242,6 +1242,15 @@ assert.ok(freshAttachmentText.includes('[F2]'),'fallback must preserve the sourc
 assert.ok(!JSON.stringify(appContext.buildSourceManifestForPayload(freshAttachmentChat,freshAttachmentSettings,freshAttachmentPayload)).includes('FRESH_ATTACHMENT_PAYLOAD_MARKER'),'source manifest must remain metadata-only');
 assert.deepEqual(Array.from(appContext.buildSourceManifestForPayload(freshAttachmentChat,freshAttachmentSettings,freshAttachmentPayload), source=>source.sourceId), ['F2'], 'fresh source manifest must exclude old F1 mentioned only by instructions and metadata');
 assert.ok(!JSON.stringify(appContext.buildPayload(freshAttachmentChat,{...freshAttachmentSettings,sourceContextMode:'focused'},false).messages).includes('FRESH_ATTACHMENT_PAYLOAD_MARKER'),'focused must remain retrieval-only');
+// An ordinary plain-text attachment must reach the model whole under the default source budget.
+{
+  const body = 'PLAIN_TEXT_ATTACHMENT_LINE '.repeat(800);
+  assert.ok(body.length >= 20000);
+  const wholeFileChat = {id:'plain-text-budget',messages:[{id:'u',role:'user',status:'complete',content:'Прочитай файл целиком',attachments:[{id:'plain',sourceId:'F1',name:'notes.txt',type:'text/plain',size:body.length,text:body}]}]};
+  const wholeFileText = JSON.stringify(appContext.buildPayload(wholeFileChat,freshAttachmentSettings,false).messages);
+  assert.ok(wholeFileText.includes(body),'a ~20 KB plain-text attachment must not be truncated by the default source budget');
+  assert.ok(!wholeFileText.includes('Truncated to fit the source token budget'));
+}
 for(const content of ['Keep these attachments available.','Store these attachments for later.','Save this file for later.','Сохрани файл на потом.','Оставь файл на потом.']){
   const deferred = structuredClone(freshAttachmentChat);
   deferred.messages.at(-1).content=content;
