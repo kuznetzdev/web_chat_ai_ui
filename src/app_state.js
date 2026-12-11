@@ -86,6 +86,15 @@ function renderConnectionProfileSummary(){
   summary.setAttribute('aria-label',connectionProfileSummaryText());
   if(dom.editProfileBtn)dom.editProfileBtn.hidden=connectionProfileEditorMode!=='view';
 }
+function renderProfileKeyStorageStatus(){
+  const status=dom.profileKeyStorageStatus||(typeof document!=='undefined'?document.getElementById('profileKeyStorageStatus'):null);
+  if(!status)return;
+  const profile=currentConnectionProfile();
+  const saveRequested=dom.profileSaveKeyToggle?Boolean(dom.profileSaveKeyToggle.checked):Boolean(profile?.saveKey);
+  const result=connectionKeyStorageStatus(profile,dom.apiKey?.value||'',saveRequested);
+  status.textContent=result.message;
+  status.dataset.state=result.state;
+}
 function renderConnectionProfileEditor({focus=false}={}){
   const mode=['create','rename','edit'].includes(connectionProfileEditorMode)?connectionProfileEditorMode:'view';
   const step=dom.profileSelect?.closest('[data-profile-editor-mode]');
@@ -102,6 +111,7 @@ function renderConnectionProfileEditor({focus=false}={}){
   if(dom.checkSelectedModelsBtn){if(mode!=='view')dom.checkSelectedModelsBtn.disabled=true;else if(typeof updateModelAvailabilityPanel==='function')updateModelAvailabilityPanel(state.models)}
   if(mode==='view'&&dom.profileName)dom.profileName.value='';
   renderConnectionProfileSummary();
+  renderProfileKeyStorageStatus();
   renderConnectionProfileMutationLock(mode);
   if(focus){
     const target=mode==='view'?dom.createProfileBtn:mode==='edit'?dom.baseUrl:dom.profileName;

@@ -15,10 +15,11 @@ function requireText(source, text, label = text) {
 }
 
 const packageJson = JSON.parse(readRequired('package.json'));
-assert.equal(packageJson.version, '0.23.4');
+assert.equal(packageJson.version, '0.24.0');
 assert.equal(packageJson.scripts['test:windows_installer'], 'node tests/windows_installer.test.mjs');
+assert.equal(packageJson.scripts['test:browser_ui_pr3_regression'], 'node tests/browser_ui_pr3_regression.test.mjs', 'PR #3 browser regression must have a dedicated live-browser runner');
 assert.equal(packageJson.scripts.test, 'npm run test:nonbrowser && npm run test:browser:live');
-assert.equal(packageJson.scripts['test:browser:live'], 'npm run test:browser_download_isolation_live && npm run test:browser_settings_view_mode && npm run test:browser_model_picker_mobile && npm run test:browser_model_picker_all_models && npm run test:browser_toggle_contrast && npm run test:browser_topbar_breakpoints && npm run test:browser_motion && npm run test:browser_toast_dedup && npm run test:browser_agent_editor_tooltips && npm run test:browser_composer_file_actions_grid && npm run test:browser_impeccable_polish && npm run test:browser_acceptance');
+assert.equal(packageJson.scripts['test:browser:live'], 'npm run test:browser_download_isolation_live && npm run test:browser_settings_view_mode && npm run test:browser_model_picker_mobile && npm run test:browser_model_picker_all_models && npm run test:browser_toggle_contrast && npm run test:browser_topbar_breakpoints && npm run test:browser_motion && npm run test:browser_toast_dedup && npm run test:browser_agent_editor_tooltips && npm run test:browser_composer_file_actions_grid && npm run test:browser_ui_pr3_regression && npm run test:browser_impeccable_polish && npm run test:browser_acceptance');
 assert.equal(
   packageJson.scripts['test:browser:installer-critical'],
   'npm run test:browser_download_isolation_live && npm run test:composer_frame && node tests/browser_installer_critical.test.mjs',
@@ -101,8 +102,8 @@ assert.doesNotMatch(installerCriticalBrowser, /browser_(?:chat_runtime|files_pro
 const downloadIsolationLive = readRequired('tests/browser_download_isolation_live.test.mjs');
 assert.match(downloadIsolationLive, /if \(process\.env\.REQUIRE_BROWSER === '1'\)[\s\S]*throw new Error/);
 
-const releaseNote = readRequired('docs/releases/0.23.4.md');
-for (const required of ['Настройки', 'полный каталог', 'локальные копии', 'streaming-ответа', 'не собраны']) {
+const releaseNote = readRequired('docs/releases/0.24.0.md');
+for (const required of ['контекстного окна', 'Настройки подключения', 'opt-in', 'не собраны']) {
   requireText(releaseNote, required, `release note: ${required}`);
 }
 assert.match(releaseNote, /Windows-пакеты[\s\S]*не собраны/);
@@ -226,7 +227,7 @@ const diagnosticLauncher = lifecycle.slice(
 );
 assert.match(diagnosticLauncher, /Start-Process[\s\S]*-FilePath \$launcherPath[\s\S]*-RedirectStandardOutput[\s\S]*-RedirectStandardError[\s\S]*-PassThru/);
 assert.doesNotMatch(diagnosticLauncher, /Start-Process[\s\S]*-FilePath \$launcherPath[\s\S]*-Wait/);
-assert.match(diagnosticLauncher, /AddSeconds[\s\S]*\.Refresh\(\)[\s\S]*\.HasExited[\s\S]*\.ExitCode[\s\S]*ConvertFrom-Json[\s\S]*Open-DiagnosticHeartbeat[\s\S]*Wait-Process[\s\S]*-Timeout[\s\S]*\.Refresh\(\)[\s\S]*\.ExitCode/);
+assert.match(diagnosticLauncher, /AddSeconds[\s\S]*\.Refresh\(\)[\s\S]*Test-LauncherProcessExitedUnsuccessfully -Process \$launcherProcess[\s\S]*\.ExitCode[\s\S]*ConvertFrom-Json[\s\S]*Open-DiagnosticHeartbeat[\s\S]*Wait-Process[\s\S]*-Timeout[\s\S]*\.Refresh\(\)[\s\S]*\.ExitCode/);
 assert.match(diagnosticLauncher, /WEB_CHAT_URL=[\s\S]*Get-Content[\s\S]*launcher stdout/i);
 assert.match(diagnosticLauncher, /\.Refresh\(\)[\s\S]*if \(-not \$launcherProcess\.HasExited\)[\s\S]*Wait-Process[\s\S]*\.Refresh\(\)[\s\S]*\[int\]\$launcherExitCode = \[int\]\$launcherProcess\.ExitCode/);
 assert.match(diagnosticLauncher, /\$completionFailure[\s\S]*Write-ExternalProcessDiagnostic[\s\S]*throw \$completionFailure/);
@@ -254,13 +255,13 @@ assert.match(lifecycle, /function Close-DiagnosticHeartbeat[\s\S]*closing[\s\S]*
 assert.match(lifecycle, /Close-DiagnosticHeartbeat[\s\S]*Wait-Condition[\s\S]*Test-ProcessIdentity/);
 assert.match(lifecycle, /finally \{[\s\S]*Write-LocalLogTails[\s\S]*Invoke-InstalledUninstaller/);
 
-const releaseNotes = readRequired('docs/releases/0.23.4.md');
-requireText(releaseNotes, '# Web Chat AI UI 0.23.4');
+const releaseNotes = readRequired('docs/releases/0.24.0.md');
+requireText(releaseNotes, '# Web Chat AI UI 0.24.0');
 requireText(releaseNotes, 'не собраны');
 requireText(releaseNotes, 'не заявляются как проверенные');
 
 const changelog = readRequired('CHANGELOG.md');
-assert.match(changelog, /## \[0\.23\.4\] - 2026-12-10[\s\S]*## \[0\.23\.2\] - 2026-10-23[\s\S]*## \[0\.23\.1\] - 2026-10-09[\s\S]*## \[0\.23\.0\] - 2026-10-05[\s\S]*## \[0\.22\.2\] - 2026-09-17[\s\S]*## \[0\.22\.1\] - 2026-09-16[\s\S]*## \[0\.22\.0\] - 2026-09-11[\s\S]*## \[0\.21\.7\] - 2026-09-11[\s\S]*## \[0\.21\.6\] - 2026-09-11[\s\S]*## \[0\.21\.5\] - 2026-09-10[\s\S]*## \[0\.21\.4\] - 2026-08-11[\s\S]*## \[0\.21\.3\] - 2026-08-11[\s\S]*## \[0\.21\.2\] - 2026-08-11[\s\S]*## \[0\.21\.1\] - 2026-08-11/);
+assert.match(changelog, /## \[0\.24\.0\] - 2026-12-10[\s\S]*## \[0\.23\.4\] - 2026-12-10[\s\S]*## \[0\.23\.2\] - 2026-10-23[\s\S]*## \[0\.23\.1\] - 2026-10-09[\s\S]*## \[0\.23\.0\] - 2026-10-05[\s\S]*## \[0\.22\.2\] - 2026-09-17[\s\S]*## \[0\.22\.1\] - 2026-09-16[\s\S]*## \[0\.22\.0\] - 2026-09-11[\s\S]*## \[0\.21\.7\] - 2026-09-11[\s\S]*## \[0\.21\.6\] - 2026-09-11[\s\S]*## \[0\.21\.5\] - 2026-09-10[\s\S]*## \[0\.21\.4\] - 2026-08-11[\s\S]*## \[0\.21\.3\] - 2026-08-11[\s\S]*## \[0\.21\.2\] - 2026-08-11[\s\S]*## \[0\.21\.1\] - 2026-08-11/);
 
 for (const path of [
   'package-lock.json',
@@ -276,7 +277,7 @@ for (const path of [
   'docs/PROJECT_PLAN.md',
   'local_chat_ui.html',
 ]) {
-  requireText(readRequired(path), '0.23.4', `${path} canonical version`);
+  requireText(readRequired(path), '0.24.0', `${path} canonical version`);
 }
 
 // Historical release notes are intentionally retained as a compatibility fixture.
