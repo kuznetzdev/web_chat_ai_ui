@@ -227,7 +227,7 @@ const diagnosticLauncher = lifecycle.slice(
 );
 assert.match(diagnosticLauncher, /Start-Process[\s\S]*-FilePath \$launcherPath[\s\S]*-RedirectStandardOutput[\s\S]*-RedirectStandardError[\s\S]*-PassThru/);
 assert.doesNotMatch(diagnosticLauncher, /Start-Process[\s\S]*-FilePath \$launcherPath[\s\S]*-Wait/);
-assert.match(diagnosticLauncher, /AddSeconds[\s\S]*\.Refresh\(\)[\s\S]*\.HasExited[\s\S]*\.ExitCode[\s\S]*ConvertFrom-Json[\s\S]*Open-DiagnosticHeartbeat[\s\S]*Wait-Process[\s\S]*-Timeout[\s\S]*\.Refresh\(\)[\s\S]*\.ExitCode/);
+assert.match(diagnosticLauncher, /AddSeconds[\s\S]*\.Refresh\(\)[\s\S]*Test-LauncherProcessExitedUnsuccessfully -Process \$launcherProcess[\s\S]*\.ExitCode[\s\S]*ConvertFrom-Json[\s\S]*Open-DiagnosticHeartbeat[\s\S]*Wait-Process[\s\S]*-Timeout[\s\S]*\.Refresh\(\)[\s\S]*\.ExitCode/);
 assert.match(diagnosticLauncher, /WEB_CHAT_URL=[\s\S]*Get-Content[\s\S]*launcher stdout/i);
 assert.match(diagnosticLauncher, /\.Refresh\(\)[\s\S]*if \(-not \$launcherProcess\.HasExited\)[\s\S]*Wait-Process[\s\S]*\.Refresh\(\)[\s\S]*\[int\]\$launcherExitCode = \[int\]\$launcherProcess\.ExitCode/);
 assert.match(diagnosticLauncher, /\$completionFailure[\s\S]*Write-ExternalProcessDiagnostic[\s\S]*throw \$completionFailure/);

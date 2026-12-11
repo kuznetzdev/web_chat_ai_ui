@@ -469,6 +469,17 @@ function Remove-OwnedInstallRoot {
   return -not (Test-Path -LiteralPath $InstallRoot)
 }
 
+function Test-LauncherProcessExitedUnsuccessfully {
+  param(
+    [Parameter(Mandatory = $true)]$Process
+  )
+
+  if (-not $Process.HasExited) { return $false }
+  $exitCode = $Process.ExitCode
+  if ($null -eq $exitCode) { return $false }
+  return ([int]$exitCode -ne 0)
+}
+
 function Start-DiagnosticLauncher {
   $launcherLogs = New-ExternalLogPaths -Phase 'diagnostic-launcher'
   $script:launcherLogPaths += $launcherLogs
@@ -490,7 +501,7 @@ function Start-DiagnosticLauncher {
   $heartbeatDeadline = [datetime]::UtcNow.AddSeconds(20)
   do {
     $launcherProcess.Refresh()
-    if ($launcherProcess.HasExited -and $launcherProcess.ExitCode -ne 0) {
+    if (Test-LauncherProcessExitedUnsuccessfully -Process $launcherProcess) {
       [int]$earlyExitCode = [int]$launcherProcess.ExitCode
       $earlyExitFailure = "Installed launcher diagnostic exited early with code $earlyExitCode"
       Write-LifecyclePhase -Message "diagnostic-launcher exit code=$earlyExitCode"
