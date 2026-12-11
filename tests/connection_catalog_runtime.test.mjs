@@ -10,6 +10,7 @@ const context=vm.createContext({Map,Set,Date,AbortController,console,queueMicrot
  stripSecretFields:v=>v,apiError:v=>Object.assign(new Error(v.message),v),normalizeThrown:e=>e,
  headersFor:s=>s.authMode==='none'?{}:{Authorization:`Bearer ${s.apiKey}`},buildEndpointUrl:(base,operation)=>`${base}/${operation}`,
  requestTimeouts:()=>({models:100}),fetchWithTimeout:async(url,options)=>{calls.push({url,options});return reply(url,options)},
+ responseRequestLifecycle:()=>null,
  ensureOk:async response=>{if(response.error)throw response.error},parseJsonStrict:async response=>{if(response.invalid)throw Object.assign(new Error('invalid'),{kind:'invalid_json'});return response},
  persistMeta:async()=>{},setConnectionStatus:()=>{}
 });

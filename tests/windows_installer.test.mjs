@@ -15,7 +15,7 @@ function requireText(source, text, label = text) {
 }
 
 const packageJson = JSON.parse(readRequired('package.json'));
-assert.equal(packageJson.version, '0.24.0');
+assert.equal(packageJson.version, '0.24.1');
 assert.equal(packageJson.scripts['test:windows_installer'], 'node tests/windows_installer.test.mjs');
 assert.equal(packageJson.scripts['test:browser_ui_pr3_regression'], 'node tests/browser_ui_pr3_regression.test.mjs', 'PR #3 browser regression must have a dedicated live-browser runner');
 assert.equal(packageJson.scripts.test, 'npm run test:nonbrowser && npm run test:browser:live');
@@ -255,12 +255,18 @@ assert.match(lifecycle, /function Close-DiagnosticHeartbeat[\s\S]*closing[\s\S]*
 assert.match(lifecycle, /Close-DiagnosticHeartbeat[\s\S]*Wait-Condition[\s\S]*Test-ProcessIdentity/);
 assert.match(lifecycle, /finally \{[\s\S]*Write-LocalLogTails[\s\S]*Invoke-InstalledUninstaller/);
 
+const currentReleaseNotes = readRequired('docs/releases/0.24.1.md');
+requireText(currentReleaseNotes, '# Web Chat AI UI 0.24.1');
+requireText(currentReleaseNotes, 'не собраны');
+requireText(currentReleaseNotes, 'не заявляются как проверенные');
+
 const releaseNotes = readRequired('docs/releases/0.24.0.md');
 requireText(releaseNotes, '# Web Chat AI UI 0.24.0');
 requireText(releaseNotes, 'не собраны');
 requireText(releaseNotes, 'не заявляются как проверенные');
 
 const changelog = readRequired('CHANGELOG.md');
+assert.match(changelog, /## \[0\.24\.1\] - 2026-12-11[\s\S]*## \[0\.24\.0\] - 2026-12-10/);
 assert.match(changelog, /## \[0\.24\.0\] - 2026-12-10[\s\S]*## \[0\.23\.4\] - 2026-12-10[\s\S]*## \[0\.23\.2\] - 2026-10-23[\s\S]*## \[0\.23\.1\] - 2026-10-09[\s\S]*## \[0\.23\.0\] - 2026-10-05[\s\S]*## \[0\.22\.2\] - 2026-09-17[\s\S]*## \[0\.22\.1\] - 2026-09-16[\s\S]*## \[0\.22\.0\] - 2026-09-11[\s\S]*## \[0\.21\.7\] - 2026-09-11[\s\S]*## \[0\.21\.6\] - 2026-09-11[\s\S]*## \[0\.21\.5\] - 2026-09-10[\s\S]*## \[0\.21\.4\] - 2026-08-11[\s\S]*## \[0\.21\.3\] - 2026-08-11[\s\S]*## \[0\.21\.2\] - 2026-08-11[\s\S]*## \[0\.21\.1\] - 2026-08-11/);
 
 for (const path of [
@@ -277,7 +283,7 @@ for (const path of [
   'docs/PROJECT_PLAN.md',
   'local_chat_ui.html',
 ]) {
-  requireText(readRequired(path), '0.24.0', `${path} canonical version`);
+  requireText(readRequired(path), '0.24.1', `${path} canonical version`);
 }
 
 // Historical release notes are intentionally retained as a compatibility fixture.

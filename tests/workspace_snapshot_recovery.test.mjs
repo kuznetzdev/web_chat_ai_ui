@@ -20,7 +20,7 @@ function makeBackup() {
   return {
     schemaVersion: 4,
     dbSchemaVersion: 5,
-    version: '0.24.0',
+    version: '0.24.1',
     exportedAt: '2026-10-23T10:00:00.000Z',
     chats: [{ id: 'saved-chat', messages: [] }],
     projects: [],

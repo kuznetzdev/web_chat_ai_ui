@@ -206,7 +206,36 @@ async function selectAgent(id,{toggle=true}={}){const chat=getCurrentChat();if(!
 
 // =============================================================================
 // MODELS / COMPARE
-async function refreshModelCatalog(force){const settings=readSettingsSnapshot(),scope=modelCatalogScope(settings);if(!settings.baseUrl){setModelCatalogUi('error',settings.connectionError||'Укажите адрес API в подключении.',settings);return}setModelCatalogUi('loading','Обновляем список. Предыдущие модели остаются доступны.',settings);if(dom.loadModelsBtn)dom.loadModelsBtn.disabled=true;try{const result=await requestModels({force});if(result.stale)return;renderModelOptions(result.models)}catch(error){const normalized=normalizeThrown(error,'/models');if(normalized.kind==='abort'||!modelCatalogScopeMatches(scope))return;const previous=lastModelCatalog(settings);const date=previous?.fetchedAt?` Последний список: ${new Date(previous.fetchedAt).toLocaleString('ru-RU')}.`:'';setModelCatalogUi('error',catalogFailureMessage(normalized)+date,settings)}finally{if(modelCatalogScopeMatches(scope)&&dom.loadModelsBtn)dom.loadModelsBtn.disabled=false}}
+async function refreshModelCatalog(force){
+  const settings=readModelCatalogSettings(),scope=modelCatalogScope(settings);
+  if(!settings.baseUrl){
+    const message=settings.connectionError||'Укажите адрес API в подключении.';
+    setModelCatalogUi('error',message,settings);
+    return {ok:false,message};
+  }
+  setModelCatalogUi('loading','Обновляем список. Предыдущие модели остаются доступны.',settings);
+  if(dom.loadModelsBtn)dom.loadModelsBtn.disabled=true;
+  try{
+    const result=await requestModels({force});
+    if(result.stale||!modelCatalogScopeMatches(scope))return;
+    renderModelOptions(result.models);
+    return result;
+  }catch(error){
+    const normalized=normalizeThrown(error,'/models');
+    if(normalized.kind==='abort'||!modelCatalogScopeMatches(scope))return;
+    const previous=lastModelCatalog(settings);
+    const date=previous?.fetchedAt?` Последний список: ${new Date(previous.fetchedAt).toLocaleString('ru-RU')}.`:'';
+    const message=catalogFailureMessage(normalized);
+    setModelCatalogUi('error',message+date,settings);
+    return {ok:false,message};
+  }finally{
+    if(modelCatalogScopeMatches(scope)&&dom.loadModelsBtn){
+      const editing=typeof isConnectionProfileViewMode==='function'&&!isConnectionProfileViewMode();
+      const saving=typeof isConnectionProfileMutationPending==='function'&&isConnectionProfileMutationPending();
+      dom.loadModelsBtn.disabled=editing||saving;
+    }
+  }
+}
 let modelCatalogLifecycleStarted=false;
 function startModelCatalogRefreshLifecycle(){if(modelCatalogLifecycleStarted)return;modelCatalogLifecycleStarted=true;const refresh=()=>{if(document.visibilityState!=='hidden')silentLoadModels().catch(console.warn)};window.addEventListener('online',refresh);document.addEventListener('visibilitychange',refresh);window.setInterval(refresh,60000)}
 let modelPickerDerived={models:null,details:null,catalog:[],search:[]};
@@ -227,22 +256,38 @@ function beginModelCatalogAction(button,loadingText){const action={token:++model
 function finishModelCatalogAction(button,action,idleText){if(action.token!==modelCatalogActionEpoch)return;if(modelCatalogActionController===action.controller)modelCatalogActionController=null;if(button){button.disabled=typeof isConnectionProfileMutationPending==='function'&&isConnectionProfileMutationPending();button.textContent=idleText}}
 async function checkConnection(){
   if(typeof isConnectionProfileViewMode==='function'&&!isConnectionProfileViewMode())return;
+  const scope=modelCatalogScope();
   setConnectionProfileCheckStatus('Проверяю подключение…','checking');
   setConnectionStatus('checking','Проверяю подключение…');
-  await refreshModelCatalog(true);
-  const catalogUi=state.modelCatalogUi||{};
-  if(catalogUi.status==='ready'||catalogUi.status==='empty'){
-    const count=Array.isArray(state.models)?state.models.length:0;
-    setConnectionProfileCheckStatus(count?`Подключение работает. Моделей: ${count}.`:'Подключение работает, но модели не найдены.','success');
-    setConnectionStatus('success','Подключение работает');
+  const result=await refreshModelCatalog(true);
+  if(!result||!modelCatalogScopeMatches(scope)||typeof isConnectionProfileViewMode==='function'&&!isConnectionProfileViewMode())return;
+  if(result.ok){
+    const count=result.models.length;
+    const message=count?`Список моделей получен: ${count}. Генерация проверяется отдельно.`:'Список моделей получен, моделей нет. Генерация проверяется отдельно.';
+    const connectionError=readSettingsSnapshot().connectionError;
+    setConnectionProfileCheckStatus(connectionError?`${message} ${connectionError}`:message,'success');
+    setConnectionStatus('success','Список моделей получен');
     return;
   }
-  setConnectionProfileCheckStatus('Не удалось проверить подключение.','error');
+  setConnectionProfileCheckStatus(result.message||'Не удалось проверить подключение.','error');
   setConnectionStatus('error','Не удалось проверить подключение');
 }
 function setModelSearchStatus(text){if(dom.modelSearchStatus)dom.modelSearchStatus.textContent=text}
 function renderModelCatalogUi(){const ui=state.modelCatalogUi||{};const profileName=ui.profileName||modelCatalogProfileName();const fallback={idle:'Список ещё не обновлялся.',loading:'Обновляем список…',ready:'Список актуален.',empty:'Сервер не вернул моделей.',error:'Обновление не удалось.',stale:'Параметры изменены; список нужно обновить.'}[ui.status]||'Список ещё не обновлялся.';const freshness=dom.modelCatalogFreshness||document.getElementById('modelCatalogFreshness');if(freshness){freshness.dataset.state=ui.status||'idle';freshness.innerHTML=`<span class="catalog-status-beacon" aria-hidden="true"></span><span><strong>${escapeHtml(profileName)}</strong> · ${escapeHtml(ui.message||fallback)}</span>`}}
-async function silentLoadModels(){const s=readSettingsSnapshot();if(!s.baseUrl||(s.authMode!=='none'&&!s.apiKey)){setModelCatalogUi('idle',s.connectionError||'Настройте подключение или выберите режим без авторизации.',s);return}if(validModelCatalog(s)){if(state.modelCatalog!==validModelCatalog(s))resetModelCatalogState({settings:s});return}return refreshModelCatalog(false)}
+async function silentLoadModels(){
+  if(typeof isConnectionProfileViewMode==='function'&&!isConnectionProfileViewMode())return;
+  const settings=readModelCatalogSettings();
+  if(!settings.baseUrl||(settings.authMode!=='none'&&!settings.apiKey)){
+    setModelCatalogUi('idle',settings.connectionError||'Настройте подключение или выберите режим без авторизации.',settings);
+    return;
+  }
+  const catalog=validModelCatalog(settings);
+  if(catalog){
+    if(state.modelCatalog!==catalog)resetModelCatalogState({settings});
+    return;
+  }
+  return refreshModelCatalog(false);
+}
 async function loadModels(){if(typeof isConnectionProfileMutationPending==='function'&&isConnectionProfileMutationPending())return;return refreshModelCatalog(true)}
 function modelSearchValue(){return String(dom.modelSearchInput?.value||'').trim().toLowerCase()}
 function compareSearchValue(){return String(dom.compareModelSearchInput?.value||'').trim().toLowerCase()}
@@ -1087,7 +1132,13 @@ dom.settingsPanel.addEventListener('click',e=>{const t=e.target.closest('[data-t
 if(dom.webSearchResultCount)dom.webSearchResultCount.addEventListener('input',()=>{saveSettingsToCurrentChat();updateTopMeta();updatePayloadIndicator()});
 [dom.compactionTriggerChars,dom.compactionRecentMessages,dom.compactionMaxSummaryChars,dom.compactionRetryAttempts].forEach(el=>{if(el)el.addEventListener('change',saveCompactionSettingsFromControls)});
 dom.apiKey.addEventListener('input',()=>{const isProfileMode=typeof isConnectionProfileViewMode==='function'&&isConnectionProfileViewMode();if(isProfileMode){captureConnectionProfilePendingSave();}else{saveSettingsToCurrentChat();}invalidateModelCatalogForConnectionChange('Ключ доступа изменён. Обновите список моделей для этого ключа.');updateSendAvailability();updatePayloadIndicator()});
- dom.apiKey.addEventListener('input',renderProfileKeyStorageStatus);
+ dom.apiKey.addEventListener('input',()=>{
+   if(connectionProfileEditorMode==='edit'||connectionProfileEditorMode==='create'){
+     try{connectionProfileKeyInputUrl=normalizeConnectionBaseUrl(dom.baseUrl.value)}catch{connectionProfileKeyInputUrl='invalid'}
+   }
+   renderProfileKeyStorageStatus();
+ });
+ dom.baseUrl.addEventListener('input',renderProfileKeyStorageStatus);
  dom.profileSaveKeyToggle?.addEventListener('change',renderProfileKeyStorageStatus);
  if(dom.savePromptProfileBtn)dom.savePromptProfileBtn.addEventListener('click',saveCurrentPromptProfile);
 if(dom.deletePromptProfileBtn)dom.deletePromptProfileBtn.addEventListener('click',deleteCurrentPromptProfile);

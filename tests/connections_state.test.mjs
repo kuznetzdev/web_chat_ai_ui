@@ -77,6 +77,48 @@ test('saved endpoint or account change requires recipient acknowledgment before 
   f.state.chats[0].connectionRecipientRevision = 1;
   assert.equal(f.call("resolveRequestConnection({chatId:'ca'})").apiKey, 'synthetic-a');
 });
+test('saved profile returns its catalog while chat history awaits recipient acknowledgment', async () => {
+  const f = fixture();
+  const chat = f.state.chats[0];
+  chat.messages.push({ role: 'user', content: 'private history' });
+  Object.assign(f.state.profiles[0], { baseUrl: 'http://127.0.0.1:1234/v1', apiKey: 'synthetic-new', recipientRevision: 1 });
+  const requests = [];
+  Object.assign(f.context, {
+    AbortController, TextDecoder, window: {}, normalizeBaseUrl: String, nowIso: () => new Date().toISOString(),
+    stripSecretFields: value => value, persistMeta: async () => {}, setConnectionStatus: () => {},
+    getActiveAgent: () => null,
+  });
+  vm.runInContext(await readFile(new URL('../src/app_settings.js', import.meta.url), 'utf8'), f.context);
+  vm.runInContext(await readFile(new URL('../src/app_requests.js', import.meta.url), 'utf8'), f.context);
+  Object.assign(f.context, {
+    readSettingsFormSnapshot: () => ({ operationMode: 'chat' }),
+    fetchWithTimeout: async (url, options) => {
+      requests.push({ url, method: options.method, headers: options.headers, body: options.body });
+      return new Response(JSON.stringify({ data: [{ id: 'local-model' }] }), { status: 200 });
+    },
+  });
+  assert.throws(() => f.call('readRequestSettings()'), /подключени/iu);
+  const catalog = await f.call('requestModels({force:true})');
+  assert.deepEqual(Array.from(catalog.models), ['local-model']);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].url, 'http://127.0.0.1:1234/v1/models');
+  assert.equal(requests[0].method, 'GET');
+  assert.equal(requests[0].headers.Authorization, 'Bearer synthetic-new');
+  assert.equal(requests[0].body, undefined);
+  assert.throws(() => f.call('readRequestSettings()'), /подключени/iu);
+  const errors = f.call("validateForSend(settingsForTargetChat(getCurrentChat()),'follow-up',[],getCurrentChat())");
+  assert.match(errors[0], /Выбрать подключение/u);
+  assert.ok(!errors.some(error => /Base URL|Введите ключ/u.test(error)));
+
+  Object.assign(f.context, {
+    connectionProfileEditorMode: 'edit',
+    dom: { baseUrl: { value: 'https://unsaved.invalid/v1' }, apiKey: { value: 'synthetic-draft' } },
+  });
+  assert.equal(f.call('readSettingsSnapshot()').baseUrl, 'https://unsaved.invalid/v1');
+  await f.call('requestModels({force:true})');
+  assert.equal(requests[1].url, requests[0].url, 'catalog must use the committed endpoint even with an unsaved edit');
+  assert.equal(requests[1].headers.Authorization, requests[0].headers.Authorization);
+});
 test('echoed saved and session secrets are redacted from diagnostic text', () => {
   const f = fixture(); f.call("setSessionConnectionKey('b','https://same.example/api','synthetic-b')");
   const text = f.call("redactConnectionDiagnosticText('rejected synthetic-a and synthetic-b')");
@@ -85,6 +127,31 @@ test('echoed saved and session secrets are redacted from diagnostic text', () =>
 });
 
 const stateSource = await readFile(new URL('../src/app_state.js', import.meta.url), 'utf8');
+test('a key explicitly re-entered for a changed endpoint is retained without forwarding an untouched key', () => {
+  const f = fixture();
+  Object.assign(f.context, {
+    dom: {baseUrl:{value:'https://new.example/v1'},apiKey:{value:'synthetic-a'},modelInput:{value:'model'},authModeSelect:{value:'bearer'},profileSaveKeyToggle:{checked:true}},
+    nowIso: () => 'now', normalizeBaseUrl: value => value,
+  });
+  vm.runInContext(stateSource, f.context);
+  f.call("connectionProfileEditorSnapshot={settings:{baseUrl:'https://same.example/api',apiKey:'synthetic-a'}}");
+  assert.throws(() => f.call('connectionProfileDraft()'), /Введите ключ заново/, 'unchanged secret must not move to a new endpoint');
+  f.call("connectionProfileKeyInputUrl='https://new.example/v1'");
+  assert.equal(f.call('connectionProfileDraft().apiKey'), 'synthetic-a', 'explicit re-entry must be retained');
+  f.call("rememberConnectionDraftKey({id:'a',baseUrl:'https://new.example/v1',authMode:'bearer'})");
+  assert.equal(f.call("connectionKeyForProfile({id:'a',baseUrl:'https://new.example/v1',authMode:'bearer'})"), 'synthetic-a');
+  f.context.dom.baseUrl.value='https://third.example/v1';
+  assert.throws(() => f.call('connectionProfileDraft()'), /Введите ключ заново/, 're-entry for another endpoint must not authorize this endpoint');
+  f.context.dom.apiKey.value='new-key-for-second-endpoint';
+  assert.throws(() => f.call('connectionProfileDraft()'), /Введите ключ заново/, 'a new key entered for another endpoint must not follow the address');
+  f.context.dom.baseUrl.value='https://same.example/api';
+  assert.throws(() => f.call('connectionProfileDraft()'), /Введите ключ заново/, 'a key entered for another endpoint must not return to the original endpoint');
+  f.context.dom.baseUrl.value='https://new.example/v1';
+  assert.equal(f.call('connectionProfileDraft().apiKey'), 'new-key-for-second-endpoint');
+  f.context.dom.baseUrl.value='https://third.example/v1';
+  f.context.dom.apiKey.value='';
+  assert.equal(f.call('connectionProfileDraft().apiKey'), '', 'explicitly clearing the key permits saving the new endpoint');
+});
 test('failed profile write rolls back original chat after navigation and preserves concurrent profile deletion', async () => {
   const f = fixture(); f.state.models = []; f.state.modelDetails = {}; f.state.modelCatalog = null;
   let rejectWrite;

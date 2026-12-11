@@ -13,7 +13,7 @@ const packageJson = JSON.parse(packageJsonText);
 
 assert.match(html, /<html\s+lang="ru"\s+data-theme="dark"/);
 assert.doesNotMatch(html, /fonts\.googleapis\.com|fonts\.gstatic\.com/);
-assert.match(html, /href="src\/fonts\.css\?v=0\.24\.0-onest-local-r1"[\s\S]*href="src\/styles\.css/);
+assert.match(html, /href="src\/fonts\.css\?v=0\.24\.1-onest-local-r1"[\s\S]*href="src\/styles\.css/);
 assert.match(html, /<link rel="icon" href="data:,">/);
 assert.match(html, /class="sidebar-projects"/);
 assert.match(html, /class="section-heading-row"[\s\S]*?>Проекты<[\s\S]*?id="newProjectBtn"/);

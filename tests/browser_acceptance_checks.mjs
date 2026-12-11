@@ -8104,6 +8104,7 @@ export async function assertProfileActionsMenuVisible(page) {
     await page.click('#openSettingsBtn');
     await page.waitFor('document.querySelector("#settingsPanel")?.classList.contains("open")');
     await page.click('[data-settings-nav="connection"]');
+    await page.waitFor('document.querySelectorAll("#toastBox .toast").length === 0', 10000);
     await page.evaluate(`(() => {
       const summary = document.querySelector('#profileActionsMenu > summary');
       summary?.scrollIntoView({ block: 'center', inline: 'nearest' });
@@ -8421,6 +8422,10 @@ export async function assertConnectionSettingsProfileStoryLoop(page, origin) {
     if (!submitButton) throw new Error('Missing UI-009 create submit: #profileEditorSaveBtn');
     const created = waitForProfile('UI009 saved profile');
     submitButton.click();
+    if (document.querySelector('#dialogBackdrop')?.classList.contains('visible')) {
+      if (document.querySelector('#dialogTitle')?.textContent !== 'Изменить получателя истории?') throw new Error('Unexpected confirmation dialog');
+      document.querySelector('#dialogOk')?.click();
+    }
     const profile = await created;
     return {
       id: profile.id,
@@ -8487,6 +8492,10 @@ export async function assertConnectionSettingsProfileStoryLoop(page, origin) {
     if (!submitButton) throw new Error('Missing UI-009 create submit: #profileEditorSaveBtn');
     const created = waitForProfile('UI009 no-key profile');
     submitButton.click();
+    if (document.querySelector('#dialogBackdrop')?.classList.contains('visible')) {
+      if (document.querySelector('#dialogTitle')?.textContent !== 'Изменить получателя истории?') throw new Error('Unexpected confirmation dialog');
+      document.querySelector('#dialogOk')?.click();
+    }
     const profile = await created;
     return {
       id: profile.id,
@@ -8594,7 +8603,8 @@ export async function assertConnectionSettingsProfileStoryLoop(page, origin) {
 
   assert.equal(afterCheck.requestCount >= 1, true);
   assert.equal(afterCheck.authPresent, true);
-  assert.equal(afterCheck.visibleStatus.includes('Подключение работает'), true);
+  assert.equal(afterCheck.visibleStatus.includes('Список моделей получен'), true);
+  assert.match(afterCheck.visibleStatus, /генераци/i, 'catalog check must state that model generation is checked separately');
   assert.equal(afterCheck.statusState, 'success');
   assert.equal(afterCheck.focusReturned, true);
   assert.equal(afterCheck.modelCount > 0, true);
@@ -8644,7 +8654,7 @@ export async function assertConnectionSettingsProfileStoryLoop(page, origin) {
   })()`);
   assert.deepEqual(failedCheck, {
     visible: true,
-    text: 'Не удалось проверить подключение.',
+    text: 'Сетевой запрос не завершён. Проверьте сеть, адрес и разрешение доступа браузера.',
     state: 'error',
     textOnly: true,
     focusReturned: true,
@@ -8681,6 +8691,75 @@ export async function assertConnectionSettingsProfileStoryLoop(page, origin) {
     document.querySelector('#modelInput').dispatchEvent(new Event('input', { bubbles: true }));
     document.querySelector('#closeSettingsBtn')?.click();
   })()`);
+}
+
+export async function assertModelsAfterConnectionKeyChange(page, origin) {
+  await page.setViewport({ width: 1366, height: 900, mobile: false });
+  await waitForAppReady(page);
+  await page.click('#newChatBtn');
+  await configureMockConnection(page, origin);
+  await page.click('#closeSettingsBtn');
+  await page.fill('#messageInput', 'History before credential change');
+  await page.click('#sendBtn');
+  await page.waitFor(`getCurrentChat()?.messages.some(message => message.role === 'assistant' && message.status === 'complete')`);
+
+  await page.evaluate(`(() => {
+    const previousFetch = window.fetch;
+    const catalog = [];
+    window.__browserAcceptance.editedProfileCatalog = catalog;
+    window.fetch = (resource, init) => {
+      const url = new URL(typeof resource === 'string' ? resource : resource.url, location.href);
+      if (url.origin === location.origin && url.pathname === '/v1/models') {
+        catalog.push({ method: init?.method, newKey: new Headers(init?.headers).get('Authorization') === 'Bearer changed-fixture-key' });
+        return previousFetch(location.origin + '/models', init);
+      }
+      if (url.origin === location.origin && url.pathname === '/v1/chat/completions') {
+        return previousFetch(location.origin + '/chat/completions', init);
+      }
+      return previousFetch(resource, init);
+    };
+  })()`);
+
+  await page.click('#openSettingsBtn');
+  await page.click('#editProfileBtn');
+  await page.fill('#baseUrl', `${origin}/v1`);
+  await page.fill('#apiKey', 'changed-fixture-key');
+  await page.click('#profileEditorSaveBtn');
+  await page.waitFor(`document.querySelector('#settingsPanel')?.dataset.profileEditorMode === 'view'
+    && ['success','error'].includes(document.querySelector('#connectionProfileCheckStatus')?.dataset.state)`);
+  const checked = await page.evaluate(`({
+    status: document.querySelector('#connectionProfileCheckStatus').dataset.state,
+    requests: window.__browserAcceptance.editedProfileCatalog,
+    models: window.LocalChatAI.app.state.models.length
+  })`);
+  assert.equal(checked.status, 'success', 'saving a profile must check its catalog even while chat history needs confirmation');
+  assert.deepEqual(checked.requests, [{ method: 'GET', newKey: true }]);
+  assert.ok(checked.models > 0);
+
+  await page.click('#closeSettingsBtn');
+  await page.fill('#messageInput', 'History after credential change');
+  const beforeSend = await page.evaluate('window.__browserAcceptance.requests.length');
+  await page.click('#sendBtn');
+  await page.waitFor(`document.querySelector('#toastBox')?.textContent.includes('подключени')`);
+  const blocked = await page.evaluate(`({
+    message: document.querySelector('#toastBox').textContent,
+    sent: window.__browserAcceptance.requests.slice(${beforeSend}).some(request => request.path === '/chat/completions')
+  })`);
+  assert.equal(blocked.sent, false, 'catalog success must never authorize sending chat history');
+  assert.doesNotMatch(blocked.message, /Заполните Base URL/);
+
+  await page.click('#quickConnectionBtn');
+  await page.waitFor(`Boolean(document.querySelector('#quickConnectionSelect')?.value)`);
+  await page.click('#dialogOk');
+  await page.waitFor(`document.querySelector('#dialogTitle')?.textContent === 'Изменить получателя истории?'`);
+  await page.click('#dialogOk');
+  await page.waitFor(`(() => {
+    const chat = getCurrentChat();
+    const profile = currentConnectionProfile();
+    return chat?.connectionRecipientRevision === profile?.recipientRevision && !document.querySelector('#quickConnectionBtn')?.disabled;
+  })()`);
+  await page.click('#sendBtn');
+  await page.waitFor(`window.__browserAcceptance.requests.slice(${beforeSend}).some(request => request.path === '/chat/completions' && request.body?.messages?.some(message => message.content === 'History after credential change'))`);
 }
 
 export async function assertSettingsFocusTrap(page) {
@@ -13816,6 +13895,10 @@ export async function assertLocalPersistenceAfterReload(page, origin) {
     const createSubmitButton = document.querySelector('#profileEditorSaveBtn');
     if (!createSubmitButton) throw new Error('Missing persistence create submit: #profileEditorSaveBtn');
     createSubmitButton.click();
+    if (document.querySelector('#dialogBackdrop')?.classList.contains('visible')) {
+      if (document.querySelector('#dialogTitle')?.textContent !== 'Изменить получателя истории?') throw new Error('Unexpected confirmation dialog');
+      document.querySelector('#dialogOk')?.click();
+    }
     await profileCreated;
 
     setValue('#messageInput', 'persist chat message');

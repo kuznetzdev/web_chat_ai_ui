@@ -47,9 +47,12 @@ function connectionKeyForProfile(profile){
   const temporary=sessionConnectionKeys.get(connectionCredentialScope(profile.id,profile.baseUrl));
   return temporary?temporary.key:(profile.saveKey?String(profile.apiKey||''):'');
 }
-function connectionKeyStorageStatus(profile,draftKey,saveRequested=Boolean(profile?.saveKey)){
-  if(profile?.authMode==='none'||!String(draftKey||'').trim())return{state:'empty',message:'Ключ не указан.'};
-  const saved=Boolean(profile?.saveKey&&String(profile?.apiKey||'').trim()===String(draftKey).trim());
+function connectionKeyStorageStatus(profile,draftKey,saveRequested=Boolean(profile?.saveKey),authMode=profile?.authMode){
+  const stored=Boolean(profile?.saveKey&&String(profile?.apiKey||'').trim());
+  const key=String(draftKey||'').trim();
+  if(stored&&(authMode==='none'||!key||!saveRequested))return{state:'pending',message:'Ключ будет удалён из сохранённого профиля после сохранения изменений.'};
+  if(authMode==='none'||!key)return{state:'empty',message:'Ключ не указан.'};
+  const saved=Boolean(stored&&String(profile.apiKey).trim()===key);
   if(saveRequested)return saved
     ?{state:'saved',message:'Ключ сохранён в профиле на этом устройстве.'}
     :{state:'pending',message:'Ключ будет сохранён после сохранения профиля.'};
@@ -75,7 +78,7 @@ function resolveRequestConnection({chatId,profileId,operation='chat',modelId,str
   if(strict&&(!profile||unresolved))throw new Error('Выберите подключение для этого чата. История и источники ещё не отправлены.');
   let baseUrl='';let connectionError='';
   if(profile&&!unresolved){try{baseUrl=normalizeConnectionBaseUrl(profile.baseUrl)}catch(error){connectionError=error.message;if(strict)throw error}}
-  return Object.freeze({chatId:chat?.id||chatId||null,profileId:unresolved?'':id,baseUrl,authMode:profile?.authMode==='none'?'none':'bearer',apiKey:baseUrl?connectionKeyForProfile(profile):'',modelId:String(modelId??chat?.settings?.modelId??profile?.modelId??'').trim(),operationMode:operation,revision:Number(profile?.revision)||0,authRevision:baseUrl?connectionAuthRevision(profile):'',connectionError:recipientChanged?'Адрес или учётные данные подключения изменены. Выберите подключение повторно и подтвердите нового получателя истории.':unresolved?'Выберите подключение для этого чата.':connectionError});
+  return Object.freeze({chatId:chat?.id||chatId||null,profileId:unresolved?'':id,baseUrl,authMode:profile?.authMode==='none'?'none':'bearer',apiKey:baseUrl?connectionKeyForProfile(profile):'',modelId:String(modelId??chat?.settings?.modelId??profile?.modelId??'').trim(),operationMode:operation,revision:Number(profile?.revision)||0,authRevision:baseUrl?connectionAuthRevision(profile):'',connectionError:recipientChanged?'Адрес или учётные данные подключения изменены. Нажмите «Выбрать подключение» вверху чата и подтвердите профиль.':unresolved?'Выберите подключение для этого чата.':connectionError});
 }
 /** Capture before preparing sources or awaiting any work. @param {object|null} chat @param {object} overrides */
 function readRequestSettings(chat=getCurrentChat(),overrides={}){

@@ -258,4 +258,156 @@ assert.equal(dom.profileSelect.disabled, false);
 assert.equal(editorContainer.getAttribute('aria-busy'), 'false');
 assert.equal(dom.checkSelectedModelsBtn.disabled, true, 'checking availability state must remain disabled after unlock');
 
+// A disabled IndexedDB is a supported session-only mode, but must not claim
+// that an opted-in key was durably saved.
+state.storage = { enabled: false };
+state.profiles = JSON.parse(JSON.stringify(originalProfiles));
+state.currentProfileId = originalProfileId;
+context.getChat = (id) => state.chats.find((item) => item.id === id);
+vm.runInContext('const sessionConnectionKeys = new Map(); sessionConnectionKeys.set("existing", {key:"session-original"})', context);
+context.setSessionConnectionKey = (id, url, key) => vm.runInContext('sessionConnectionKeys', context).set(`${id}|${url}`, {key});
+context.persistProfileAndCurrentChatAtomically = async () => {};
+let lastToast = '';
+context.toast = (message) => { lastToast = message; };
+dom.profileName.value = 'Unavailable storage profile';
+dom.baseUrl.value = 'https://unavailable.example/v1';
+dom.modelInput.value = 'model';
+dom.apiKey.value = 'synthetic-new-key';
+dom.profileSaveKeyToggle.checked = true;
+vm.runInContext("connectionProfileEditorMode='create'", context);
+const beforeDisabledSave = JSON.stringify(state.profiles);
+const originalSession = [...vm.runInContext('sessionConnectionKeys', context)];
+const unavailableResult = await vm.runInContext('saveAndCheckConnectionProfile()', context);
+assert.equal(unavailableResult, false, 'durable-key save must fail if IndexedDB is disabled');
+assert.equal(JSON.stringify(state.profiles), beforeDisabledSave, 'failed save must leave profiles unchanged');
+assert.deepEqual([...vm.runInContext('sessionConnectionKeys', context)], originalSession, 'failed save must not modify session credentials');
+assert.equal(dom.apiKey.value, 'synthetic-new-key', 'failed save must preserve the entered key for correction');
+assert.equal(vm.runInContext('connectionProfileEditorMode', context), 'create');
+assert.match(lastToast, /хранилищ/i, 'failure should explain that storage is unavailable');
+
+dom.profileSaveKeyToggle.checked = false;
+await vm.runInContext('saveAndCheckConnectionProfile()', context);
+assert.equal(state.profiles.at(-1).saveKey, false, 'session-only key mode remains available');
+assert.match(lastToast, /сесси/i, 'memory-only profile creation must disclose its lifetime');
+
+const sessionOnlyProfile = JSON.stringify(state.profiles.at(-1));
+const afterSessionOnlyKeys = [...vm.runInContext('sessionConnectionKeys', context)];
+vm.runInContext('beginConnectionProfileEdit()', context);
+dom.profileSaveKeyToggle.checked = true;
+dom.apiKey.value = 'synthetic-updated-key';
+assert.equal(await vm.runInContext('saveAndCheckConnectionProfile()', context), false);
+assert.equal(JSON.stringify(state.profiles.at(-1)), sessionOnlyProfile, 'failed edit must restore committed profile');
+assert.deepEqual([...vm.runInContext('sessionConnectionKeys', context)], afterSessionOnlyKeys, 'failed edit must preserve previous session key');
+assert.equal(dom.apiKey.value, 'synthetic-updated-key', 'failed edit must preserve draft key');
+assert.equal(vm.runInContext('connectionProfileEditorMode', context), 'edit');
+assert.match(lastToast, /хранилищ/i);
+
+for (const change of ['disable-save', 'clear-key', 'no-auth', 'change-url', 'change-key']) {
+  state.storage.enabled = false;
+  state.profiles = JSON.parse(JSON.stringify(originalProfiles));
+  state.currentProfileId = originalProfileId;
+  dom.baseUrl.value = 'https://a.example/v1';
+  dom.apiKey.value = 'key-a';
+  dom.profileSaveKeyToggle.checked = true;
+  dom.authModeSelect = control('bearer');
+  vm.runInContext("connectionProfileEditorMode='edit'; connectionProfileEditorSnapshot={settings:{baseUrl:'https://a.example/v1',apiKey:'key-a'}}; connectionProfileKeyInputUrl=''", context);
+  if (change === 'disable-save') dom.profileSaveKeyToggle.checked = false;
+  if (change === 'clear-key') dom.apiKey.value = '';
+  if (change === 'no-auth') { dom.authModeSelect.value = 'none'; dom.apiKey.value = ''; }
+  if (change === 'change-url') { dom.baseUrl.value = 'https://other.example/v1'; dom.apiKey.value = ''; }
+  if (change === 'change-key') { dom.apiKey.value = 'changed-key'; vm.runInContext("connectionProfileKeyInputUrl='https://a.example/v1'", context); }
+  const before = JSON.stringify(state.profiles);
+  const beforeKeys = [...vm.runInContext('sessionConnectionKeys', context)];
+  assert.equal(await vm.runInContext('saveAndCheckConnectionProfile()', context), false, `${change}: an existing stored key cannot be modified without storage`);
+  assert.equal(JSON.stringify(state.profiles), before, `${change}: original saved key must remain intact`);
+  assert.deepEqual([...vm.runInContext('sessionConnectionKeys', context)], beforeKeys);
+  assert.equal(vm.runInContext('connectionProfileEditorMode', context), 'edit');
+  assert.match(lastToast, /хранилищ/i);
+}
+for (const mode of ['create', 'edit']) {
+  state.storage.enabled = true;
+  dom.profileName.value = 'Mismatch profile';
+  dom.baseUrl.value = 'https://third.example/v1';
+  dom.apiKey.value = 'synthetic-key-for-second';
+  dom.profileSaveKeyToggle.checked = true;
+  vm.runInContext(`connectionProfileEditorMode=${JSON.stringify(mode)}; connectionProfileEditorSnapshot={settings:{baseUrl:'https://first.example/v1',apiKey:'synthetic-original'}}; connectionProfileKeyInputUrl='https://second.example/v1'`, context);
+  const beforeMismatch = JSON.stringify(state.profiles);
+  const beforeKeys = [...vm.runInContext('sessionConnectionKeys', context)];
+  assert.equal(await vm.runInContext('saveAndCheckConnectionProfile()', context), false, `${mode} must reject a key entered for a different URL`);
+  assert.equal(JSON.stringify(state.profiles), beforeMismatch, `${mode} must preserve the existing profile and key`);
+  assert.deepEqual([...vm.runInContext('sessionConnectionKeys', context)], beforeKeys);
+  assert.equal(dom.apiKey.value, 'synthetic-key-for-second', 'the key draft must remain editable');
+  assert.equal(dom.baseUrl.value, 'https://third.example/v1');
+  assert.equal(vm.runInContext('connectionProfileEditorMode', context), mode);
+  assert.match(lastToast, /введите ключ заново/i);
+}
+
+state.storage.enabled = false;
+state.profiles = JSON.parse(JSON.stringify(originalProfiles));
+state.currentProfileId = originalProfileId;
+chat.connectionProfileId = null;
+context.confirmDialog = async () => true;
+context.fillConnectionProfileFields = () => {};
+vm.runInContext('sessionConnectionKeys.clear(); sessionConnectionKeys.set(JSON.stringify(["profile-a", "https://a.example/v1"]), {key:"synthetic"})', context);
+const beforeOfflineDelete = JSON.stringify(state.profiles);
+const beforeOfflineDeleteKeys = [...vm.runInContext('sessionConnectionKeys', context)];
+assert.equal(await vm.runInContext('deleteConnectionProfile()', context), false, 'deleting a persisted profile must fail without IndexedDB');
+assert.equal(JSON.stringify(state.profiles), beforeOfflineDelete, 'the stored profile must remain present');
+assert.deepEqual([...vm.runInContext('sessionConnectionKeys', context)], beforeOfflineDeleteKeys, 'the key must remain intact');
+assert.match(lastToast, /хранилищ/i);
+
+state.storage.enabled = true;
+let resumeDelete;
+context.confirmDialog = () => new Promise((resolve) => { resumeDelete = resolve; });
+const beforeDelayedDelete = JSON.stringify(state.profiles);
+const delayedDelete = vm.runInContext('deleteConnectionProfile()', context);
+state.storage.enabled = false;
+resumeDelete(true);
+assert.equal(await delayedDelete, false, 'storage loss while confirming deletion must prevent deletion');
+assert.equal(JSON.stringify(state.profiles), beforeDelayedDelete);
+assert.match(lastToast, /хранилищ/i);
+
+state.storage.enabled = true;
+state.profiles = JSON.parse(JSON.stringify(originalProfiles));
+state.currentProfileId = originalProfileId;
+chat.connectionProfileId = originalProfileId;
+chat.messages = [{id:'history-1',role:'user',content:'private history'}];
+dom.profileName.value = 'New recipient';
+dom.baseUrl.value = 'https://new-recipient.example/v1';
+dom.apiKey.value = 'synthetic-new-key';
+dom.modelInput.value = 'model';
+dom.profileSaveKeyToggle.checked = false;
+dom.authModeSelect.value = 'bearer';
+dom.authModeSelect.disabled = false;
+vm.runInContext("connectionProfileEditorMode='create'; connectionProfileEditorSnapshot={settings:{baseUrl:'https://a.example/v1',apiKey:'key-a'}}; connectionProfileKeyInputUrl='https://new-recipient.example/v1'", context);
+const beforeNewRecipient = JSON.stringify(state.profiles);
+let recipientConfirmation = '';
+let checksStarted = 0;
+context.confirmDialog = async (title) => { recipientConfirmation = title; return false; };
+context.checkConnection = async () => { checksStarted += 1; };
+assert.equal(await vm.runInContext('saveAndCheckConnectionProfile()', context), false, 'refusing to send history must not create a bound profile');
+assert.equal(recipientConfirmation, 'Изменить получателя истории?');
+assert.equal(JSON.stringify(state.profiles), beforeNewRecipient);
+assert.equal(chat.connectionProfileId, originalProfileId);
+assert.equal(vm.runInContext('connectionProfileEditorMode', context), 'create');
+assert.equal(dom.apiKey.value, 'synthetic-new-key');
+assert.equal(checksStarted, 0, 'no request should run after refusing confirmation');
+let resolveRecipient;
+context.confirmDialog = () => new Promise((resolve) => { resolveRecipient = resolve; });
+const pendingRecipient = vm.runInContext('saveAndCheckConnectionProfile()', context);
+assert.equal(dom.profileEditorSaveBtn.disabled, true, 'profile mutation remains locked while asking for confirmation');
+assert.equal(dom.authModeSelect.disabled, true, 'authorization cannot change while recipient confirmation is pending');
+context.getCurrentChat = () => ({id:'another-chat',messages:[]});
+resolveRecipient(true);
+assert.equal(await pendingRecipient, false, 'a different active chat must not inherit the confirmation');
+assert.equal(dom.authModeSelect.disabled, false, 'authorization control unlocks after cancellation');
+assert.equal(JSON.stringify(state.profiles), beforeNewRecipient);
+assert.equal(checksStarted, 0);
+context.getCurrentChat = () => chat;
+context.confirmDialog = async () => true;
+assert.equal(await vm.runInContext('saveAndCheckConnectionProfile()', context), true);
+assert.equal(state.profiles.at(-1).name, 'New recipient');
+assert.equal(chat.connectionProfileId, state.profiles.at(-1).id);
+assert.equal(checksStarted, 1, 'confirmed creation should check the saved connection');
+
 console.log('profile switch atomic rollback: PASS');

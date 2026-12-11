@@ -241,6 +241,32 @@ assert.equal(JSON.stringify(cachedCatalog).includes('secret-key-must-not-be-cach
 assert.equal(cachedCatalog.detailsById['catalog-model'].context_window, 8192);
 
 {
+  const originalFetch = appContext.fetch;
+  const secret = modelTestBaseSettings.apiKey;
+  try {
+    for (const [providerError, expectsEndpointHint] of [
+      [`Unexpected endpoint or method. (GET /v1/models). Returning 200 anyway. ${secret}`, true],
+      [{ message: `Model catalog unavailable. ${secret}` }, false],
+      [{ message: { toString: null, valueOf: null } }, false],
+    ]) {
+      appContext.fetch = async () => new Response(JSON.stringify({ error: providerError }), { status: 200 });
+      await assert.rejects(appContext.requestModels({ force: true }), error => {
+        assert.equal(error.kind, 'catalog_response');
+        assert.equal(error.requestSnapshot?.endpoint, 'https://catalog.example/v1/models');
+        const message = appContext.catalogFailureMessage(error);
+        assert.match(message, /ошибк.+списка моделей/i);
+        assert.equal(message.includes('Base URL'), expectsEndpointHint);
+        assert.ok(!`${message} ${JSON.stringify(error)}`.includes(secret));
+        return true;
+      });
+      assert.equal(appContext.window.LocalChatAI.app.state.modelCatalog, cachedCatalog);
+    }
+  } finally {
+    appContext.fetch = originalFetch;
+  }
+}
+
+{
   const appState = appContext.window.LocalChatAI.app.state;
   const appDom = appContext.window.LocalChatAI.app.dom;
   const originals = {
@@ -371,6 +397,7 @@ assert.equal(cachedCatalog.detailsById['catalog-model'].context_window, 8192);
     loadModelsBtn: { disabled: false, textContent: '' },
     modelSearchLoadBtn: { disabled: false, textContent: '' },
     modelSearchStatus: { textContent: '', dataset: {} },
+    connectionProfileCheckStatus: { textContent: '', dataset: {} },
   });
   appContext.readSettingsSnapshot = () => ({ ...modelTestBaseSettings, baseUrl: 'https://empty.example/v1', apiKey: 'empty-key', modelId: 'empty-model', operationMode: 'chat' });
   appContext.fetch = async () => ({ ok: true, async text() { return JSON.stringify({ data: [] }); } });
@@ -385,6 +412,8 @@ assert.equal(cachedCatalog.detailsById['catalog-model'].context_window, 8192);
   await appContext.checkConnection();
   assert.deepEqual(JSON.parse(JSON.stringify(scopedState.models)), [], 'empty check response must clear the old catalog');
   assert.deepEqual(renderedCatalogs.at(-1), [], 'empty check response must clear model picker DOM');
+  assert.match(scopedDom.connectionProfileCheckStatus.textContent, /Список моделей получен, моделей нет/);
+  assert.match(scopedDom.connectionProfileCheckStatus.textContent, /Генерация проверяется отдельно/);
 
   Object.assign(scopedState, { models: ['old-load-model'], modelDetails: { 'old-load-model': {} } });
   renderedCatalogs.length = 0;

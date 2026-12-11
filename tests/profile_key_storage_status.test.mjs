@@ -30,11 +30,28 @@ assert.equal(
   'saved',
   'a missing save toggle should fall back to the saved profile state',
 );
+for (const [key, save, auth] of [['', true, 'bearer'], ['', false, 'none'], ['replacement', false, 'bearer']]) {
+  const status = getStatus({saveKey:true,apiKey:'saved',authMode:'bearer'}, key, save, auth);
+  assert.equal(status.state, 'pending', 'an existing persistent key remains on disk until the edit commits');
+  assert.match(status.message, /удалён.*после сохранения/i);
+}
 
 const html = readFileSync(resolve(root, 'local_chat_ui.html'), 'utf8');
 const views = readFileSync(resolve(root, 'src/app_views.js'), 'utf8');
 const state = readFileSync(resolve(root, 'src/app_state.js'), 'utf8');
 const settings = readFileSync(resolve(root, 'src/app_settings.js'), 'utf8');
+{
+  const savedProfile = {id:'saved',baseUrl:'http://127.0.0.1:1234/v1',authMode:'bearer',saveKey:true,apiKey:'synthetic'};
+  const status = {textContent:'',dataset:{}};
+  const ui = vm.createContext({
+    state:{profiles:[savedProfile],currentProfileId:'saved'},
+    dom:{profileKeyStorageStatus:status,profileSaveKeyToggle:{checked:true},apiKey:{value:'synthetic'},baseUrl:{value:savedProfile.baseUrl},authModeSelect:{value:'bearer'}},
+    connectionKeyStorageStatus:getStatus,connectionKeyForProfile:profile=>profile.apiKey,normalizeConnectionBaseUrl:value=>value,
+  });
+  vm.runInContext(state,ui);
+  vm.runInContext("connectionProfileEditorMode='create';renderProfileKeyStorageStatus()",ui);
+  assert.equal(status.dataset.state,'pending','a new profile cannot claim that the matching key has already been saved');
+}
 assert.match(html, /id="profileKeyStorageStatus"[^>]*role="status"/);
 assert.match(views, /renderProfileKeyStorageStatus/);
 assert.match(state, /renderProfileKeyStorageStatus/);

@@ -22,6 +22,7 @@ import {
   assertEndpointAndAgentSafety,
   assertAgentListActiveMarkerStoryLoop,
   assertConnectionSettingsProfileStoryLoop,
+  assertModelsAfterConnectionKeyChange,
   assertBrowserExportDoesNotLeakSavedApiKey,
   assertBrowserImportJsonCreatesSanitizedChat,
   assertDesktopAndPayload,
@@ -78,6 +79,7 @@ export async function runSuite() {
     await assertBrowserImportJsonCreatesSanitizedChat(page, origin);
     await assertResponseParametersPayloadStoryLoop(page, origin);
     await assertCompactRailAndNetworkDiagnostics(page, origin);
+    await assertModelsAfterConnectionKeyChange(page, origin);
 
     return [
       'uploadTextFixtures',
@@ -116,6 +118,7 @@ export async function runSuite() {
       'assertWorkspaceBackupBrowserRuntimeContract',
       'assertBrowserImportJsonCreatesSanitizedChat',
       'assertResponseParametersPayloadStoryLoop',
+      'assertModelsAfterConnectionKeyChange',
     ];
   });
 }

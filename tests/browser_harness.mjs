@@ -1157,6 +1157,12 @@ export async function configureMockConnection(page, origin) {
   await page.fill('#apiKey', 'test-key');
   await page.fill('#modelInput', 'browser-mock');
   await page.click('#profileEditorSaveBtn');
+  await page.evaluate(`(() => {
+    if (document.querySelector('#dialogBackdrop')?.classList.contains('visible')) {
+      if (document.querySelector('#dialogTitle')?.textContent !== 'Изменить получателя истории?') throw new Error('Unexpected confirmation dialog');
+      document.querySelector('#dialogOk')?.click();
+    }
+  })()`);
   await page.waitFor(`!document.querySelector('#profileSelect').disabled && document.querySelector('#settingsPanel').dataset.profileEditorMode === 'view' && window.LocalChatAI.app.state.profiles.some(profile => profile.id === window.LocalChatAI.app.state.currentProfileId && profile.name === 'Browser acceptance connection')`);
   assert.equal(await page.evaluate(`(async () => { const stored = await idbGet(META_STORE, 'app'); return stored?.currentProfileId === window.LocalChatAI.app.state.currentProfileId; })()`), true, 'Mock connection must be committed to IndexedDB');
   await page.waitFor('document.querySelector("#loadModelsBtn")?.disabled === false');
