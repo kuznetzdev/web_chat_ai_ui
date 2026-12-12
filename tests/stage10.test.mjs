@@ -48,6 +48,8 @@ const appScriptOrder = [
   'src/app_views.js',
   'assets/vendor/anime.umd.min.js',
   'src/app_motion.js',
+  'src/app_profile_manager.js',
+  'src/app_readiness.js',
   'src/app.js',
 ];
 assert.deepEqual(scriptSources, [
@@ -230,7 +232,7 @@ for (const fn of appFunctions) {
 }
 
 const moduleMarkers = [
-  "APP_VERSION='0.24.1'",
+  "APP_VERSION='0.27.0'",
   'FILE_STORE',
   'DEFAULT_SETTINGS_STAGE11',
   'AGENT_BUILDER_SYSTEM_PROMPT',

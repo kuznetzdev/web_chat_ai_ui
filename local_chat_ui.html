@@ -5,8 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Local Chat AI UI</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="src/fonts.css?v=0.24.1-onest-local-r1">
-  <link rel="stylesheet" href="src/styles.css?v=0.24.1-artifact-redesign-r2">
+  <link rel="stylesheet" href="src/fonts.css?v=0.27.0-onest-local-r1">
+  <link rel="stylesheet" href="src/styles.css?v=0.27.0-artifact-redesign-r2">
+  <link rel="stylesheet" href="src/profile_manager.css?v=0.27.0">
+  <link rel="stylesheet" href="src/readiness.css?v=0.27.0">
+  <link rel="stylesheet" href="src/polish.css?v=0.27.0">
 </head>
 <body>
 <div class="app" id="app">
@@ -69,7 +72,7 @@
       <button class="settings-category-back" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg><span>Все разделы</span></button>
       <section class="settings-group" id="settingsCategoryConnection" role="tabpanel" tabindex="0" data-settings-category="connection" data-settings-group="connection" aria-labelledby="settingsConnectionHeading"><h2 class="settings-group-heading" id="settingsConnectionHeading">Подключение</h2>
       <div class="card connection-workflow-card"><div class="card-title"><span>Подключение</span><span id="storageBadge">DB</span></div><p class="mini-help">Выберите профиль, укажите доступ к API и проверьте модель.</p><div class="fields connection-workflow">
-        <section class="connection-step" aria-labelledby="connectionProfileStepTitle" aria-busy="false" data-profile-editor-mode="view"><div class="connection-step-head"><span class="connection-step-index" aria-hidden="true">1</span><div><strong id="connectionProfileStepTitle">Профиль подключения</strong><small>Хранит адрес, выбранную модель и, по желанию, ключ.</small></div></div>
+        <section class="connection-step" aria-labelledby="connectionProfileStepTitle" aria-busy="false" data-profile-editor-mode="view"><div class="connection-step-head"><span class="connection-step-index" aria-hidden="true">1</span><div><strong id="connectionProfileStepTitle">Профиль подключения</strong><small>Выбор подключения меняет получателя сообщений этого чата.</small></div></div>
           <div class="connection-profile-summary" id="connectionProfileSummary"><div class="connection-profile-summary-copy"><span class="profile-summary-name" id="connectionProfileSummaryText" data-profile-summary="name">Профиль ещё не выбран</span><span class="profile-summary-endpoint" data-profile-summary="endpoint">Адрес не указан</span><span class="profile-summary-model" data-profile-summary="model">Модель не выбрана</span><span class="connection-profile-check-status" id="connectionProfileCheckStatus" role="status" aria-live="polite" aria-atomic="true" data-state="unknown">Подключение ещё не проверено.</span></div><button class="btn btn-secondary btn-sm" id="editProfileBtn" type="button" data-profile-action="edit">Изменить</button></div>
           <div class="profile-selector-row">
             <div class="field"><label for="profileSelect">Профиль</label><select class="select" id="profileSelect"></select></div>
@@ -83,6 +86,7 @@
           <div class="field"><label for="authModeSelect">Авторизация</label><select class="select" id="authModeSelect"><option value="bearer">Ключ Bearer</option><option value="none">Без авторизации</option></select></div>
           <div class="field"><label for="apiKey">API key</label><input class="input" id="apiKey" type="password" placeholder="Bearer token" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
           <div class="toggle-row"><div class="toggle-copy"><span class="toggle-title">Сохранять ключ в профиле</span><span class="toggle-desc">По умолчанию ключ остаётся только в этой сессии. При включении он хранится в IndexedDB этого браузера.</span></div><label class="toggle"><input id="profileSaveKeyToggle" type="checkbox"><span></span></label></div>
+          <div id="profileModelSlot"></div>
           <p class="profile-key-storage-status" id="profileKeyStorageStatus" role="status" aria-live="polite" aria-atomic="true" data-state="empty">Ключ не указан.</p>
           <div class="status-pill connection-compat-status"><span class="dot" id="connDot"></span><span id="connText">Не проверено</span></div>
         </section>
@@ -90,13 +94,14 @@
         <div class="profile-editor-actions" id="profileEditorActions" data-profile-editor-actions hidden><button class="btn btn-secondary" id="profileEditorCancelBtn" type="button" data-profile-action="cancel">Отмена</button><button class="btn btn-primary settings-primary-action" id="profileEditorSaveBtn" type="button" data-profile-submit="save" data-settings-primary-action aria-label="Сохранить и проверить подключение">Сохранить и проверить</button><span id="checkBtn" hidden></span><span id="profileCreateSubmitBtn" hidden></span><span id="saveProfileBtn" hidden></span></div>
       </div></div>
 
+          <section id="profileManager" aria-label="Все подключения"></section>
       </section>
       <section class="settings-group" id="settingsCategoryModel" role="tabpanel" tabindex="0" data-settings-category="model" data-settings-group="model" aria-labelledby="settingsModelHeading"><h2 class="settings-group-heading" id="settingsModelHeading">Модель и режимы</h2>
       <div class="card model-catalog-card"><div class="card-title"><span>Модель</span><span class="card-note">текущий профиль</span></div><p class="mini-help">Выберите модель из списка или введите точный Model ID вручную. Получение списка не запускает генерацию.</p><div class="fields">
         <div class="model-catalog-toolbar"><button class="btn btn-secondary btn-sm" id="loadModelsBtn" type="button">Обновить список моделей</button><button class="hidden" id="modelSearchLoadBtn" type="button" hidden tabindex="-1" aria-hidden="true">Обновить модели</button><div class="model-catalog-freshness" id="modelCatalogFreshness" data-state="idle" role="status" aria-live="polite"><span class="catalog-status-beacon" aria-hidden="true"></span><span>Список ещё не обновлялся</span></div></div>
         <div class="field"><label for="modelSearchInput">Поиск модели</label><div class="model-status-layout"><div class="model-search-column"><div class="model-search-row"><input class="input" id="modelSearchInput" type="search" placeholder="API ID или понятное название" autocomplete="off" spellcheck="false" aria-controls="modelSearchResults"><span class="model-search-count" id="modelSearchCount">0 моделей</span></div><div class="model-search-status" id="modelSearchStatus">Обновите список или введите Model ID вручную.</div><div class="model-search-results" id="modelSearchResults" role="listbox" aria-label="Актуальные модели профиля"></div></div><div class="model-availability-panel" aria-label="Статусы моделей"><div class="model-availability-summary" id="modelAvailabilitySummary" data-model-availability-summary>Доступность: 0 доступно, 0 недоступно, 0 не проверялось.</div><div class="model-availability-last" id="modelAvailabilityLastChecked">Последняя проверка: нет данных</div><label class="model-availability-filter-label" for="modelAvailabilityFilter">Статус</label><select class="select mini-select" id="modelAvailabilityFilter"><option value="all">Все</option><option value="ok">Доступные</option><option value="failed">Недоступные</option><option value="unknown">Не проверялись</option><option value="warn-timeout">Предупреждение/таймаут</option></select><button class="btn btn-secondary btn-sm" id="checkSelectedModelsBtn" type="button" data-check-models="">Проверить выбранные</button></div></div></div>
         <div class="field hidden"><label for="modelSelect">Model select</label><select class="select model-select-compat" id="modelSelect" aria-hidden="true" tabindex="-1"><option value="">— загрузите или введите вручную —</option></select></div>
-        <div class="field"><label for="modelInput">Model ID · модель текущего чата</label><input class="input" id="modelInput" placeholder="gpt-4o-mini"></div>
+        <div class="field" id="chatModelField"><label for="modelInput">Model ID · модель текущего чата</label><input class="input" id="modelInput" placeholder="gpt-4o-mini"></div>
         <details class="settings-advanced"><summary>Сравнение моделей <span class="settings-advanced-note">несколько моделей на один запрос</span></summary><div class="settings-advanced-body">
           <div class="toggle-row"><div class="toggle-copy"><span class="toggle-title">Сравнить модели</span><span class="toggle-desc">Отправит один запрос в несколько моделей без потокового режима.</span></div><label class="toggle"><input id="compareToggle" type="checkbox"><span></span></label></div>
           <div class="field"><label for="compareModelSearchInput">Удобный выбор моделей</label><input class="input" id="compareModelSearchInput" type="search" placeholder="Фильтр моделей для сравнения" autocomplete="off" spellcheck="false"><div class="model-picker" id="modelChecklist"></div><div class="chip-row" id="compareModelChips"></div></div>
@@ -251,9 +256,9 @@
           <div class="empty-icon"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 10h.01M12 10h.01M16 10h.01"/></svg></div>
           <h1>С чего начнём?</h1>
           <div class="quick-prompts" role="list">
-            <button class="quick-btn" data-prompt="Помоги составить ясный план работы по шагам."><div class="quick-title">Составить план</div></button>
-            <button class="quick-btn" data-prompt="Проанализируй прикреплённый документ и кратко выдели главное."><div class="quick-title">Разобрать документ</div></button>
-            <button class="quick-btn" data-prompt="Проверь код: найди ошибки, риски и недостающие тесты."><div class="quick-title">Проверить код</div></button>
+            <button class="quick-btn" data-prompt="Помоги составить ясный план работы по шагам."><svg class="prompt-symbol" aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6h11M9 12h11M9 18h11M3 6l1 1 2-2M3 12l1 1 2-2M3 18l1 1 2-2"/></svg><div class="quick-title">Составить план</div></button>
+            <button class="quick-btn" data-prompt="Проанализируй прикреплённый документ и кратко выдели главное."><svg class="prompt-symbol" aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h9l5 5v13H5z M14 3v6h5M9 13h6M9 17h4"/></svg><div class="quick-title">Разобрать документ</div></button>
+            <button class="quick-btn" data-prompt="Проверь код: найди ошибки, риски и недостающие тесты."><svg class="prompt-symbol" aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></svg><div class="quick-title">Проверить код</div></button>
           </div>
         </div>
         <div id="messageList"></div>
@@ -264,6 +269,7 @@
     <div id="compactStatusRail" class="compact-status-rail" role="status" aria-live="polite" hidden></div>
     <footer class="composer" id="composer">
       <div class="composer-inner">
+        <div id="chatReadiness" role="status" hidden></div>
         <div class="pending-files" id="pendingFiles"></div>
         <div class="composer-box" id="composerBox">
           <button class="round-btn" id="attachBtn" type="button" title="Добавить файлы" aria-label="Добавить файлы"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.44 11.05 12.25 20.24a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66L9.64 17.2a2 2 0 0 1-2.83-2.83l8.49-8.49"/></svg></button>
@@ -614,32 +620,34 @@
   <div class="chat-menu-sep" role="separator"></div>
   <button class="chat-menu-item chat-menu-item-danger" id="clearChatBtn" type="button" role="menuitem" tabindex="-1">Очистить текущий чат</button>
 </div>
-<script src="src/constants.js?v=0.24.1"></script>
-<script src="src/core.js?v=0.24.1-model-catalog"></script>
-<script src="src/db.js?v=0.24.1-profile-atomic-r2"></script>
-<script src="src/markdown.js?v=0.24.1"></script>
-<script src="src/file_parsers.js?v=0.24.1"></script>
-<script src="src/retrieval.js?v=0.24.1"></script>
-<script src="src/semantic_index.js?v=0.24.1"></script>
-<script src="src/provider_adapter.js?v=0.24.1"></script>
-<script src="src/app_connections.js?v=0.24.1"></script>
-<script src="src/app_settings.js?v=0.24.1"></script>
-<script src="src/app_project_sources.js?v=0.24.1"></script>
-<script src="src/app_web_sources.js?v=0.24.1"></script>
-<script src="src/app_state.js?v=0.24.1-profile-switch-atomic-r1"></script>
-<script src="src/app_files.js?v=0.24.1"></script>
-<script src="src/app_compaction.js?v=0.24.1"></script>
-<script src="src/app_semantic_sources.js?v=0.24.1"></script>
-<script src="src/app_source_manifest.js?v=0.24.1"></script>
-<script src="src/app_requests.js?v=0.24.1-model-catalog-r3"></script>
-<script src="src/app_view_markdown_preview.js?v=0.24.1"></script>
-<script src="src/app_view_dialogs.js?v=0.24.1"></script>
-<script src="src/app_insights.js?v=0.24.1-panel-owner-r1"></script>
-<script src="src/app_view_export_import.js?v=0.24.1-download-guard-r1"></script>
-<script src="src/app_view_scroll.js?v=0.24.1"></script>
-<script src="src/app_views.js?v=0.24.1-profile-switch-atomic-r1"></script>
+<script src="src/constants.js?v=0.27.0"></script>
+<script src="src/core.js?v=0.27.0-model-catalog"></script>
+<script src="src/db.js?v=0.27.0-profile-atomic-r2"></script>
+<script src="src/markdown.js?v=0.27.0"></script>
+<script src="src/file_parsers.js?v=0.27.0"></script>
+<script src="src/retrieval.js?v=0.27.0"></script>
+<script src="src/semantic_index.js?v=0.27.0"></script>
+<script src="src/provider_adapter.js?v=0.27.0"></script>
+<script src="src/app_connections.js?v=0.27.0"></script>
+<script src="src/app_settings.js?v=0.27.0"></script>
+<script src="src/app_project_sources.js?v=0.27.0"></script>
+<script src="src/app_web_sources.js?v=0.27.0"></script>
+<script src="src/app_state.js?v=0.27.0-profile-switch-atomic-r1"></script>
+<script src="src/app_files.js?v=0.27.0"></script>
+<script src="src/app_compaction.js?v=0.27.0"></script>
+<script src="src/app_semantic_sources.js?v=0.27.0"></script>
+<script src="src/app_source_manifest.js?v=0.27.0"></script>
+<script src="src/app_requests.js?v=0.27.0-model-catalog-r3"></script>
+<script src="src/app_view_markdown_preview.js?v=0.27.0"></script>
+<script src="src/app_view_dialogs.js?v=0.27.0"></script>
+<script src="src/app_insights.js?v=0.27.0-panel-owner-r1"></script>
+<script src="src/app_view_export_import.js?v=0.27.0-download-guard-r1"></script>
+<script src="src/app_view_scroll.js?v=0.27.0"></script>
+<script src="src/app_views.js?v=0.27.0-profile-switch-atomic-r1"></script>
 <script src="assets/vendor/anime.umd.min.js?v=4.5.0"></script>
-<script src="src/app_motion.js?v=0.24.1-motion-r1"></script>
-<script src="src/app.js?v=0.24.1-settings-mode-r1"></script>
+<script src="src/app_motion.js?v=0.27.0-motion-r1"></script>
+<script src="src/app_profile_manager.js?v=0.27.0"></script>
+<script src="src/app_readiness.js?v=0.27.0"></script>
+<script src="src/app.js?v=0.27.0-settings-mode-r1"></script>
 </body>
 </html>

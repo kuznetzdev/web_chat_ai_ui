@@ -265,8 +265,10 @@ async function checkConnection(){
     const count=result.models.length;
     const message=count?`Список моделей получен: ${count}. Генерация проверяется отдельно.`:'Список моделей получен, моделей нет. Генерация проверяется отдельно.';
     const connectionError=readSettingsSnapshot().connectionError;
-    setConnectionProfileCheckStatus(connectionError?`${message} ${connectionError}`:message,'success');
-    setConnectionStatus('success','Список моделей получен');
+    setConnectionProfileCheckStatus(message,'success');
+    if(typeof renderChatReadiness==='function')renderChatReadiness();
+    if(connectionError)setConnectionStatus('unknown','Требуется выбор подключения');
+    else setConnectionStatus('success','Список моделей получен');
     return;
   }
   setConnectionProfileCheckStatus(result.message||'Не удалось проверить подключение.','error');
@@ -512,7 +514,7 @@ function renderChatList(){
   if(shouldCollapse&&!expanded)dom.chatList.appendChild(chatListToggleButton(false,list.length))
 }
 function updateCurrentHeader(){dom.currentChatTitle.textContent=getCurrentChat()?.title||'Новый чат'}
-function updateTopMeta(){if(dom.quickConnectionBtn){const profile=state.profiles.find(item=>item.id===state.currentProfileId);dom.quickConnectionBtn.textContent=`Подключение: ${profile?.name||'не выбрано'}`;dom.quickConnectionBtn.title=dom.quickConnectionBtn.textContent;dom.quickConnectionBtn.disabled=typeof isConnectionProfileMutationPending==='function'&&isConnectionProfileMutationPending();}if(typeof updateThinkingUi==='function')updateThinkingUi();const s=readSettingsSnapshot();const agentName=(typeof getActiveAgent==='function'?getActiveAgent(getCurrentChat()):null)?.name||'';const mode=s.operationMode==='chat'?(s.compareMode?'сравнение':(s.stream?'streaming mode ON':'streaming mode OFF')):OPERATION_LABELS[s.operationMode]||s.operationMode;const modelId=String(s.modelId||'').trim();const modelLabel=modelId||'модель не выбрана';const modelHtml=`<span class="top-meta-model model-id-full" title="${escapeHtml(modelLabel)}">${escapeHtml(modelLabel)}</span>`;const parts=[escapeHtml(projectName(getCurrentChat()?.projectId)),modelHtml,escapeHtml(String(mode)),`t° ${escapeHtml(formatTemperatureValue(s.temperature))}`];if(s.filesOnly)parts.push('только по файлам');if(s.webSearch&&!s.filesOnly)parts.push('интернет');if(agentName)parts.push(`ИИ ${escapeHtml(agentName)}`);if(dom.topMeta){dom.topMeta.innerHTML=parts.join(' · ');dom.topMeta.title=[projectName(getCurrentChat()?.projectId),modelLabel,mode,`t° ${formatTemperatureValue(s.temperature)}`,s.filesOnly?'только по файлам':'',s.webSearch&&!s.filesOnly?'интернет':'',agentName?`ИИ ${agentName}`:''].filter(Boolean).join(' · ')}syncTopModelSelectTitle()}
+function updateTopMeta(){if(typeof renderChatReadiness==="function")renderChatReadiness();if(dom.quickConnectionBtn){const profile=state.profiles.find(item=>item.id===state.currentProfileId);dom.quickConnectionBtn.textContent=`Подключение: ${profile?.name||'не выбрано'}`;dom.quickConnectionBtn.title=dom.quickConnectionBtn.textContent;dom.quickConnectionBtn.disabled=typeof isConnectionProfileMutationPending==='function'&&isConnectionProfileMutationPending();}if(typeof updateThinkingUi==='function')updateThinkingUi();const s=readSettingsSnapshot();const agentName=(typeof getActiveAgent==='function'?getActiveAgent(getCurrentChat()):null)?.name||'';const mode=s.operationMode==='chat'?(s.compareMode?'сравнение':(s.stream?'streaming mode ON':'streaming mode OFF')):OPERATION_LABELS[s.operationMode]||s.operationMode;const modelId=String(s.modelId||'').trim();const modelLabel=modelId||'модель не выбрана';const modelHtml=`<span class="top-meta-model model-id-full" title="${escapeHtml(modelLabel)}">${escapeHtml(modelLabel)}</span>`;const parts=[escapeHtml(projectName(getCurrentChat()?.projectId)),modelHtml,escapeHtml(String(mode)),`t° ${escapeHtml(formatTemperatureValue(s.temperature))}`];if(s.filesOnly)parts.push('только по файлам');if(s.webSearch&&!s.filesOnly)parts.push('интернет');if(agentName)parts.push(`ИИ ${escapeHtml(agentName)}`);if(dom.topMeta){dom.topMeta.innerHTML=parts.join(' · ');dom.topMeta.title=[projectName(getCurrentChat()?.projectId),modelLabel,mode,`t° ${formatTemperatureValue(s.temperature)}`,s.filesOnly?'только по файлам':'',s.webSearch&&!s.filesOnly?'интернет':'',agentName?`ИИ ${agentName}`:''].filter(Boolean).join(' · ')}syncTopModelSelectTitle()}
 function syncTopModelSelectTitle(){const modelId=String(dom.topModelSearchInput?.value||dom.modelInput?.value||'').trim();if(!dom.topModelSearchInput)return;dom.topModelSearchInput.title=modelId?`Модель: ${modelId}`:'Поиск и выбор модели';dom.topModelSearchInput.setAttribute('aria-label',modelId?`Модель ${modelId}`:'Поиск и выбор модели')}
 let originChangedWarningDismissed=false;
 function setStorageSafetyStatus(message,mobileSafety=''){const safetyStatus=dom.storageSafetyStatus;const dismissButton=dom.storageSafetyDismissBtn;const dismissed=mobileSafety==='origin-changed'&&originChangedWarningDismissed;if(safetyStatus){safetyStatus.hidden=dismissed;safetyStatus.textContent=dismissed?'':message;if(!mobileSafety||dismissed){delete safetyStatus.dataset.mobileSafety;delete safetyStatus.dataset.mobileSafetyLabel;safetyStatus.removeAttribute('aria-label');safetyStatus.removeAttribute('title')}else{const labels={'memory-only':'В памяти','storage-error':'Ошибка','origin-changed':'Адрес','origin-unavailable':'Адрес?'};safetyStatus.dataset.mobileSafety=mobileSafety;safetyStatus.dataset.mobileSafetyLabel=labels[mobileSafety]||'Копия';safetyStatus.setAttribute('aria-label',message);safetyStatus.title=message}}if(dismissButton){const visible=mobileSafety==='origin-changed'&&!dismissed;dismissButton.hidden=!visible;dismissButton.setAttribute('aria-hidden',String(!visible))}}
@@ -987,11 +989,32 @@ async function chooseQuickConnection(){
   if(isConnectionProfileMutationPending())return;
   const chat=getCurrentChat();if(!chat)return;
   hideTopModelSearchResults();
-  const response=confirmDialog('Выбрать подключение','Следующий запрос использует настройки выбранного профиля.','Выбрать');
-  dom.dialogExtra.innerHTML='<label class="field">Подключение<select class="select" id="quickConnectionSelect">'+state.profiles.map(profile=>'<option value="'+escapeHtml(profile.id)+'">'+escapeHtml(profile.name)+'</option>').join('')+'</select></label>';
-  const select=$('quickConnectionSelect');select.value=state.currentProfileId||'';let selected=select.value;select.addEventListener('change',()=>{selected=select.value;});dom.dialogOk.disabled=!state.profiles.length;focusWithin(dom.dialogBackdrop,select);
+  const response=confirmDialog('Подключение чата','Выберите сервер для следующих сообщений.','Выбрать');
+  dom.dialogExtra.innerHTML='<label class="field">Подключение<select class="select" id="quickConnectionSelect"></select></label><p class="mini-help" id="quickRecipientNotice" role="status"></p>';
+  const select=$('quickConnectionSelect'),notice=$('quickRecipientNotice');
+  for(const profile of state.profiles){
+    select.add(new Option(profile.name+' · '+profileManagerEndpoint(profile.baseUrl),profile.id));
+  }
+  select.value=state.currentProfileId||'';
+  let choice;
+  const update=()=>{
+    const profile=state.profiles.find(item=>item.id===select.value);
+    dom.dialogOk.disabled=!profile;
+    if(!profile){choice=null;notice.textContent='Выберите подключение из списка.';return}
+    const revision=Number(profile.recipientRevision)||0;
+    const same=chat.connectionProfileId===profile.id&&revision===(Number(chat.connectionRecipientRevision)||0);
+    const model=chat.connectionProfileId===profile.id?chat.settings?.modelId:profile.modelId;
+    choice={chat,profile,revision,endpoint:profile.baseUrl,confirmedContent:Boolean(chat.messages?.length||state.pendingFiles?.length)};
+    const warn=!same&&choice.confirmedContent;
+    notice.textContent=[profile.baseUrl,model?'Модель: '+model:'Потребуется выбрать модель',warn?'Следующий запрос передаст историю и выбранные источники этому получателю.':''].filter(Boolean).join('\n');
+    dom.dialogOk.textContent=warn&&chat.connectionProfileId===profile.id?'Продолжить':warn?'Подтвердить получателя':'Выбрать';
+  };
+  select.addEventListener('change',update);update();focusWithin(dom.dialogBackdrop,select);
   const accepted=await response;dom.dialogExtra.innerHTML='';dom.dialogOk.disabled=false;
-  if(accepted&&selected&&getCurrentChat()===chat&&!isConnectionProfileMutationPending())await applyProfile(selected).catch(reportConnectionProfilePersistenceError);
+  if(!accepted||!choice||getCurrentChat()!==chat||isConnectionProfileMutationPending())return;
+  if(!state.profiles.includes(choice.profile))return;
+  if(chat.connectionProfileId===choice.profile.id&&chat.connectionBindingStatus==='bound'&&(Number(chat.connectionRecipientRevision)||0)===choice.revision)return;
+  await applyProfile(choice.profile.id,choice.confirmedContent&&choice.chat.connectionProfileId!==choice.profile.id?choice:null).catch(reportConnectionProfilePersistenceError);
 }
 function bindBackdropDismiss(backdrop,onDismiss){if(!(backdrop instanceof HTMLElement)||typeof onDismiss!=='function')return;backdrop.addEventListener('click',e=>{if(e.target===backdrop)onDismiss()})}
 function dataMenuItems(){return[...(dom.dataMenuDropdown?.querySelectorAll('[role="menuitem"]:not([disabled]):not([aria-disabled="true"])')||[])]}
@@ -1079,7 +1102,13 @@ dom.loadModelsBtn.addEventListener('click',loadModels);
 if(dom.modelSearchLoadBtn)dom.modelSearchLoadBtn.addEventListener('click',loadModels);
 if(dom.modelAvailabilityFilter)dom.modelAvailabilityFilter.addEventListener('change',()=>renderModelOptions(state.models));
 if(dom.checkSelectedModelsBtn)dom.checkSelectedModelsBtn.addEventListener('click',()=>checkSelectedModelsAvailability());
-if(dom.thinkingToggle)dom.thinkingToggle.addEventListener('change',()=>{const bf=document.getElementById('thinkingBudgetField');if(bf)bf.classList.toggle('hidden',!dom.thinkingToggle.checked);saveSettingsToCurrentChat();updatePayloadIndicator();updateThinkingUi()});
+if(dom.thinkingToggle)dom.thinkingToggle.addEventListener('change',()=>{const bf=document.getElementById('thinkingBudgetField');if(bf)bf.classList.toggle('hidden',!dom.thinkingToggle.checked);saveSettingsToCurrentChat();
+  // A discrete toggle can be followed immediately by navigation or reload.
+  if(state.storage?.dirtyChatIds?.has(state.currentChatId)){
+    clearTimeout(state.saveTimer);
+    persistCurrentNow().catch(reportPersistFailure);
+  }
+  updatePayloadIndicator();updateThinkingUi()});
 if(dom.imageInputOverrideSelect)dom.imageInputOverrideSelect.addEventListener('change',()=>{saveSettingsToCurrentChat();updateCapabilityUi();updatePayloadIndicator();updateSendAvailability()});
 dom.modelSelect.addEventListener('change',()=>{if(dom.modelSelect.value){captureConnectionProfilePendingSave();dom.modelInput.value=dom.modelSelect.value;if(dom.topModelSelect)syncTopModelSelect(dom.modelSelect.value);saveSettingsToCurrentChat();updateTopMeta();renderCompareSelection();updateCapabilityUi();updatePayloadIndicator()}});
 dom.modelInput.addEventListener('input',()=>{captureConnectionProfilePendingSave();if(dom.topModelSelect)syncTopModelSelect(dom.modelInput.value.trim());syncModelSelectToInput();saveSettingsToCurrentChat();renderModelOptions(state.models);updateTopMeta();renderCompareSelection();updateCapabilityUi();updatePayloadIndicator()});

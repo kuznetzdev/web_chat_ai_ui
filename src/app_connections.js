@@ -27,7 +27,9 @@ function requestDiagnosticSnapshot(url,settings={}){
 function normalizeConnectionBaseUrl(value){
   const text=String(value||'').trim();
   if(!text)throw new Error('Укажите адрес API подключения.');
-  const prepared=/^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(text)?text:`http://${text}`;
+  const hasScheme=/^[a-zA-Z][a-zA-Z\d+\-.]*:\/\//.test(text);
+  const local=/^(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])(?::\d+)?(?:\/|$)/i.test(text);
+  const prepared=hasScheme?text:`${local?'http':'https'}://${text}`;
   let url;
   try{url=new URL(prepared)}catch{throw new Error('Укажите полный адрес API с http:// или https://.')}
   if(!url.host||!['https:','http:'].includes(url.protocol)||url.username||url.password||url.search||url.hash)throw new Error('Адрес API допускает http/https и путь, без логина, пароля, параметров и фрагмента.');
@@ -73,7 +75,10 @@ function resolveRequestConnection({chatId,profileId,operation='chat',modelId,str
   }
   const id=String(profileId||chat?.connectionProfileId||recoveredProfileId||(!chat?state.currentProfileId:'')||'');
   const profile=state.profiles.find(item=>item.id===id)||null;
-  const recipientChanged=Boolean(chat?.messages?.length&&profile&&(Number(chat.connectionRecipientRevision)||0)!==(Number(profile.recipientRevision)||0));
+  const pendingFiles=chat&&chat.id===state.currentChatId?state.pendingFiles:chat?.draft?.pendingFiles;
+  const hasContent=Boolean(chat?.messages?.length||pendingFiles?.length);
+  if(chat&&profile&&chat.connectionProfileId===profile.id&&!hasContent&&chat.connectionBindingStatus!=='choice-required')chat.connectionRecipientRevision=Number(profile.recipientRevision)||0;
+  const recipientChanged=Boolean(hasContent&&profile&&(Number(chat.connectionRecipientRevision)||0)!==(Number(profile.recipientRevision)||0));
   const unresolved=Boolean(chat&&(!chat.connectionProfileId||chat.connectionBindingStatus==='choice-required'||recipientChanged));
   if(strict&&(!profile||unresolved))throw new Error('Выберите подключение для этого чата. История и источники ещё не отправлены.');
   let baseUrl='';let connectionError='';
