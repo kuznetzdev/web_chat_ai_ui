@@ -171,7 +171,7 @@ async function applyProfile(id,confirmation=null){
   const editorSettings=copyConnectionProfileValue(readSettingsSnapshot());
   const targetChat=getCurrentChat();
   const confirmed=confirmation?.chat===targetChat&&confirmation?.profile===profile&&confirmation?.revision===(Number(profile.recipientRevision)||0)&&confirmation?.endpoint===profile.baseUrl;
-  if(!confirmed&&targetChat?.messages?.length&&(targetChat.connectionProfileId!==profile.id||(Number(targetChat.connectionRecipientRevision)||0)!==(Number(profile.recipientRevision)||0))){
+  if(!confirmed&&(targetChat?.messages?.length||state.pendingFiles?.length)&&(targetChat.connectionProfileId!==profile.id||(Number(targetChat.connectionRecipientRevision)||0)!==(Number(profile.recipientRevision)||0))){
     const accepted=await confirmDialog('Изменить получателя истории?',`Следующий запрос отправит историю и выбранные источники подключению «${profile.name}» (${profile.baseUrl}).`,'Выбрать подключение');
     if(!accepted||getCurrentChat()!==targetChat){
       endConnectionProfileMutation();
@@ -217,7 +217,7 @@ async function createConnectionProfile(){
   const profile={id:uid('profile'),name,...connectionProfileDraft(),updatedAt:nowIso()};
   if(state.storage?.enabled===false&&profile.saveKey&&profile.apiKey)throw new Error('Нельзя сохранить ключ: локальное хранилище недоступно. Отключите сохранение ключа для работы в этой сессии.');
   const targetChat=getCurrentChat();
-  if(targetChat?.messages?.length){
+  if(targetChat?.messages?.length||state.pendingFiles?.length){
     const accepted=await confirmDialog('Изменить получателя истории?',`Следующий запрос отправит историю и выбранные источники подключению «${profile.name}» (${profile.baseUrl}).`,'Выбрать подключение');
     if(!accepted||getCurrentChat()!==targetChat)return;
     if(state.storage?.enabled===false&&profile.saveKey&&profile.apiKey)throw new Error('Нельзя сохранить ключ: локальное хранилище недоступно. Отключите сохранение ключа для работы в этой сессии.');

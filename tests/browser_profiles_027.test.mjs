@@ -56,6 +56,20 @@ export async function runSuite() {
     await page.evaluate(`document.querySelector('#profileSelect').value=${JSON.stringify(a)}; document.querySelector('#profileSelect').dispatchEvent(new Event('change', {bubbles:true}))`);
     await page.waitFor(`window.LocalChatAI.app.state.currentProfileId === ${JSON.stringify(a)} && !document.querySelector('#profileSelect').disabled`);
     assert.equal(await page.evaluate('document.querySelector("#modelInput").value'), 'model-a');
+    // Selecting another server must respect a draft attachment even without messages.
+    await page.evaluate(`(() => {
+      const state = window.LocalChatAI.app.state;
+      state.pendingFiles = [{name:'draft.txt', text:'draft'}];
+      const row = Array.from(document.querySelectorAll('.profile-manager-item')).find(item=>item.textContent.includes('Profile B'));
+      row.querySelector('.profile-manager-actions .btn-secondary').click();
+    })()`);
+    await page.waitFor(`document.querySelector('#dialogBackdrop').classList.contains('visible')`);
+    assert.ok((await page.evaluate("document.querySelector('#dialogText').textContent")).includes('Profile B'));
+    await page.click('#dialogCancel');
+    await page.waitFor('!window.isConnectionProfileMutationPending()');
+    assert.equal(await page.evaluate('window.LocalChatAI.app.state.currentProfileId'), a);
+    assert.equal(await page.evaluate('window.LocalChatAI.app.state.pendingFiles[0].name'), 'draft.txt');
+    await page.evaluate('window.LocalChatAI.app.state.pendingFiles = []');
     // B is now unused because the current chat was rebound to A.
     await page.waitFor(`Array.from(document.querySelectorAll('.profile-manager-item')).some(row => row.dataset.active === 'true' && row.textContent.includes('Profile A'))`);
     await page.waitFor(`Array.from(document.querySelectorAll('.profile-manager-item')).some(row => row.textContent.includes('Profile B'))`);

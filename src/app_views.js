@@ -1004,8 +1004,8 @@ async function chooseQuickConnection(){
     const revision=Number(profile.recipientRevision)||0;
     const same=chat.connectionProfileId===profile.id&&revision===(Number(chat.connectionRecipientRevision)||0);
     const model=chat.connectionProfileId===profile.id?chat.settings?.modelId:profile.modelId;
-    choice={chat,profile,revision,endpoint:profile.baseUrl,confirmedHistory:Boolean(chat.messages?.length)};
-    const warn=!same&&(choice.confirmedHistory||state.pendingFiles?.length);
+    choice={chat,profile,revision,endpoint:profile.baseUrl,confirmedContent:Boolean(chat.messages?.length||state.pendingFiles?.length)};
+    const warn=!same&&choice.confirmedContent;
     notice.textContent=[profile.baseUrl,model?'Модель: '+model:'Потребуется выбрать модель',warn?'Следующий запрос передаст историю и выбранные источники этому получателю.':''].filter(Boolean).join('\n');
     dom.dialogOk.textContent=warn&&chat.connectionProfileId===profile.id?'Продолжить':warn?'Подтвердить получателя':'Выбрать';
   };
@@ -1014,7 +1014,7 @@ async function chooseQuickConnection(){
   if(!accepted||!choice||getCurrentChat()!==chat||isConnectionProfileMutationPending())return;
   if(!state.profiles.includes(choice.profile))return;
   if(chat.connectionProfileId===choice.profile.id&&chat.connectionBindingStatus==='bound'&&(Number(chat.connectionRecipientRevision)||0)===choice.revision)return;
-  await applyProfile(choice.profile.id,choice.confirmedHistory&&choice.chat.connectionProfileId!==choice.profile.id?choice:null).catch(reportConnectionProfilePersistenceError);
+  await applyProfile(choice.profile.id,choice.confirmedContent&&choice.chat.connectionProfileId!==choice.profile.id?choice:null).catch(reportConnectionProfilePersistenceError);
 }
 function bindBackdropDismiss(backdrop,onDismiss){if(!(backdrop instanceof HTMLElement)||typeof onDismiss!=='function')return;backdrop.addEventListener('click',e=>{if(e.target===backdrop)onDismiss()})}
 function dataMenuItems(){return[...(dom.dataMenuDropdown?.querySelectorAll('[role="menuitem"]:not([disabled]):not([aria-disabled="true"])')||[])]}

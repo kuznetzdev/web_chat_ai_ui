@@ -186,3 +186,22 @@ dom.authModeSelect = control('none');
 dom.apiKey.value = '';
 await context.saveConnectionProfile();
 assert.equal(invalidations, 2, 'switching auth invalidates the catalog');
+
+// A file waiting for the first message is already recipient-sensitive.
+chat.messages = [];
+state.pendingFiles = [{name:'draft.txt'}];
+const revisionBefore = chat.connectionRecipientRevision;
+assert.throws(() => context.resolveRequestConnection({chatId:chat.id}), /подключение/);
+assert.equal(chat.connectionRecipientRevision, revisionBefore);
+const other = {id:'other',name:'Other',baseUrl:'https://other.example/v1',authMode:'none'};
+state.profiles.push(other);
+let confirmations = 0;
+context.confirmDialog = async () => { confirmations++; return false; };
+assert.equal(await context.applyProfile(other.id), false);
+assert.equal(confirmations, 1);
+assert.equal(chat.connectionProfileId, profile.id);
+assert.equal(state.pendingFiles[0].name, 'draft.txt');
+chat.draft = {pendingFiles:state.pendingFiles};
+state.pendingFiles = [];
+state.currentChatId = 'different-chat';
+assert.throws(() => context.resolveRequestConnection({chatId:chat.id}), /подключение/);

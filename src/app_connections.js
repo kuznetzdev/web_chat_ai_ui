@@ -75,8 +75,10 @@ function resolveRequestConnection({chatId,profileId,operation='chat',modelId,str
   }
   const id=String(profileId||chat?.connectionProfileId||recoveredProfileId||(!chat?state.currentProfileId:'')||'');
   const profile=state.profiles.find(item=>item.id===id)||null;
-  if(chat&&profile&&chat.connectionProfileId===profile.id&&!chat.messages?.length&&chat.connectionBindingStatus!=='choice-required')chat.connectionRecipientRevision=Number(profile.recipientRevision)||0;
-  const recipientChanged=Boolean(chat?.messages?.length&&profile&&(Number(chat.connectionRecipientRevision)||0)!==(Number(profile.recipientRevision)||0));
+  const pendingFiles=chat&&chat.id===state.currentChatId?state.pendingFiles:chat?.draft?.pendingFiles;
+  const hasContent=Boolean(chat?.messages?.length||pendingFiles?.length);
+  if(chat&&profile&&chat.connectionProfileId===profile.id&&!hasContent&&chat.connectionBindingStatus!=='choice-required')chat.connectionRecipientRevision=Number(profile.recipientRevision)||0;
+  const recipientChanged=Boolean(hasContent&&profile&&(Number(chat.connectionRecipientRevision)||0)!==(Number(profile.recipientRevision)||0));
   const unresolved=Boolean(chat&&(!chat.connectionProfileId||chat.connectionBindingStatus==='choice-required'||recipientChanged));
   if(strict&&(!profile||unresolved))throw new Error('Выберите подключение для этого чата. История и источники ещё не отправлены.');
   let baseUrl='';let connectionError='';
