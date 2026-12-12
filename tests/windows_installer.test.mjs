@@ -15,11 +15,11 @@ function requireText(source, text, label = text) {
 }
 
 const packageJson = JSON.parse(readRequired('package.json'));
-assert.equal(packageJson.version, '0.24.1');
+assert.equal(packageJson.version, '0.27.0');
 assert.equal(packageJson.scripts['test:windows_installer'], 'node tests/windows_installer.test.mjs');
 assert.equal(packageJson.scripts['test:browser_ui_pr3_regression'], 'node tests/browser_ui_pr3_regression.test.mjs', 'PR #3 browser regression must have a dedicated live-browser runner');
 assert.equal(packageJson.scripts.test, 'npm run test:nonbrowser && npm run test:browser:live');
-assert.equal(packageJson.scripts['test:browser:live'], 'npm run test:browser_download_isolation_live && npm run test:browser_settings_view_mode && npm run test:browser_model_picker_mobile && npm run test:browser_model_picker_all_models && npm run test:browser_toggle_contrast && npm run test:browser_topbar_breakpoints && npm run test:browser_motion && npm run test:browser_toast_dedup && npm run test:browser_agent_editor_tooltips && npm run test:browser_composer_file_actions_grid && npm run test:browser_ui_pr3_regression && npm run test:browser_impeccable_polish && npm run test:browser_acceptance');
+assert.equal(packageJson.scripts['test:browser:live'], 'npm run test:browser_profiles_027 && npm run test:browser_download_isolation_live && npm run test:browser_settings_view_mode && npm run test:browser_model_picker_mobile && npm run test:browser_model_picker_all_models && npm run test:browser_toggle_contrast && npm run test:browser_topbar_breakpoints && npm run test:browser_motion && npm run test:browser_toast_dedup && npm run test:browser_agent_editor_tooltips && npm run test:browser_composer_file_actions_grid && npm run test:browser_ui_pr3_regression && npm run test:browser_impeccable_polish && npm run test:browser_acceptance');
 assert.equal(
   packageJson.scripts['test:browser:installer-critical'],
   'npm run test:browser_download_isolation_live && npm run test:composer_frame && node tests/browser_installer_critical.test.mjs',
@@ -255,8 +255,8 @@ assert.match(lifecycle, /function Close-DiagnosticHeartbeat[\s\S]*closing[\s\S]*
 assert.match(lifecycle, /Close-DiagnosticHeartbeat[\s\S]*Wait-Condition[\s\S]*Test-ProcessIdentity/);
 assert.match(lifecycle, /finally \{[\s\S]*Write-LocalLogTails[\s\S]*Invoke-InstalledUninstaller/);
 
-const currentReleaseNotes = readRequired('docs/releases/0.24.1.md');
-requireText(currentReleaseNotes, '# Web Chat AI UI 0.24.1');
+const currentReleaseNotes = readRequired('docs/releases/0.27.0.md');
+requireText(currentReleaseNotes, '# Web Chat AI UI 0.27.0');
 requireText(currentReleaseNotes, 'не собраны');
 requireText(currentReleaseNotes, 'не заявляются как проверенные');
 
@@ -283,7 +283,7 @@ for (const path of [
   'docs/PROJECT_PLAN.md',
   'local_chat_ui.html',
 ]) {
-  requireText(readRequired(path), '0.24.1', `${path} canonical version`);
+  requireText(readRequired(path), '0.27.0', `${path} canonical version`);
 }
 
 // Historical release notes are intentionally retained as a compatibility fixture.

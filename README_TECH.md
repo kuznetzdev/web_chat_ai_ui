@@ -2,7 +2,7 @@
 
 Техническая документация для разработчика Local Chat Adapter AI.
 
-Текущая версия интерфейса: `0.24.1`.
+Текущая версия интерфейса: `0.27.0`.
 
 ## Архитектурная модель
 
@@ -80,6 +80,8 @@ src/app_view_scroll.js
 src/app_views.js
 assets/vendor/anime.umd.min.js
 src/app_motion.js
+src/app_profile_manager.js
+src/app_readiness.js
 src/app.js
 ```
 

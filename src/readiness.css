@@ -1,0 +1,5 @@
+#chatReadiness:not([hidden]){display:flex;align-items:center;justify-content:space-between;gap:.75rem;padding:.45rem .75rem;border:1px solid var(--border);border-radius:8px;color:var(--text);background:var(--surface);font-size:.85rem}
+#chatReadiness span{min-width:0}
+#chatReadiness button{flex:none;border:0;background:none;color:var(--accent);font:inherit;font-weight:600;cursor:pointer;text-align:right}
+#chatReadiness button:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+@media(max-width:480px){#chatReadiness:not([hidden]){font-size:.8rem;gap:.4rem}}

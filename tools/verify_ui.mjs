@@ -44,6 +44,8 @@ const expectedScriptSources = [
   'src/app_views.js',
   'assets/vendor/anime.umd.min.js',
   'src/app_motion.js',
+  'src/app_profile_manager.js',
+  'src/app_readiness.js',
   'src/app.js',
 ];
 if (JSON.stringify(scriptSources) !== JSON.stringify(expectedScriptSources)) {
@@ -200,7 +202,7 @@ const requiredLifecycleFragments = [
 for (const fragment of requiredLifecycleFragments) requireText(fragment, fragment);
 
 const stage11Fragments = [
-  "APP_VERSION='0.24.1'",
+  "APP_VERSION='0.27.0'",
   'FILE_STORE',
   'DEFAULT_SETTINGS_STAGE11',
   'AGENT_BUILDER_SYSTEM_PROMPT',

@@ -1,0 +1,97 @@
+/* Quiet, consistent surfaces for the application chrome. Layout and scrolling
+   remain owned by the component styles. */
+.sidebar {
+  border-right: 1px solid var(--divider);
+}
+.sidebar-head, .sidebar-foot {
+  background: var(--surface);
+}
+.sidebar-settings-link, .settings-nav-item {
+  transition: background-color var(--t), color var(--t), border-color var(--t);
+}
+.sidebar-settings-link:hover, .settings-nav-item:hover {
+  background: var(--primary-soft2);
+}
+.topbar {
+  box-shadow: 0 1px 0 var(--divider);
+}
+.composer-inner {border-radius:18px}
+.settings-nav-item[aria-selected="true"] {
+  background: var(--primary-soft);
+  font-weight: 700;
+}
+.theme-preference-option {
+  border: 1px solid var(--border);
+  background: var(--surface2);
+}
+.theme-preference-option[aria-checked="true"] {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--text);
+}
+.settings-nav-item:focus-visible, .theme-preference-option:focus-visible,
+.sidebar-settings-link:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+@media (max-width: 639px) {
+  .composer-inner { border-radius: 16px; }
+  .settings-nav-item[aria-selected="true"] { background: var(--primary-soft); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-settings-link, .settings-nav-item { transition: none; }
+}
+.settings-panel:not([data-profile-editor-mode="view"]) #profileManager,
+.settings-panel:not([data-profile-editor-mode="view"]) .profile-selector-row,
+.settings-panel[data-profile-editor-mode="view"] #profileDraftCheckStatus {display:none!important}
+#profileEditorActions:not([hidden]){display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+#profileEditorActions .btn{flex:1 1 auto;min-width:0;white-space:normal}
+#profileEditorActions #profileEditorSaveBtn{display:inline-flex;justify-content:center}
+#profileManager .profile-manager-item {border-color:var(--divider);border-radius:12px}
+#profileManager .profile-manager-item[data-active=true]{background:var(--primary-soft2)}
+#profileManager .profile-manager-delete:disabled{display:none}
+#quickRecipientNotice {white-space:pre-line;overflow-wrap:anywhere;line-height:1.6;margin-top:12px}
+#profileModelSlot:empty{display:none}
+
+
+/* Keep the first screen usable without a mouse, even at laptop height. */
+#emptyState h1{font-size:clamp(24px,2.3vw,34px);line-height:1.25;letter-spacing:-.035em;margin:0 0 18px}
+#emptyState .quick-prompts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;width:100%}
+#emptyState .quick-btn{display:flex;align-items:center;gap:10px;justify-content:flex-start;min-width:0;width:100%;padding:15px 14px;min-height:56px;border:1px solid var(--divider);border-radius:14px;background:var(--surface2);color:var(--text);text-align:left}
+#emptyState .quick-btn:hover,#emptyState .quick-btn:focus-visible{border-color:var(--primary);background:var(--primary-soft2)}
+#emptyState .prompt-symbol{flex:none;color:var(--primary)}
+#emptyState .quick-title{font-size:14px;font-weight:550;line-height:1.4;white-space:normal}
+#localLoginBanner{border:1px solid var(--divider);border-radius:14px;padding:14px 16px;margin-bottom:26px}
+#localLoginContinueBtn{border-radius:10px}
+#chatReadiness:not([hidden]){background:var(--primary-soft2);border:0;padding:9px 12px;border-radius:12px;margin-bottom:4px}
+#chatReadiness button{color:var(--text);font-weight:650;text-decoration:underline;text-underline-offset:3px}
+#chatReadiness button:hover{color:var(--primary)}
+#profileManager .profile-manager-heading{font-size:14px;font-weight:600;color:var(--text);margin-bottom:4px}
+#profileManager .profile-manager-list{gap:8px}
+#profileManager .profile-manager-item{padding:12px 14px}
+#profileManager .profile-manager-badge{font-size:12px}
+#profileManager .profile-manager-actions .btn{border-radius:9px}
+#profileManager .profile-manager-title strong{font-size:14px}
+#profileManager .profile-manager-meta,#profileManager .profile-manager-endpoint{font-size:13px}
+#profileManager .profile-manager-delete:not(:disabled){color:var(--muted)}
+#profileManager .profile-manager-delete:hover{color:var(--danger)}
+#profileManager .profile-manager-item[data-active=true]{border-color:color-mix(in srgb,var(--primary) 32%,transparent)}
+#settingsPanel :is(.input,.select,.btn){border-radius:10px}
+#settingsPanel .settings-box{scroll-padding-block:24px 125px}
+#settingsPanel .connection-profile-summary{border-radius:14px}
+#settingsPanel #profileDraftCheckStatus:not(:empty){font-size:14px;line-height:1.5;padding-block:8px}
+@media(max-width:960px){
+  #emptyState .quick-prompts{grid-template-columns:1fr;gap:7px}
+  #emptyState .quick-btn{padding:9px 13px;min-height:44px}
+  #localLoginBanner{padding:12px;margin-bottom:18px}
+  #emptyState h1{margin-bottom:12px}
+}
+@media(max-height:650px){
+  #emptyState .quick-btn{min-height:40px;padding-block:7px}
+  #localLoginBanner{margin-bottom:10px}
+}
+@media(max-width:760px){
+  #chatReadiness:not([hidden]){padding:4px 9px;margin-bottom:2px;min-height:36px}
+  #chatReadiness button{max-width:48%;min-height:36px;padding:0 3px;line-height:1.25}
+  #composer.is-streaming #chatReadiness{display:none}
+}
