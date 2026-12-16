@@ -123,7 +123,7 @@ function requestSignalFor(chatId){const entry=activeRequests.get(chatId);if(entr
 async function runNonStreamRequest(chat,s,{signal:overrideSignal=null}={}){const signal=overrideSignal||requestSignalFor(chat.id);
   if(chat?.documentMode===true){
     return chat.documentResearch===true
-      ? runDocumentChatRequest(chat,s,signal)
+      ? runDocumentChatRequest(chat,{...s,stream:false},signal)
       : runDocumentRagRequest(chat,{...s,stream:false},{signal});
   }
   await autoSearchProjectSources(chat,s,{signal});const transientProjectReadSources=await prepareAgentFolderReadSources(chat,s,{signal});let transientBase={...s,transientProjectReadSources};const transientWebSources=typeof prepareWebSearchSources==='function'?await prepareWebSearchSources(chat,transientBase,{signal}):[];transientBase={...transientBase,transientWebSources};const transientSemanticSources=typeof prepareSemanticSources==='function'?await prepareSemanticSources(chat,transientBase,{signal}):[];const finalSettings={...transientBase,transientSemanticSources};const payload=buildPayload(chat,finalSettings,false);const sourceManifest=typeof buildSourceManifestForPayload==='function'?buildSourceManifestForPayload(chat,finalSettings,payload):[];const endpoint=buildEndpointUrl(s.baseUrl,'chat');const r=await fetchWithTimeout(endpoint,{method:'POST',headers:headersFor(s),body:JSON.stringify(payload),signal},requestTimeouts().chat,'/chat/completions',s);await ensureOk(r,'/chat/completions');const json=await parseJsonStrict(r,'/chat/completions');const{text,thinking,usage}=extractNonStreamContent(json);return{text,thinking,usage,sourceManifest}}
@@ -336,7 +336,11 @@ runEmbeddingRequest=async function(chatId,settings,input){const chat=getChat(cha
 // function startAssistantRequest marker for static release checks.
 startAssistantRequest=async function(chatId,settings){const chat=getChat(chatId);if(!chat)return;const chatSupport=getOperationSupport('chat',{...settings,operationMode:'chat'});if(!chatSupport.supported){const err=apiError({kind:'operation_unsupported',message:operationUnsupportedText('chat',chatSupport)});addErrorMessage(chat,err);toast(err.message,'error',6500);updateCapabilityUi();return}if(activeRequests.has(chatId))await stopAssistantRequest(chatId);if(settings.compareMode&&chat.documentMode!==true){await runCompareRequest(chatId,settings);return}const assistant={id:uid('msg'),role:'assistant',modelId:settings.modelId,content:'',createdAt:nowIso(),status:'streaming',invalidSseChunks:0,sourceManifest:[]};if(chat.documentMode===true)assistant.documentResponse=true;const entry=beginAssistantRequest(chatId,{assistantId:assistant.id,phase:settings.stream?'streaming':'sending',settingsSnapshot:settings,operationMode:'chat'});chat.messages.push(assistant);chat.updatedAt=nowIso();setBusy(true,{chatId});setChatGenerating(chatId,true);setChatRequestStatus(chatId,entry.requestId,settings.stream?'streaming':'sending',settings.stream?'Генерация…':'Отправка…');renderAll();try{let text='',invalid=0,usage=null,sourceManifest=[];let effectiveSettings=settings;if(settings.thinkingMode&&state.thinkingUnsupportedModels?.has(settings.modelId))effectiveSettings={...settings,thinkingMode:false};if(chat.documentMode===true){
   const r=chat.documentResearch===true
-    ? await runDocumentChatRequest(chat,effectiveSettings,entry.controller.signal)
+    ? await runDocumentChatRequest(chat,effectiveSettings,entry.controller.signal,{entry,onPartial:(partial,thinking,sources)=>{
+      if(!isActiveRequest(chatId,entry.requestId))return;
+      assistant.sourceManifest=sources;
+      updateStreamingMessage(chatId,assistant.id,partial,thinking);
+    }})
     : await runDocumentRagRequest(chat,effectiveSettings,{entry,onPartial:(partial,thinking,sources)=>{
       if(!isActiveRequest(chatId,entry.requestId))return;
       assistant.sourceManifest=sources;

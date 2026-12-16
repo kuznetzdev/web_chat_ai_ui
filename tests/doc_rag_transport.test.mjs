@@ -205,6 +205,18 @@ test('first-output timeout includes waiting for response headers and never resen
   assert.match(run.answer().content, /Модель не начала передавать ответ/);
 });
 
+test('external abort cancels a streaming document request without a request entry', async () => {
+  const run = harness({fetch:async (url, {signal}) => new Promise((_, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason), {once:true});
+  })});
+  const controller = new AbortController();
+  const pending = run.context.sendPreparedDocumentAnswer(run.chat, settings, {messages, maxTokens:512, sources:[source]},
+    {signal:controller.signal});
+  controller.abort();
+  await assert.rejects(pending, error => error.kind === 'abort' || error.name === 'AbortError');
+  assert.equal(run.calls[0].signal.aborted, true);
+});
+
 test('reasoning counts as output and blocks stream fallback', async () => {
   const packet = 'data: {"choices":[{"delta":{"reasoning_content":"Черновик"}}]}\n\n'
     + 'data: {"error":{"message":"stream unsupported"}}\n\n';

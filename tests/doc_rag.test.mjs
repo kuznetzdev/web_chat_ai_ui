@@ -12,6 +12,18 @@ for (const file of ['context_window', 'retrieval', 'doc_index', 'doc_rag']) {
 const { docRag, docIndex, retrieval } = context.LocalChatAI;
 const excerpt = plan => JSON.parse(plan.messages[1].content).sources;
 
+test('respects fallback input and response caps', () => {
+  const snapshot = [document('a', 'Договор.md', ['Условия договора. '.repeat(1000)])];
+  const plan = docRag.prepare({snapshot, question:'Условия договора', settings:{contextWindowTokens:8192},
+    inputTokenCap:900, responseTokenCap:128});
+  assert.equal(plan.maxTokens, 128);
+  assert.ok(plan.sources.length);
+  const serialized = JSON.stringify(plan.messages);
+  const ascii = (serialized.match(/[a-z0-9 ]+/gi) || []).reduce((n, word) => n + word.length, 0);
+  assert.ok(Math.ceil(ascii / 3 + serialized.length - ascii) <= 900);
+  assert.ok(docRag.prepare({snapshot, question:'Условия договора', inputTokenCap:0}).message);
+});
+
 function document(id, name, rows) {
   const versionHash = id + '-version';
   const sections = rows.map((row, i) => ({
@@ -115,4 +127,57 @@ test('finds Russian noun forms without treating part of a structured identifier 
   assert.equal(plan.maxTokens, 512);
   const missing = docRag.prepare({ snapshot, question: 'Найди `config.timeout`' });
   assert.deepEqual(Object.keys(missing), ['message']);
+});
+
+test('ranks inflected technical terms above generic exact words in a natural question', () => {
+  const snapshot = [document('wiki', 'Confluence', [
+    'Документация проекта содержит общие требования и правила работы команды.',
+    { headingPath: 'Восстановление кластера', text: 'При восстановлении кластера резервные копии проверяются перед запуском.' }
+  ])];
+  const plan = docRag.prepare({ snapshot, question: 'Расскажи, какие проверки нужны при восстановлении кластера из резервной копии в документации проекта?' });
+  assert.equal(plan.sources?.[0]?.sectionId, 'wiki#s2');
+});
+
+test('keeps inflected evidence alongside exact matches and clips near the relevant passage', () => {
+  const snapshot = [document('wiki', 'Confluence', [
+    'Общие правила проекта.',
+    'Общие правила проекта. '.repeat(120) + 'При восстановлении кластера проверяют резервные копии.'
+  ])];
+  const plan = docRag.prepare({ snapshot, question: 'Как выполняется восстановление кластера из резервной копии по общим правилам проекта?' });
+  assert.equal(plan.sources?.[0]?.sectionId, 'wiki#s2');
+  assert.match(excerpt(plan)[0].text, /восстановлении кластера/);
+});
+
+test('expands inflections even when an unrelated section matches a generic query word', () => {
+  const snapshot = [document('wiki', 'Confluence', [
+    'Правила работы команды описаны в регламенте.',
+    'Подрядчик подписывает акт после приемки.'
+  ])];
+  const plan = docRag.prepare({ snapshot, question: 'Какие правила для подрядчика?' });
+  assert.equal(plan.sources?.[0]?.sectionId, 'wiki#s2');
+});
+
+test('centers excerpts on the technical subject instead of repeated generic wording', () => {
+  const snapshot = [document('wiki', 'Confluence', [
+    'Документация проекта. '.repeat(100) + 'Подрядчик подписывает акт после приемки.'
+  ])];
+  const plan = docRag.prepare({ snapshot, question: 'Что сказано в документации проекта про подрядчика?' });
+  assert.match(excerpt(plan)[0].text, /Подрядчик подписывает акт/);
+});
+
+test('looks up inflected ё terms without scanning unrelated postings', () => {
+  const item = document('wiki', 'Confluence', [
+    Array.from({ length: 5000 }, (_, i) => 'term' + i).join(' '),
+    'Соглашение с партнёрами подписано.'
+  ]);
+  let reads = 0;
+  item.index.postings = new Proxy(item.index.postings, {
+    get(target, key, receiver) {
+      if (typeof key === 'string' && /^\d+$/.test(key)) reads++;
+      return Reflect.get(target, key, receiver);
+    }
+  });
+  const plan = docRag.prepare({ snapshot: [item], question: 'Найди партнёра' });
+  assert.equal(plan.sources?.[0]?.sectionId, 'wiki#s2');
+  assert.ok(reads < 500, `unexpected postings reads: ${reads}`);
 });

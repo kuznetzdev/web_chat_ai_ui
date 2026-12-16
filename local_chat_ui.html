@@ -311,7 +311,7 @@
                   <label><input id="documentReadingModeToggle" type="checkbox" aria-describedby="documentReadingHint"> Читать документы в этом чате</label>
                   <p id="documentReadingHint">Обычный поиск отправляет только вопрос и найденные фрагменты. Настройка «Потоковый ответ» работает.</p>
                   <label id="documentResearchLabel" hidden><input id="documentResearchToggle" type="checkbox" aria-describedby="documentResearchHint"> Углубленный поиск</label>
-                  <p id="documentResearchHint" hidden>Модель делает несколько запросов для изучения документа. Ответ появляется целиком.</p>
+                  <p id="documentResearchHint" hidden>Модель может запросить дополнительные фрагменты. Итоговый ответ следует настройке «Потоковый ответ».</p>
                   <div class="document-reading-actions">
                     <button id="documentReadingAdd" class="btn btn-secondary btn-sm" type="button" title="Документ или HTML-выгрузка Confluence в ZIP">Добавить документ</button>
                     <button id="documentReadingCancel" class="btn btn-ghost btn-sm" type="button" hidden>Остановить</button>
@@ -642,8 +642,8 @@
 <script src="src/doc_pdf.js?v=0.24.1-local-pdf-r1"></script>
 <script src="src/documents.js?v=0.24.1-document-rag-r1"></script>
 <script src="src/doc_protocol.js?v=0.24.1-document-chat-r1"></script>
-<script src="src/doc_rag.js?v=0.24.1-document-rag-r1"></script>
-<script src="src/doc_chat.js?v=0.24.1-document-rag-r1"></script>
+<script src="src/doc_rag.js?v=0.24.1-document-rag-r2"></script>
+<script src="src/doc_chat.js?v=0.24.1-document-rag-r2"></script>
 <script src="src/semantic_index.js?v=0.24.1"></script>
 <script src="src/provider_adapter.js?v=0.24.1"></script>
 <script src="src/app_connections.js?v=0.24.1"></script>
@@ -655,7 +655,7 @@
 <script src="src/app_compaction.js?v=0.24.1"></script>
 <script src="src/app_semantic_sources.js?v=0.24.1"></script>
 <script src="src/app_source_manifest.js?v=0.24.1-document-rag-r1"></script>
-<script src="src/app_requests.js?v=0.24.1-document-rag-r1"></script>
+<script src="src/app_requests.js?v=0.24.1-document-rag-r2"></script>
 <script src="src/app_view_markdown_preview.js?v=0.24.1"></script>
 <script src="src/app_view_dialogs.js?v=0.24.1"></script>
 <script src="src/app_insights.js?v=0.24.1-panel-owner-r1"></script>

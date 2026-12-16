@@ -12,6 +12,8 @@ await runBrowserAcceptanceSuite('streaming document RAG', async ({ page }) => {
   const archive = confluenceZip([
     ['OPS/index.html', '<div class="wiki-content">private-index-sentinel</div>'],
     ['OPS/Rotation_26.html', '<title>Смена координатора</title><div class="wiki-content"><h2>Ротация координатора</h2><p>Код ротации хранится в конфигурации atlas-731.</p></div>'],
+    ['OPS/Policy_27.html', '<title>Регламент</title><div class="wiki-content"><p>Правила работы команды описаны в регламенте.</p></div>'],
+    ['OPS/Acceptance_28.html', '<title>Приемка</title><div class="wiki-content"><p>Подрядчик подписывает акт после приемки.</p></div>'],
     ['OPS/download/attachments/26/report.html', '<div class="wiki-content">private-attachment-sentinel</div>'],
   ]).toString('base64');
   await page.evaluate(`(() => {
@@ -96,6 +98,12 @@ await runBrowserAcceptanceSuite('streaming document RAG', async ({ page }) => {
   await page.waitFor(`getCurrentChat().messages.at(-1)?.status === 'complete' && !isBusy()`);
   assert.equal(await page.evaluate(`window.__rag.bodies.length`), 3, 'a regular JSON response must not trigger a duplicate request');
   assert.match(await page.evaluate(`getCurrentChat().messages.at(-1)?.content`), /Ротация по atlas-731/);
+
+  await send('Какие правила для подрядчика?');
+  await page.waitFor(`window.__rag.bodies.length === 4 && getCurrentChat().messages.at(-1)?.status === 'complete' && !isBusy()`);
+  const firstPassage = await page.evaluate(`JSON.parse(window.__rag.bodies.at(-1).messages.at(-1).content).sources[0]`);
+  assert.match(firstPassage.heading, /Приемка/);
+  assert.match(firstPassage.text, /Подрядчик подписывает акт/);
   assert.deepEqual(await page.evaluate(`window.__rag.auxiliary`), []);
-  return ['Confluence HTML ZIP', 'single request', 'incremental SSE', 'clickable source', 'source isolation', 'Stop preserves partial', 'JSON response reused'];
+  return ['Confluence HTML ZIP', 'single request', 'incremental SSE', 'clickable source', 'source isolation', 'Stop preserves partial', 'JSON response reused', 'inflected query ranks the relevant page first'];
 });

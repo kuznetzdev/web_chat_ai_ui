@@ -18,6 +18,8 @@
     'проведи', 'сравни', 'сравните', 'аудит', 'аудита',
     'show', 'find', 'summarize', 'audit', 'compare', 'page', 'section', 'document'
   ]);
+  const GENERAL_TERMS = new Set(['какие', 'какой', 'какая', 'какое', 'какого', 'каких', 'правила', 'правил',
+    'проект', 'проекта', 'проекте', 'документация', 'документации', 'документацию', 'проверки', 'проверить', 'про']);
 
   function literalPattern(value, flags = 'iu') {
     const escaped = value.replace(/[.*+?^\${}()|[\]\\]/g, '\\$&');
@@ -56,16 +58,42 @@
   }
 
   function wordForms(snapshot, words) {
-    const roots = new Set(words.map(russianRoot).filter(Boolean));
+    const roots = [...new Set(words.map(russianRoot).filter(Boolean))].sort();
     const forms = new Set(words);
-    if (!roots.size) return words;
+    if (!roots.length) return words;
     for (const { index } of snapshot) {
-      for (const [term] of index.postings) {
-        if (roots.has(russianRoot(term))) forms.add(term);
-        if (forms.size >= 128) return [...forms];
+      const postings = index.postings;
+      for (const root of roots) {
+        // Postings are sorted by term. Only inspect the contiguous prefix range.
+        let low = 0;
+        let high = postings.length;
+        while (low < high) {
+          const middle = Math.floor((low + high) / 2);
+          if (postings[middle][0] < root) low = middle + 1;
+          else high = middle;
+        }
+        for (let i = low; i < postings.length && postings[i][0].startsWith(root); i++) {
+          const term = postings[i][0];
+          if (russianRoot(term) === root) forms.add(term);
+          if (forms.size >= 128) return [...forms];
+        }
       }
     }
     return [...forms];
+  }
+
+  function termGroups(snapshot, words) {
+    const forms = wordForms(snapshot, words);
+    return words.map(word => {
+      const root = russianRoot(word);
+      return new Set(forms.filter(form => form === word || (root && russianRoot(form) === root)));
+    });
+  }
+
+  function groupMatches(groups, value) {
+    const tokens = new Set(ns.retrieval.tokenize(value));
+    return groups.reduce((count, group) => count + ([...group].some(term => tokens.has(term))
+      ? (GENERAL_TERMS.has([...group][0]) ? 0.25 : 1) : 0), 0);
   }
 
   function countMatches(words, value) {
@@ -81,6 +109,8 @@
   function collect(snapshot, query) {
     const candidates = [];
     const overview = [];
+    const groups = query.groups;
+    const expandedWords = [...new Set(groups.flatMap(group => [...group]))];
     for (const { document, sections, index } of snapshot) {
       if (document.id !== index.docId || document.versionHash !== index.versionHash) {
         throw new Error('Версия документа в снимке не совпадает с индексом.');
@@ -88,7 +118,7 @@
       const name = document.name || 'Документ';
       const filenameMatch = countMatches(query.words, name);
       const exactName = query.identifierNames.some(pattern => pattern.test(name));
-      const scores = new Map(ns.docIndex.searchIndex(index, query.words.join(' '), { limit: 128 })
+      const scores = new Map(ns.docIndex.searchIndex(index, expandedWords.join(' '), { limit: index.sectionIds.length })
         .map(hit => [hit.sectionId, hit.score]));
       for (const [position, section] of sections.entries()) {
         if (section.docId !== document.id || section.versionHash !== document.versionHash) {
@@ -98,15 +128,15 @@
         const heading = section.headingPath || section.headingText || '';
         if (query.identifiers.length && query.pageNumber === null && !exactName &&
             !query.identifiers.some(pattern => pattern.test(section.text) || pattern.test(heading))) continue;
-        const headingMatch = countMatches(query.words, heading);
+        const headingMatch = groupMatches(groups, heading);
         const exact = query.literals.map(pattern => pattern.exec(section.text)).find(Boolean);
         const exactHeading = query.literals.some(pattern => pattern.test(heading));
         const lexical = scores.get(section.id) || 0;
+        const bodyMatch = lexical ? groupMatches(groups, section.text) : 0;
         const pageMatch = query.pageNumber !== null;
         const first = position === 0;
-        const relevant = lexical || headingMatch || exact || exactHeading || pageMatch;
+        const relevant = lexical || bodyMatch || headingMatch || exact || exactHeading || pageMatch;
         if (!relevant && !(first && (query.overview || filenameMatch))) continue;
-        const bodyMatch = lexical ? countMatches(query.words, section.text) : 0;
         const score = lexical / (1 + lexical) + bodyMatch * 0.6 + headingMatch * 0.8 + Number(Boolean(exact)) * 3 +
           Number(exactHeading) * 2 + Number(pageMatch) * 4 + Math.min(1, filenameMatch * 0.3);
         const relativeOffset = exact?.index;
@@ -137,12 +167,16 @@
     return Math.ceil(wordChars / 3 + input.length - wordChars);
   }
 
-  function prepare({ snapshot, question, settings = {}, modelDetails, models }) {
+  function prepare({ snapshot, question, settings = {}, modelDetails, models, inputTokenCap, responseTokenCap }) {
     const prompt = String(question || '').trim();
     if (!prompt || !snapshot?.length) return { message: NO_MATCH };
-    const { budgetTokens, responseReserve } = ns.contextWindow.resolveInputTokenBudget(settings, {
+    const resolved = ns.contextWindow.resolveInputTokenBudget(settings, {
       docReadingMode: true, modelDetails, models
     });
+    const budgetTokens = Number.isFinite(inputTokenCap)
+      ? Math.min(resolved.budgetTokens, Math.max(0, Math.floor(inputTokenCap))) : resolved.budgetTokens;
+    const responseReserve = Number.isFinite(responseTokenCap) && responseTokenCap > 0
+      ? Math.min(resolved.responseReserve, Math.max(1, Math.floor(responseTokenCap))) : resolved.responseReserve;
     const evidence = [];
     const sources = [];
     const messages = () => [
@@ -151,16 +185,13 @@
     ];
     if (estimateInput(messages()) >= budgetTokens) return { message: NO_BUDGET };
     const query = queryProfile(prompt);
+    query.groups = query.identifiers.length || query.pageNumber !== null
+      ? query.words.map(word => new Set([word])) : termGroups(snapshot, query.words);
     let candidates = collect(snapshot, query);
-    if (!candidates.length && !query.identifiers.length && query.pageNumber === null) {
-      const forms = wordForms(snapshot, query.words);
-      if (forms.length > query.words.length) {
-        query.words = forms;
-        candidates = collect(snapshot, query);
-      }
-    }
     const hadCandidates = candidates.length > 0;
-    const wordPatterns = query.words.sort((a, b) => b.length - a.length).map(value => literalPattern(value));
+    const wordPatterns = query.groups.slice()
+      .sort((a, b) => Number(GENERAL_TERMS.has([...a][0])) - Number(GENERAL_TERMS.has([...b][0])))
+      .flatMap(group => [...group].map(value => literalPattern(value)));
     const used = new Map();
     const seen = new Set();
     const adjustedScore = row => (row.score + 0.15) / (1 + 3 * (used.get(row.docId) || 0));

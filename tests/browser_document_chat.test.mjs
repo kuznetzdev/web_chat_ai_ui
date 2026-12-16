@@ -23,6 +23,8 @@ await runBrowserAcceptanceSuite('local document chat', async ({ page }) => {
   await page.waitFor(`document.querySelector('#documentResearchToggle').checked && !document.querySelector('#documentResearchToggle').disabled`);
 
   await page.evaluate(`(async () => {
+    getCurrentChat().settings.stream = true;
+    document.querySelector('#streamToggle').checked = true;
     await window.LocalChatAI.documents.saveDocument({
       id: 'foreign-doc', chatId: 'another-chat', projectId: getCurrentChat().projectId,
       name: 'foreign.txt', text: 'isolated-foreign-sentinel', versionHash: 'v1',
@@ -39,12 +41,36 @@ await runBrowserAcceptanceSuite('local document chat', async ({ page }) => {
     const originalFetch = window.fetch;
     const bodies = [];
     const otherSources = [];
-    window.__documentChatTest = { bodies, otherSources, docId: doc.id };
+    const probe = { bodies, otherSources, docId: doc.id, stalled: 0, aborted: 0 };
+    window.__documentChatTest = probe;
     window.fetch = (resource, options) => {
       const url = new URL(typeof resource === 'string' ? resource : resource.url, location.href);
       if (/embeddings|web-search|project-(search|read)/.test(url.pathname)) otherSources.push(url.pathname);
       if (!url.pathname.endsWith('/chat/completions')) return originalFetch(resource, options);
-      bodies.push(JSON.parse(options.body));
+      const payload = JSON.parse(options.body);
+      bodies.push(payload);
+      if (payload.stream) {
+        const encoder = new TextEncoder();
+        const event = content => encoder.encode('data: ' + JSON.stringify({ choices: [{ delta: { content } }] }) + '\\n\\n');
+        const stream = new ReadableStream({
+          start(controller) {
+            controller.enqueue(event('В документе указан'));
+            window.__documentChatTest.complete = () => {
+              controller.enqueue(event(' маяк северного причала [D1].'));
+              controller.enqueue(encoder.encode('data: [DONE]\\n\\n'));
+              controller.close();
+            };
+          },
+        });
+        return Promise.resolve(new Response(stream, { headers: { 'Content-Type': 'text/event-stream' } }));
+      }
+      if (probe.stallPlanning) {
+        probe.stalled++;
+        return new Promise((resolve, reject) => options.signal.addEventListener('abort', () => {
+          probe.aborted++;
+          reject(options.signal.reason);
+        }, { once: true }));
+      }
       const action = actions.shift() || { action: 'answer', text: 'unexpected-extra-request' };
       return Promise.resolve(Response.json({ choices: [{ message: { content: JSON.stringify(action) } }] }));
     };
@@ -52,16 +78,49 @@ await runBrowserAcceptanceSuite('local document chat', async ({ page }) => {
   await page.click('.composer-tools-menu > summary');
   await page.fill('#messageInput', 'Что говорится о маяке?');
   await page.click('#sendBtn');
-  await page.waitFor(`getCurrentChat().messages.some(message => message.role === 'assistant' && message.status === 'complete' && message.content.includes('В документе указан'))`);
+  await page.waitFor(`getCurrentChat().messages.at(-1)?.content.includes('В документе указан')`);
+  assert.equal(await page.evaluate(`getCurrentChat().messages.at(-1)?.status`), 'streaming',
+    'deep document search displays a partial answer before the provider finishes');
+  await page.evaluate(`window.__documentChatTest.complete()`);
+  await page.waitFor(`getCurrentChat().messages.at(-1)?.status === 'complete' && !isBusy()`);
   const observed = await page.evaluate(`window.__documentChatTest`);
-  assert.equal(observed.bodies.length, 5, 'the four JSON actions run before the final answer');
-  assert.ok(observed.bodies.every(body => !body.stream && !body.tools));
-  assert.deepEqual(observed.bodies.slice(1).map(body => JSON.parse(body.messages.at(-1).content).actionResult?.action),
+  const actions = observed.bodies.slice(0, -1);
+  assert.equal(actions.length, 5, 'the four JSON actions and their results precede generation');
+  assert.ok(actions.every(body => !body.stream && !body.tools));
+  assert.equal(observed.bodies.at(-1).stream, true);
+  assert.deepEqual(actions.slice(1).map(body => JSON.parse(body.messages.at(-1).content).actionResult?.action),
     ['toc', 'search', 'exact', 'read']);
+  assert.match(JSON.stringify(observed.bodies.at(-1)), /Уникальный маяк северного причала/);
   assert.deepEqual(observed.otherSources, []);
   const wire = JSON.stringify(observed.bodies);
   assert.match(wire, /Уникальный маяк северного причала/);
   assert.doesNotMatch(wire, /isolated-foreign-sentinel|foreign\.txt/);
+
+  await page.evaluate(`(() => {
+    const probe = window.__documentChatTest;
+    probe.stallPlanning = true;
+    probe.complete = null;
+    const originalTimeout = window.setTimeout;
+    window.setTimeout = (fn, delay, ...args) => originalTimeout(fn, delay >= 25000 && delay <= 35000 ? 100 : delay, ...args);
+    probe.restoreTimeout = () => { window.setTimeout = originalTimeout; };
+  })()`);
+  try {
+    await page.fill('#messageInput', 'Где описан маяк северного причала?');
+    await page.click('#sendBtn');
+    await page.waitFor(`Boolean(window.__documentChatTest.complete) && getCurrentChat().messages.at(-1)?.status === 'streaming'
+      && getCurrentChat().messages.at(-1)?.content.includes('В документе указан')`);
+    const afterTimeout = await page.evaluate(`window.__documentChatTest`);
+    assert.equal(afterTimeout.stalled, 1);
+    assert.equal(afterTimeout.aborted, 1, 'the stalled provider request is aborted before the answer starts');
+    assert.equal(afterTimeout.bodies.length, observed.bodies.length + 2);
+    assert.equal(afterTimeout.bodies.at(-1).stream, true);
+    assert.match(JSON.stringify(afterTimeout.bodies.at(-1)), /Уникальный маяк северного причала/);
+    await page.evaluate(`window.__documentChatTest.complete()`);
+    await page.waitFor(`getCurrentChat().messages.at(-1)?.status === 'complete' && !isBusy()`);
+  } finally {
+    await page.evaluate(`window.__documentChatTest.restoreTimeout()`);
+  }
+
   await page.click('.composer-tools-menu > summary');
   await page.evaluate(`(async () => {
     const chat = getCurrentChat();
@@ -105,5 +164,5 @@ await runBrowserAcceptanceSuite('local document chat', async ({ page }) => {
   assert.equal(restoreRejected, true, 'restore cannot race an upload to the same chat ID');
   assert.deepEqual(remaining, { owned: false, shared: true, deleteRestoreRejected: true },
     'chat deletion excludes concurrent restore, removes its documents and keeps project documents');
-  return ['100k-word composer upload', 'per-chat mode', 'four local JSON actions', 'source isolation', 'no auxiliary search', 'restore guard', 'chat deletion'];
+  return ['100k-word composer upload', 'per-chat mode', 'four local JSON actions', 'incremental deep answer', 'planning timeout falls back to streaming with evidence', 'source isolation', 'no auxiliary search', 'restore guard', 'chat deletion'];
 });

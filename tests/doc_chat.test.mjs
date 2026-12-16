@@ -44,6 +44,100 @@ test('deadline prevents additional requests', async () => {
   assert.equal(calls, 1);
 });
 
+test('deep reading delegates the final answer with grounded evidence for streaming', async () => {
+  const chat = setup();
+  const actions = [{action:'read',docId:'d1',sectionId:'s1'}, {action:'answer',text:'Черновик'}];
+  let finalized = 0;
+  const result = await chat.run({snapshot:snapshot(),question:'Условия',windowSize:4096,
+    request:async () => JSON.stringify(actions.shift()),
+    finalize:async ({messages}) => {
+      finalized++;
+      assert.match(messages[1].content, /Условия договора/);
+      return {text:'Потоковый ответ',usage:{total_tokens:10}};
+    }});
+  assert.equal(finalized, 1);
+  assert.equal(result.text, 'Потоковый ответ');
+  assert.equal(result.usage.total_tokens, 10);
+});
+
+test('planning timeout uses prepared lexical evidence and proceeds to final answer', async () => {
+  let finalized = 0;
+  const result = await setup().run({snapshot:snapshot(),question:'Условия',windowSize:4096,
+    request:async () => { throw Object.assign(new Error('timeout'), {kind:'timeout'}); },
+    fallbackPrepared:() => ({messages:[{role:'user',content:'lexical evidence'}], sources:[], maxTokens:128}),
+    finalize:async prepared => { finalized++; assert.equal(prepared.messages[0].content, 'lexical evidence'); return {text:'Ответ'}; },
+  });
+  assert.equal(finalized, 1);
+  assert.match(result.text, /^Ответ/);
+});
+
+test('planning timeout prefers ranked evidence over an unrelated partial read', async () => {
+  let calls = 0;
+  const result = await setup({runAction:() => ({
+    ok:true, action:'read', docId:'d1', sectionId:'irrelevant', text:'Посторонний текст',
+  })}).run({snapshot:snapshot(), question:'Условия', windowSize:4096,
+    request:async () => {
+      if (!calls++) return '{"action":"read","docId":"d1","sectionId":"irrelevant"}';
+      throw Object.assign(new Error('timeout'), {kind:'timeout'});
+    },
+    fallbackPrepared:() => ({messages:[{role:'user', content:'Релевантный текст'}], sources:[], maxTokens:128}),
+    finalize:async prepared => {
+      assert.equal(prepared.messages[0].content, 'Релевантный текст');
+      return {text:'Ответ'};
+    },
+  });
+  assert.match(result.text, /^Ответ/);
+});
+
+test('production stops planning at the read limit and finalizes available evidence', async () => {
+  let calls = 0;
+  const result = await setup().run({snapshot:snapshot(), question:'Условия', windowSize:4096,
+    request:async () => { calls++; return '{"action":"read","docId":"d1","sectionId":"s1"}'; },
+    finalize:async ({messages}) => {
+      assert.match(messages[1].content, /Условия договора/);
+      return {text:'Ответ'};
+    },
+  });
+  assert.equal(calls, 6);
+  assert.match(result.text, /Ответ/);
+});
+
+test('partial read remains available when ranked fallback finds no matches', async () => {
+  let calls = 0;
+  const result = await setup().run({snapshot:snapshot(), question:'Условия', windowSize:4096,
+    request:async () => {
+      if (!calls++) return '{"action":"read","docId":"d1","sectionId":"s1"}';
+      throw Object.assign(new Error('timeout'), {kind:'timeout'});
+    },
+    fallbackPrepared:() => ({message:'Нет совпадений'}),
+    finalize:async ({messages}) => {
+      assert.match(messages[1].content, /Условия договора/);
+      return {text:'Ответ'};
+    },
+  });
+  assert.match(result.text, /^Ответ/);
+});
+
+test('overflow then timeout passes reduced token caps to ranked fallback', async () => {
+  let calls = 0, caps;
+  await setup().run({snapshot:snapshot(), question:'Условия', windowSize:4096, inputBudget:2000,
+    request:async () => {
+      if (!calls++) throw Object.assign(new Error('context length'), {kind:'context_length'});
+      throw Object.assign(new Error('timeout'), {kind:'timeout'});
+    },
+    fallbackPrepared:options => { caps = options; return {messages:[], sources:[], maxTokens:128}; },
+    finalize:async () => ({text:'Ответ'}),
+  });
+  assert.ok(caps.inputTokenCap < 2000);
+  assert.ok(caps.responseTokenCap < 512);
+});
+
+test('long questions are reported instead of silently truncated', async () => {
+  const result = await setup().run({snapshot:snapshot(), question:'Вопрос '.repeat(1000), windowSize:2048,
+    request:async () => assert.fail('oversized question sent')});
+  assert.match(result.text, /Вопрос слишком длинный/);
+});
+
 test('initial answer triggers one fallback and is regenerated from evidence', async () => {
   const chat = setup({runAction:(_snapshot, action) => action.action === 'search'
     ? {ok:true,action:'search',matches:[{docId:'d1',sectionId:'s1'}]}
