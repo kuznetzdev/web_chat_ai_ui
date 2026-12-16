@@ -47,6 +47,19 @@ await runBrowserAcceptanceSuite('streaming document RAG', async ({ page }) => {
       if (probe.mode === 'json' || !payload.stream) {
         return Promise.resolve(Response.json({choices:[{message:{content:'Ротация по atlas-731 [D1].'}}]}));
       }
+      if (probe.mode === 'reasoning-limit') {
+        probe.mode = 'stream';
+        const stream = new ReadableStream({
+          start(controller) {
+            controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"reasoning_content":"Проверяю раздел ротации"}}]}\\n\\n'));
+            probe.finishThinking = () => {
+              controller.enqueue(encoder.encode('data: {"choices":[{"delta":{},"finish_reason":"length"}]}\\n\\ndata: [DONE]\\n\\n'));
+              controller.close();
+            };
+          },
+        });
+        return Promise.resolve(new Response(stream, {headers:{'Content-Type':'text/event-stream'}}));
+      }
       const event = content => encoder.encode('data: ' + JSON.stringify({choices:[{delta:{content}}]}) + '\\n\\n');
       const stream = new ReadableStream({
         start(controller) {
@@ -104,6 +117,21 @@ await runBrowserAcceptanceSuite('streaming document RAG', async ({ page }) => {
   const firstPassage = await page.evaluate(`JSON.parse(window.__rag.bodies.at(-1).messages.at(-1).content).sources[0]`);
   assert.match(firstPassage.heading, /Приемка/);
   assert.match(firstPassage.text, /Подрядчик подписывает акт/);
+
+  await page.evaluate(`window.__rag.mode = 'reasoning-limit'`);
+  await send('Назови код ротации atlas-731.');
+  await page.waitFor(`window.__rag.bodies.length === 5 && getCurrentChat().messages.at(-1)?.thinking?.includes('Проверяю раздел')`);
+  assert.equal(await page.evaluate(`getCurrentChat().messages.at(-1).content`), '');
+  await page.evaluate(`window.__rag.finishThinking()`);
+  await page.waitFor(`!isBusy() || (window.__rag.bodies.length === 6 && getCurrentChat().messages.at(-1)?.content.includes('Первые слова'))`);
+  assert.equal(await page.evaluate(`window.__rag.bodies.length`), 6, 'reasoning-only length response gets one recovery request');
+  assert.equal(await page.evaluate(`getCurrentChat().messages.at(-1)?.status`), 'streaming');
+  const recovery = await page.evaluate(`window.__rag.bodies.slice(4)`);
+  assert.ok(recovery.every(body => body.stream === true));
+  assert.ok(recovery[1].max_tokens > recovery[0].max_tokens);
+  assert.match(JSON.stringify(recovery[1]), /Код ротации хранится/);
+  await page.evaluate(`window.__rag.complete()`);
+  await page.waitFor(`getCurrentChat().messages.at(-1)?.status === 'complete' && !isBusy()`);
   assert.deepEqual(await page.evaluate(`window.__rag.auxiliary`), []);
-  return ['Confluence HTML ZIP', 'single request', 'incremental SSE', 'clickable source', 'source isolation', 'Stop preserves partial', 'JSON response reused', 'inflected query ranks the relevant page first'];
+  return ['Confluence HTML ZIP', 'single request', 'incremental SSE', 'clickable source', 'source isolation', 'Stop preserves partial', 'JSON response reused', 'inflected query ranks the relevant page first', 'reasoning limit retries once and streams the final answer'];
 });

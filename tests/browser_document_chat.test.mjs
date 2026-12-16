@@ -41,7 +41,7 @@ await runBrowserAcceptanceSuite('local document chat', async ({ page }) => {
     const originalFetch = window.fetch;
     const bodies = [];
     const otherSources = [];
-    const probe = { bodies, otherSources, docId: doc.id, stalled: 0, aborted: 0 };
+    const probe = { bodies, otherSources, docId: doc.id, stalled: 0, aborted: 0, reasoningLimit: true };
     window.__documentChatTest = probe;
     window.fetch = (resource, options) => {
       const url = new URL(typeof resource === 'string' ? resource : resource.url, location.href);
@@ -51,6 +51,13 @@ await runBrowserAcceptanceSuite('local document chat', async ({ page }) => {
       bodies.push(payload);
       if (payload.stream) {
         const encoder = new TextEncoder();
+        if (probe.reasoningLimit) {
+          probe.reasoningLimit = false;
+          return Promise.resolve(new Response(
+            'data: {"choices":[{"delta":{"reasoning_content":"Сверяю прочитанный раздел"},"finish_reason":"length"}]}\\n\\ndata: [DONE]\\n\\n',
+            { headers: { 'Content-Type': 'text/event-stream' } },
+          ));
+        }
         const event = content => encoder.encode('data: ' + JSON.stringify({ choices: [{ delta: { content } }] }) + '\\n\\n');
         const stream = new ReadableStream({
           start(controller) {
@@ -78,16 +85,20 @@ await runBrowserAcceptanceSuite('local document chat', async ({ page }) => {
   await page.click('.composer-tools-menu > summary');
   await page.fill('#messageInput', 'Что говорится о маяке?');
   await page.click('#sendBtn');
-  await page.waitFor(`getCurrentChat().messages.at(-1)?.content.includes('В документе указан')`);
+  await page.waitFor(`window.__documentChatTest.bodies.length >= 6
+    && (!isBusy() || getCurrentChat().messages.at(-1)?.content.includes('В документе указан'))`);
   assert.equal(await page.evaluate(`getCurrentChat().messages.at(-1)?.status`), 'streaming',
     'deep document search displays a partial answer before the provider finishes');
   await page.evaluate(`window.__documentChatTest.complete()`);
   await page.waitFor(`getCurrentChat().messages.at(-1)?.status === 'complete' && !isBusy()`);
   const observed = await page.evaluate(`window.__documentChatTest`);
-  const actions = observed.bodies.slice(0, -1);
+  const actions = observed.bodies.slice(0, -2);
+  const [firstAnswer, recoveredAnswer] = observed.bodies.slice(-2);
   assert.equal(actions.length, 5, 'the four JSON actions and their results precede generation');
   assert.ok(actions.every(body => !body.stream && !body.tools));
-  assert.equal(observed.bodies.at(-1).stream, true);
+  assert.ok(firstAnswer.stream && recoveredAnswer.stream);
+  assert.ok(recoveredAnswer.max_tokens > firstAnswer.max_tokens);
+  assert.deepEqual(recoveredAnswer.messages, firstAnswer.messages, 'deep recovery uses the same evidence without repeating tool actions');
   assert.deepEqual(actions.slice(1).map(body => JSON.parse(body.messages.at(-1).content).actionResult?.action),
     ['toc', 'search', 'exact', 'read']);
   assert.match(JSON.stringify(observed.bodies.at(-1)), /Уникальный маяк северного причала/);
@@ -164,5 +175,5 @@ await runBrowserAcceptanceSuite('local document chat', async ({ page }) => {
   assert.equal(restoreRejected, true, 'restore cannot race an upload to the same chat ID');
   assert.deepEqual(remaining, { owned: false, shared: true, deleteRestoreRejected: true },
     'chat deletion excludes concurrent restore, removes its documents and keeps project documents');
-  return ['100k-word composer upload', 'per-chat mode', 'four local JSON actions', 'incremental deep answer', 'planning timeout falls back to streaming with evidence', 'source isolation', 'no auxiliary search', 'restore guard', 'chat deletion'];
+  return ['100k-word composer upload', 'per-chat mode', 'four local JSON actions', 'incremental deep answer recovers from a reasoning limit with unchanged evidence', 'planning timeout falls back to streaming with evidence', 'source isolation', 'no auxiliary search', 'restore guard', 'chat deletion'];
 });

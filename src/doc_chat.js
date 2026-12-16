@@ -288,10 +288,14 @@ async function runDocumentRagRequest(chat, settings, {entry, signal = entry?.con
     ...input, settings, modelDetails:catalog?.detailsById || {}, models:catalog?.models || [],
   });
   if (prepared.message) return {text:prepared.message, sourceManifest:[]};
-  return sendPreparedDocumentAnswer(chat, settings, prepared, {entry, signal, onPartial});
+  const retryPrepared = maxTokens => window.LocalChatAI.docRag.prepare({
+    ...input, settings:{...settings, maxTokens}, responseReserveRatio:0.5,
+    modelDetails:catalog?.detailsById || {}, models:catalog?.models || [],
+  });
+  return sendPreparedDocumentAnswer(chat, settings, prepared, {entry, signal, onPartial, retryPrepared});
 }
 
-async function sendPreparedDocumentAnswer(chat, settings, prepared, {entry, signal, onPartial}) {
+async function sendPreparedDocumentAnswer(chat, settings, prepared, {entry, signal, onPartial, retryPrepared, allowFallback = true}) {
   const assertCurrent = () => {
     if (signal?.aborted) throw signal.reason || new DOMException('Aborted', 'AbortError');
     if (entry && !isActiveRequest(chat.id, entry.requestId)) throw new DOMException('Aborted', 'AbortError');
@@ -328,7 +332,17 @@ async function sendPreparedDocumentAnswer(chat, settings, prepared, {entry, sign
           onPartial?.(text, thinking, sourceManifest);
         }, {documentMode:true});
     } catch (error) {
-      if (hasOutput || !['streaming_unsupported', 'invalid_stream', 'unsupported_stream'].includes(error.kind)) throw error;
+      if(error.kind==='reasoning_limit' && retryPrepared && !controller.signal.aborted) {
+        checkRecipient();
+        const explicitLimit = Number.isInteger(settings.maxTokens) && settings.maxTokens > 0 ? settings.maxTokens : Infinity;
+        const next = retryPrepared(Math.min(prepared.maxTokens * 2, explicitLimit));
+        if(next && !next.message && next.maxTokens > prepared.maxTokens) {
+          checkRecipient();
+          if(entry) setChatRequestStatus(chat.id, entry.requestId, 'streaming', 'Повтор с увеличенным лимитом ответа…');
+          return await sendPreparedDocumentAnswer(chat, settings, next, {entry, signal, onPartial, allowFallback:false});
+        }
+      }
+      if (!allowFallback || hasOutput || !['streaming_unsupported', 'invalid_stream', 'unsupported_stream'].includes(error.kind)) throw error;
       if (entry) setChatRequestStatus(chat.id, entry.requestId, 'fallback', 'Повтор без потока…');
     } finally {
       clearTimeout(firstOutputTimer);
@@ -354,7 +368,15 @@ async function runDocumentChatRequest(chat, settings, signal, {entry, onPartial}
   };
   const finalize = async prepared => {
     if (entry) setChatRequestStatus(chat.id, entry.requestId, settings.stream ? 'streaming' : 'sending', 'Формирование ответа по документам…');
-    return sendPreparedDocumentAnswer(chat, settings, prepared, {entry, signal, onPartial});
+    const retryPrepared = maxTokens => {
+      const budget = window.LocalChatAI.contextWindow?.resolveInputTokenBudget({...settings, maxTokens}, {
+        ...options, responseReserveRatio:0.5,
+      });
+      const estimate = window.LocalChatAI.docRag.estimateInput;
+      if(!budget || !estimate || estimate(prepared.messages) > budget.budgetTokens) return null;
+      return {...prepared, maxTokens:budget.responseReserve};
+    };
+    return sendPreparedDocumentAnswer(chat, settings, prepared, {entry, signal, onPartial, retryPrepared});
   };
   const fallbackPrepared = caps => window.LocalChatAI.docRag.prepare({
     snapshot, question, settings, modelDetails:options.modelDetails, models:options.models, ...caps,

@@ -167,11 +167,11 @@
     return Math.ceil(wordChars / 3 + input.length - wordChars);
   }
 
-  function prepare({ snapshot, question, settings = {}, modelDetails, models, inputTokenCap, responseTokenCap }) {
+  function prepare({ snapshot, question, settings = {}, modelDetails, models, inputTokenCap, responseTokenCap, responseReserveRatio }) {
     const prompt = String(question || '').trim();
     if (!prompt || !snapshot?.length) return { message: NO_MATCH };
     const resolved = ns.contextWindow.resolveInputTokenBudget(settings, {
-      docReadingMode: true, modelDetails, models
+      docReadingMode: true, modelDetails, models, responseReserveRatio
     });
     const budgetTokens = Number.isFinite(inputTokenCap)
       ? Math.min(resolved.budgetTokens, Math.max(0, Math.floor(inputTokenCap))) : resolved.budgetTokens;
@@ -230,5 +230,5 @@
       : { message: hadCandidates ? NO_BUDGET : NO_MATCH };
   }
 
-  ns.docRag = Object.freeze({ prepare });
+  ns.docRag = Object.freeze({ prepare, estimateInput });
 })(typeof window !== 'undefined' ? window : globalThis);

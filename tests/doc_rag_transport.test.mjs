@@ -36,6 +36,7 @@ function harness({ fetch, stream = true, prepare, research = false, researchRun,
     console, AbortController, DOMException, TextDecoder, setTimeout, clearTimeout,
     REQUEST_TIMEOUTS: { streamIdle, chat:600000 },
     normalizeBaseUrl: value => value,
+    lastModelCatalog: () => null,
     isProjectApiPath: () => false,
     sanitizeSettingsForStorage: value => value,
     requestDiagnosticSnapshot: () => null,
@@ -224,6 +225,75 @@ test('reasoning counts as output and blocks stream fallback', async () => {
   await run.send();
   assert.equal(run.calls.length, 1);
   assert.equal(run.answer().role, 'error');
+});
+
+test('diagnoses reasoning exhaustion when no larger budget is available', async () => {
+  const packet = 'data: {"choices":[{"delta":{"reasoning_content":"Черновик"},"finish_reason":"length"}]}\n\ndata: [DONE]\n\n';
+  const run = harness({fetch:async () => new Response(packet)});
+  await run.send();
+  assert.equal(run.calls.length, 1);
+  assert.match(run.answer().content, /лимит.*токен/i);
+});
+
+test('reprepares a bounded document request once after reasoning exhaustion', async () => {
+  const preparations = [];
+  const packet = 'data: {"choices":[{"delta":{"reasoning_content":"Черновик"},"finish_reason":"length"}]}\n\ndata: [DONE]\n\n';
+  const run = harness({
+    prepare: options => {
+      preparations.push(options);
+      return {messages, sources:[source], maxTokens:options.responseReserveRatio ? 1024 : 512};
+    },
+    fetch: async (_, __, count) => new Response(count === 1 ? packet : delta('Итог') + 'data: [DONE]'),
+  });
+  await run.send();
+  assert.deepEqual(run.calls.map(call => [call.body.stream, call.body.max_tokens]), [[true,512],[true,1024]]);
+  assert.equal(preparations[1].responseReserveRatio, 0.5);
+  assert.equal(preparations[1].settings.maxTokens, 1024);
+  assert.equal(run.answer().content, 'Итог');
+});
+
+test('does not retry exhausted reasoning after the connection changes', async () => {
+  const run = harness({
+    fetch: async () => {
+      run.setConnection({...settings, profileId:'different'});
+      return new Response('data: {"choices":[{"delta":{"reasoning_content":"Черновик"},"finish_reason":"length"}]}\n\ndata: [DONE]');
+    },
+  });
+  await run.send();
+  assert.equal(run.calls.length, 1);
+  assert.match(run.answer().content, /Подключение изменилось/);
+});
+
+test('budget retry cannot trigger a third compatibility request', async () => {
+  const packet = 'data: {"choices":[{"delta":{"reasoning_content":"Черновик"},"finish_reason":"length"}]}\n\ndata: [DONE]';
+  const run = harness({
+    prepare: options => ({messages, sources:[source], maxTokens:options.responseReserveRatio ? 1024 : 512}),
+    fetch: async (_, __, count) => new Response(count === 1 ? packet : 'data: {broken}\n\ndata: [DONE]'),
+  });
+  await run.send();
+  assert.equal(run.calls.length, 2);
+  assert.equal(run.answer().role, 'error');
+});
+
+test('length after visible text does not retry', async () => {
+  const run = harness({
+    fetch: async () => new Response('data: {"choices":[{"delta":{"content":"Часть"},"finish_reason":"length"}]}\n\ndata: [DONE]'),
+  });
+  await run.send();
+  assert.equal(run.calls.length, 1);
+  assert.equal(run.answer().content, 'Часть');
+});
+
+test('accepts terminal message content after reasoning and split UTF-8 frames', async () => {
+  const packet = 'data: {"choices":[{"delta":{"reasoning_content":"Черновик"}}]}\n\n'
+    + 'data: {"choices":[{"message":{"content":[{"type":"text","text":"Готовый ответ"}]},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n';
+  const bytes = encode(packet);
+  const run = harness({fetch:async () => new Response(new ReadableStream({
+    start(c) { for (const byte of bytes) c.enqueue(Uint8Array.of(byte)); c.close(); },
+  }))});
+  await run.send();
+  assert.equal(run.calls.length, 1);
+  assert.equal(run.answer().content, 'Готовый ответ');
 });
 
 test('no matches produce a local answer without a provider call', async () => {
