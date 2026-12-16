@@ -52,6 +52,14 @@ const md = loadMarkdown();
   assert.doesNotMatch(protectedHtml,/data-source-citation=/,'code, links, URLs, image labels and artifacts remain literal');
   assert.match(protectedHtml,/<a [^>]*>label \[F2\]<\/a>/);
   assert.doesNotMatch(md.renderStreamingMarkdown('[F1]',{sourceManifest:manifest}),/data-source-citation=/);
+  assert.match(md.renderMarkdown('[D1]',{sourceManifest:[{kind:'document',sourceId:'D1',title:'Ротация ключей',inclusionVerified:true}]}),
+    /data-source-citation="D1"[^>]*>Ротация ключей/);
+  assert.match(md.renderMarkdown('таблица [D1]',{sourceManifest:[]}),/таблица \[D1\]/);
+  const outsideImage = '![cc](https://example.test/pixel.png)';
+  for (const render of [md.renderMarkdown, md.renderStreamingMarkdown]) {
+    assert.doesNotMatch(render(outsideImage,{allowImages:false}), /<img\b/);
+    assert.match(render(outsideImage), /<img\b/);
+  }
   assert.match(md.renderMarkdown('[**bold** and *italic*](https://example.com "[F1]")',{sourceManifest:manifest}),/<a [^>]*><strong>bold<\/strong> and <em>italic<\/em><\/a>/,'link label formatting survives citation protection');
   assert.doesNotMatch(md.renderMarkdown('[label](https://example.com "[F1]")',{sourceManifest:manifest}),/data-source-citation=/,'link titles stay literal');
   assert.match(md.renderMarkdown('[F1]',{sourceManifest:[manifest[0],{sourceId:'F1',title:'ambiguous.txt'}]}),/Источник не найден/,'duplicate IDs within one response must not invent a target');

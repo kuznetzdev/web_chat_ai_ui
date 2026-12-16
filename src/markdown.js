@@ -116,17 +116,19 @@ function renderInlineMarkdown(text, options = {}) {
   let t = restoreEscapedCharacterReferences(mdEscapeHtml(source.replace(/`([^`\n]+)`/g, (_, c) => `\u0000IC${code.push(c) - 1}\u0000`)));
   t = t.replace(/!\[((?:[^\[\]]|\[[^\]]*\])*)\]\(([^)\s]+)(?:\s+(?:&quot;.*?&quot;|&#39;.*?&#39;|'[^']*'))?\)/g, (_m, alt, u) => {
     const s = safeUrl(u);
-    return protect(s ? renderImagePreview(s, alt) : alt);
+    return protect(s && options.allowImages !== false ? renderImagePreview(s, alt) : alt);
   });
   t = t.replace(/\[((?:[^\[\]]|\[[^\]]*\])+)\]\(([^)\s]+)(?:\s+(?:&quot;(.*?)&quot;|&#39;(.*?)&#39;|'([^']*)'))?\)/g, (_m, l, u, doubleTitle, encodedSingleTitle, singleTitle) => {
     const s = safeUrl(u);
     const title = doubleTitle ?? encodedSingleTitle ?? singleTitle;
-    const label = renderInlineMarkdown(l);
+    const label = renderInlineMarkdown(l, {allowImages:options.allowImages});
     return protect(s ? `<a href="${mdEscapeHtml(s)}"${title === undefined ? '' : ` title="${mdEscapeHtml(title)}"`} target="_blank" rel="noopener noreferrer">${label}</a>` : label);
   });
   t = t.replace(/(?:https?:\/\/|mailto:)[^\s\u0000]+/gi, protect);
   if (Array.isArray(options.sourceManifest) && options.codeState !== 'streaming') {
-    t = t.replace(/\[(F|P|S|A|W)(\d+)\]/g, (token, prefix, number) => {
+    const hasDocumentSources = options.sourceManifest.some(item => item?.kind === 'document');
+    t = t.replace(/\[(F|P|S|A|W|D)(\d+)\]/g, (token, prefix, number) => {
+      if (prefix === 'D' && !hasDocumentSources) return token;
       const id = prefix + number;
       const matches = options.sourceManifest.filter(item => item?.sourceId === id);
       const source = matches.length === 1 ? matches[0] : null;

@@ -30,7 +30,7 @@ function buildSourceManifestForPayload(chat,settings={},payload={}){
   }
   return[...items.values()].slice(0,SOURCE_MANIFEST_MAX_ITEMS);
 }
-function sourceManifestKindLabel(kind){return{attached_file:'Файл',project:'Код',project_read:'Файл проекта',semantic:'Поиск',agent:'Агент',web:'Веб'}[kind]||'Источник'}
+function sourceManifestKindLabel(kind){return{attached_file:'Файл',project:'Код',project_read:'Файл проекта',semantic:'Поиск',agent:'Агент',web:'Веб',document:'Документ'}[kind]||'Источник'}
 function focusSourceManifestCitation(button,container){
   if(!container)return;
   const row=[...container.querySelectorAll('[data-source-row]')].find(row=>row.dataset.sourceRow===button.dataset.sourceCitation);

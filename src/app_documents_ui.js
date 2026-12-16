@@ -102,9 +102,10 @@ const documentReadingUi = (() => {
         info.append(name);
         if (documentRecord.pageCount > 0) {
           const details = document.createElement('small');
-          details.textContent = `Страниц: ${formatCount.format(documentRecord.pageCount)}`;
+          const confluence = documentRecord.kind === 'confluence';
+          details.textContent = `${confluence ? 'Страниц в индексе' : 'Страниц'}: ${formatCount.format(documentRecord.pageCount)}`;
           if (documentRecord.emptyPageCount > 0) {
-            details.textContent += ` · без текста: ${formatCount.format(documentRecord.emptyPageCount)}`;
+            details.textContent += ` · ${confluence ? 'пропущено HTML' : 'без текста'}: ${formatCount.format(documentRecord.emptyPageCount)}`;
           }
           info.append(details);
         }
@@ -154,6 +155,10 @@ const documentReadingUi = (() => {
     const disabled = !canChange(chat);
     controls.toggle.checked = chat?.documentMode === true;
     controls.toggle.disabled = disabled;
+    controls.research.checked = chat?.documentResearch === true;
+    controls.research.disabled = disabled || !controls.toggle.checked;
+    controls.researchLabel.hidden = !controls.toggle.checked;
+    controls.researchHint.hidden = !controls.toggle.checked || !controls.research.checked;
     controls.add.disabled = disabled;
     controls.panel.querySelector('summary').textContent = controls.toggle.checked ? 'Локальные документы · включено' : 'Локальные документы';
     for (const remove of controls.list.querySelectorAll('button')) remove.disabled = disabled;
@@ -173,11 +178,14 @@ const documentReadingUi = (() => {
     const panel = document.getElementById('documentReadingPanel');
     if (!panel || controls) return;
     const toggle = document.getElementById('documentReadingModeToggle');
+    const research = document.getElementById('documentResearchToggle');
     const input = document.getElementById('documentReadingInput');
     const add = document.getElementById('documentReadingAdd');
     const cancel = document.getElementById('documentReadingCancel');
     controls = {
-      panel, toggle, input, add, cancel,
+      panel, toggle, research, input, add, cancel,
+      researchLabel: document.getElementById('documentResearchLabel'),
+      researchHint: document.getElementById('documentResearchHint'),
       status: document.getElementById('documentReadingStatus'),
       progress: document.getElementById('documentReadingProgress'),
       counter: document.getElementById('documentReadingCounter'),
@@ -225,21 +233,22 @@ const documentReadingUi = (() => {
       operation.controller.abort();
       renderProgress(operation);
     });
-    toggle.addEventListener('change', () => {
+    function persistMode(field, enabled, enabledText, disabledText) {
       const chat = getCurrentChat();
-      const enabled = toggle.checked;
-      const previous = chat?.documentMode;
+      const previous = chat?.[field];
       void mutate(chat, async () => {
-        chat.documentMode = enabled;
+        chat[field] = enabled;
         try {
           await persistChat(chat);
         } catch (error) {
-          chat.documentMode = previous;
+          chat[field] = previous;
           throw error;
         }
-        return enabled ? 'Режим чтения включен.' : 'Режим чтения выключен.';
+        return enabled ? enabledText : disabledText;
       }, { message: 'Сохраняем режим чтения…', errorMessage: 'Не удалось изменить режим чтения.' });
-    });
+    }
+    toggle.addEventListener('change', () => persistMode('documentMode', toggle.checked, 'Режим чтения включен.', 'Режим чтения выключен.'));
+    research.addEventListener('change', () => persistMode('documentResearch', research.checked, 'Углубленный поиск включен.', 'Включен обычный поиск.'));
     render();
   }
 

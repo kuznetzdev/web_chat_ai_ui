@@ -2,7 +2,7 @@
   'use strict';
 
   const ns = global.LocalChatAI = global.LocalChatAI || {};
-  const EXTENSIONS = /\.(?:md|markdown|mdx|txt|html?|docx|pdf)$/i;
+  const EXTENSIONS = /\.(?:md|markdown|mdx|txt|html?|docx|pdf|zip)$/i;
   const scriptUrl = global.document?.currentScript?.src;
 
   function validateIdentity({ id, versionHash, chatId = '', projectId = '' }) {
@@ -15,7 +15,7 @@
   }
 
   async function storePrepared({ id, chatId = '', projectId = '', name, versionHash, contentHash = '', requireChat = false, pdf },
-    { sections, links, warning, kind, sectionVersion, index }, { signal, onProgress } = {}) {
+    { sections, links, warning, kind, sectionVersion, index, pageCount, emptyPageCount }, { signal, onProgress } = {}) {
     signal?.throwIfAborted();
     if (warning) return { document: null, warning };
     const document = {
@@ -25,6 +25,10 @@
     if (pdf) {
       document.pageCount = pdf.pageCount;
       document.emptyPageCount = pdf.emptyPageCount;
+    }
+    if (kind === 'confluence') {
+      document.pageCount = pageCount;
+      document.emptyPageCount = emptyPageCount;
     }
     onProgress?.({ phase: 'saving' });
     await idbPutDocumentVersion(document, { sections, index, links, requireChat, signal });
@@ -62,8 +66,8 @@
 
   async function importFile(file, { chatId, projectId, signal, onProgress }) {
     signal?.throwIfAborted();
-    if (!EXTENSIONS.test(file.name)) throw new Error('Выберите файл PDF, Markdown, TXT, HTML или DOCX.');
-    const kind = ns.docSections.detectDocKind(file.name, file.type);
+    if (!EXTENSIONS.test(file.name)) throw new Error('Выберите файл PDF, Markdown, TXT, HTML, DOCX или HTML-экспорт Confluence в ZIP.');
+    const kind = /\.zip$/i.test(file.name) ? 'confluence' : ns.docSections.detectDocKind(file.name, file.type);
     if (kind === 'docx' && file.size > MAX_OFFICE_PARSE_BYTES) throw new Error('DOCX превышает лимит локального парсера 25 МБ.');
     const id = uid('doc');
     const info = { id, chatId, projectId, name: file.name, kind, mimeType: file.type, versionHash: id, requireChat: true };
@@ -75,6 +79,8 @@
       info.pdf = { pageCount, emptyPageCount };
       input = { ...info, pages };
       if (emptyPageCount > 0) extractionWarning = `Страниц без извлеченного текста: ${emptyPageCount} из ${pageCount}.`;
+    } else if (kind === 'confluence') {
+      input = { ...info, archive: file };
     } else {
       const parsed = kind === 'docx' ? await ns.fileParsers.parseFileToText(file) : { text: await file.text() };
       if (!parsed.text?.trim() && parsed.warning) throw new Error(`Не удалось извлечь текст из файла «${file.name}».`);
@@ -82,6 +88,9 @@
       input = { ...info, text: parsed.text };
     }
     const prepared = await prepareInWorker(input, { signal, onProgress });
+    if (kind === 'confluence' && prepared.emptyPageCount) {
+      extractionWarning = `Страниц импортировано: ${prepared.pageCount}. HTML-файлов без распознанного текста: ${prepared.emptyPageCount}.`;
+    }
     const result = await storePrepared(info, prepared, { signal, onProgress });
     return { ...result, extractionWarning };
   }

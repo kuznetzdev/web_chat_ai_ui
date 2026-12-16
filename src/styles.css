@@ -5376,6 +5376,7 @@ body{font-size:14px}
 .document-reading-panel{min-width:0;padding:6px 8px;border-radius:7px;background:var(--surface2)}
 .document-reading-panel>summary,.document-reading-panel>label{min-height:40px;padding-block:9px;cursor:pointer}
 .document-reading-panel>label{display:flex;align-items:center;gap:8px}
+.document-reading-panel>label[hidden]{display:none}
 .document-reading-panel>p{margin:0 0 8px;font-size:.82rem;color:var(--muted);overflow-wrap:anywhere}
 .document-reading-panel>p:empty,.document-reading-panel>ul:empty{display:none}
 .document-reading-actions{display:flex;flex-wrap:wrap;gap:6px;margin-block-end:8px}

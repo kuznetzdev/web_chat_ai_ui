@@ -1,0 +1,243 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import vm from 'node:vm';
+
+const settings = {
+  baseUrl: 'http://127.0.0.1:1234/v1', profileId: 'local',
+  authMode: 'none', authRevision: 'auth:1', apiKey: '', modelId: 'fixture',
+  stream: true,
+};
+const messages = [{ role: 'user', content: 'CURRENT QUESTION AND EVIDENCE' }];
+const source = {
+  id: 'D1', label: 'D1', docName: 'contract.pdf', heading: 'Section 2',
+  sectionId: 'section2', text: 'PRIVATE DOCUMENT TEXT',
+};
+const encode = value => new TextEncoder().encode(value);
+const delta = content => `data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\n`;
+const json = content => JSON.stringify({ choices: [{ message: { content } }] });
+
+function harness({ fetch, stream = true, prepare, research = false, researchRun, onPartial, streamIdle = 90000 } = {}) {
+  const chat = {
+    id: 'doc-chat', projectId: 'project', documentMode: true, documentResearch: research,
+    messages: [{role:'user', content:'OLD HISTORY'}, {role:'user', content:'CURRENT QUESTION'}],
+  };
+  const calls = [];
+  const toasts = [];
+  const captured = { ...settings, stream };
+  let connection = captured;
+  let id = 0;
+  const unavailable = () => assert.fail('Document transport used ordinary chat context');
+  const context = vm.createContext({
+    window: { LocalChatAI: {
+      documents: { loadChatSnapshot: async () => [{ id:'doc' }] },
+      docRag: { prepare: prepare || (() => ({ messages, maxTokens: 512, sources: [source] })) },
+    } },
+    console, AbortController, DOMException, TextDecoder, setTimeout, clearTimeout,
+    REQUEST_TIMEOUTS: { streamIdle, chat:600000 },
+    normalizeBaseUrl: value => value,
+    isProjectApiPath: () => false,
+    sanitizeSettingsForStorage: value => value,
+    requestDiagnosticSnapshot: () => null,
+    resolveRequestConnection: options => {
+      assert.equal(options.chatId, chat.id);
+      assert.equal(options.strict, true);
+      return connection;
+    },
+    state: { currentChatId: chat.id, request:{} },
+    dom: { appDot:{}, appStatus:{closest:()=>null} },
+    fetch: async (url, options) => {
+      calls.push({ url, ...options, body: JSON.parse(options.body) });
+      return fetch(url, options, calls.length);
+    },
+    getChat: () => chat, getCurrentChat: () => chat,
+    uid: prefix => `${prefix}-${++id}`,
+    nowIso: () => '',
+    getOperationSupport: () => ({ supported:true }),
+    renderAll() {}, renderChatList() {}, renderMessages() {}, applyStreamingUiState() {},
+    updateTopActions() {}, updateSendAvailability() {}, toast: value => toasts.push(value), markChatSearchDirty() {},
+    schedulePersist() {},
+    autoSearchProjectSources: unavailable, prepareAgentFolderReadSources: unavailable,
+    prepareSemanticSources: unavailable, prepareWebSearchSources: unavailable,
+    autoCompactAfterResponse: unavailable,
+    updateStreamingMessage: (chatId, id, content, thinking, options) => {
+      const message = chat.messages.find(item => item.id === id);
+      message.content = content;
+      if (!options?.final) onPartial?.(content, context);
+    },
+    persistChat: async () => {},
+  });
+  for (const file of ['app_requests.js', 'doc_chat.js']) {
+    vm.runInContext(readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8'), context);
+  }
+  context.window.LocalChatAI.docChat = { run: researchRun || (async () => ({ text: 'Research result' })) };
+  vm.runInContext('syncComposerCompactState = () => {};', context);
+  return {
+    calls, context, chat, toasts, answer: () => chat.messages.at(-1),
+    send: () => vm.runInContext('startAssistantRequest', context)(chat.id, captured),
+    setConnection: value => { connection = value; },
+  };
+}
+
+test('streams one bounded document payload and retains metadata only', async () => {
+  const seen = [];
+  const run = harness({
+    fetch: async () => new Response(delta('Часть') + delta(' ответа') + 'data: [DONE]'),
+    onPartial: value => seen.push(value),
+  });
+  await run.send();
+  assert.equal(run.calls.length, 1);
+  assert.equal(run.calls[0].redirect, 'error');
+  assert.deepEqual(run.calls[0].body, {model:'fixture', messages, stream:true, max_tokens:512});
+  assert.deepEqual(seen, ['Часть', 'Часть ответа']);
+  assert.equal(run.answer().status, 'complete');
+  assert.equal(run.answer().documentResponse, true);
+  assert.match(run.answer().sourceManifest[0].title, /contract\.pdf.*Section 2/);
+  assert.doesNotMatch(JSON.stringify(run.answer().sourceManifest), /PRIVATE DOCUMENT TEXT/);
+});
+
+test('accepts a JSON completion from a streaming request without resending', async () => {
+  for (const contentType of ['application/json', 'text/plain', 'text/event-stream']) {
+    const run = harness({ fetch: async () => new Response(JSON.stringify({
+      choices: [{ message: { content: 'Ответ из JSON' } }],
+    }, null, 2), { headers: { 'content-type': contentType } }) });
+    await run.send();
+    assert.equal(run.calls.length, 1);
+    assert.equal(run.answer().content, 'Ответ из JSON');
+  }
+});
+
+test('uses one non-stream request when streaming is off', async () => {
+  const run = harness({ stream:false, fetch: async () => new Response(json('Обычный ответ')) });
+  await run.send();
+  assert.deepEqual(run.calls.map(call => call.body.stream), [false]);
+  assert.equal(run.calls[0].redirect, 'error');
+  assert.equal(run.answer().content, 'Обычный ответ');
+});
+
+test('direct non-stream callers use fast documents and respect an override abort signal', async () => {
+  const run = harness({ fetch: async () => new Response(json('Быстрый вариант')) });
+  const abort = new AbortController();
+  const result = await run.context.runNonStreamRequest(run.chat, settings, {signal:abort.signal});
+  assert.deepEqual(run.calls.map(call => call.body.stream), [false]);
+  assert.equal(result.text, 'Быстрый вариант');
+  abort.abort();
+  await assert.rejects(run.context.runNonStreamRequest(run.chat, settings, {signal:abort.signal}), {name:'AbortError'});
+  assert.equal(run.calls.length, 1);
+});
+
+test('A/B generation is guarded in document mode before ordinary settings and retrieval', async () => {
+  const run = harness();
+  vm.runInContext('settingsForTargetChat = () => { throw new Error("ordinary A/B used document chat"); };', run.context);
+  await vm.runInContext('generateAB()', run.context);
+  assert.equal(run.calls.length, 0);
+  assert.match(run.toasts[0], /A\/B.*документ/);
+});
+
+test('falls back once on invalid SSE before output', async () => {
+  const run = harness({ fetch: async (url, options, count) => new Response(count === 1
+    ? 'data: {broken}\n\ndata: [DONE]\n\n' : json('Ответ без потока')) });
+  await run.send();
+  assert.deepEqual(run.calls.map(call => call.body.stream), [true, false]);
+  assert.deepEqual(run.calls.map(call => call.redirect), ['error', 'error']);
+  assert.equal(run.answer().content, 'Ответ без потока');
+});
+
+test('accepts a finished SSE response with valid output and an isolated malformed frame', async () => {
+  const packet = 'data: {broken}\n\n' + delta('Ответ') + 'data: [DONE]\n\n';
+  const run = harness({ fetch: async () => new Response(packet) });
+  await run.send();
+  assert.equal(run.calls.length, 1);
+  assert.equal(run.answer().status, 'complete');
+  assert.equal(run.answer().content, 'Ответ');
+  assert.equal(run.answer().invalidSseChunks, 1);
+});
+
+test('does not resend fallback to a changed profile', async () => {
+  const run = harness({ fetch: async () => {
+    run.setConnection({ ...settings, profileId: 'different' });
+    return new Response('stream unsupported', { status: 400 });
+  } });
+  await run.send();
+  assert.equal(run.calls.length, 1);
+  assert.equal(run.answer().role, 'error');
+  assert.match(run.answer().content, /Подключение изменилось/);
+});
+
+test('Stop cancels the same fetch and saves partial document output', async () => {
+  let cancels = 0;
+  const run = harness({
+    fetch: async () => new Response(new ReadableStream({
+      start(controller) { controller.enqueue(encode(delta('Начало'))); },
+      cancel() { cancels++; },
+    })),
+    onPartial: (_, context) => { void context.stopAssistantRequest('doc-chat'); },
+  });
+  await run.send();
+  assert.equal(run.calls.length, 1);
+  assert.equal(run.calls[0].signal.aborted, true);
+  assert.equal(cancels, 1);
+  assert.equal(run.answer().status, 'stopped');
+  assert.equal(run.answer().content, 'Начало');
+  assert.equal(run.answer().sourceManifest.length, 1);
+});
+
+test('keeps partial document text after a stream error', async () => {
+  const packet = delta('Начало') + 'data: {"error":{"message":"stream unsupported"}}\n\n';
+  const run = harness({ fetch: async () => new Response(packet) });
+  await run.send();
+  assert.equal(run.calls.length, 1);
+  assert.equal(run.answer().status, 'incomplete');
+  assert.equal(run.answer().content, 'Начало');
+});
+
+test('first-output timeout includes waiting for response headers and never resends', async () => {
+  const run = harness({
+    streamIdle:20,
+    fetch: async (url, {signal}) => new Promise((_, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), {once:true});
+    }),
+  });
+  await run.send();
+  assert.equal(run.calls.length, 1);
+  assert.equal(run.calls[0].signal.reason.kind, 'timeout');
+  assert.equal(run.answer().role, 'error');
+  assert.match(run.answer().content, /Модель не начала передавать ответ/);
+});
+
+test('reasoning counts as output and blocks stream fallback', async () => {
+  const packet = 'data: {"choices":[{"delta":{"reasoning_content":"Черновик"}}]}\n\n'
+    + 'data: {"error":{"message":"stream unsupported"}}\n\n';
+  const run = harness({ fetch: async () => new Response(packet) });
+  await run.send();
+  assert.equal(run.calls.length, 1);
+  assert.equal(run.answer().role, 'error');
+});
+
+test('no matches produce a local answer without a provider call', async () => {
+  const run = harness({ prepare: () => ({message:'Ничего не найдено'}) });
+  await run.send();
+  assert.equal(run.calls.length, 0);
+  assert.equal(run.answer().content, 'Ничего не найдено');
+});
+
+test('retains the existing research runner for an explicit research choice', async () => {
+  const run = harness({ research:true });
+  await run.send();
+  assert.equal(run.calls.length, 0);
+  assert.equal(run.answer().content, 'Research result');
+  assert.equal(run.answer().documentResponse, true);
+});
+
+test('research requests forbid HTTP redirects with document evidence', async () => {
+  const run = harness({
+    research:true,
+    researchRun: async ({request}) => ({
+      text:await request({ messages, maxTokens:512, timeoutMs:1000 }),
+    }),
+    fetch: async () => new Response(json('Research result')),
+  });
+  await run.send();
+  assert.equal(run.calls[0].redirect, 'error');
+  assert.equal(run.answer().content, 'Research result');
+});

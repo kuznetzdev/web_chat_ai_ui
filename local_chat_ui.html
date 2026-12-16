@@ -6,7 +6,7 @@
 <title>Local Chat AI UI</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="src/fonts.css?v=0.24.1-onest-local-r1">
-  <link rel="stylesheet" href="src/styles.css?v=0.24.1-local-pdf-r1">
+  <link rel="stylesheet" href="src/styles.css?v=0.24.1-document-rag-r1">
 </head>
 <body>
 <div class="app" id="app">
@@ -309,12 +309,14 @@
                 <details id="documentReadingPanel" class="document-reading-panel">
                   <summary>Локальные документы</summary>
                   <label><input id="documentReadingModeToggle" type="checkbox" aria-describedby="documentReadingHint"> Читать документы в этом чате</label>
-                  <p id="documentReadingHint">Модель получит выбранные фрагменты. Поиск в интернете и другие источники для этого запроса выключены.</p>
+                  <p id="documentReadingHint">Обычный поиск отправляет только вопрос и найденные фрагменты. Настройка «Потоковый ответ» работает.</p>
+                  <label id="documentResearchLabel" hidden><input id="documentResearchToggle" type="checkbox" aria-describedby="documentResearchHint"> Углубленный поиск</label>
+                  <p id="documentResearchHint" hidden>Модель делает несколько запросов для изучения документа. Ответ появляется целиком.</p>
                   <div class="document-reading-actions">
-                    <button id="documentReadingAdd" class="btn btn-secondary btn-sm" type="button">Добавить документ</button>
+                    <button id="documentReadingAdd" class="btn btn-secondary btn-sm" type="button" title="Документ или HTML-выгрузка Confluence в ZIP">Добавить документ</button>
                     <button id="documentReadingCancel" class="btn btn-ghost btn-sm" type="button" hidden>Остановить</button>
                   </div>
-                  <input id="documentReadingInput" type="file" accept=".md,.markdown,.mdx,.txt,.html,.htm,.docx,.pdf" hidden>
+                  <input id="documentReadingInput" type="file" accept=".md,.markdown,.mdx,.txt,.html,.htm,.docx,.pdf,.zip" hidden>
                   <p id="documentReadingStatus" role="status"></p>
                   <progress id="documentReadingProgress" aria-label="Обработка документа" hidden></progress>
                   <p id="documentReadingCounter" hidden></p>
@@ -632,15 +634,16 @@
 <script src="src/core.js?v=0.24.1-model-catalog"></script>
 <script src="src/db.js?v=0.24.1-document-chat-r1"></script>
 <script src="src/context_window.js?v=0.24.1-doc-budget-r1"></script>
-<script src="src/markdown.js?v=0.24.1"></script>
+<script src="src/markdown.js?v=0.24.1-document-rag-r1"></script>
 <script src="src/file_parsers.js?v=0.24.1"></script>
 <script src="src/retrieval.js?v=0.24.1"></script>
 <script src="src/doc_sections.js?v=0.24.1-local-documents-r1"></script>
 <script src="src/doc_index.js?v=0.24.1-local-documents-r1"></script>
 <script src="src/doc_pdf.js?v=0.24.1-local-pdf-r1"></script>
-<script src="src/documents.js?v=0.24.1-local-pdf-r1"></script>
+<script src="src/documents.js?v=0.24.1-document-rag-r1"></script>
 <script src="src/doc_protocol.js?v=0.24.1-document-chat-r1"></script>
-<script src="src/doc_chat.js?v=0.24.1-document-chat-r1"></script>
+<script src="src/doc_rag.js?v=0.24.1-document-rag-r1"></script>
+<script src="src/doc_chat.js?v=0.24.1-document-rag-r1"></script>
 <script src="src/semantic_index.js?v=0.24.1"></script>
 <script src="src/provider_adapter.js?v=0.24.1"></script>
 <script src="src/app_connections.js?v=0.24.1"></script>
@@ -651,14 +654,14 @@
 <script src="src/app_files.js?v=0.24.1-local-pdf-r1"></script>
 <script src="src/app_compaction.js?v=0.24.1"></script>
 <script src="src/app_semantic_sources.js?v=0.24.1"></script>
-<script src="src/app_source_manifest.js?v=0.24.1"></script>
-<script src="src/app_requests.js?v=0.24.1-document-chat-r1"></script>
+<script src="src/app_source_manifest.js?v=0.24.1-document-rag-r1"></script>
+<script src="src/app_requests.js?v=0.24.1-document-rag-r1"></script>
 <script src="src/app_view_markdown_preview.js?v=0.24.1"></script>
 <script src="src/app_view_dialogs.js?v=0.24.1"></script>
 <script src="src/app_insights.js?v=0.24.1-panel-owner-r1"></script>
-<script src="src/app_view_export_import.js?v=0.24.1-download-guard-r1"></script>
+<script src="src/app_view_export_import.js?v=0.24.1-document-rag-r1"></script>
 <script src="src/app_view_scroll.js?v=0.24.1"></script>
-<script src="src/app_documents_ui.js?v=0.24.1-local-pdf-r1"></script>
+<script src="src/app_documents_ui.js?v=0.24.1-document-rag-r1"></script>
 <script src="src/app_views.js?v=0.24.1-document-chat-r1"></script>
 <script src="assets/vendor/anime.umd.min.js?v=4.5.0"></script>
 <script src="src/app_motion.js?v=0.24.1-motion-r1"></script>

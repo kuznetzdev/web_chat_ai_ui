@@ -30,6 +30,7 @@ const expectedScriptSources = [
   'src/doc_pdf.js',
   'src/documents.js',
   'src/doc_protocol.js',
+  'src/doc_rag.js',
   'src/doc_chat.js',
   'src/semantic_index.js',
   'src/provider_adapter.js',

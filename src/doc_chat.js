@@ -85,10 +85,12 @@
     function answerResult(action) {
       const total = docs.reduce((sum, doc) => sum + doc.sections, 0);
       const incomplete = delivered.size < total;
-      const hasUnreadablePages = snapshot.some(({ document }) => document.emptyPageCount > 0);
+      const hasUnreadablePages = snapshot.some(({ document }) => document.kind === 'pdf' && document.emptyPageCount > 0);
+      const hasSkippedHtml = snapshot.some(({ document }) => document.kind === 'confluence' && document.emptyPageCount > 0);
       const coverageNote = incomplete ? '\n\nОграничение: ответ основан на выбранных фрагментах, полнота покрытия документов не подтверждена.' : '';
       const pdfNote = hasUnreadablePages ? '\n\nВ коллекции есть страницы PDF без извлеченного текста.' : '';
-      return {text:action.text + coverageNote + pdfNote, sourceManifest:[]};
+      const confluenceNote = hasSkippedHtml ? '\n\nВ выгрузке Confluence есть HTML-страницы без распознанного текста.' : '';
+      return {text:action.text + coverageNote + pdfNote + confluenceNote, sourceManifest:[]};
     }
     function noEvidence() {
       return {text:'Не удалось найти доступные подтверждающие фрагменты документов для ответа на вопрос.', sourceManifest:[]};
@@ -192,29 +194,92 @@ function validateDocumentChatSend(settings, text, files) {
   return errors;
 }
 
-async function runDocumentChatRequest(chat, settings, signal) {
+function assertDocumentRecipient(chat, settings) {
+  const current = resolveRequestConnection({chatId:chat.id, operation:'chat', modelId:settings.modelId, strict:true});
+  if (['profileId', 'baseUrl', 'authMode', 'authRevision', 'apiKey'].some(key => current[key] !== settings[key])) {
+    throw apiError({kind:'connection_changed', message:'Подключение изменилось. Выберите его заново перед отправкой документов.'});
+  }
+}
+
+async function loadDocumentRequestInput(chat, signal) {
   if (state.storage?.workspaceRestoreInProgress) throw apiError({kind:'workspace_restore', message:'Дождитесь завершения восстановления рабочего пространства.'});
   const snapshot = await window.LocalChatAI.documents.loadChatSnapshot({chatId:chat.id, projectId:chat.projectId || ''});
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
   if (!snapshot.length) throw apiError({kind:'document_empty', message:'В этом чате и проекте нет доступных документов.'});
   const question = [...(chat.messages || [])].reverse().find(message => message.role === 'user')?.content || '';
+  return {snapshot, question};
+}
+
+async function requestDocumentCompletion(settings, payload, signal, timeoutMs) {
+  const context = '/chat/completions documents';
+  const response = await fetchWithTimeout(buildEndpointUrl(settings.baseUrl, 'chat'), {
+    method:'POST', headers:headersFor(settings), body:JSON.stringify(payload), signal, redirect:'error',
+  }, timeoutMs, context, settings);
+  await ensureOk(response, context);
+  return extractNonStreamContent(await parseJsonStrict(response, context));
+}
+
+async function runDocumentRagRequest(chat, settings, {entry, signal = entry?.controller.signal, onPartial}) {
+  const assertCurrent = () => {
+    if (signal.aborted) throw signal.reason || new DOMException('Aborted', 'AbortError');
+    if (entry && !isActiveRequest(chat.id, entry.requestId)) throw new DOMException('Aborted', 'AbortError');
+  };
+  assertCurrent();
+  const input = await loadDocumentRequestInput(chat, signal);
+  assertCurrent();
+  const catalog = lastModelCatalog(settings);
+  const prepared = window.LocalChatAI.docRag.prepare({
+    ...input, settings, modelDetails:catalog?.detailsById || {}, models:catalog?.models || [],
+  });
+  if (prepared.message) return {text:prepared.message, sourceManifest:[]};
+  const payload = {model:settings.modelId, messages:prepared.messages, max_tokens:prepared.maxTokens};
+  const sourceManifest = prepared.sources.map(source => ({
+    kind:'document', sourceId:source.id,
+    title:[source.docName, source.heading].filter(Boolean).join(' — '),
+    includedInPayload:true, inclusionVerified:true,
+  }));
+  const checkRecipient = () => {
+    assertCurrent();
+    assertDocumentRecipient(chat, settings);
+  };
+  if (settings.stream) {
+    checkRecipient();
+    const controller = entry.controller;
+    const firstOutputTimeout = requestTimeouts().streamIdle;
+    const firstOutputTimer = setTimeout(() => controller.abort(
+      timeoutApiError('stream', firstOutputTimeout, 'Модель не начала передавать ответ'),
+    ), firstOutputTimeout);
+    let hasOutput = false;
+    try {
+      return await requestChatStream(settings, {...payload, stream:true}, sourceManifest,
+        controller, assertCurrent, (text, thinking) => {
+          hasOutput = true;
+          clearTimeout(firstOutputTimer);
+          onPartial(text, thinking, sourceManifest);
+        }, {documentMode:true});
+    } catch (error) {
+      if (hasOutput || !['streaming_unsupported', 'invalid_stream', 'unsupported_stream'].includes(error.kind)) throw error;
+      setChatRequestStatus(chat.id, entry.requestId, 'fallback', 'Повтор без потока…');
+    } finally {
+      clearTimeout(firstOutputTimer);
+    }
+  }
+  checkRecipient();
+  const result = await requestDocumentCompletion(settings, {...payload, stream:false}, signal, requestTimeouts().chat);
+  assertCurrent();
+  return {...result, sourceManifest};
+}
+
+async function runDocumentChatRequest(chat, settings, signal) {
+  const {snapshot, question} = await loadDocumentRequestInput(chat, signal);
   const context = window.LocalChatAI.contextWindow;
   const options = {docReadingMode:true, modelDetails:state.modelDetails || {}, models:state.models || []};
   const resolved = context?.resolveInputTokenBudget({...settings, maxTokens:1024}, options);
   const windowSize = resolved?.windowTokens || settings.contextWindowTokens || 4096;
   const request = async ({messages, maxTokens, signal:requestSignal, timeoutMs}) => {
-    const current = resolveRequestConnection({chatId:chat.id, operation:'chat', modelId:settings.modelId, strict:true});
-    if (current.profileId !== settings.profileId || current.baseUrl !== settings.baseUrl ||
-        current.authRevision !== settings.authRevision || current.apiKey !== settings.apiKey) {
-      throw apiError({kind:'connection_changed', message:'Подключение изменилось. Выберите его заново перед отправкой документов.'});
-    }
+    assertDocumentRecipient(chat, settings);
     const payload = {model:settings.modelId, messages, stream:false, max_tokens:maxTokens};
-    const response = await fetchWithTimeout(buildEndpointUrl(settings.baseUrl, 'chat'), {
-      method:'POST', headers:headersFor(settings), body:JSON.stringify(payload), signal:requestSignal,
-    }, timeoutMs, '/chat/completions documents', settings);
-    await ensureOk(response, '/chat/completions documents');
-    const json = await parseJsonStrict(response, '/chat/completions documents');
-    return extractNonStreamContent(json).text;
+    return (await requestDocumentCompletion(settings, payload, requestSignal, timeoutMs)).text;
   };
   return window.LocalChatAI.docChat.run({snapshot, question, windowSize, inputBudget:resolved?.budgetTokens, signal, request});
 }

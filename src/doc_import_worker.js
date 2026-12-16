@@ -25,10 +25,44 @@ function sectionizePdf(input) {
   return { kind: 'pdf', sectionVersion: self.LocalChatAI.docSections.SECTION_VERSION, sections, links: [], warning };
 }
 
-self.onmessage = ({ data: input }) => {
+async function sectionizeConfluence(input) {
+  importScripts('./doc_confluence.js');
+  const { docSections, docConfluence } = self.LocalChatAI;
+  const { pages, candidateCount } = await docConfluence.extractPages(input.archive,
+    (completed, total) => report('extracting', completed, total, 'pages'));
+  const sections = [];
+  let pageCount = 0;
+  report('sectioning', 0, pages.length, 'pages');
+  for (const [offset, page] of pages.entries()) {
+    const { sections: parts } = docSections.sectionizeDocument({ ...input, kind: 'html', text: page.html });
+    if (parts.length) pageCount++;
+    for (const part of parts) {
+      const index = sections.length + 1;
+      sections.push({
+        ...part, id: `${input.id}#s${index}`, index, sourcePath: page.path,
+        headingPath: part.headingPath ? `${page.title} › ${part.headingPath}` : page.title,
+        headingText: part.headingText || page.title,
+        headingLevel: part.headingLevel + 1,
+      });
+    }
+    if ((offset + 1) % 16 === 0 || offset + 1 === pages.length) report('sectioning', offset + 1, pages.length, 'pages');
+  }
+  if (!sections.length) throw new Error('В страницах HTML-экспорта Confluence нет извлекаемого текста.');
+  return {
+    kind: 'confluence', sectionVersion: docSections.SECTION_VERSION, sections, links: [], warning: null,
+    pageCount, emptyPageCount: candidateCount - pageCount,
+  };
+}
+
+self.onmessage = async ({ data: input }) => {
   try {
-    report('sectioning');
-    const result = input.kind === 'pdf' ? sectionizePdf(input) : self.LocalChatAI.docSections.sectionizeDocument(input);
+    let result;
+    if (input.kind === 'confluence') {
+      result = await sectionizeConfluence(input);
+    } else {
+      report('sectioning');
+      result = input.kind === 'pdf' ? sectionizePdf(input) : self.LocalChatAI.docSections.sectionizeDocument(input);
+    }
     if (!result.warning) {
       const { sections } = result;
       report('indexing', 0, sections.length, 'sections');

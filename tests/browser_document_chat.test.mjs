@@ -19,6 +19,8 @@ await runBrowserAcceptanceSuite('local document chat', async ({ page }) => {
   await page.setChecked('#documentReadingModeToggle', true);
   await page.waitFor(`document.querySelector('#documentReadingModeToggle').checked && !document.querySelector('#documentReadingModeToggle').disabled`);
   assert.equal(await page.evaluate(`(async () => (await idbGet(CHAT_STORE, getCurrentChat().id)).documentMode)()`), true);
+  await page.setChecked('#documentResearchToggle', true);
+  await page.waitFor(`document.querySelector('#documentResearchToggle').checked && !document.querySelector('#documentResearchToggle').disabled`);
 
   await page.evaluate(`(async () => {
     await window.LocalChatAI.documents.saveDocument({
