@@ -10,7 +10,7 @@ const THINKING_BUDGET_MAX=100000;
 const SETTINGS_NUMERIC_FIELDS=[
   {id:'temperature',label:'Температура',min:0,max:2,integer:false,scope:'chat'},
   {id:'maxTokens',label:'Max tokens',min:1,max:262144,integer:true,scope:'chat'},
-  {id:'contextWindowTokensInput',label:'Окно контекста модели',min:4096,max:2000000,integer:true,scope:'chat'},
+  {id:'contextWindowTokensInput',label:'Окно контекста модели',min:512,max:2000000,integer:true,scope:'chat'},
   {id:'semanticTopKInput',label:'Количество фрагментов',min:1,max:12,integer:true,scope:'semantic'},
   {id:'semanticMaxIndexBatchInput',label:'Размер пакета индекса',min:1,max:128,integer:true,scope:'semantic'},
   {id:'semanticMaxProjectFilesInput',label:'Число файлов проекта',min:1,max:400,integer:true,scope:'semantic'},
