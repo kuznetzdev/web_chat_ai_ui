@@ -34,19 +34,25 @@ function semanticSourceBudget(settings,{filesOnly=false}={}){
 function semanticRecordsAvailable(){
   return typeof idbAllSemanticChunks==='function'&&typeof idbPutSemanticChunk==='function'&&typeof idbDeleteSemanticChunk==='function';
 }
+function semanticIntSetting(value,fallback,min,max){
+  const text=String(value??'').trim();
+  if(!text)return fallback;
+  const parsed=Number.parseInt(text,10);
+  return Number.isFinite(parsed)?Math.max(min,Math.min(max,parsed)):fallback;
+}
 function semanticSourceOptions(settings){
   return{
     ...SEMANTIC_SOURCE_DEFAULTS,
-    topK:Math.max(1,Math.min(12,parseInt(settings?.semanticTopK||SEMANTIC_SOURCE_DEFAULTS.topK,10)||SEMANTIC_SOURCE_DEFAULTS.topK)),
+    topK:semanticIntSetting(settings?.semanticTopK,SEMANTIC_SOURCE_DEFAULTS.topK,1,12),
     threshold:Number.isFinite(Number(settings?.semanticThreshold))?Math.max(-1,Math.min(1,Number(settings.semanticThreshold))):SEMANTIC_SOURCE_DEFAULTS.threshold,
-    chunkSize:Math.max(200,Math.min(2400,parseInt(settings?.semanticChunkSize||SEMANTIC_SOURCE_DEFAULTS.chunkSize,10)||SEMANTIC_SOURCE_DEFAULTS.chunkSize)),
-    chunkOverlap:Math.max(0,Math.min(400,parseInt(settings?.semanticChunkOverlap||SEMANTIC_SOURCE_DEFAULTS.chunkOverlap,10)||SEMANTIC_SOURCE_DEFAULTS.chunkOverlap)),
-    maxIndexBatch:Math.max(1,Math.min(128,parseInt(settings?.semanticMaxIndexBatch||SEMANTIC_SOURCE_DEFAULTS.maxIndexBatch,10)||SEMANTIC_SOURCE_DEFAULTS.maxIndexBatch)),
-    maxProjectFiles:Math.max(1,Math.min(400,parseInt(settings?.semanticMaxProjectFiles||SEMANTIC_SOURCE_DEFAULTS.maxProjectFiles,10)||SEMANTIC_SOURCE_DEFAULTS.maxProjectFiles)),
-    maxBackgroundProjectFiles:Math.max(1,Math.min(5000,parseInt(settings?.semanticMaxBackgroundProjectFiles||SEMANTIC_SOURCE_DEFAULTS.maxBackgroundProjectFiles,10)||SEMANTIC_SOURCE_DEFAULTS.maxBackgroundProjectFiles)),
-    maxCacheRecords:Math.max(1,Math.min(50000,parseInt(settings?.semanticMaxCacheRecords||SEMANTIC_SOURCE_DEFAULTS.maxCacheRecords,10)||SEMANTIC_SOURCE_DEFAULTS.maxCacheRecords)),
-    indexRetryAttempts:Math.max(1,Math.min(5,parseInt(settings?.semanticIndexRetryAttempts||SEMANTIC_SOURCE_DEFAULTS.indexRetryAttempts,10)||SEMANTIC_SOURCE_DEFAULTS.indexRetryAttempts)),
-    contextExpansionChunks:Math.max(0,Math.min(3,parseInt(settings?.semanticContextExpansionChunks||SEMANTIC_SOURCE_DEFAULTS.contextExpansionChunks,10)||SEMANTIC_SOURCE_DEFAULTS.contextExpansionChunks)),
+    chunkSize:semanticIntSetting(settings?.semanticChunkSize,SEMANTIC_SOURCE_DEFAULTS.chunkSize,200,2400),
+    chunkOverlap:semanticIntSetting(settings?.semanticChunkOverlap,SEMANTIC_SOURCE_DEFAULTS.chunkOverlap,0,400),
+    maxIndexBatch:semanticIntSetting(settings?.semanticMaxIndexBatch,SEMANTIC_SOURCE_DEFAULTS.maxIndexBatch,1,128),
+    maxProjectFiles:semanticIntSetting(settings?.semanticMaxProjectFiles,SEMANTIC_SOURCE_DEFAULTS.maxProjectFiles,1,400),
+    maxBackgroundProjectFiles:semanticIntSetting(settings?.semanticMaxBackgroundProjectFiles,SEMANTIC_SOURCE_DEFAULTS.maxBackgroundProjectFiles,1,5000),
+    maxCacheRecords:semanticIntSetting(settings?.semanticMaxCacheRecords,SEMANTIC_SOURCE_DEFAULTS.maxCacheRecords,1,50000),
+    indexRetryAttempts:semanticIntSetting(settings?.semanticIndexRetryAttempts,SEMANTIC_SOURCE_DEFAULTS.indexRetryAttempts,1,5),
+    contextExpansionChunks:semanticIntSetting(settings?.semanticContextExpansionChunks,SEMANTIC_SOURCE_DEFAULTS.contextExpansionChunks,0,3),
   };
 }
 function emptySemanticSearchStatus(patch={}){
