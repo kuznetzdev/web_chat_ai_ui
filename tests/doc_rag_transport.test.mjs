@@ -227,6 +227,48 @@ test('reasoning counts as output and blocks stream fallback', async () => {
   assert.equal(run.answer().role, 'error');
 });
 
+test('recovers clean thinking-only and empty terminal streams once without streaming', async () => {
+  for (const packet of [
+    'data: {"choices":[{"delta":{"reasoning_content":"Черновик"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+    'data: {"choices":[{"delta":{"reasoning_content":"Черновик"}}]}\n\ndata: [DONE]\n\n',
+    'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+  ]) {
+    const run = harness({fetch:async (_, __, count) => new Response(count === 1 ? packet : json('Итог'))});
+    await run.send();
+    assert.deepEqual(run.calls.map(call => call.body.stream), [true, false]);
+    assert.deepEqual(run.calls[0].body.messages, run.calls[1].body.messages);
+    assert.equal(run.answer().content, 'Итог');
+  }
+});
+
+test('does not recover explicit tool or filtered terminal streams', async () => {
+  for (const reason of ['tool_calls', 'function_call', 'content_filter']) {
+    const packet = 'data: ' + JSON.stringify({choices:[{delta:{reasoning_content:'Черновик'},finish_reason:reason}]}) + '\n\ndata: [DONE]\n\n';
+    const run = harness({fetch:async () => new Response(packet)});
+    await run.send();
+    assert.equal(run.calls.length, 1);
+  }
+});
+
+test('preserves both failure reasons when non-stream recovery fails', async () => {
+  const packet = 'data: {"choices":[{"delta":{"reasoning_content":"Черновик"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n';
+  const run = harness({fetch:async (_, __, count) => new Response(count === 1 ? packet : json(''))});
+  await run.send();
+  assert.equal(run.calls.length, 2);
+  assert.match(run.answer().content, /пустой/i);
+  assert.match(run.answer().content, /рассуждение/i);
+});
+
+test('checks recipient before recovery after clean thinking', async () => {
+  const run = harness({fetch:async () => {
+    run.setConnection({...settings, profileId:'different'});
+    return new Response('data: {"choices":[{"delta":{"reasoning_content":"Черновик"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
+  }});
+  await run.send();
+  assert.equal(run.calls.length, 1);
+  assert.match(run.answer().content, /Подключение изменилось/);
+});
+
 test('diagnoses reasoning exhaustion when no larger budget is available', async () => {
   const packet = 'data: {"choices":[{"delta":{"reasoning_content":"Черновик"},"finish_reason":"length"}]}\n\ndata: [DONE]\n\n';
   const run = harness({fetch:async () => new Response(packet)});

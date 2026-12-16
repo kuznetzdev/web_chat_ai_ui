@@ -272,7 +272,7 @@ async function requestDocumentCompletion(settings, payload, signal, timeoutMs) {
     method:'POST', headers:headersFor(settings), body:JSON.stringify(payload), signal, redirect:'error',
   }, timeoutMs, context, settings);
   await ensureOk(response, context);
-  return extractNonStreamContent(await parseJsonStrict(response, context));
+  return extractNonStreamContent(await parseJsonStrict(response, context), {documentMode:true});
 }
 
 async function runDocumentRagRequest(chat, settings, {entry, signal = entry?.controller.signal, onPartial}) {
@@ -311,6 +311,7 @@ async function sendPreparedDocumentAnswer(chat, settings, prepared, {entry, sign
     assertCurrent();
     assertDocumentRecipient(chat, settings);
   };
+  let streamFailure = null;
   if (settings.stream) {
     checkRecipient();
     const controller = entry?.controller || new AbortController();
@@ -323,11 +324,12 @@ async function sendPreparedDocumentAnswer(chat, settings, prepared, {entry, sign
     const firstOutputTimer = setTimeout(() => controller.abort(
       timeoutApiError('stream', firstOutputTimeout, 'Модель не начала передавать ответ'),
     ), firstOutputTimeout);
-    let hasOutput = false;
+    let hasOutput = false, hasText = false;
     try {
       return await requestChatStream(settings, {...payload, stream:true}, sourceManifest,
         controller, assertCurrent, (text, thinking) => {
           hasOutput = true;
+          if (text?.trim()) hasText = true;
           clearTimeout(firstOutputTimer);
           onPartial?.(text, thinking, sourceManifest);
         }, {documentMode:true});
@@ -342,7 +344,11 @@ async function sendPreparedDocumentAnswer(chat, settings, prepared, {entry, sign
           return await sendPreparedDocumentAnswer(chat, settings, next, {entry, signal, onPartial, allowFallback:false});
         }
       }
-      if (!allowFallback || hasOutput || !['streaming_unsupported', 'invalid_stream', 'unsupported_stream'].includes(error.kind)) throw error;
+      const cleanEmpty = !hasText && error.documentRecoverySafe === true
+        && ['reasoning_only', 'empty_response'].includes(error.kind);
+      const compatibility = !hasOutput && ['streaming_unsupported', 'invalid_stream', 'unsupported_stream'].includes(error.kind);
+      if (!allowFallback || controller.signal.aborted || (!cleanEmpty && !compatibility)) throw error;
+      streamFailure = error;
       if (entry) setChatRequestStatus(chat.id, entry.requestId, 'fallback', 'Повтор без потока…');
     } finally {
       clearTimeout(firstOutputTimer);
@@ -350,9 +356,17 @@ async function sendPreparedDocumentAnswer(chat, settings, prepared, {entry, sign
     }
   }
   checkRecipient();
-  const result = await requestDocumentCompletion(settings, {...payload, stream:false}, signal, requestTimeouts().chat);
-  assertCurrent();
-  return {...result, sourceManifest};
+  try {
+    const result = await requestDocumentCompletion(settings, {...payload, stream:false}, signal, requestTimeouts().chat);
+    assertCurrent();
+    return {...result, sourceManifest};
+  } catch (error) {
+    if (streamFailure && error?.kind && error.kind !== 'abort') {
+      error.documentStreamFailure = streamFailure.kind;
+      error.message += ' Первый потоковый запрос: ' + streamFailure.message;
+    }
+    throw error;
+  }
 }
 
 async function runDocumentChatRequest(chat, settings, signal, {entry, onPartial} = {}) {

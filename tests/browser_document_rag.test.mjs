@@ -47,6 +47,17 @@ await runBrowserAcceptanceSuite('streaming document RAG', async ({ page }) => {
       if (probe.mode === 'json' || !payload.stream) {
         return Promise.resolve(Response.json({choices:[{message:{content:'Ротация по atlas-731 [D1].'}}]}));
       }
+      if (probe.mode === 'multiline' || probe.mode === 'reasoning-stop') {
+        const events = [
+          'data: {"choices":[{"delta":{"reasoning_content":"Сверяю код"}}]}',
+          '',
+          ...(probe.mode === 'multiline'
+            ? ['data: {"choices":[', 'data: {"delta":{"content":"Финальный код atlas-731 [D1]."},"finish_reason":"stop"}', 'data: ]}']
+            : ['data: {"choices":[{"delta":{},"finish_reason":"stop"}]}']),
+          '', 'data: [DONE]', '', '',
+        ];
+        return Promise.resolve(new Response(events.join('\\r\\n'), {headers:{'Content-Type':'text/event-stream'}}));
+      }
       if (probe.mode === 'reasoning-limit') {
         probe.mode = 'stream';
         const stream = new ReadableStream({
@@ -132,6 +143,21 @@ await runBrowserAcceptanceSuite('streaming document RAG', async ({ page }) => {
   assert.match(JSON.stringify(recovery[1]), /Код ротации хранится/);
   await page.evaluate(`window.__rag.complete()`);
   await page.waitFor(`getCurrentChat().messages.at(-1)?.status === 'complete' && !isBusy()`);
+
+  await page.evaluate(`window.__rag.mode = 'multiline'`);
+  await send('Что это за код atlas-731?');
+  await page.waitFor(`window.__rag.bodies.length >= 7 && !isBusy()`);
+  assert.equal(await page.evaluate(`window.__rag.bodies.length`), 7, 'multiline SSE finishes without a duplicate request');
+  assert.match(await page.evaluate(`getCurrentChat().messages.at(-1)?.content`), /Финальный код atlas-731/);
+
+  await page.evaluate(`window.__rag.mode = 'reasoning-stop'`);
+  await send('Уточни код atlas-731.');
+  await page.waitFor(`window.__rag.bodies.length >= 8 && !isBusy()`);
+  const stopRecovery = await page.evaluate(`window.__rag.bodies.slice(7)`);
+  assert.deepEqual(stopRecovery.map(body => body.stream), [true, false], 'a clean stop without answer retries once as JSON');
+  assert.deepEqual(stopRecovery[0].messages, stopRecovery[1].messages);
+  assert.match(await page.evaluate(`getCurrentChat().messages.at(-1)?.content`), /Ротация по atlas-731/);
+  assert.equal(await page.evaluate(`getCurrentChat().settings.stream`), true, 'a fallback leaves the stream preference enabled');
   assert.deepEqual(await page.evaluate(`window.__rag.auxiliary`), []);
-  return ['Confluence HTML ZIP', 'single request', 'incremental SSE', 'clickable source', 'source isolation', 'Stop preserves partial', 'JSON response reused', 'inflected query ranks the relevant page first', 'reasoning limit retries once and streams the final answer'];
+  return ['Confluence HTML ZIP', 'single request', 'incremental SSE', 'clickable source', 'source isolation', 'Stop preserves partial', 'JSON response reused', 'inflected query ranks the relevant page first', 'reasoning limit retries once and streams the final answer', 'multiline SSE preserves final text', 'clean reasoning-only stop falls back to JSON once'];
 });

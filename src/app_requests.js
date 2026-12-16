@@ -62,7 +62,19 @@ async function fetchWithTimeout(url,options={},timeoutMs,ctx,settings={}){const 
 async function readWithIdleTimeout(reader,timeoutMs,signalOrController){const controller=signalOrController&&typeof signalOrController.abort==='function'?signalOrController:null;const signal=controller?.signal||signalOrController;let timer=null,abortListener=null,timedOut=false;try{return await new Promise((resolve,reject)=>{timer=setTimeout(()=>{timedOut=true;const err=timeoutApiError('stream',timeoutMs,'Нет данных между чанками');if(controller&&!controller.signal.aborted){try{controller.abort(err)}catch{try{controller.abort()}catch{}}}reject(err)},timeoutMs);abortListener=()=>{if(timedOut)return;reject(new DOMException('Aborted','AbortError'))};if(signal){if(signal.aborted){abortListener();return}signal.addEventListener('abort',abortListener,{once:true})}reader.read().then(resolve,reject)})}finally{clearTimeout(timer);if(signal&&abortListener)signal.removeEventListener('abort',abortListener)}}
 async function ensureOk(r,ctx){if(r.ok)return;const requestSnapshot=responseRequestLifecycle(r)?.requestSnapshot;let raw='';try{raw=await readResponseTextSafe(r)}catch(error){if(['abort','timeout'].includes(error.kind))throw error;raw='Не удалось прочитать тело ответа.'}let detail=raw.slice(0,900);try{const j=JSON.parse(raw);detail=j?.error?.message||j?.message||JSON.stringify(j).slice(0,900)}catch{}const kind=httpKind(r.status,detail);const hints={auth:'Проверьте API key и права доступа.',not_found:'Проверьте Base URL: нужен API root. Пример: http://host/v1 или https://host/v1.',rate_limit:'Провайдер ограничил частоту запросов.',server:'Ошибка провайдера.',unsupported_stream:'Endpoint не поддерживает stream=true.',unsupported_response_format:'Endpoint не поддерживает response_format.',thinking_unsupported:'Модель не поддерживает режим размышлений.'};throw apiError({kind,status:r.status,body:detail,message:`${ctx}: HTTP ${r.status}. ${detail||'Пустое тело ошибки.'}`,hint:hints[kind]||'',requestSnapshot})}
 async function parseJsonStrict(r,ctx){const requestSnapshot=responseRequestLifecycle(r)?.requestSnapshot;const raw=await readResponseTextSafe(r);if(!raw.trim())throw apiError({kind:'empty_response',message:`${ctx}: сервер вернул пустой ответ.`,requestSnapshot});try{return JSON.parse(raw)}catch(e){throw apiError({kind:'invalid_json',message:`${ctx}: ответ не является валидным JSON.`,body:raw.slice(0,900),cause:e,requestSnapshot})}}
-function stripThinkTags(text){const raw=String(text||'');const blocks=[];const protectedText=raw.replace(/```[\s\S]*?```/g,m=>`\u0000THINK_CODE_${blocks.push(m)-1}\u0000`);let thinking='';const stripped=protectedText.replace(/^\s*(?:<think>([\s\S]*?)<\/think>\s*)+/i,m=>{for(const hit of m.matchAll(/<think>([\s\S]*?)<\/think>/gi)){thinking+=(thinking?'\n\n':'')+hit[1].trim()}return''}).replace(/\u0000THINK_CODE_(\d+)\u0000/g,(_,i)=>blocks[+i]).trim();return{content:thinking?stripped:(stripped||raw),thinking}}
+function stripThinkTags(text){
+  const raw=String(text||''),blocks=[];
+  let rest=raw.replace(/```[\s\S]*?```/g,m=>`\u0000THINK_CODE_${blocks.push(m)-1}\u0000`),thinking='';
+  while(/^\s*<think>/i.test(rest)){
+    const start=rest.match(/^\s*<think>/i)[0].length;
+    const end=rest.slice(start).search(/<\/think>/i);
+    const part=(end<0?rest.slice(start):rest.slice(start,start+end)).trim();
+    if(part)thinking+=(thinking?'\n\n':'')+part;
+    if(end<0){rest='';break}
+    rest=rest.slice(start+end+8);
+  }
+  return{content:rest.replace(/\u0000THINK_CODE_(\d+)\u0000/g,(_,i)=>blocks[+i]).trim(),thinking};
+}
 function normalizeOperationMode(mode){return['chat','image','embeddings'].includes(mode)?mode:'chat'}
 function catalogProfileId(settings={}){return String(settings.profileId||state.currentProfileId||'default').trim()||'default'}
 function readModelCatalogSettings(){return readSettingsSnapshot({forModelCatalog:true})}
@@ -117,8 +129,8 @@ async function requestModels({force=false,signal=null}={}){
   modelCatalogInFlight.set(scope.key,request);return request.promise;
 }
 function normalizeContentParts(c){if(typeof c==='string')return c;if(Array.isArray(c))return c.map(p=>typeof p==='string'?p:(p?.text||p?.content||p?.value||'')).join('');if(c&&typeof c==='object')return c.text||c.content||c.value||'';return''}
-function extractNonStreamContent(raw){const choices=raw?.choices;if(!Array.isArray(choices)||!choices.length)throw apiError({kind:'missing_choices',message:'Ответ не содержит choices.'});const f=choices[0];const content=f?.message?.content??f?.delta?.content??f?.text??f?.content;const rawText=normalizeContentParts(content);const apiThinking=normalizeContentParts(f?.message?.reasoning_content??f?.message?.thinking??'');const{content:text,thinking:tagThinking}=stripThinkTags(rawText);if(!text.trim()){if((apiThinking||tagThinking)&&f.finish_reason==='length')throw apiError({kind:'reasoning_limit',message:'Модель исчерпала лимит токенов во время размышлений. Увеличьте лимит ответа или отключите размышления.'});if(apiThinking||tagThinking)throw apiError({kind:'reasoning_only',message:'Получено только рассуждение без итогового ответа.'});throw apiError({kind:'empty_response',message:'Ответ модели пустой или не содержит текст.'})}return{text,thinking:apiThinking||(tagThinking||''),usage:raw.usage||null}}
-function extractStreamDelta(j){const c=j?.choices?.[0];if(!c)return{text:'',thinking:''};const thinking=normalizeContentParts(c.delta?.reasoning_content??c.delta?.thinking??c.message?.reasoning_content??c.message?.thinking??'');const text=normalizeContentParts(c.delta?.content??'')||normalizeContentParts(c.text??c.message?.content??c.content??'');return{text,thinking}}
+function extractNonStreamContent(raw,{documentMode=false}={}){const choices=raw?.choices;if(!Array.isArray(choices)||!choices.length)throw apiError({kind:'missing_choices',message:'Ответ не содержит choices.'});const f=choices[0];if(documentMode&&(['content_filter','tool_calls','function_call'].includes(f?.finish_reason)||f?.message?.tool_calls?.length||f?.message?.function_call||f?.delta?.tool_calls?.length||f?.delta?.function_call))throw apiError({kind:'unsupported_completion',message:'Модель вернула неподдерживаемый тип завершения.'});const content=f?.message?.content??f?.delta?.content??f?.text??f?.content;const rawText=normalizeContentParts(content);const apiThinking=normalizeContentParts(f?.message?.reasoning_content??f?.message?.reasoning??f?.message?.thinking??'');const{content:text,thinking:tagThinking}=stripThinkTags(rawText);if(!text.trim()){if((apiThinking||tagThinking)&&f.finish_reason==='length')throw apiError({kind:'reasoning_limit',message:'Модель исчерпала лимит токенов во время размышлений. Увеличьте лимит ответа или отключите размышления.'});if(apiThinking||tagThinking)throw apiError({kind:'reasoning_only',message:'Получено только рассуждение без итогового ответа.'});throw apiError({kind:'empty_response',message:'Ответ модели пустой или не содержит текст.'})}return{text,thinking:apiThinking||(tagThinking||''),usage:raw.usage||null}}
+function extractStreamDelta(j){const c=j?.choices?.[0];if(!c)return{text:'',thinking:''};const thinking=normalizeContentParts(c.delta?.reasoning_content??c.delta?.reasoning??c.delta?.thinking??c.message?.reasoning_content??c.message?.reasoning??c.message?.thinking??'');const text=normalizeContentParts(c.delta?.content??'')||normalizeContentParts(c.text??c.message?.content??c.content??'');return{text,thinking}}
 function requestSignalFor(chatId){const entry=activeRequests.get(chatId);if(entry?.controller)return entry.controller.signal;return new AbortController().signal}
 async function runNonStreamRequest(chat,s,{signal:overrideSignal=null}={}){const signal=overrideSignal||requestSignalFor(chat.id);
   if(chat?.documentMode===true){
@@ -159,32 +171,25 @@ async function requestChatStream(s,payload,sourceManifest,ctrl,assertCurrent,onP
   let buffer='',full='',fullThinking='',seen=false,invalid=0,done=false,lastUsage=null,reachedEof=false;
   let jsonBody=null,finishReason=null;
   const checkDocumentStream=()=>{
-    if(!full.trim()&&invalid)throw apiError({kind:'invalid_stream',message:'Поток содержит невалидные SSE JSON-события.'});
+    if(invalid&&(!stripThinkTags(full).content.trim()||(!done&&!finishReason)))throw apiError({kind:'invalid_stream',message:'Поток содержит невалидные SSE JSON-события.'});
     const stripped=stripThinkTags(full);
-    if(!full.trim()||(!stripped.content.trim()&&stripped.thinking)){
-      if(finishReason==='length'&&(fullThinking||stripped.thinking))throw apiError({kind:'reasoning_limit',message:'Модель исчерпала лимит токенов во время размышлений. Увеличьте лимит ответа или отключите размышления.'});
-      if(fullThinking||stripped.thinking){
-        const reason=['stop','length','content_filter','tool_calls','function_call'].includes(finishReason)?' Причина завершения: '+finishReason+'.':'';
-        throw apiError({kind:'reasoning_only',message:'Получено только рассуждение без итогового ответа.'+reason});
-      }
-      throw apiError({kind:'empty_response',message:'Ответ модели пустой или не содержит текст.'});
+    if(!stripped.content.trim()){
+      if(!done&&!finishReason)throw apiError({kind:'incomplete_stream',message:'Поток завершился до финального события.'});
+      const kind=fullThinking||stripped.thinking?(finishReason==='length'?'reasoning_limit':'reasoning_only'):'empty_response';
+      const message=kind==='reasoning_limit'?'Модель исчерпала лимит токенов во время размышлений. Увеличьте лимит ответа или отключите размышления.':kind==='reasoning_only'?'Получено только рассуждение без итогового ответа.':'Ответ модели пустой или не содержит текст.';
+      throw apiError({kind,message,documentRecoverySafe:!invalid&&kind!=='reasoning_limit'&&finishReason!=='length'&&(!finishReason||finishReason==='stop')&&(done||finishReason==='stop')});
     }
     if(!done&&!finishReason)throw apiError({kind:'incomplete_stream',message:'Поток завершился до финального события.'});
   };
   const finishStream=()=>{
     if(documentMode)checkDocumentStream();
     const{content,thinking}=stripThinkTags(full);
-    if(thinking){full=content;fullThinking=fullThinking?fullThinking+'\n\n'+thinking:thinking}
+    if(thinking||/^\s*<think>/i.test(full))full=content;
+    if(thinking)fullThinking=fullThinking?fullThinking+'\n\n'+thinking:thinking;
     return{text:full,thinking:fullThinking,invalidSseChunks:invalid,seenDone:done,usage:lastUsage,sourceManifest};
   };
-  const handleSseLine=line=>{
+  const handleSseData=data=>{
     assertCurrent();
-    const tr=line.trim();
-    if(!tr||tr.startsWith(':'))return null;
-    if(!tr.startsWith('data:'))return null;
-    seen=true;
-    const data=tr.slice(5).trim();
-    if(!data)return null;
     if(data==='[DONE]'){done=true;return finishStream()}
     let parsed;
     try{parsed=JSON.parse(data)}catch{invalid++;return null}
@@ -195,10 +200,68 @@ async function requestChatStream(s,payload,sourceManifest,ctrl,assertCurrent,onP
       throw apiError({kind,message});
     }
     if(parsed.usage)lastUsage=parsed.usage;
-    if(documentMode)finishReason=parsed.choices?.[0]?.finish_reason||finishReason;
+    if(documentMode){
+      const choice=parsed.choices?.[0];
+      finishReason=choice?.finish_reason||finishReason;
+      if(['content_filter','tool_calls','function_call'].includes(choice?.finish_reason)||
+        choice?.delta?.tool_calls?.length||choice?.message?.tool_calls?.length||choice?.delta?.function_call||choice?.message?.function_call){
+        throw apiError({kind:'unsupported_completion',message:'Модель вернула неподдерживаемый тип завершения.'});
+      }
+    }
     const{text:d,thinking:dt}=extractStreamDelta(parsed);
-    if(dt){fullThinking+=dt;onPartial(full,fullThinking)}
-    if(d){assertCurrent();full+=d;onPartial(full,fullThinking)}
+    if(dt||d){
+      assertCurrent();
+      if(dt)fullThinking+=dt;
+      if(d)full+=d;
+      // Ordinary text can be sent directly. Only inspect the full accumulated
+      // text while a leading think tag is possible or has been encountered.
+      const leading=full.trimStart();
+      const candidate=leading.length<7&&'<think>'.startsWith(leading.toLowerCase());
+      if(candidate){onPartial('',fullThinking)}
+      else if(/^\s*<think>/i.test(full)){
+        const inline=stripThinkTags(full);
+        onPartial(inline.content,[fullThinking,inline.thinking].filter(Boolean).join('\n\n'));
+      }else onPartial(full,fullThinking);
+    }
+    return null;
+  };
+  let dataLines=[],dataSize=0,depth=0,inString=false,escaped=false;
+  const flushData=()=>{
+    if(!dataLines.length)return null;
+    const data=dataLines.join('\n');
+    dataLines=[];dataSize=0;depth=0;inString=false;escaped=false;
+    return handleSseData(data);
+  };
+  const handleSseLine=line=>{
+    if(!line)return flushData();
+    if(line.startsWith(':'))return null;
+    if(!line.startsWith('data:'))return null;
+    seen=true;
+    const value=line.slice(5).replace(/^ /,'');
+    if(value.trim()==='[DONE]'){
+      const result=flushData();
+      return result||handleSseData('[DONE]');
+    }
+    dataLines.push(value);
+    dataSize+=value.length;
+    if(dataLines.length>1024||dataSize>1024*1024)
+      throw apiError({kind:'response_too_large',message:'SSE-событие превышает допустимый размер.'});
+    // Track JSON nesting incrementally. A nested object on its own line
+    // cannot be treated as a separate event while the outer object is open.
+    for(const char of value){
+      if(inString){
+        if(escaped)escaped=false;
+        else if(char==='\\')escaped=true;
+        else if(char==='"')inString=false;
+      }else if(char==='"')inString=true;
+      else if(char==='{'||char==='[')depth++;
+      else if(char==='}'||char===']')depth--;
+    }
+    if(depth<=0&&!inString){
+      // Complete single-line objects also support servers that omit blank
+      // separators between JSON events.
+      return flushData();
+    }
     return null;
   };
   try{
@@ -221,8 +284,17 @@ async function requestChatStream(s,payload,sourceManifest,ctrl,assertCurrent,onP
         continue;
       }
       buffer+=decoded;
-      const lines=buffer.split(/\r?\n/);
-      buffer=lines.pop()||'';
+      const lines=[];
+      let offset=0;
+      const newline=/\r\n|\r|\n/g;
+      let match;
+      while((match=newline.exec(buffer))){
+        if(match[0]==='\r'&&match.index===buffer.length-1)break;
+        lines.push(buffer.slice(offset,match.index));
+        offset=match.index+match[0].length;
+      }
+      buffer=buffer.slice(offset);
+      if(buffer.length>1024*1024)throw apiError({kind:'response_too_large',message:'Строка SSE превышает допустимый размер.'});
       for(const line of lines){
         const result=handleSseLine(line);
         if(result)return result;
@@ -234,13 +306,15 @@ async function requestChatStream(s,payload,sourceManifest,ctrl,assertCurrent,onP
       try{value=JSON.parse(jsonBody+tail)}catch{
         throw apiError({kind:'invalid_json',message:'Провайдер вернул невалидный JSON вместо потока.'});
       }
-      return{...extractNonStreamContent(value),sourceManifest};
+      return{...extractNonStreamContent(value,{documentMode}),sourceManifest};
     }
     buffer+=tail;
-    if(buffer.trim()){
-      const result=handleSseLine(buffer);
+    for(const line of buffer.split(/\r\n|\r|\n/)){
+      const result=handleSseLine(line);
       if(result)return result;
     }
+    const finalEvent=flushData();
+    if(finalEvent)return finalEvent;
     if(!seen)throw apiError({kind:'streaming_unsupported',message:'Сервер не вернул SSE data-события.'});
     if(!full.trim()&&invalid>0)throw apiError({kind:'invalid_stream',message:'Поток содержит невалидные SSE JSON-события.'});
     return finishStream();
