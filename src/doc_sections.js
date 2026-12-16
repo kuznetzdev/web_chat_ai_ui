@@ -180,8 +180,10 @@
     while (cursor < text.length) {
       let end = Math.min(text.length, cursor + charsPerPiece);
       if (end < text.length) {
-        const boundary = Math.max(text.lastIndexOf('\n', end - 1), text.lastIndexOf('. ', end - 1), text.lastIndexOf(' ', end - 1));
-        if (boundary > cursor + charsPerPiece / 2) end = boundary + 1;
+        const slice = text.slice(cursor, end);
+        const boundary = Math.max(slice.lastIndexOf('\n'), slice.lastIndexOf(' '));
+        if (boundary > charsPerPiece / 2) end = cursor + boundary + 1;
+        if (/[\uD800-\uDBFF]/.test(text[end - 1]) && /[\uDC00-\uDFFF]/.test(text[end])) end--;
       }
       pieces.push({ text: text.slice(cursor, end), start: unit.start + cursor, end: unit.start + end, path: unit.path || [] });
       cursor = end;
@@ -229,8 +231,8 @@
     const docKind = kind || detectDocKind(name, mimeType);
     const result = { docId, kind: docKind, sectionVersion: SECTION_VERSION, sections: [], links: [], warning: null };
     if (docKind === 'pdf') {
-      // Локального PDF.js нет, OCR запрещен: честно сообщаем об ограничении.
-      result.warning = { code: 'pdf-text-unavailable', message: 'PDF нельзя прочитать: локальный парсер PDF не установлен, OCR не используется.' };
+      // Для PDF секции строятся по страницам после извлечения текста из файла.
+      result.warning = { code: 'pdf-text-unavailable', message: 'Добавьте исходный файл PDF, чтобы извлечь текст по страницам.' };
       return result;
     }
     if (!content.trim()) {

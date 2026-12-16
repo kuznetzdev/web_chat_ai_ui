@@ -232,14 +232,25 @@ function idbDocsByChatId(chatId){return idbRequest(DOC_STORE,'readonly',store=>s
 function idbRowsByDocId(storeName,docId){return idbRequest(storeName,'readonly',store=>store.index('docId').getAll(String(docId||'')))}
 // Секции, BM25-записи и ссылки заменяются целиком для документа: частично устаревший
 // индекс не должен пережить повторную индексацию изменённого файла.
-function idbReplaceDocRowsAtomically(docId, replacements, doc = null, requireChat = false) {
+function idbReplaceDocRowsAtomically(docId, replacements, doc = null, { requireChat = false, signal } = {}) {
+  signal?.throwIfAborted();
   const stores = replacements.map(([storeName]) => storeName);
   if (doc) stores.push(DOC_STORE);
   if (requireChat) stores.push(CHAT_STORE);
   return idbTransaction(stores, 'readwrite', transaction => new Promise((resolve, reject) => {
     let failure = null;
-    transaction.oncomplete = () => resolve();
-    transaction.onabort = () => reject(failure || transaction.error || new Error('Document store transaction aborted'));
+    const cancel = () => {
+      try {
+        transaction.abort();
+        failure = signal.reason;
+      } catch (error) {
+        // Once IndexedDB has started committing, the transaction's result decides the outcome.
+        if (error.name !== 'InvalidStateError') failure = error;
+      }
+    };
+    const cleanup = () => signal?.removeEventListener('abort', cancel);
+    transaction.oncomplete = () => { cleanup(); resolve(); };
+    transaction.onabort = () => { cleanup(); reject(failure || transaction.error || new Error('Document store transaction aborted')); };
     transaction.onerror = event => { failure ||= event.target.error; };
     const abort = error => {
       failure = error;
@@ -260,6 +271,8 @@ function idbReplaceDocRowsAtomically(docId, replacements, doc = null, requireCha
         };
       }
     }
+    if (signal?.aborted) { cancel(); return; }
+    signal?.addEventListener('abort', cancel, { once: true });
     try {
       if (requireChat) {
         const chat = transaction.objectStore(CHAT_STORE).get(doc.chatId);
@@ -280,12 +293,12 @@ function idbReplaceDocRowsAtomically(docId, replacements, doc = null, requireCha
 function idbReplaceDocRows(storeName, docId, rows) {
   return idbReplaceDocRowsAtomically(String(docId || ''), [[storeName, Array.isArray(rows) ? rows : []]]);
 }
-function idbPutDocumentVersion(doc, { sections, index, links, requireChat }) {
+function idbPutDocumentVersion(doc, { sections, index, links, requireChat, signal }) {
   return idbReplaceDocRowsAtomically(doc.id, [
     [DOCSECTION_STORE, sections],
     [DOCINDEX_STORE, [index]],
     [DOCLINK_STORE, links],
-  ], doc, requireChat);
+  ], doc, { requireChat, signal });
 }
 function idbPutDocSections(docId,rows){return idbReplaceDocRows(DOCSECTION_STORE,docId,rows)}
 function idbPutDocIndex(docId,rows){return idbReplaceDocRows(DOCINDEX_STORE,docId,rows)}

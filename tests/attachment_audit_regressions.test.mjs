@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { webcrypto } from 'node:crypto';
+import { createHash, webcrypto } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 
@@ -189,8 +189,14 @@ assert.equal(state.operationMode, 'image', 'cancel must restore the pre-edit com
 assert.match(viewsSource, /Текст сокращен/, 'pending preview must expose a compact truncation status');
 assert.match(viewsSource, /aria-label="Текст сокращен: извлеченный текст ограничен лимитом обработки./, 'truncation status must have an accessible processing detail');
 assert.match(stylesSource, /\.pending-file-tile \.pending-file-truncated\{[^}]*max-width:48px[^}]*font-size:8px/, 'truncation badge styling must remain scoped to the fixed pending tile');
-assert.match(filesSource, /pdf\.js\/3\.11\.174\/pdf\.min\.js/, 'PDF.js main script remains explicitly pinned');
-assert.match(filesSource, /pdf\.js\/3\.11\.174\/pdf\.worker\.min\.js/, 'PDF.js worker must use the same pinned version');
-assert.match(filesSource, /getDocument\(\{data,isEvalSupported:false\}\)/, 'PDF.js must disable eval-based parsing');
+assert.match(filesSource, /LocalChatAI\.docPdf\.extractPages\(file\)/, 'regular PDF attachments reuse the local parser');
+assert.doesNotMatch(filesSource, /https?:[^'"\s]+pdf\.js/, 'PDF attachments must not load a CDN parser');
+for (const [file, expected] of [
+  ['pdf.min.mjs', '3a88402882cfa3e7e72c2c9b5149f52f0f88baf1c5b62aa11a41abdbc2072440'],
+  ['pdf.worker.min.mjs', '1e64c8240e54735ec5913b37acd5134747799cb8c6bb3777c70adbc01232d2aa'],
+]) {
+  const bytes = await readFile(new URL(`../assets/vendor/pdfjs/build/${file}`, import.meta.url));
+  assert.equal(createHash('sha256').update(bytes).digest('hex'), expected, `${file} must match the pinned PDF.js release`);
+}
 
 console.log('attachment audit regressions: PASS');

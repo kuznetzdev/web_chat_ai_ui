@@ -13,7 +13,7 @@
     return ns.retrieval.tokenize(value);
   }
 
-  function buildIndex({ docId, versionHash, sections }) {
+  function buildIndex({ docId, versionHash, sections }, { onProgress } = {}) {
     if (typeof docId !== 'string' || !docId || typeof versionHash !== 'string' || !versionHash || !Array.isArray(sections)) {
       throw new TypeError('Document identity and sections are required');
     }
@@ -39,9 +39,11 @@
         if (!postings.has(term)) postings.set(term, []);
         postings.get(term).push([ordinal, frequency]);
       }
+      if (onProgress && ids.length % 32 === 0) onProgress(ids.length, sections.length);
     }
     const terms = Array.from(postings, ([term, entries]) => [term, entries]);
     terms.sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
+    if (onProgress) onProgress(sections.length, sections.length);
     return {
       id: JSON.stringify([FORMAT_VERSION, docId, versionHash]),
       docId, versionHash, formatVersion: FORMAT_VERSION,
@@ -85,4 +87,4 @@
   }
 
   ns.docIndex = Object.freeze({ buildIndex, searchIndex });
-})(window);
+})(typeof window !== 'undefined' ? window : globalThis);

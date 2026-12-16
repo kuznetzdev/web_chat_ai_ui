@@ -61,8 +61,32 @@ export async function runSuite() {
     assert.ok(hits[0].score > 0);
 
     const pdf = await save('pdf-v1', '', { id: 'doc-pdf-test', name: 'unreadable.pdf' });
-    assert.ok(pdf.warning, 'PDF must report unavailable local parser');
+    assert.ok(pdf.warning, 'a PDF without an input file must not become a document');
     assert.equal(await page.evaluate(`(async () => (await idbGetDoc('doc-pdf-test')) == null && (await idbDocIndex('doc-pdf-test')).length === 0)()`), true);
+
+    const cancelledWrite = await page.evaluate(`(async () => {
+      const controller = new AbortController();
+      const original = IDBObjectStore.prototype.put;
+      let cancelledId, errorName;
+      IDBObjectStore.prototype.put = function (record) {
+        const request = original.call(this, record);
+        if (this.name === DOCINDEX_STORE) { cancelledId = record.docId; controller.abort(); }
+        return request;
+      };
+      try {
+        await window.LocalChatAI.documents.importFile(new File(['Текст для отмены. [ссылка](notes.md)'], 'cancelled.md'), {
+          chatId: getCurrentChat().id, projectId: getCurrentChat().projectId, signal: controller.signal,
+        });
+      } catch (error) {
+        errorName = error.name;
+      } finally {
+        IDBObjectStore.prototype.put = original;
+      }
+      return { errorName, attempted: Boolean(cancelledId), remaining: await idbGetDoc(cancelledId) != null ||
+        (await idbDocSections(cancelledId)).length > 0 || (await idbDocIndex(cancelledId)).length > 0 ||
+        (await idbDocLinks(cancelledId)).length > 0 };
+    })()`);
+    assert.deepEqual(cancelledWrite, { errorName: 'AbortError', attempted: true, remaining: false });
 
     const invalidImports = await page.evaluate(`(async () => {
       const outcomes = [];

@@ -327,4 +327,4 @@
     selectAgentChunks,
     formatAgentSourcesForModel
   });
-})(window);
+})(typeof window !== 'undefined' ? window : globalThis);

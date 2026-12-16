@@ -65,6 +65,14 @@ test('oversized text respects the actual retrieval token estimate', () => {
   assert.equal(result.sections.map(s => s.text).join('').replace(/\s/g, ''), text.replace(/\s/g, ''));
 });
 
+test('splitting a long line preserves Unicode characters at section boundaries', () => {
+  const limit = docs.MAX_SECTION_TOKENS * 4;
+  const text = 'a'.repeat(limit - 1) + '𠮷' + 'b'.repeat(limit + 1);
+  const { sections } = sectionize('long-line.txt', text);
+  assert.equal(sections.map(section => section.text).join(''), text);
+  assert.ok(sections.every(section => !/[\uD800-\uDBFF]$|^[\uDC00-\uDFFF]/.test(section.text)));
+});
+
 test('PDF and empty documents report explicit warnings', () => {
   assert.equal(sectionize('scan.pdf', 'untrusted').warning.code, 'pdf-text-unavailable');
   assert.equal(sectionize('empty.txt', '  ').warning.code, 'empty-document');

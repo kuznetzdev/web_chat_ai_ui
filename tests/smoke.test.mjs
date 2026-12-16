@@ -21,6 +21,7 @@ const coreScriptOrder = [
   'src/retrieval.js',
   'src/doc_sections.js',
   'src/doc_index.js',
+  'src/doc_pdf.js',
   'src/documents.js',
   'src/doc_protocol.js',
   'src/doc_chat.js',

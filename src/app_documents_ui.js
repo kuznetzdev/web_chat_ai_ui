@@ -4,10 +4,29 @@ const documentReadingUi = (() => {
   let controls;
   let listedScope = '';
   let generation = 0;
-  const pending = new Set();
+  const pending = new Map();
+  const phaseLabels = {
+    reading: 'Читаем файл',
+    extracting: 'Извлекаем текст',
+    sectioning: 'Разбиваем текст на разделы',
+    indexing: 'Строим индекс',
+    saving: 'Сохраняем документ',
+  };
+  const phaseUnits = { reading: 'bytes', extracting: 'pages', sectioning: 'sections', indexing: 'sections' };
+  const counterLabels = { bytes: 'Байты', pages: 'Страницы', sections: 'Разделы' };
+  const formatCount = new Intl.NumberFormat('ru');
+  const storageUnavailable = 'Локальное хранилище недоступно.';
 
   function scopeFor(chat) {
     return { chatId: chat.id, projectId: chat.projectId || '' };
+  }
+
+  function scopeKey(chat) {
+    return chat ? JSON.stringify(scopeFor(chat)) : '';
+  }
+
+  function isCurrent(chat, scope) {
+    return getCurrentChat() === chat && scopeKey(chat) === scope;
   }
 
   function canChange(chat) {
@@ -15,24 +34,58 @@ const documentReadingUi = (() => {
       !isBusy(chat.id) && !pending.has(chat.id));
   }
 
-  function showError(error) {
-    controls.status.textContent = String(error?.message || error);
+  function showError(message, error) {
+    const detail = error?.message;
+    controls.status.textContent = detail ? `${message} ${detail}` : message;
     toast(controls.status.textContent, 'error', 5500);
   }
 
-  async function mutate(chat, operation) {
+  async function mutate(chat, action, operation) {
     if (!canChange(chat)) return;
-    pending.add(chat.id);
+    operation.chat = chat;
+    pending.set(chat.id, operation);
     render();
+    let message, failure;
     try {
-      const message = await operation();
-      if (getCurrentChat() === chat && message) controls.status.textContent = message;
+      message = await action(operation);
     } catch (error) {
-      if (getCurrentChat() === chat) showError(error);
+      if (operation.controller?.signal.aborted && error?.name === 'AbortError') message = 'Обработка отменена.';
+      else failure = { error };
     } finally {
       pending.delete(chat.id);
-      listedScope = '';
+      if (getCurrentChat() === chat) listedScope = '';
       render();
+    }
+    if (getCurrentChat() !== chat) return;
+    if (failure) showError(operation.errorMessage, failure.error);
+    else controls.status.textContent = message;
+  }
+
+  function renderProgress(operation) {
+    const importing = Boolean(operation?.controller);
+    const cancelling = importing && operation.controller.signal.aborted;
+    controls.progress.hidden = !importing || cancelling;
+    controls.counter.hidden = controls.progress.hidden;
+    controls.cancel.hidden = !importing;
+    controls.cancel.disabled = cancelling;
+    if (!operation) return;
+
+    const { completed, total, unit, phase } = operation.progress || {};
+    const label = importing ? `${phaseLabels[phase]} «${operation.fileName}»…` : operation.message;
+    const status = cancelling ? 'Отменяем обработку…' : label;
+    if (controls.status.textContent !== status) controls.status.textContent = status;
+    const counterLabel = counterLabels[unit || phaseUnits[phase]];
+    if (!cancelling && importing && counterLabel && Number.isFinite(completed) && Number.isFinite(total) && total > 0) {
+      controls.progress.max = total;
+      controls.progress.value = completed;
+      const counter = `${counterLabel} · ${formatCount.format(completed)} из ${formatCount.format(total)}`;
+      controls.progress.setAttribute('aria-valuetext', counter);
+      controls.counter.textContent = counter;
+    } else {
+      controls.progress.removeAttribute('value');
+      controls.progress.removeAttribute('aria-valuetext');
+      controls.counter.textContent = '';
+      controls.counter.hidden = true;
     }
   }
 
@@ -43,9 +96,19 @@ const documentReadingUi = (() => {
       if (current !== generation || scope !== listedScope) return;
       const items = documents.map(documentRecord => {
         const row = document.createElement('li');
+        const info = document.createElement('div');
         const name = document.createElement('span');
         name.textContent = documentRecord.name + (documentRecord.chatId ? '' : ' · проект');
-        row.append(name);
+        info.append(name);
+        if (documentRecord.pageCount > 0) {
+          const details = document.createElement('small');
+          details.textContent = `Страниц: ${formatCount.format(documentRecord.pageCount)}`;
+          if (documentRecord.emptyPageCount > 0) {
+            details.textContent += ` · без текста: ${formatCount.format(documentRecord.emptyPageCount)}`;
+          }
+          info.append(details);
+        }
+        row.append(info);
         if (documentRecord.chatId === chat.id) {
           const remove = document.createElement('button');
           remove.type = 'button';
@@ -54,12 +117,14 @@ const documentReadingUi = (() => {
           remove.setAttribute('aria-label', `Удалить документ ${documentRecord.name}`);
           remove.disabled = !canChange(chat);
           remove.addEventListener('click', async () => {
-            if (!canChange(chat) || getCurrentChat() !== chat) return;
-            const confirmed = await confirmDialog('Удалить документ?', documentRecord.name, 'Удалить');
-            if (confirmed && getCurrentChat() === chat) await mutate(chat, async () => {
+            if (!isCurrent(chat, scope)) return;
+            const restoreFocus = document.activeElement === remove;
+            await mutate(chat, async () => {
               await idbDeleteDocumentCascade(documentRecord.id, { chatId: chat.id });
               return 'Документ удален.';
-            });
+            }, { message: 'Удаляем документ…', errorMessage: 'Не удалось удалить документ.' });
+            if (restoreFocus && getCurrentChat() === chat && controls.panel.open &&
+                (document.activeElement === document.body || document.activeElement === remove)) controls.add.focus();
           });
           row.append(remove);
         }
@@ -67,9 +132,9 @@ const documentReadingUi = (() => {
       });
       controls.list.replaceChildren(...items);
     } catch (error) {
-      if (current === generation) {
+      if (current === generation && isCurrent(chat, scope)) {
         listedScope = '';
-        showError(error);
+        if (!pending.has(chat.id)) showError('Не удалось загрузить список документов.', error);
       }
     }
   }
@@ -77,7 +142,7 @@ const documentReadingUi = (() => {
   function render() {
     if (!controls) return;
     const chat = getCurrentChat();
-    const scope = chat ? JSON.stringify([chat.id, chat.projectId]) : '';
+    const scope = scopeKey(chat);
     if (controls.scope !== scope || controls.chat !== chat) {
       generation++;
       listedScope = '';
@@ -92,7 +157,12 @@ const documentReadingUi = (() => {
     controls.add.disabled = disabled;
     controls.panel.querySelector('summary').textContent = controls.toggle.checked ? 'Локальные документы · включено' : 'Локальные документы';
     for (const remove of controls.list.querySelectorAll('button')) remove.disabled = disabled;
-    if (!state.storage.enabled) controls.status.textContent = 'Локальное хранилище недоступно.';
+    const operation = pending.get(chat?.id);
+    const active = operation?.chat === chat ? operation : null;
+    renderProgress(active);
+    if (!active && !state.storage.enabled && !state.storage.loading) {
+      if (controls.status.textContent !== storageUnavailable) controls.status.textContent = storageUnavailable;
+    } else if (controls.status.textContent === storageUnavailable) controls.status.textContent = '';
     if (controls.panel.open && chat && state.storage.enabled && listedScope !== scope) {
       listedScope = scope;
       void renderList(chat, scope);
@@ -105,20 +175,55 @@ const documentReadingUi = (() => {
     const toggle = document.getElementById('documentReadingModeToggle');
     const input = document.getElementById('documentReadingInput');
     const add = document.getElementById('documentReadingAdd');
-    controls = { panel, toggle, input, add, status: document.getElementById('documentReadingStatus'), list: document.getElementById('documentReadingList') };
+    const cancel = document.getElementById('documentReadingCancel');
+    controls = {
+      panel, toggle, input, add, cancel,
+      status: document.getElementById('documentReadingStatus'),
+      progress: document.getElementById('documentReadingProgress'),
+      counter: document.getElementById('documentReadingCounter'),
+      list: document.getElementById('documentReadingList'),
+    };
     panel.addEventListener('toggle', () => { if (panel.open) listedScope = ''; render(); });
-    add.addEventListener('click', () => { if (canChange(getCurrentChat())) input.click(); });
+    let pickerScope = '';
+    add.addEventListener('click', () => {
+      const chat = getCurrentChat();
+      if (!canChange(chat)) return;
+      pickerScope = scopeKey(chat);
+      input.click();
+    });
+    input.addEventListener('cancel', () => { pickerScope = ''; });
     input.addEventListener('change', () => {
       const file = input.files[0];
       input.value = '';
       const chat = getCurrentChat();
-      if (!file || !chat) return;
-      void mutate(chat, async () => {
-        controls.status.textContent = 'Чтение и индексация документа…';
+      const expectedScope = pickerScope;
+      pickerScope = '';
+      if (!file || !chat || (expectedScope && expectedScope !== scopeKey(chat))) return;
+      const scope = scopeFor(chat);
+      const controller = new AbortController();
+      void mutate(chat, async operation => {
         await persistChat(chat);
-        const result = await window.LocalChatAI.documents.importFile(file, scopeFor(chat));
-        return result.warning?.message || result.extractionWarning || `Документ «${result.document.name}» добавлен.`;
-      });
+        controller.signal.throwIfAborted();
+        const result = await window.LocalChatAI.documents.importFile(file, {
+          ...scope,
+          signal: controller.signal,
+          onProgress(progress) {
+            if (controller.signal.aborted || !phaseLabels[progress.phase]) return;
+            operation.progress = progress;
+            if (getCurrentChat() === chat) renderProgress(operation);
+          },
+        });
+        if (!result.document) return result.warning?.message || result.extractionWarning || 'В документе нет текста для чтения.';
+        const success = `Документ «${result.document.name}» добавлен.`;
+        return result.extractionWarning ? `${success} ${result.extractionWarning}` : success;
+      }, { controller, fileName: file.name, progress: { phase: 'reading' }, errorMessage: 'Не удалось добавить документ.' });
+    });
+    cancel.addEventListener('click', () => {
+      const chat = getCurrentChat();
+      const operation = pending.get(chat?.id);
+      if (!operation?.controller || operation.chat !== chat) return;
+      operation.controller.abort();
+      renderProgress(operation);
     });
     toggle.addEventListener('change', () => {
       const chat = getCurrentChat();
@@ -133,7 +238,7 @@ const documentReadingUi = (() => {
           throw error;
         }
         return enabled ? 'Режим чтения включен.' : 'Режим чтения выключен.';
-      });
+      }, { message: 'Сохраняем режим чтения…', errorMessage: 'Не удалось изменить режим чтения.' });
     });
     render();
   }

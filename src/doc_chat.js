@@ -85,7 +85,10 @@
     function answerResult(action) {
       const total = docs.reduce((sum, doc) => sum + doc.sections, 0);
       const incomplete = delivered.size < total;
-      return {text:action.text + (incomplete ? '\n\nОграничение: ответ основан на выбранных фрагментах, полнота покрытия документов не подтверждена.' : ''), sourceManifest:[]};
+      const hasUnreadablePages = snapshot.some(({ document }) => document.emptyPageCount > 0);
+      const coverageNote = incomplete ? '\n\nОграничение: ответ основан на выбранных фрагментах, полнота покрытия документов не подтверждена.' : '';
+      const pdfNote = hasUnreadablePages ? '\n\nВ коллекции есть страницы PDF без извлеченного текста.' : '';
+      return {text:action.text + coverageNote + pdfNote, sourceManifest:[]};
     }
     function noEvidence() {
       return {text:'Не удалось найти доступные подтверждающие фрагменты документов для ответа на вопрос.', sourceManifest:[]};
