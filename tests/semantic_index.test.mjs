@@ -99,6 +99,29 @@ assert.equal(changedPlan.sourcesToIndex.map((source) => source.id).join(','), 'c
 assert.equal(changedPlan.staleRecordIds.some((id) => id.includes('cart-policy')), true);
 assert.equal(changedPlan.sourcesToIndex.some((source) => source.id === 'ops'), false);
 
+// Файл уменьшился: старые лишние чанки не должны оставаться в кэше.
+const longFile = [{ id: 'long-doc', sourceId: 'F9', name: 'long.md', text: 'alpha '.repeat(120), fingerprint: 'long-v1' }];
+const longChunks = retrieval.chunkAgentFiles(longFile, { chunkSize: 50, chunkOverlap: 0 });
+assert.ok(longChunks.length > 1, 'fixture must produce more than one chunk');
+const longRecords = semanticIndex.createSemanticChunkRecords({
+  sourceKind: 'attachment',
+  embeddingModel: 'test-embedding',
+  dimensions: 3,
+  chunks: longChunks,
+  vectors: longChunks.map(() => [1, 0, 0]),
+});
+const shrunkPlan = semanticIndex.planSemanticIndexing([longChunks[0]], longRecords, {
+  sourceKind: 'attachment',
+  embeddingModel: 'test-embedding',
+});
+assert.equal(shrunkPlan.reusedRecords.length, 0, 'a partial chunk match must not reuse the cached group');
+assert.equal(shrunkPlan.sourcesToIndex.length, 1, 'the shrunk file must be reindexed from its current chunks');
+assert.equal(
+  shrunkPlan.staleRecordIds.length,
+  longRecords.length,
+  'every cached chunk of a partially matching file must be marked stale',
+);
+
 const selected = semanticIndex.selectSemanticChunks([0.96, 0.04, 0], records, {
   topK: 2,
   threshold: 0.2,

@@ -141,20 +141,33 @@
     const reusedRecords = [];
     const staleRecordIds = [];
     const desiredKeys = new Set();
+    const desiredByKey = new Map();
 
     desiredSources.forEach((source) => {
       const key = sourceKey(sourceKindValue, source);
-      const fingerprint = sourceFingerprint(source);
       desiredKeys.add(key);
+      if (!desiredByKey.has(key)) desiredByKey.set(key, { sources: [], fingerprints: new Set() });
+      const entry = desiredByKey.get(key);
+      entry.sources.push(source);
+      entry.fingerprints.add(sourceFingerprint(source));
+    });
+
+    desiredByKey.forEach((entry, key) => {
       const group = recordGroups.get(key) || [];
+      // Переиспользуем кэш только если совпадает весь набор чанков файла.
+      // Частичное совпадение оставляло бы в индексе векторы удалённых чанков.
       const reusable = group.filter((record) => (
-        record?.fingerprint === fingerprint
-        && (!embeddingModel || record?.embeddingModel === embeddingModel)
+        (!embeddingModel || record?.embeddingModel === embeddingModel)
+        && entry.fingerprints.has(record?.fingerprint)
       ));
-      if (reusable.length) {
+      const completeMatch = group.length > 0
+        && reusable.length === group.length
+        && reusable.length === entry.sources.length
+        && group.every((record) => entry.fingerprints.has(record?.fingerprint));
+      if (completeMatch) {
         reusedRecords.push(...reusable);
       } else {
-        sourcesToIndex.push(source);
+        sourcesToIndex.push(...entry.sources);
         staleRecordIds.push(...group.map((record) => record.id).filter(Boolean));
       }
     });
