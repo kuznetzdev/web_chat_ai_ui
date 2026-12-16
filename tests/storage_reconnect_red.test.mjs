@@ -58,9 +58,10 @@ function createContext({ healthyAfterReconnect }) {
   const context = vm.createContext({
     window, state, setTimeout, clearTimeout, queueMicrotask, structuredClone,
     console: { warn: (...args) => warnings.push(args) },
-    DB_NAME: 'web-chat-ai-ui-v4', DB_VERSION: 5, CHAT_STORE: 'chats', META_STORE: 'meta',
+    DB_NAME: 'web-chat-ai-ui-v4', DB_VERSION: 6, CHAT_STORE: 'chats', META_STORE: 'meta',
     AGENT_STORE: 'agents', AGENTFILE_STORE: 'agentfiles', AGENTCHUNK_STORE: 'agentchunks',
     SEMANTICCHUNK_STORE: 'semanticchunks', FILE_STORE: 'files',
+    DOC_STORE: 'docs', DOCSECTION_STORE: 'docSections', DOCINDEX_STORE: 'docIndex', DOCLINK_STORE: 'docLinks',
     DEFAULT_COMPACTION_SETTINGS: {}, DEFAULT_GLOBAL_SYSTEM_PROMPT: '',
     nowIso: () => '2026-07-24T08:00:00.000Z', uid: () => 'generated-id',
     readSettingsSnapshot: () => ({ baseUrl: 'https://api.example/v1', modelId: 'model', apiKey: '' }),
@@ -121,9 +122,10 @@ async function createVersionChangeContext() {
   const context = vm.createContext({
     window, state, setTimeout, clearTimeout, queueMicrotask, structuredClone,
     console: { warn() {} },
-    DB_NAME: 'web-chat-ai-ui-v4', DB_VERSION: 5, CHAT_STORE: 'chats', META_STORE: 'meta',
+    DB_NAME: 'web-chat-ai-ui-v4', DB_VERSION: 6, CHAT_STORE: 'chats', META_STORE: 'meta',
     AGENT_STORE: 'agents', AGENTFILE_STORE: 'agentfiles', AGENTCHUNK_STORE: 'agentchunks',
     SEMANTICCHUNK_STORE: 'semanticchunks', FILE_STORE: 'files',
+    DOC_STORE: 'docs', DOCSECTION_STORE: 'docSections', DOCINDEX_STORE: 'docIndex', DOCLINK_STORE: 'docLinks',
     DEFAULT_COMPACTION_SETTINGS: {}, DEFAULT_GLOBAL_SYSTEM_PROMPT: '',
     nowIso: () => '2026-07-24T08:00:00.000Z', uid: () => 'generated-id',
     readSettingsSnapshot: () => ({ baseUrl: 'https://api.example/v1', modelId: 'model', apiKey: '' }),
@@ -235,9 +237,10 @@ async function createAgentFilesRecoveryContext(initialState) {
   const context = vm.createContext({
     window, state, setTimeout, clearTimeout, queueMicrotask, structuredClone,
     console: { warn() {} },
-    DB_NAME: 'web-chat-ai-ui-v4', DB_VERSION: 5, CHAT_STORE: 'chats', META_STORE: 'meta',
+    DB_NAME: 'web-chat-ai-ui-v4', DB_VERSION: 6, CHAT_STORE: 'chats', META_STORE: 'meta',
     AGENT_STORE: 'agents', AGENTFILE_STORE: 'agentfiles', AGENTCHUNK_STORE: 'agentchunks',
     SEMANTICCHUNK_STORE: 'semanticchunks', FILE_STORE: 'files',
+    DOC_STORE: 'docs', DOCSECTION_STORE: 'docSections', DOCINDEX_STORE: 'docIndex', DOCLINK_STORE: 'docLinks',
   });
   new vm.Script(readFileSync(resolve(root, 'src/db.js'), 'utf8'), { filename: 'src/db.js' }).runInContext(context);
   if (initialState === 'versionchange') {
@@ -253,6 +256,7 @@ function createWorkspaceRecoveryContext() {
     meta: new Map([['app', { key: 'app', activeAgentId: 'old-agent' }]]),
     agents: new Map([['old-agent', { id: 'old-agent', name: 'Previous agent' }]]),
     agentfiles: new Map(), agentchunks: new Map(), semanticchunks: new Map(), files: new Map(),
+    docs: new Map(), docSections: new Map(), docIndex: new Map(), docLinks: new Map(),
   };
   let opens = 0;
   let transactions = 0;
@@ -313,9 +317,10 @@ function createWorkspaceRecoveryContext() {
   const context = vm.createContext({
     window, state, setTimeout, clearTimeout, queueMicrotask, structuredClone,
     console: { warn() {} },
-    DB_NAME: 'web-chat-ai-ui-v4', DB_VERSION: 5, CHAT_STORE: 'chats', META_STORE: 'meta',
+    DB_NAME: 'web-chat-ai-ui-v4', DB_VERSION: 6, CHAT_STORE: 'chats', META_STORE: 'meta',
     AGENT_STORE: 'agents', AGENTFILE_STORE: 'agentfiles', AGENTCHUNK_STORE: 'agentchunks',
-    SEMANTICCHUNK_STORE: 'semanticchunks', FILE_STORE: 'files', DEFAULT_COMPACTION_SETTINGS: {},
+    SEMANTICCHUNK_STORE: 'semanticchunks', FILE_STORE: 'files',
+    DOC_STORE: 'docs', DOCSECTION_STORE: 'docSections', DOCINDEX_STORE: 'docIndex', DOCLINK_STORE: 'docLinks', DEFAULT_COMPACTION_SETTINGS: {},
     DEFAULT_GLOBAL_SYSTEM_PROMPT: '', DEFAULT_SETTINGS: {}, getSettingsViewMode: () => 'simple', nowIso: () => '2026-07-24T08:00:00.000Z',
     uid: () => 'generated-id', readSettingsSnapshot: () => ({}), createEmptyChat: () => ({ id: 'generated-chat' }),
   });

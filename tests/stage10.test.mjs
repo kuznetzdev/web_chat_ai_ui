@@ -23,9 +23,15 @@ const coreScriptOrder = [
   'src/constants.js',
   'src/core.js',
   'src/db.js',
+  'src/context_window.js',
   'src/markdown.js',
   'src/file_parsers.js',
   'src/retrieval.js',
+  'src/doc_sections.js',
+  'src/doc_index.js',
+  'src/documents.js',
+  'src/doc_protocol.js',
+  'src/doc_chat.js',
   'src/semantic_index.js',
   'src/provider_adapter.js',
 ];
@@ -45,6 +51,7 @@ const appScriptOrder = [
   'src/app_insights.js',
   'src/app_view_export_import.js',
   'src/app_view_scroll.js',
+  'src/app_documents_ui.js',
   'src/app_views.js',
   'assets/vendor/anime.umd.min.js',
   'src/app_motion.js',
@@ -53,7 +60,7 @@ const appScriptOrder = [
 assert.deepEqual(scriptSources, [
   ...coreScriptOrder,
   ...appScriptOrder,
-], 'HTML must load constants/core/db/markdown/file_parsers/retrieval/app in dependency order');
+], 'HTML must load core and app scripts in dependency order');
 
 const thinkingDomIds = [
   'thinkingToggle',

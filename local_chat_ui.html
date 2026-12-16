@@ -6,7 +6,7 @@
 <title>Local Chat AI UI</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="src/fonts.css?v=0.24.1-onest-local-r1">
-  <link rel="stylesheet" href="src/styles.css?v=0.24.1-artifact-redesign-r2">
+  <link rel="stylesheet" href="src/styles.css?v=0.24.1-document-chat-r1">
 </head>
 <body>
 <div class="app" id="app">
@@ -306,6 +306,15 @@
                   <label class="operation-choice"><input id="operationEmbeddingsRadio" name="operationMode" type="radio" value="embeddings"><span>Векторы</span></label>
                 </fieldset>
                 <div class="composer-tools-section-label" role="heading" aria-level="3">Источники</div>
+                <details id="documentReadingPanel" class="document-reading-panel">
+                  <summary>Локальные документы</summary>
+                  <label><input id="documentReadingModeToggle" type="checkbox" aria-describedby="documentReadingHint"> Читать документы в этом чате</label>
+                  <p id="documentReadingHint">Модель получит выбранные фрагменты. Поиск в интернете и другие источники для этого запроса выключены.</p>
+                  <button id="documentReadingAdd" class="btn btn-secondary btn-sm" type="button">Добавить документ</button>
+                  <input id="documentReadingInput" type="file" accept=".md,.markdown,.mdx,.txt,.html,.htm,.docx,.pdf" hidden>
+                  <p id="documentReadingStatus" role="status"></p>
+                  <ul id="documentReadingList" aria-label="Локальные документы"></ul>
+                </details>
                 <label class="web-search-quick-toggle" data-ui-align="web-search-toolbar">
                   <span class="toggle-title" id="webSearchQuickToggleTitle">Интернет-поиск</span>
                   <span class="toggle"><input id="webSearchQuickToggle" type="checkbox" aria-labelledby="webSearchQuickToggleTitle"><span></span></span>
@@ -616,11 +625,16 @@
 </div>
 <script src="src/constants.js?v=0.24.1"></script>
 <script src="src/core.js?v=0.24.1-model-catalog"></script>
-<script src="src/db.js?v=0.24.1-profile-atomic-r2"></script>
+<script src="src/db.js?v=0.24.1-document-chat-r1"></script>
 <script src="src/context_window.js?v=0.24.1-doc-budget-r1"></script>
 <script src="src/markdown.js?v=0.24.1"></script>
 <script src="src/file_parsers.js?v=0.24.1"></script>
 <script src="src/retrieval.js?v=0.24.1"></script>
+<script src="src/doc_sections.js?v=0.24.1-local-documents-r1"></script>
+<script src="src/doc_index.js?v=0.24.1-local-documents-r1"></script>
+<script src="src/documents.js?v=0.24.1-document-chat-r1"></script>
+<script src="src/doc_protocol.js?v=0.24.1-document-chat-r1"></script>
+<script src="src/doc_chat.js?v=0.24.1-document-chat-r1"></script>
 <script src="src/semantic_index.js?v=0.24.1"></script>
 <script src="src/provider_adapter.js?v=0.24.1"></script>
 <script src="src/app_connections.js?v=0.24.1"></script>
@@ -632,13 +646,14 @@
 <script src="src/app_compaction.js?v=0.24.1"></script>
 <script src="src/app_semantic_sources.js?v=0.24.1"></script>
 <script src="src/app_source_manifest.js?v=0.24.1"></script>
-<script src="src/app_requests.js?v=0.24.1-model-catalog-r3"></script>
+<script src="src/app_requests.js?v=0.24.1-document-chat-r1"></script>
 <script src="src/app_view_markdown_preview.js?v=0.24.1"></script>
 <script src="src/app_view_dialogs.js?v=0.24.1"></script>
 <script src="src/app_insights.js?v=0.24.1-panel-owner-r1"></script>
 <script src="src/app_view_export_import.js?v=0.24.1-download-guard-r1"></script>
 <script src="src/app_view_scroll.js?v=0.24.1"></script>
-<script src="src/app_views.js?v=0.24.1-profile-switch-atomic-r1"></script>
+<script src="src/app_documents_ui.js?v=0.24.1-document-chat-r1"></script>
+<script src="src/app_views.js?v=0.24.1-document-chat-r1"></script>
 <script src="assets/vendor/anime.umd.min.js?v=4.5.0"></script>
 <script src="src/app_motion.js?v=0.24.1-motion-r1"></script>
 <script src="src/app.js?v=0.24.1-settings-mode-r1"></script>

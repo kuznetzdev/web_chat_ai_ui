@@ -45,6 +45,7 @@ function createExportImportController(deps) {
     confirmDialog,
     getWorkspace,
     buildWorkspaceBackup,
+    buildWorkspaceBackupWithDocuments,
     normalizeWorkspaceBackup,
     replaceWorkspaceAtomically,
     onSnapshotChange,
@@ -291,7 +292,10 @@ function createExportImportController(deps) {
     if (typeof getWorkspace !== 'function' || typeof buildWorkspaceBackup !== 'function') {
       throw new Error('Полный экспорт рабочего пространства недоступен.');
     }
-    const backup = buildWorkspaceBackup(getWorkspace());
+    // Явный экспорт включает локальные документы; автоснапшоты остаются без них.
+    const backup = typeof buildWorkspaceBackupWithDocuments === 'function'
+      ? await buildWorkspaceBackupWithDocuments(getWorkspace())
+      : buildWorkspaceBackup(getWorkspace());
     const date = String(nowIso()).slice(0, 10);
     downloadText(`web-chat-ai-workspace-${date}.json`, JSON.stringify(backup, null, 2), 'application/json;charset=utf-8');
     toast('Резервная копия рабочего пространства готова', 'success');

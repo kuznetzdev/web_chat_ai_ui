@@ -89,6 +89,8 @@ function workspaceTransactionHarness(){
   const state={storage:{enabled:true},currentChatId:'old'};
   const ctx=vm.createContext({
     state,META_STORE:'meta',CHAT_STORE:'chats',
+    documentStoreNames:()=>['docs','docSections','docIndex','docLinks'],
+    enqueueScopedDocumentDeletion:()=>{},
     currentAppMetaRecord:()=>({key:'app',currentChatId:state.currentChatId,activeProjectId:'inbox',currentProfileId:'A'}),
     sanitizeSettingsForStorage:value=>value,
     clone:structuredClone,

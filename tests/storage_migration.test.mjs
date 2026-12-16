@@ -62,9 +62,9 @@ function assertFilesDoNotContain(needle, files, label) {
 
 const { db, context, window } = loadStorageHelpers();
 
-assert.equal(db.WORKSPACE_SCHEMA_VERSION, 4);
-assert.equal(db.DB_SCHEMA_VERSION, 5);
-assert.equal(db.storageHealth().dbSchemaVersion, 5);
+assert.equal(db.WORKSPACE_SCHEMA_VERSION, 5);
+assert.equal(db.DB_SCHEMA_VERSION, 6);
+assert.equal(db.storageHealth().dbSchemaVersion, 6);
 
 {
   const createdStores = [];
@@ -86,7 +86,7 @@ assert.equal(db.storageHealth().dbSchemaVersion, 5);
   const fakeIndexedDb = {
     open(name, version) {
       assert.equal(name, 'web-chat-ai-ui-v4');
-      assert.equal(version, 5);
+      assert.equal(version, 6);
       request.result = fakeDb;
       request.transaction = {
         objectStore(storeName) {
@@ -117,6 +117,10 @@ assert.equal(db.storageHealth().dbSchemaVersion, 5);
     ['agentchunks', 'id'],
     ['semanticchunks', 'id'],
     ['files', 'id'],
+    ['docs', 'id'],
+    ['docSections', 'id'],
+    ['docIndex', 'id'],
+    ['docLinks', 'id'],
   ]);
   assert.ok(createdIndexes.some((row) => row[0] === 'agentfiles' && row[1] === 'agentId' && row[2] === 'agentId'));
 }
@@ -153,6 +157,8 @@ assert.equal(backup.files[0].name, 'legacy.txt');
 assert.equal(backup.files[0].text, 'kept text');
 assert.equal(backup.semanticVectorCache.exported, false);
 assert.equal(backup.semanticVectorCache.reason, 'local-only-regenerable-index');
+assert.equal(backup.documents.exported, false, 'automatic workspace backups must not embed local document text');
+assert.equal(backup.documents.reason, 'local-only-large-document-text');
 assert.equal(JSON.stringify(backup).includes('local vector cache must stay local'), false, 'workspace backup must not export semantic vector cache records');
 assert.equal(JSON.stringify(backup).includes('lowercase vector cache must stay local'), false, 'workspace backup must not export semanticchunks store records');
 assert.equal(JSON.stringify(backup).includes('nested local vector cache must stay local'), false, 'workspace backup must not export nested semantic vector cache records');
@@ -545,7 +551,7 @@ assert.doesNotMatch(JSON.stringify(singleChatBackup), /single-key/);
   const fakeIndexedDb = {
     open(name, version) {
       assert.equal(name, 'web-chat-ai-ui-v4');
-      assert.equal(version, 5);
+      assert.equal(version, 6);
       setTimeout(() => request.onblocked?.(), 0);
       return request;
     },
@@ -564,7 +570,7 @@ assert.doesNotMatch(JSON.stringify(singleChatBackup), /single-key/);
   const fakeIndexedDb = {
     open(name, version) {
       assert.equal(name, 'web-chat-ai-ui-v4');
-      assert.equal(version, 5);
+      assert.equal(version, 6);
       request.result = fakeDb;
       setTimeout(() => request.onsuccess?.(), 0);
       return request;

@@ -492,14 +492,15 @@ export class BrowserPage {
 }
 
 export class BrowserController {
-  constructor(browserProcess, userDataDir, downloadDir, connection) {
+  constructor(browserProcess, userDataDir, downloadDir, connection, ownsUserDataDir = true) {
     this.browserProcess = browserProcess;
     this.userDataDir = userDataDir;
     this.downloadDir = downloadDir;
     this.connection = connection;
+    this.ownsUserDataDir = ownsUserDataDir;
   }
 
-  static async launch(executablePath) {
+  static async launch(executablePath, { userDataDir: suppliedUserDataDir = null } = {}) {
     let userDataDir = null;
     let downloadDir = null;
     let browserProcess = null;
@@ -507,7 +508,7 @@ export class BrowserController {
     let stderrTail = '';
 
     try {
-      userDataDir = await mkdtemp(join(tmpdir(), 'web-chat-ai-browser-'));
+      userDataDir = suppliedUserDataDir || await mkdtemp(join(tmpdir(), 'web-chat-ai-browser-'));
       downloadDir = await mkdtemp(join(tmpdir(), 'web-chat-ai-downloads-'));
       browserProcess = spawn(executablePath, [
         '--headless=new',
@@ -545,7 +546,7 @@ export class BrowserController {
         downloadPath: downloadDir,
         eventsEnabled: true,
       });
-      return new BrowserController(browserProcess, userDataDir, downloadDir, connection);
+      return new BrowserController(browserProcess, userDataDir, downloadDir, connection, !suppliedUserDataDir);
     } catch (error) {
       connection?.close();
       const failures = [error];
@@ -555,7 +556,7 @@ export class BrowserController {
         failures.push(terminationError);
       }
       try {
-        await removeBrowserTemporaryDirectories(userDataDir, downloadDir);
+        await removeBrowserTemporaryDirectories(suppliedUserDataDir ? null : userDataDir, downloadDir);
       } catch (cleanupError) {
         failures.push(cleanupError);
       }
@@ -587,7 +588,7 @@ export class BrowserController {
     this.connection.close();
     const exited = await waitForBrowserProcessExit(this.browserProcess, 1_500);
     if (!exited) await terminateBrowserProcess(this.browserProcess);
-    await removeBrowserTemporaryDirectories(this.userDataDir, this.downloadDir);
+    await removeBrowserTemporaryDirectories(this.ownsUserDataDir ? this.userDataDir : null, this.downloadDir);
   }
 }
 

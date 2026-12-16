@@ -1,5 +1,5 @@
 'use strict';
-function openDb({timeoutMs=15000}={}){return new Promise((resolve,reject)=>{const idb=window.indexedDB;if(!idb)return reject(new Error('IndexedDB is not supported'));let settled=false;let timer=null;let blocked=false;const finish=(error,db=null)=>{if(settled){if(db&&typeof db.close==='function'){try{db.close()}catch{}}return}settled=true;if(timer)clearTimeout(timer);if(error)reject(error);else resolve(db)};let r;try{r=idb.open(DB_NAME,DB_VERSION)}catch(error){finish(error);return}timer=setTimeout(()=>{const reason=blocked?'IndexedDB upgrade is blocked by another open tab. Close other tabs with this app or continue in memory-only mode.':`IndexedDB open timed out after ${timeoutMs}ms. Close other tabs with this app or continue in memory-only mode.`;finish(new Error(reason))},timeoutMs);r.onupgradeneeded=()=>{const db=r.result;const tx=r.transaction;if(!db.objectStoreNames.contains(CHAT_STORE))db.createObjectStore(CHAT_STORE,{keyPath:'id'});if(!db.objectStoreNames.contains(META_STORE))db.createObjectStore(META_STORE,{keyPath:'key'});if(!db.objectStoreNames.contains(AGENT_STORE))db.createObjectStore(AGENT_STORE,{keyPath:'id'});if(!db.objectStoreNames.contains(AGENTFILE_STORE)){const af=db.createObjectStore(AGENTFILE_STORE,{keyPath:'id'});if(af&&typeof af.createIndex==='function')af.createIndex('agentId','agentId',{unique:false})}if(!db.objectStoreNames.contains(AGENTCHUNK_STORE))db.createObjectStore(AGENTCHUNK_STORE,{keyPath:'id'});if(!db.objectStoreNames.contains(SEMANTICCHUNK_STORE)){const s=db.createObjectStore(SEMANTICCHUNK_STORE,{keyPath:'id'});if(s&&typeof s.createIndex==='function'){s.createIndex('sourceKey','sourceKey',{unique:false});s.createIndex('fingerprint','fingerprint',{unique:false});s.createIndex('embeddingModel','embeddingModel',{unique:false});s.createIndex('updatedAt','updatedAt',{unique:false})}}if(!db.objectStoreNames.contains(FILE_STORE))db.createObjectStore(FILE_STORE,{keyPath:'id'});try{const agentFiles=tx&&typeof tx.objectStore==='function'?tx.objectStore(AGENTFILE_STORE):null;if(agentFiles&&typeof agentFiles.createIndex==='function'&&agentFiles.indexNames&&!agentFiles.indexNames.contains('agentId'))agentFiles.createIndex('agentId','agentId',{unique:false})}catch(error){console.warn('agentfiles agentId index upgrade skipped',error)}};r.onblocked=()=>{blocked=true};r.onsuccess=()=>{const db=r.result;db.onversionchange=()=>{if(state?.storage?.db===db)state.storage.db=null;try{db.close()}catch{}};finish(null,db)};r.onerror=()=>finish(r.error||new Error('IndexedDB open failed'))})}
+function openDb({timeoutMs=15000}={}){return new Promise((resolve,reject)=>{const idb=window.indexedDB;if(!idb)return reject(new Error('IndexedDB is not supported'));let settled=false;let timer=null;let blocked=false;const finish=(error,db=null)=>{if(settled){if(db&&typeof db.close==='function'){try{db.close()}catch{}}return}settled=true;if(timer)clearTimeout(timer);if(error)reject(error);else resolve(db)};let r;try{r=idb.open(DB_NAME,DB_VERSION)}catch(error){finish(error);return}timer=setTimeout(()=>{const reason=blocked?'IndexedDB upgrade is blocked by another open tab. Close other tabs with this app or continue in memory-only mode.':`IndexedDB open timed out after ${timeoutMs}ms. Close other tabs with this app or continue in memory-only mode.`;finish(new Error(reason))},timeoutMs);r.onupgradeneeded=()=>{const db=r.result;const tx=r.transaction;if(!db.objectStoreNames.contains(CHAT_STORE))db.createObjectStore(CHAT_STORE,{keyPath:'id'});if(!db.objectStoreNames.contains(META_STORE))db.createObjectStore(META_STORE,{keyPath:'key'});if(!db.objectStoreNames.contains(AGENT_STORE))db.createObjectStore(AGENT_STORE,{keyPath:'id'});if(!db.objectStoreNames.contains(AGENTFILE_STORE)){const af=db.createObjectStore(AGENTFILE_STORE,{keyPath:'id'});if(af&&typeof af.createIndex==='function')af.createIndex('agentId','agentId',{unique:false})}if(!db.objectStoreNames.contains(AGENTCHUNK_STORE))db.createObjectStore(AGENTCHUNK_STORE,{keyPath:'id'});if(!db.objectStoreNames.contains(SEMANTICCHUNK_STORE)){const s=db.createObjectStore(SEMANTICCHUNK_STORE,{keyPath:'id'});if(s&&typeof s.createIndex==='function'){s.createIndex('sourceKey','sourceKey',{unique:false});s.createIndex('fingerprint','fingerprint',{unique:false});s.createIndex('embeddingModel','embeddingModel',{unique:false});s.createIndex('updatedAt','updatedAt',{unique:false})}}if(!db.objectStoreNames.contains(FILE_STORE))db.createObjectStore(FILE_STORE,{keyPath:'id'});if(!db.objectStoreNames.contains(DOC_STORE)){const d=db.createObjectStore(DOC_STORE,{keyPath:'id'});if(d&&typeof d.createIndex==='function'){d.createIndex('chatId','chatId',{unique:false});d.createIndex('projectId','projectId',{unique:false});d.createIndex('contentHash','contentHash',{unique:false});d.createIndex('updatedAt','updatedAt',{unique:false})}}if(!db.objectStoreNames.contains(DOCSECTION_STORE)){const ds=db.createObjectStore(DOCSECTION_STORE,{keyPath:'id'});if(ds&&typeof ds.createIndex==='function'){ds.createIndex('docId','docId',{unique:false});ds.createIndex('versionHash','versionHash',{unique:false});ds.createIndex('docId_versionHash',['docId','versionHash'],{unique:false})}}if(!db.objectStoreNames.contains(DOCINDEX_STORE)){const di=db.createObjectStore(DOCINDEX_STORE,{keyPath:'id'});if(di&&typeof di.createIndex==='function'){di.createIndex('docId','docId',{unique:false});di.createIndex('versionHash','versionHash',{unique:false});di.createIndex('docId_versionHash',['docId','versionHash'],{unique:false})}}if(!db.objectStoreNames.contains(DOCLINK_STORE)){const dl=db.createObjectStore(DOCLINK_STORE,{keyPath:'id'});if(dl&&typeof dl.createIndex==='function'){dl.createIndex('docId','docId',{unique:false});dl.createIndex('toDocId','toDocId',{unique:false});dl.createIndex('docId_versionHash',['docId','versionHash'],{unique:false})}}try{const agentFiles=tx&&typeof tx.objectStore==='function'?tx.objectStore(AGENTFILE_STORE):null;if(agentFiles&&typeof agentFiles.createIndex==='function'&&agentFiles.indexNames&&!agentFiles.indexNames.contains('agentId'))agentFiles.createIndex('agentId','agentId',{unique:false})}catch(error){console.warn('agentfiles agentId index upgrade skipped',error)}};r.onblocked=()=>{blocked=true};r.onsuccess=()=>{const db=r.result;db.onversionchange=()=>{if(state?.storage?.db===db)state.storage.db=null;try{db.close()}catch{}};finish(null,db)};r.onerror=()=>finish(r.error||new Error('IndexedDB open failed'))})}
 function isRecoverableDbError(error){const message=String(error?.message||error||'');return error?.name==='InvalidStateError'||/database connection is closing|connection is closing|database is closed/i.test(message)}
 function invalidateStorageDb(db){if(state?.storage?.db===db)state.storage.db=null}
 async function reconnectStorageDb(){if(!state?.storage?.enabled)throw new Error('IndexedDB storage is disabled');if(state.storage.reconnectPromise)return state.storage.reconnectPromise;state.storage.reconnectPromise=(async()=>{const previous=state.storage.db;invalidateStorageDb(previous);try{if(previous&&typeof previous.close==='function')previous.close()}catch{}const db=await openDb();state.storage.db=db;return db})().finally(()=>{state.storage.reconnectPromise=null});return state.storage.reconnectPromise}
@@ -133,28 +133,29 @@ async function persistChatDeletionAtomically(chatIds,{currentChatId,fallbackChat
   if(!state.storage.enabled)throw new Error('Локальное хранилище недоступно.');
   const meta={...currentAppMetaRecord(),currentChatId:currentChatId||state.currentChatId,activeProjectId:currentChat?.projectId||'inbox',activeAgentId:currentChat?.agentId||'',currentProfileId:currentChat?.connectionProfileId||''};
   if(currentChat?.settings)meta.settings=sanitizeSettingsForStorage(currentChat.settings);
-  await idbTransaction([META_STORE,CHAT_STORE],'readwrite',transaction=>{
+  await idbTransaction([META_STORE,CHAT_STORE,...documentStoreNames()],'readwrite',transaction=>{
     const completion=waitForTransaction(transaction);
     const store=transaction.objectStore(CHAT_STORE);
-    for(const id of chatIds)store.delete(id);
+    for(const id of chatIds){store.delete(id);enqueueScopedDocumentDeletion(transaction,'chatId',id)}
     if(fallbackChat)store.put(typeof clone==='function'?clone(fallbackChat):structuredClone(fallbackChat));
     transaction.objectStore(META_STORE).put(meta);
     return completion;
   });
 }
-async function persistProjectDeletion(meta,chats,files){
+async function persistProjectDeletion(meta,chats,files,projectId){
   if(!state.storage.enabled)throw new Error('Локальное сохранение недоступно; проект оставлен без изменений.');
-  await idbTransaction([META_STORE,CHAT_STORE,FILE_STORE],'readwrite',transaction=>{
+  await idbTransaction([META_STORE,CHAT_STORE,FILE_STORE,...documentStoreNames()],'readwrite',transaction=>{
     const completion=waitForTransaction(transaction);
     transaction.objectStore(META_STORE).put(typeof clone==='function'?clone(meta):structuredClone(meta));
     for(const chat of chats){
       const id=chat?.id;
-      if(id)transaction.objectStore(CHAT_STORE).delete(id);
+      if(id){transaction.objectStore(CHAT_STORE).delete(id);enqueueScopedDocumentDeletion(transaction,'chatId',id)}
     }
     for(const file of files){
       const id=file?.id;
       if(id)transaction.objectStore(FILE_STORE).delete(id);
     }
+    if(projectId)enqueueScopedDocumentDeletion(transaction,'projectId',projectId);
     return completion;
   });
 }
@@ -223,12 +224,150 @@ async function idbPutFiles(files){
 async function idbDeleteFile(k){return idbDelete(FILE_STORE,k)}
 async function idbGetFile(k){return idbGet(FILE_STORE,k)}
 async function idbAllFiles(){return idbAll(FILE_STORE)}
+function idbPutDoc(v){return idbPut(DOC_STORE,v)}
+function idbGetDoc(k){return idbGet(DOC_STORE,k)}
+function idbAllDocs(){return idbAll(DOC_STORE)}
+function idbDeleteDoc(k){return idbDelete(DOC_STORE,k)}
+function idbDocsByChatId(chatId){return idbRequest(DOC_STORE,'readonly',store=>store.index('chatId').getAll(String(chatId||'')))}
+function idbRowsByDocId(storeName,docId){return idbRequest(storeName,'readonly',store=>store.index('docId').getAll(String(docId||'')))}
+// Секции, BM25-записи и ссылки заменяются целиком для документа: частично устаревший
+// индекс не должен пережить повторную индексацию изменённого файла.
+function idbReplaceDocRowsAtomically(docId, replacements, doc = null, requireChat = false) {
+  const stores = replacements.map(([storeName]) => storeName);
+  if (doc) stores.push(DOC_STORE);
+  if (requireChat) stores.push(CHAT_STORE);
+  return idbTransaction(stores, 'readwrite', transaction => new Promise((resolve, reject) => {
+    let failure = null;
+    transaction.oncomplete = () => resolve();
+    transaction.onabort = () => reject(failure || transaction.error || new Error('Document store transaction aborted'));
+    transaction.onerror = event => { failure ||= event.target.error; };
+    const abort = error => {
+      failure = error;
+      transaction.abort();
+    };
+    function write() {
+      if (doc) transaction.objectStore(DOC_STORE).put(doc);
+      for (const [storeName, rows] of replacements) {
+        const store = transaction.objectStore(storeName);
+        const existing = store.index('docId').getAll(docId);
+        existing.onsuccess = () => {
+          try {
+            for (const row of existing.result) store.delete(row.id);
+            for (const row of rows) store.put({ ...row, docId });
+          } catch (error) {
+            abort(error);
+          }
+        };
+      }
+    }
+    try {
+      if (requireChat) {
+        const chat = transaction.objectStore(CHAT_STORE).get(doc.chatId);
+        chat.onsuccess = () => {
+          try {
+            if (!chat.result) throw new Error('Чат для добавления документа был удален.');
+            write();
+          } catch (error) {
+            abort(error);
+          }
+        };
+      } else write();
+    } catch (error) {
+      abort(error);
+    }
+  }));
+}
+function idbReplaceDocRows(storeName, docId, rows) {
+  return idbReplaceDocRowsAtomically(String(docId || ''), [[storeName, Array.isArray(rows) ? rows : []]]);
+}
+function idbPutDocumentVersion(doc, { sections, index, links, requireChat }) {
+  return idbReplaceDocRowsAtomically(doc.id, [
+    [DOCSECTION_STORE, sections],
+    [DOCINDEX_STORE, [index]],
+    [DOCLINK_STORE, links],
+  ], doc, requireChat);
+}
+function idbPutDocSections(docId,rows){return idbReplaceDocRows(DOCSECTION_STORE,docId,rows)}
+function idbPutDocIndex(docId,rows){return idbReplaceDocRows(DOCINDEX_STORE,docId,rows)}
+function idbPutDocLinks(docId,rows){return idbReplaceDocRows(DOCLINK_STORE,docId,rows)}
+function idbDocSections(docId){return idbRowsByDocId(DOCSECTION_STORE,docId)}
+function idbDocIndex(docId){return idbRowsByDocId(DOCINDEX_STORE,docId)}
+function idbDocLinks(docId){return idbRowsByDocId(DOCLINK_STORE,docId)}
+async function idbReadChatDocuments({ chatId, projectId }, includeSections) {
+  if (!state.storage.enabled) throw new Error('Локальное хранилище документов недоступно.');
+  const stores = includeSections ? [DOC_STORE, DOCSECTION_STORE, DOCINDEX_STORE] : [DOC_STORE];
+  return idbTransaction(stores, 'readonly', transaction => new Promise((resolve, reject) => {
+    const documents = transaction.objectStore(DOC_STORE);
+    const chatRequest = documents.index('chatId').getAll(chatId);
+    const projectRequest = projectId ? documents.index('projectId').getAll(projectId) : null;
+    const records = [];
+    let pending = projectRequest ? 2 : 1;
+    let failure;
+    transaction.oncomplete = () => resolve(records.map(record => includeSections ? {
+      document: record.document, sections: record.sections.result, index: record.index.result[0],
+    } : record.document));
+    transaction.onabort = () => reject(failure || transaction.error || new Error('Не удалось прочитать локальные документы.'));
+    function collect() {
+      if (--pending !== 0) return;
+      try {
+        const shared = (projectRequest?.result || []).filter(doc => doc.chatId === '' || doc.chatId == null);
+        for (const document of [...chatRequest.result, ...shared]) {
+          const record = { document };
+          if (includeSections) {
+            const key = [document.id, document.versionHash];
+            record.sections = transaction.objectStore(DOCSECTION_STORE).index('docId_versionHash').getAll(key);
+            record.index = transaction.objectStore(DOCINDEX_STORE).index('docId_versionHash').getAll(key, 1);
+          }
+          records.push(record);
+        }
+      } catch (error) {
+        failure = error;
+        transaction.abort();
+      }
+    }
+    chatRequest.onsuccess = collect;
+    if (projectRequest) projectRequest.onsuccess = collect;
+  }));
+}
+function idbAllDocSections(){return idbAll(DOCSECTION_STORE)}
+function idbAllDocIndex(){return idbAll(DOCINDEX_STORE)}
+function idbAllDocLinks(){return idbAll(DOCLINK_STORE)}
+function documentStoreNames() {
+  return [DOC_STORE, DOCSECTION_STORE, DOCINDEX_STORE, DOCLINK_STORE];
+}
+function enqueueScopedDocumentDeletion(transaction, field, value) {
+  const request = transaction.objectStore(DOC_STORE).index(field).getAll(value);
+  request.onsuccess = () => {
+    for (const doc of request.result) {
+      if (field === 'chatId' || doc.chatId === '' || doc.chatId == null) enqueueDocumentDeletion(transaction, doc.id);
+    }
+  };
+}
+function enqueueDocumentDeletion(transaction, id) {
+  transaction.objectStore(DOC_STORE).delete(id);
+  for (const storeName of documentStoreNames().slice(1)) {
+    const store = transaction.objectStore(storeName);
+    const request = store.index('docId').getAllKeys(id);
+    request.onsuccess = () => { for (const key of request.result) store.delete(key); };
+  }
+}
+function idbDeleteDocumentCascade(docId, { chatId } = {}) {
+  return idbTransaction(documentStoreNames(), 'readwrite', transaction => {
+    if (chatId) {
+      const request = transaction.objectStore(DOC_STORE).get(docId);
+      request.onsuccess = () => {
+        if (request.result?.chatId === chatId) enqueueDocumentDeletion(transaction, docId);
+      };
+    } else enqueueDocumentDeletion(transaction, docId);
+    return waitForTransaction(transaction);
+  });
+}
 
-const WORKSPACE_SCHEMA_VERSION=4;
+const WORKSPACE_SCHEMA_VERSION=5;
 const DB_SCHEMA_VERSION=DB_VERSION;
 const WORKSPACE_SAFE_FOR_STORAGE_MARKER='__workspaceSafeForStorage';
 const WORKSPACE_SECRET_FIELD_NAMES=new Set(['apiKey','api_key','authorization','bearerToken','token','password','secret']);
-const WORKSPACE_LOCAL_ONLY_FIELD_NAMES=new Set(['semanticChunks','semanticchunks']);
+const WORKSPACE_LOCAL_ONLY_FIELD_NAMES=new Set(['semanticChunks','semanticchunks','docs','docSections','docIndex','docLinks']);
 const WORKSPACE_SECRET_TEXT_REDACT_PATTERN=/(?:\bsk-proj-[a-z0-9_-]{20,}\b|\bsk-ant-api03-[a-z0-9_-]{20,}\b|\bsk-[a-z0-9_-]{20,}\b|\bgithub_pat_[a-z0-9_]{20,}\b|\bgh[opusr]_[a-z0-9_]{20,}\b|\bnpm_[a-z0-9_-]{20,}\b|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|\bAIza[a-z0-9_-]{30,}\b|\bhf_[a-z0-9]{20,}\b|\bxox[baprs]-[a-z0-9-]{10,}\b|\b(?:sk|rk)_live_[a-z0-9]{20,}\b|\bxai-[a-z0-9_-]{20,}\b|authorization\s*:\s*bearer\s+[^\s"'<>]+|bearer\s+[a-z0-9._~+/-]{12,}=*|(?:api[_\-\s]*key|apikey|token|password|secret)\s*[:=]\s*["']?[^\s"'<>]+|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----)/gi;
 function containsWorkspaceSecretText(value){return new RegExp(WORKSPACE_SECRET_TEXT_REDACT_PATTERN.source,'i').test(String(value||''))}
 function redactWorkspaceSecretText(value){return String(value||'').replace(WORKSPACE_SECRET_TEXT_REDACT_PATTERN,'[redacted-secret]')}
@@ -241,13 +380,142 @@ function markWorkspaceSafeForStorage(value){if(value&&typeof value==='object'){t
 function isWorkspaceSafeForStorage(value){return Boolean(value&&typeof value==='object'&&value[WORKSPACE_SAFE_FOR_STORAGE_MARKER]===true)}
 function safeArray(value){return Array.isArray(value)?value:[]}
 function semanticVectorCacheExportPolicy(){return{exported:false,reason:'local-only-regenerable-index'}}
+// Документы режима чтения живут только в локальном хранилище: текст на 100k+ токенов
+// не попадает в автоснапшоты, но включается в явный экспорт по кнопке.
+function documentsExportPolicy(reason='local-only-large-document-text'){return{exported:false,reason}}
+function workspaceDocumentsExportPayload(options={}){const docs=options&&options.documents;if(!docs||docs.exported!==true)return documentsExportPolicy();return{exported:true,exportedAt:String(docs.exportedAt||nowIso()),docs:safeArray(docs.docs),docSections:safeArray(docs.docSections),docIndex:safeArray(docs.docIndex),docLinks:safeArray(docs.docLinks)}}
+function normalizeDocumentsPayload(raw) {
+  if (raw?.exported !== true) return documentsExportPolicy();
+  function rows(collection) {
+    const entries = raw[collection];
+    if (!Array.isArray(entries) || entries.some(row => !row || typeof row.id !== 'string' || !row.id.trim()) ||
+        new Set(entries.map(row => row.id)).size !== entries.length) {
+      throw new TypeError(`Недопустимая коллекция документов в резервной копии: ${collection}.`);
+    }
+    return entries;
+  }
+  return {
+    exported: true, exportedAt: String(raw.exportedAt || ''),
+    docs: rows('docs'), docSections: rows('docSections'), docIndex: rows('docIndex'), docLinks: rows('docLinks'),
+  };
+}
+function rebuildWorkspaceDocumentIndex(documents) {
+  const docs = new Map(documents.docs.map(doc => [doc.id, doc]));
+  const sectionsByDoc = new Map(documents.docs.map(doc => [doc.id, []]));
+  const sectionsById = new Map();
+  function assertDocumentVersion(row) {
+    const doc = docs.get(row.docId);
+    if (!doc || typeof doc.versionHash !== 'string' || !doc.versionHash.trim() || row.versionHash !== doc.versionHash) {
+      throw new TypeError('Версии документа и его записей в резервной копии не совпадают.');
+    }
+  }
+  for (const section of documents.docSections) {
+    assertDocumentVersion(section);
+    sectionsById.set(section.id, section);
+    sectionsByDoc.get(section.docId).push(section);
+  }
+  for (const link of documents.docLinks) {
+    assertDocumentVersion(link);
+    if (link.sectionId !== '' && sectionsById.get(link.sectionId)?.docId !== link.docId) {
+      throw new TypeError('Ссылка в резервной копии указывает на чужую или отсутствующую секцию.');
+    }
+  }
+  return documents.docs.map(doc => {
+    const sections = sectionsByDoc.get(doc.id);
+    if (sections.length !== doc.sectionCount) {
+      throw new TypeError('В резервной копии отсутствуют секции документа.');
+    }
+    // IndexedDB возвращает строки по строковому ключу, например #s1, #s10, #s2.
+    sections.sort((left, right) => left.index - right.index);
+    if (sections.some((section, offset) => section.index !== offset + 1)) {
+      throw new TypeError('Нарушен порядок секций документа в резервной копии.');
+    }
+    return window.LocalChatAI.docIndex.buildIndex({ docId: doc.id, versionHash: doc.versionHash, sections });
+  });
+}
 function workspaceActiveAgentId(source){const id=String(source?.activeAgentId||'').trim();return safeArray(source?.agents).some(agent=>String(agent?.id||'')===id)?id:''}
-function buildBackupPayload(workspace={},settings={}){const source=workspace&&Object.keys(workspace).length?workspace:{chats:state.chats,projects:state.projects,profiles:state.profiles,promptProfiles:state.promptProfiles,agents:state.agents,personas:state.personas,files:state.fileRegistry,projectMemories:state.projectMemories,compactionSettings:state.compactionSettings,globalSystemPrompt:state.globalSystemPrompt,globalSystemPromptEnabled:state.globalSystemPromptEnabled,activeAgentId:state.activeAgentId,activePersonaId:state.activePersonaId,currentChatId:state.currentChatId,currentProfileId:state.currentProfileId,activeProjectId:state.activeProjectId,theme:state.theme,themePreference:state.themePreference,localUser:state.localUser};const cleanSettings=sanitizeSettingsForStorage(settings&&Object.keys(settings).length?settings:readSettingsSnapshot());const profiles=sanitizeProfilesForStorage(safeArray(source.profiles)).map(p=>({...p,saveKey:false,apiKey:''}));return redactWorkspacePortableData({schemaVersion:WORKSPACE_SCHEMA_VERSION,dbSchemaVersion:DB_SCHEMA_VERSION,version:typeof APP_VERSION==='undefined'?'0.13.2':APP_VERSION,exportedAt:nowIso(),apiKey:{configured:Boolean(settings?.apiKey),exported:false},settings:cleanSettings,chats:[...safeArray(source.chats),...safeArray(state.storage?.recoveryChats)],projects:safeArray(source.projects),profiles,promptProfiles:safeArray(source.promptProfiles),agents:safeArray(source.agents),personas:safeArray(source.personas),activeAgentId:workspaceActiveAgentId(source),activePersonaId:source.activePersonaId||null,currentChatId:source.currentChatId||null,currentProfileId:source.currentProfileId||null,activeProjectId:source.activeProjectId||'inbox',theme:source.theme==='dark'?'dark':'light',themePreference:['system','light','dark'].includes(source.themePreference)?source.themePreference:(source.theme==='dark'?'dark':'light'),localUser:sanitizeLocalUserForStorage(source.localUser),globalSystemPrompt:String(source.globalSystemPrompt||DEFAULT_GLOBAL_SYSTEM_PROMPT),globalSystemPromptEnabled:source.globalSystemPromptEnabled!==false,files:safeArray(source.files),projectMemories:source.projectMemories&&typeof source.projectMemories==='object'?source.projectMemories:{},compactionSettings:source.compactionSettings&&typeof source.compactionSettings==='object'?source.compactionSettings:DEFAULT_COMPACTION_SETTINGS,semanticVectorCache:semanticVectorCacheExportPolicy()})}
-function normalizeImportPayload(raw){const src=raw&&typeof raw==='object'?raw:{};const settings=src.settings&&typeof src.settings==='object'?sanitizeSettingsForStorage({...src.settings,apiKey:''}):sanitizeSettingsForStorage({});return redactWorkspaceSecrets({schemaVersion:WORKSPACE_SCHEMA_VERSION,sourceSchemaVersion:Number(src.schemaVersion)||null,dbSchemaVersion:DB_SCHEMA_VERSION,settings:{...settings,apiKeyConfigured:false},chats:safeArray(src.chats).map(chat=>typeof markImportedConnectionBinding==='function'?markImportedConnectionBinding(chat):chat),projects:safeArray(src.projects),profiles:safeArray(src.profiles).map(p=>({...p,saveKey:false,apiKey:''})),promptProfiles:safeArray(src.promptProfiles),agents:safeArray(src.agents),personas:safeArray(src.personas),activeAgentId:String(src.activeAgentId||'').trim(),activePersonaId:src.activePersonaId||null,currentChatId:src.currentChatId||null,currentProfileId:src.currentProfileId||null,activeProjectId:src.activeProjectId||'inbox',theme:src.theme==='dark'?'dark':'light',themePreference:['system','light','dark'].includes(src.themePreference)?src.themePreference:(src.theme==='dark'?'dark':'light'),localUser:sanitizeLocalUserForStorage(src.localUser),globalSystemPrompt:String(src.globalSystemPrompt||DEFAULT_GLOBAL_SYSTEM_PROMPT),globalSystemPromptEnabled:src.globalSystemPromptEnabled!==false,files:safeArray(src.files),projectMemories:src.projectMemories&&typeof src.projectMemories==='object'?src.projectMemories:{},compactionSettings:src.compactionSettings&&typeof src.compactionSettings==='object'?src.compactionSettings:{}})}
+function buildBackupPayload(workspace={},settings={},options={}){const source=workspace&&Object.keys(workspace).length?workspace:{chats:state.chats,projects:state.projects,profiles:state.profiles,promptProfiles:state.promptProfiles,agents:state.agents,personas:state.personas,files:state.fileRegistry,projectMemories:state.projectMemories,compactionSettings:state.compactionSettings,globalSystemPrompt:state.globalSystemPrompt,globalSystemPromptEnabled:state.globalSystemPromptEnabled,activeAgentId:state.activeAgentId,activePersonaId:state.activePersonaId,currentChatId:state.currentChatId,currentProfileId:state.currentProfileId,activeProjectId:state.activeProjectId,theme:state.theme,themePreference:state.themePreference,localUser:state.localUser};const cleanSettings=sanitizeSettingsForStorage(settings&&Object.keys(settings).length?settings:readSettingsSnapshot());const profiles=sanitizeProfilesForStorage(safeArray(source.profiles)).map(p=>({...p,saveKey:false,apiKey:''}));const payload=redactWorkspacePortableData({schemaVersion:WORKSPACE_SCHEMA_VERSION,dbSchemaVersion:DB_SCHEMA_VERSION,version:typeof APP_VERSION==='undefined'?'0.13.2':APP_VERSION,exportedAt:nowIso(),apiKey:{configured:Boolean(settings?.apiKey),exported:false},settings:cleanSettings,chats:[...safeArray(source.chats),...safeArray(state.storage?.recoveryChats)],projects:safeArray(source.projects),profiles,promptProfiles:safeArray(source.promptProfiles),agents:safeArray(source.agents),personas:safeArray(source.personas),activeAgentId:workspaceActiveAgentId(source),activePersonaId:source.activePersonaId||null,currentChatId:source.currentChatId||null,currentProfileId:source.currentProfileId||null,activeProjectId:source.activeProjectId||'inbox',theme:source.theme==='dark'?'dark':'light',themePreference:['system','light','dark'].includes(source.themePreference)?source.themePreference:(source.theme==='dark'?'dark':'light'),localUser:sanitizeLocalUserForStorage(source.localUser),globalSystemPrompt:String(source.globalSystemPrompt||DEFAULT_GLOBAL_SYSTEM_PROMPT),globalSystemPromptEnabled:source.globalSystemPromptEnabled!==false,files:safeArray(source.files),projectMemories:source.projectMemories&&typeof source.projectMemories==='object'?source.projectMemories:{},compactionSettings:source.compactionSettings&&typeof source.compactionSettings==='object'?source.compactionSettings:DEFAULT_COMPACTION_SETTINGS,semanticVectorCache:semanticVectorCacheExportPolicy()});return {...payload,documents:workspaceDocumentsExportPayload(options)}}
+// Одна транзакция чтения фиксирует документ и его производные записи одной версии.
+async function buildBackupPayloadWithDocuments(workspace = {}, settings = {}) {
+  const stores = [DOC_STORE, DOCSECTION_STORE, DOCINDEX_STORE, DOCLINK_STORE];
+  let records;
+  try {
+    records = await idbTransaction(stores, 'readonly', async transaction => {
+      const reads = stores.map(storeName => transaction.objectStore(storeName).getAll());
+      await waitForTransaction(transaction);
+      return reads.map(request => request.result);
+    });
+  } catch (error) {
+    throw new Error(`Не удалось прочитать локальные документы для экспорта: ${error?.message || error}`, { cause: error });
+  }
+  const [docs, docSections, docIndex, docLinks] = records;
+  const documents = { exported: true, exportedAt: nowIso(), docs, docSections, docIndex, docLinks };
+  return buildBackupPayload(workspace, settings, { documents });
+}
+function normalizeImportPayload(raw){const src=raw&&typeof raw==='object'?raw:{};const settings=src.settings&&typeof src.settings==='object'?sanitizeSettingsForStorage({...src.settings,apiKey:''}):sanitizeSettingsForStorage({});const normalized=redactWorkspaceSecrets({schemaVersion:WORKSPACE_SCHEMA_VERSION,sourceSchemaVersion:Number(src.schemaVersion)||null,dbSchemaVersion:DB_SCHEMA_VERSION,settings:{...settings,apiKeyConfigured:false},chats:safeArray(src.chats).map(chat=>typeof markImportedConnectionBinding==='function'?markImportedConnectionBinding(chat):chat),projects:safeArray(src.projects),profiles:safeArray(src.profiles).map(p=>({...p,saveKey:false,apiKey:''})),promptProfiles:safeArray(src.promptProfiles),agents:safeArray(src.agents),personas:safeArray(src.personas),activeAgentId:String(src.activeAgentId||'').trim(),activePersonaId:src.activePersonaId||null,currentChatId:src.currentChatId||null,currentProfileId:src.currentProfileId||null,activeProjectId:src.activeProjectId||'inbox',theme:src.theme==='dark'?'dark':'light',themePreference:['system','light','dark'].includes(src.themePreference)?src.themePreference:(src.theme==='dark'?'dark':'light'),localUser:sanitizeLocalUserForStorage(src.localUser),globalSystemPrompt:String(src.globalSystemPrompt||DEFAULT_GLOBAL_SYSTEM_PROMPT),globalSystemPromptEnabled:src.globalSystemPromptEnabled!==false,files:safeArray(src.files),projectMemories:src.projectMemories&&typeof src.projectMemories==='object'?src.projectMemories:{},compactionSettings:src.compactionSettings&&typeof src.compactionSettings==='object'?src.compactionSettings:{}});
+// Текст документов восстанавливается как есть: redactWorkspaceSecrets выше калечит
+// примеры кода в документации. Документы и так остаются в локальном хранилище.
+normalized.documents=normalizeDocumentsPayload(src.documents);return normalized}
 function normalizeWorkspaceBackup(raw){const payload=raw?.payload||raw||{};const normalized=normalizeImportPayload(payload);if(payload.chat&&!normalized.chats.length)normalized.chats=[typeof markImportedConnectionBinding==='function'?markImportedConnectionBinding(redactWorkspaceSecrets(payload.chat)):redactWorkspaceSecrets(payload.chat)];return normalized}
 function workspaceMetaRecord(source){return{key:'app',currentChatId:source.currentChatId||null,settings:source.settings||sanitizeSettingsForStorage({}),settingsViewMode:getSettingsViewMode(),theme:source.theme==='dark'?'dark':'light',themePreference:['system','light','dark'].includes(source.themePreference)?source.themePreference:(source.theme==='dark'?'dark':'light'),projects:safeArray(source.projects),profiles:sanitizeProfilesForStorage(safeArray(source.profiles)),localUser:sanitizeLocalUserForStorage(source.localUser),activeProjectId:source.activeProjectId||'inbox',projectFilterId:'all',activeTagFilter:'',favoriteOnly:false,favoriteHintsHidden:false,currentProfileId:source.currentProfileId||'',activeAgentId:workspaceActiveAgentId(source),personas:safeArray(source.personas),activePersonaId:source.activePersonaId||null,globalSystemPrompt:String(source.globalSystemPrompt||DEFAULT_GLOBAL_SYSTEM_PROMPT),globalSystemPromptEnabled:source.globalSystemPromptEnabled!==false,promptProfiles:safeArray(source.promptProfiles),projectMemories:source.projectMemories&&typeof source.projectMemories==='object'?source.projectMemories:{},compactionSettings:source.compactionSettings&&typeof source.compactionSettings==='object'?source.compactionSettings:DEFAULT_COMPACTION_SETTINGS,modelCatalog:null,modelCheckCache:{},updatedAt:nowIso()}}
 function waitForTransaction(transaction){return new Promise((resolve,reject)=>{transaction.oncomplete=()=>resolve();transaction.onabort=()=>reject(transaction.error||new Error('IndexedDB workspace restore aborted'));transaction.onerror=()=>{}})}
 function applyWorkspaceBackupToMemory(source){if(typeof sessionConnectionKeys!=='undefined')sessionConnectionKeys.clear();state.chats=safeArray(source.chats);state.projects=typeof normalizeCollection==='function'?normalizeCollection(source.projects,BUILTIN_PROJECTS):safeArray(source.projects);state.profiles=typeof normalizeCollection==='function'?normalizeCollection(source.profiles,BUILTIN_PROFILES):safeArray(source.profiles);state.agents=safeArray(source.agents);state.activeAgentId=workspaceActiveAgentId(source);state.personas=typeof normalizePersonas==='function'?normalizePersonas(source.personas):safeArray(source.personas);state.fileRegistry=typeof normalizeFileRecord==='function'?safeArray(source.files).map(file=>normalizeFileRecord(file,file)):safeArray(source.files);state.promptProfiles=safeArray(source.promptProfiles);state.projectMemories=source.projectMemories&&typeof source.projectMemories==='object'?source.projectMemories:{};state.compactionSettings=typeof normalizeCompactionSettings==='function'?normalizeCompactionSettings(source.compactionSettings||{}):(source.compactionSettings||{});state.globalSystemPrompt=String(source.globalSystemPrompt||DEFAULT_GLOBAL_SYSTEM_PROMPT);state.globalSystemPromptEnabled=source.globalSystemPromptEnabled!==false;state.localUser=sanitizeLocalUserForStorage(source.localUser)||state.localUser;state.activeProjectId=source.activeProjectId||'inbox';state.currentProfileId=state.profiles.some(profile=>profile.id===source.currentProfileId)?source.currentProfileId:(state.profiles[0]?.id||'');state.activePersonaId=state.personas.some(persona=>persona.id===source.activePersonaId)?source.activePersonaId:null;state.theme=source.theme==='dark'?'dark':'light';state.themePreference=['system','light','dark'].includes(source.themePreference)?source.themePreference:state.theme;if(!state.chats.length&&typeof createEmptyChat==='function')state.chats=[createEmptyChat()];state.currentChatId=state.chats.some(chat=>chat.id===source.currentChatId)?source.currentChatId:(state.chats[0]?.id||null);if(typeof migrateLegacyChatAgentScope==='function')migrateLegacyChatAgentScope(state.chats,state.activeAgentId,state.agents);if(typeof syncActiveAgentForCurrentChat==='function')syncActiveAgentForCurrentChat();for(const chat of state.chats){if(typeof normalizeChatDraft==='function')chat.draft=normalizeChatDraft(chat.draft||{},chat);if(typeof rebuildChatSearchText==='function')rebuildChatSearchText(chat)}if(typeof applySettings==='function')applySettings(source.settings||DEFAULT_SETTINGS,{keepApiKey:false});if(typeof setThemePreference==='function')setThemePreference(state.themePreference);if(typeof syncCurrentChatConnection==='function')syncCurrentChatConnection();if(typeof restoreDraft==='function'&&state.currentChatId)restoreDraft(state.currentChatId);if(typeof renderAll==='function')renderAll()}
-async function replaceWorkspaceAtomically(raw){if(!state?.storage?.enabled)throw new Error('IndexedDB is unavailable; restore cannot replace the local workspace safely.');const source=normalizeWorkspaceBackup(raw);if(typeof migrateLegacyChatAgentScope==='function')migrateLegacyChatAgentScope(source.chats,source.activeAgentId,source.agents);const stores=[CHAT_STORE,META_STORE,AGENT_STORE,AGENTFILE_STORE,AGENTCHUNK_STORE,SEMANTICCHUNK_STORE,FILE_STORE];await idbTransaction(stores,'readwrite',transaction=>{for(const storeName of stores)transaction.objectStore(storeName).clear();const chats=transaction.objectStore(CHAT_STORE);for(const chat of source.chats)chats.put(typeof clone==='function'?clone(chat):structuredClone(chat));transaction.objectStore(META_STORE).put(workspaceMetaRecord(source));const agents=transaction.objectStore(AGENT_STORE);const agentFiles=transaction.objectStore(AGENTFILE_STORE);for(const agent of source.agents){agents.put(agent);for(const file of safeArray(agent?.files))agentFiles.put({...file,agentId:agent.id})}const files=transaction.objectStore(FILE_STORE);for(const file of source.files)files.put(file);return waitForTransaction(transaction)});applyWorkspaceBackupToMemory(source);return source}
+async function replaceWorkspaceAtomically(raw) {
+  if (!state?.storage?.enabled) throw new Error('IndexedDB is unavailable; restore cannot replace the local workspace safely.');
+  if (state.storage.workspaceRestoreInProgress ||
+      (typeof chatMutationLock !== 'undefined' && chatMutationLock.busy) ||
+      (typeof documentReadingUi !== 'undefined' && documentReadingUi.hasPending()) ||
+      (typeof activeRequests !== 'undefined' && state.chats.some(chat => chat.documentMode === true && activeRequests.has(chat.id)))) {
+    throw new Error('Дождитесь завершения работы с чатами и документами перед восстановлением.');
+  }
+  state.storage.workspaceRestoreInProgress = true;
+  try {
+    return await restoreWorkspaceRecords(raw);
+  } finally {
+    state.storage.workspaceRestoreInProgress = false;
+    if (typeof documentReadingUi !== 'undefined') documentReadingUi.render();
+  }
+}
+async function restoreWorkspaceRecords(raw) {
+  const source = normalizeWorkspaceBackup(raw);
+  if (typeof migrateLegacyChatAgentScope === 'function') migrateLegacyChatAgentScope(source.chats, source.activeAgentId, source.agents);
+  const documents = source.documents;
+  if (documents.exported) documents.docIndex = rebuildWorkspaceDocumentIndex(documents);
+  const documentRows = documents.exported ? [
+    [DOC_STORE, documents.docs],
+    [DOCSECTION_STORE, documents.docSections],
+    [DOCINDEX_STORE, documents.docIndex],
+    [DOCLINK_STORE, documents.docLinks],
+  ] : [];
+  const stores = [CHAT_STORE, META_STORE, AGENT_STORE, AGENTFILE_STORE, AGENTCHUNK_STORE,
+    SEMANTICCHUNK_STORE, FILE_STORE, DOC_STORE, DOCSECTION_STORE, DOCINDEX_STORE, DOCLINK_STORE];
+  await idbTransaction(stores, 'readwrite', transaction => {
+    try {
+      for (const storeName of stores) transaction.objectStore(storeName).clear();
+      const chats = transaction.objectStore(CHAT_STORE);
+      for (const chat of source.chats) chats.put(typeof clone === 'function' ? clone(chat) : structuredClone(chat));
+      transaction.objectStore(META_STORE).put(workspaceMetaRecord(source));
+      const agents = transaction.objectStore(AGENT_STORE);
+      const agentFiles = transaction.objectStore(AGENTFILE_STORE);
+      for (const agent of source.agents) {
+        agents.put(agent);
+        for (const file of safeArray(agent?.files)) agentFiles.put({ ...file, agentId: agent.id });
+      }
+      const files = transaction.objectStore(FILE_STORE);
+      for (const file of source.files) files.put(file);
+      for (const [storeName, rows] of documentRows) {
+        const store = transaction.objectStore(storeName);
+        for (const row of rows) store.put(row);
+      }
+    } catch (error) {
+      // A synchronous put() failure does not abort already enqueued operations.
+      transaction.abort();
+      throw error;
+    }
+    return waitForTransaction(transaction);
+  });
+  applyWorkspaceBackupToMemory(source);
+  return source;
+}
 function storageHealth(){return{indexedDbAvailable:typeof indexedDB!=='undefined',dbSchemaVersion:DB_SCHEMA_VERSION,workspaceSchemaVersion:WORKSPACE_SCHEMA_VERSION,memoryOnly:Boolean(state?.storage&&!state.storage.enabled)}}
 (function exposeDb(global){const ns=global.LocalChatAI=global.LocalChatAI||{};ns.db=Object.freeze({WORKSPACE_SCHEMA_VERSION,DB_SCHEMA_VERSION,storageHealth,openDb,buildBackupPayload,normalizeImportPayload,normalizeWorkspaceBackup,redactWorkspaceSecrets,redactWorkspacePortableData})})(typeof window!=='undefined'?window:globalThis);

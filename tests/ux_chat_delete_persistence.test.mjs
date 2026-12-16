@@ -105,6 +105,8 @@ test('IndexedDB deletes, fallback and replacement agent share one readwrite tran
   const context = vm.createContext({
     state: { storage: { enabled: true }, currentChatId: 'first' },
     META_STORE: 'meta', CHAT_STORE: 'chats',
+    documentStoreNames: () => ['docs', 'docSections', 'docIndex', 'docLinks'],
+    enqueueScopedDocumentDeletion: (_transaction, field, value) => operations.push({ action: 'removeDocuments', field, value }),
     currentAppMetaRecord: () => ({ key: 'app', currentChatId: 'first', activeAgentId: 'old-agent', currentProfileId: 'old-profile' }),
     sanitizeSettingsForStorage: settings => settings,
     clone: value => JSON.parse(JSON.stringify(value)),
@@ -119,7 +121,8 @@ test('IndexedDB deletes, fallback and replacement agent share one readwrite tran
   context.deletedIds = ['first', 'second'];
   context.newChat = fallbackChat;
   await vm.runInContext("persistChatDeletionAtomically(deletedIds,{currentChatId:'fallback',currentChat:newChat,fallbackChat:newChat})", context);
-  assert.deepEqual(operations[0], { action: 'transaction', stores: ['meta', 'chats'], mode: 'readwrite' });
+  assert.deepEqual(operations[0], { action: 'transaction', stores: ['meta', 'chats', 'docs', 'docSections', 'docIndex', 'docLinks'], mode: 'readwrite' });
+  assert.deepEqual(operations.filter(x => x.action === 'removeDocuments').map(x => [x.field, x.value]), [['chatId', 'first'], ['chatId', 'second']]);
   assert.deepEqual(operations.filter(x => x.action === 'delete').map(x => x.id), ['first', 'second']);
   const storedFallback = operations.find(x => x.action === 'put' && x.name === 'chats');
   assert.equal(storedFallback.record.id, 'fallback');

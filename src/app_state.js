@@ -416,6 +416,7 @@ async function renameChat(id,title){
 function uniqueExistingChatIds(ids){const seen=new Set(),out=[];for(const id of Array.isArray(ids)?ids:[]){const chatId=String(id||'').trim();if(!chatId||seen.has(chatId)||!getChat(chatId))continue;seen.add(chatId);out.push(chatId)}return out}
 async function deleteChats(ids,{confirmTitle='',confirmText='',confirmAction='Удалить',successText=''}={}){
   if(state.storage?.loading){toast('Локальные данные ещё загружаются.','warn');return{deleted:0,cancelled:true}}
+  if(state.storage?.workspaceRestoreInProgress){toast('Дождитесь завершения восстановления рабочего пространства.','warn');return{deleted:0,cancelled:true}}
   const chatIds=uniqueExistingChatIds(ids);
   if(!chatIds.length)return{deleted:0,cancelled:false};
   if(chatMutationLock.busy){toast('Дождитесь завершения операции с чатами.','warn');return{deleted:0,cancelled:true}}

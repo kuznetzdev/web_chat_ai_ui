@@ -5373,6 +5373,14 @@ body{font-size:14px}
   background:transparent;
   white-space:normal;
 }
+.document-reading-panel{min-width:0;padding:6px 8px;border-radius:7px;background:var(--surface2)}
+.document-reading-panel>summary,.document-reading-panel>label{min-height:40px;padding-block:9px;cursor:pointer}
+.document-reading-panel>label{display:flex;align-items:center;gap:8px}
+.document-reading-panel>p{margin:0 0 8px;font-size:.82rem;color:var(--muted)}
+.document-reading-panel>p:empty,.document-reading-panel>ul:empty{display:none}
+.document-reading-panel>ul{display:grid;gap:4px;list-style:none;margin:8px 0 0;padding:0}
+.document-reading-panel li{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+.document-reading-panel li>span{overflow-wrap:anywhere}
 
 .settings-panel{width:min(590px,100vw);background:var(--surface)}
 .settings-head{min-height:70px;padding:12px 20px;background:var(--surface)}

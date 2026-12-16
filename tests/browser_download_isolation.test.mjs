@@ -61,8 +61,8 @@ assert.equal(
 );
 assert.match(
   harnessSource,
-  /removeBrowserTemporaryDirectories\(this\.userDataDir, this\.downloadDir\)/,
-  'the dedicated download directory must be removed when the browser closes',
+  /removeBrowserTemporaryDirectories\(this\.ownsUserDataDir \? this\.userDataDir : null, this\.downloadDir\)/,
+  'browser close must remove its download directory and only a profile it owns',
 );
 assert.doesNotMatch(
   harnessSource,
@@ -70,7 +70,7 @@ assert.doesNotMatch(
   'browser test infrastructure must never target a user download directory',
 );
 const launchSource = harnessSource.slice(
-  harnessSource.indexOf('static async launch(executablePath)'),
+  harnessSource.indexOf('static async launch(executablePath,'),
   harnessSource.indexOf('async newPage()'),
 );
 assert.match(
@@ -92,12 +92,12 @@ assert.match(
 );
 assert.match(
   launchSource,
-  /catch \(error\)\s*\{[\s\S]*terminateBrowserProcess\(browserProcess\)[\s\S]*removeBrowserTemporaryDirectories\(userDataDir, downloadDir\)/,
-  'launch failures must terminate the browser and clean both temporary directories',
+  /catch \(error\)\s*\{[\s\S]*terminateBrowserProcess\(browserProcess\)[\s\S]*removeBrowserTemporaryDirectories\(suppliedUserDataDir \? null : userDataDir, downloadDir\)/,
+  'launch failures must terminate the browser, remove downloads and preserve a supplied profile',
 );
 assert.match(
   harnessSource,
-  /if \(!exited\) await terminateBrowserProcess\(this\.browserProcess\);[\s\S]*removeBrowserTemporaryDirectories\(this\.userDataDir, this\.downloadDir\)/,
+  /if \(!exited\) await terminateBrowserProcess\(this\.browserProcess\);[\s\S]*removeBrowserTemporaryDirectories\(this\.ownsUserDataDir \? this\.userDataDir : null, this\.downloadDir\)/,
   'normal shutdown must wait for termination before temporary directory cleanup',
 );
 assert.match(

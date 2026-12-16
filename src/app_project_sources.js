@@ -80,13 +80,16 @@ function disconnectProjectRepo(){const c=getCurrentChat();if(!c)return;setProjec
 function renderProjectOptions(){const _selectedProjectId=projectIdForNewChat();dom.projectFilter.innerHTML='<option value="all">Все проекты</option>'+state.projects.map(p=>`<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`).join('');dom.projectFilter.value=state.projects.some(p=>p.id===state.projectFilterId)?state.projectFilterId:'all';dom.projectSelect.innerHTML=state.projects.map(p=>`<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`).join('');dom.projectSelect.value=state.projects.some(p=>p.id===getCurrentChat()?.projectId)?getCurrentChat().projectId:_selectedProjectId;if(dom.deleteProjectBtn){const _pid=state.projectFilterId;const _protected=!_pid||_pid==='all';const _count=state.chats.filter(c=>(c.projectId||'inbox')===_pid).length;const _files=(state.fileRegistry||[]).filter(file=>(file.projectId||'inbox')===_pid).length;const _title=_protected?'Нельзя удалить «Все проекты». Выберите конкретный проект.':`Удалить проект; чаты и файлы внутри проекта будут удалены (чаты: ${_count}, файлы: ${_files})`;dom.deleteProjectBtn.disabled=_protected;dom.deleteProjectBtn.title=_title;dom.deleteProjectBtn.setAttribute('aria-label',_title)}}
 async function createProjectFromPrompt(){const name=prompt('Название проекта:','');const clean=sanitizeAutoTitle(name).replace(/^(Файлы|Изображение):\s*/,'').trim();if(!clean)return;const p={id:uid('project'),name:clean.slice(0,42),createdAt:nowIso()};state.projects.push(p);state.activeProjectId=p.id;state.projectFilterId=p.id;renderProjectOptions();renderChatList();await persistMeta().catch(console.warn)}
 async function deleteProjectFromPrompt(){
+   if(state.storage?.workspaceRestoreInProgress||chatMutationLock.busy){toast('Дождитесь завершения текущей операции.','warn');return}
    const id=state.projectFilterId;
    if(!id||id==='all'){toast('Выберите проект для удаления в фильтре.','warn');return}
    const proj=state.projects.find(p=>p.id===id);if(!proj)return;
+   chatMutationLock.busy=true;
+   try{
    const remainingProjects=state.projects.filter(p=>p.id!==id);
    const chats=state.chats.filter(c=>(c.projectId||'inbox')===id);
    const files=(state.fileRegistry||[]).filter(file=>(file.projectId||'inbox')===id);
-   const ok=await confirmDialog('Удалить проект?',`Проект «${proj.name}» будет удалён. Чаты (${chats.length}) и файлы (${files.length}) также будут удалены.`,`Удалить проект`);
+   const ok=await confirmDialog('Удалить проект?',`Проект «${proj.name}», его чаты (${chats.length}), файлы (${files.length}) и локальные документы будут удалены.`,`Удалить проект`);
    if(!ok)return;
    const nextProjects=remainingProjects.length?remainingProjects:[createUnfiledProject()];
    const nextProjectMemories={...state.projectMemories};delete nextProjectMemories[id];
@@ -94,7 +97,7 @@ async function deleteProjectFromPrompt(){
    const nextProjectFilterId = state.projectFilterId===id || !nextProjects.some(p=>p.id===state.projectFilterId)?nextProjects[0]?.id:state.projectFilterId;
    const nextMeta={...currentAppMetaRecord(),projects:nextProjects,projectMemories:nextProjectMemories,activeProjectId:nextActiveProjectId,projectFilterId:nextProjectFilterId};
    if(state.storage.enabled){
-     try{await persistProjectDeletion(nextMeta,chats,files)}catch(error){reportPersistFailure(error);return}
+     try{await persistProjectDeletion(nextMeta,chats,files,id)}catch(error){reportPersistFailure(error);return}
    }else{
      toast('Локальное сохранение недоступно: удаление применено только в памяти этой сессии.','warn',7000)
    }
@@ -110,5 +113,6 @@ async function deleteProjectFromPrompt(){
    if(!state.currentChatId&&state.chats[0]) state.currentChatId=state.chats[0].id;
    renderAll();
    toast(`Проект «${proj.name}» удалён. Удалены чаты: ${chats.length}, файлы: ${files.length}`,'success')
+   }finally{chatMutationLock.busy=false}
 }
 function renderPromptProfileSelect(){if(!dom.promptProfileSelect)return;const cur=dom.promptProfileSelect.value;dom.promptProfileSelect.innerHTML='<option value="">— профили запросов —</option>'+(state.promptProfiles||[]).map(p=>`<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`).join('');if(cur&&(state.promptProfiles||[]).some(p=>p.id===cur))dom.promptProfileSelect.value=cur}async function saveCurrentPromptProfile(){const text=dom.systemPrompt.value.trim();if(!text){toast('Системный запрос пустой.','warn');return}const name=prompt('Название профиля запроса:','');const clean=String(name||'').trim();if(!clean)return;if(!state.promptProfiles)state.promptProfiles=[];const existing=state.promptProfiles.find(p=>p.name===clean);if(existing){existing.text=text;existing.updatedAt=nowIso()}else state.promptProfiles.push({id:uid('pp'),name:clean.slice(0,64),text,createdAt:nowIso(),updatedAt:nowIso()});renderPromptProfileSelect();await persistMeta().catch(console.warn);toast(`Профиль «${clean}» сохранён`,'success')}function applyPromptProfile(id){const p=(state.promptProfiles||[]).find(x=>x.id===id);if(!p)return;dom.systemPrompt.value=p.text||'';if(dom.systemPromptToggle)dom.systemPromptToggle.checked=true;saveSettingsToCurrentChat();updateTopMeta();updatePayloadIndicator()}async function deleteCurrentPromptProfile(){const id=dom.promptProfileSelect?.value;if(!id){toast('Выберите профиль для удаления.','warn');return}const p=(state.promptProfiles||[]).find(x=>x.id===id);if(!p)return;const ok=await confirmDialog('Удалить профиль запроса?',`Профиль «${p.name}» будет удалён.`,'Удалить');if(!ok)return;state.promptProfiles=(state.promptProfiles||[]).filter(x=>x.id!==id);renderPromptProfileSelect();await persistMeta().catch(console.warn);toast('Профиль удалён','success')}

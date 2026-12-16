@@ -530,7 +530,7 @@ assert.doesNotMatch(`${appCompactionSource}\n${appProjectSourcesSource}\n${appSe
   'all request and retrieval paths must pass their target chat explicitly');
 assert.match(appSource, /migrateLegacyChatAgentScope\(state\.chats,legacyActiveAgentId,state\.agents\)/,
   'reload migration must run only after agents are loaded');
-assert.match(fs.readFileSync(path.join(root, 'src/db.js'), 'utf8'), /migrateLegacyChatAgentScope\(source\.chats,source\.activeAgentId,source\.agents\)/,
+assert.match(fs.readFileSync(path.join(root, 'src/db.js'), 'utf8'), /migrateLegacyChatAgentScope\(source\.chats,\s*source\.activeAgentId,\s*source\.agents\)/,
   'legacy workspace restore normalizes chat scope before the atomic write');
 assert.match(appViewsSource, /async function deleteAgent\(\).*chat=>chat\?\.agentId===id.*persistChat/s,
   'deleting an agent must clear and persist every affected chat');
