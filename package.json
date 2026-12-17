@@ -43,7 +43,7 @@
     "test:artifact_redesign": "node tests/artifact_redesign_contract.test.mjs",
     "test:topbar_minimal_surface_contract": "node tests/topbar_minimal_surface_contract.test.mjs",
     "test:motion_contract": "node tests/motion_contract.test.mjs",
-    "test:menu_model_visual_contract": "node tests/menu_model_visual_contract.test.mjs",
+    "test:menu_model_visual_contract": "node tests/menu_model_visual_contract.test.mjs && node tests/menu_actions.test.mjs && node tests/settings_actions.test.mjs",
     "test:impeccable_polish": "node tests/impeccable_polish_contract.test.mjs",
     "test:code_visual_polish": "node tests/code_visual_polish_contract.test.mjs",
     "test:cache_bust_restart": "node tests/cache_bust_restart.test.mjs",

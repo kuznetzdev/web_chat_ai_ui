@@ -3899,6 +3899,7 @@ export async function assertSidebarDataMenuContract(page, origin) {
         });
         return {
           triggerExists: trigger instanceof HTMLButtonElement,
+          actionFills: ['newChatBtn','openSettingsBtn','dataMenuTrigger'].map(id => getComputedStyle(document.getElementById(id)).backgroundColor),
           triggerText: trigger?.textContent?.trim() || '',
           triggerAria: {
             hasPopup: trigger?.getAttribute('aria-haspopup') || '',
@@ -3916,6 +3917,7 @@ export async function assertSidebarDataMenuContract(page, origin) {
         };
       })()`);
       assert.equal(closed.triggerExists, true, `${viewport.width}/${theme}: data menu trigger exists`);
+      assert.equal(new Set(closed.actionFills).size, 3, 'distinguish primary chat, settings and backup actions');
       assert.equal(closed.triggerText, 'Данные и копии');
       assert.deepEqual(closed.triggerAria, { hasPopup: 'menu', controls: 'dataMenuDropdown', expanded: 'false' });
       assert.equal(closed.appFits, true, `${viewport.width}/${theme}: app fits viewport`);
@@ -9461,7 +9463,7 @@ export async function assertChatMenuAndProjectActionDialog(page) {
   }))()`);
   assert.deepEqual(projectDialog, {
     title: 'Удалить проект?',
-    text: 'Проект «Delete project» будет удалён. Чаты (2) и файлы (1) также будут удалены.',
+    text: 'Проект «Delete project», его чаты (2), файлы (1) и локальные документы будут удалены.',
   });
   await page.click('#dialogOk');
   await page.waitFor('!window.LocalChatAI.app.state.projects.some((project) => project.id === "delete-project") && !window.LocalChatAI.app.state.chats.some((chat) => ["delete-1", "delete-2"].includes(chat.id))');
@@ -9526,7 +9528,7 @@ export async function assertChatMenuAndProjectActionDialog(page) {
   }))()`);
   assert.deepEqual(builtinDialog, {
     title: 'Удалить проект?',
-    text: 'Проект «Code» будет удалён. Чаты (1) и файлы (0) также будут удалены.',
+    text: 'Проект «Code», его чаты (1), файлы (0) и локальные документы будут удалены.',
   });
   await page.click('#dialogOk');
   await page.waitFor('!window.LocalChatAI.app.state.projects.some((project) => project.id === "code")');
@@ -9652,7 +9654,7 @@ export async function assertChatMenuAndProjectActionDialog(page) {
   }))()`);
   assert.deepEqual(lastDialog, {
     title: 'Удалить проект?',
-    text: 'Проект «Tenders» будет удалён. Чаты (1) и файлы (1) также будут удалены.',
+    text: 'Проект «Tenders», его чаты (1), файлы (1) и локальные документы будут удалены.',
   });
   await page.click('#dialogOk');
   await page.waitFor('window.LocalChatAI.app.state.projects.length === 1 && window.LocalChatAI.app.state.projects[0]?.name === "Без проекта" && window.LocalChatAI.app.state.chats.length === 1 && window.LocalChatAI.app.state.currentChatId === window.LocalChatAI.app.state.chats[0]?.id');
