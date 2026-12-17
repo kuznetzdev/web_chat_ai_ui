@@ -41,6 +41,8 @@ class FakeClassList {
 }
 
 class FakeElement {
+  scrollTo({top}) { this.scrollTop = top; }
+
   constructor(tagName = 'div') {
     this.tagName = tagName.toUpperCase();
     this.children = [];

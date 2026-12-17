@@ -21,9 +21,9 @@ assert.match(views, /projectFilesToggleBtn\)dom\.projectFilesToggleBtn\.addEvent
   'hidden Code entry point must retain its existing handler');
 assert.match(projectSources, /function toggleProjectFilesPanel\(\)/,
   'project-files panel logic must remain available internally');
-assert.match(html, /id="fileSearchBtn"[^>]*>Поиск по файлам<\//,
+assert.match(html, /id="fileSearchBtn"[^>]*><svg[^>]*aria-hidden="true"[^>]*>.*?<\/svg>Поиск по файлам<\/button>/,
   'file-search action must remain available with its explicit search label');
-assert.match(html, /id="fileRegistryBtn"[^>]*>Библиотека<\//,
+assert.match(html, /id="fileRegistryBtn"[^>]*><svg[^>]*aria-hidden="true"[^>]*>.*?<\/svg>Библиотека<\/button>/,
   'file-library action must remain available');
 assert.doesNotMatch(css, /#profileEditorSaveBtn\s*\{[^}]*font-size\s*:\s*0[^}]*\}/,
   'profile save button must keep runtime text visible');

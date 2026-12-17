@@ -160,7 +160,6 @@ const documentReadingUi = (() => {
     controls.researchLabel.hidden = !controls.toggle.checked;
     controls.researchHint.hidden = !controls.toggle.checked || !controls.research.checked;
     controls.add.disabled = disabled;
-    controls.panel.querySelector('summary').textContent = controls.toggle.checked ? 'Локальные документы · включено' : 'Локальные документы';
     for (const remove of controls.list.querySelectorAll('button')) remove.disabled = disabled;
     const operation = pending.get(chat?.id);
     const active = operation?.chat === chat ? operation : null;
@@ -207,6 +206,7 @@ const documentReadingUi = (() => {
       const expectedScope = pickerScope;
       pickerScope = '';
       if (!file || !chat || (expectedScope && expectedScope !== scopeKey(chat))) return;
+      panel.open = true;
       const scope = scopeFor(chat);
       const controller = new AbortController();
       void mutate(chat, async operation => {

@@ -9,14 +9,15 @@ const [html, css] = await Promise.all([
 const popover = html.match(/<div class="composer-tools-popover" id="composerToolsPopover">([\s\S]*?)<\/div>\s*<\/details>/)?.[1] || '';
 assert.ok(popover, 'composer tools popover must remain present');
 const order = [
-  'Контекст чата',
-  'Контекст проекта',
-  'Агент текущего чата',
   'Режим',
   'Источники',
+  'Локальные документы',
+  'Агент текущего чата',
+  'Контекст чата',
+  'Контекст проекта',
 ].map((label) => popover.indexOf(label));
 assert.ok(order.every((index) => index >= 0), `composer sections are incomplete: ${order}`);
-assert.ok(order.every((index, i) => i === 0 || index > order[i - 1]), `composer sections must follow context → agent → mode → sources: ${order}`);
+assert.ok(order.every((index, i) => i === 0 || index > order[i - 1]), `composer sections must follow mode → sources → agent → context: ${order}`);
 assert.doesNotMatch(popover, />Действия и файлы</, 'old source heading must not remain visible');
 assert.match(popover, /id="chatUseProjectMemoryToggle"/);
 assert.match(popover, /id="chatAgentSelect"/);

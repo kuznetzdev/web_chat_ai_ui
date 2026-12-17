@@ -119,7 +119,7 @@ await runBrowserAcceptanceSuite('local PDF document import', async ({ page, orig
   await page.click('#closeSettingsBtn');
   await page.waitFor('!document.querySelector("main").inert');
   await page.click('.composer-tools-menu > summary');
-  await page.click('#documentReadingPanel > summary');
+  assert.ok(await page.evaluate(`document.querySelector('#documentReadingAdd').getClientRects().length > 0`));
   const pdf = fixturePdf();
   const emptyStorage = { documents: 0, sections: 0, indexes: 0, links: 0 };
   const requests = await observeImportRequests(page, origin);
@@ -142,6 +142,7 @@ await runBrowserAcceptanceSuite('local PDF document import', async ({ page, orig
     })()`);
 
     await uploadPdf(page, 'field-manual.pdf', pdf);
+    assert.ok(await page.evaluate(`document.querySelector('#documentReadingPanel').open`), 'show progress after file selection');
     await waitForImport(page);
     const finished = await statusText(page);
     assert.match(finished, /field-manual\.pdf.*добавлен/iu, 'a valid PDF completes import in the UI');

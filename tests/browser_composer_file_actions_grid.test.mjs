@@ -42,7 +42,7 @@ export async function runSuite() {
       await page.waitFor('!document.querySelector("#settingsPanel.open")');
     }
 
-    const widths = [1440, 768, 390, 340];
+    const widths = [1440, 768, 390, 340, 320];
     const results = [];
     await mkdir(resolve(root, 'output/playwright/final-v3-tools'), { recursive: true });
     for (const theme of ['dark', 'light']) {
@@ -51,6 +51,7 @@ export async function runSuite() {
         await page.setViewport({ width, height: 900, mobile: width <= 760 });
         await page.click('.composer-tools-menu > summary');
         await page.waitFor('document.querySelector(".composer-tools-menu")?.open === true');
+        await page.waitFor('Number(getComputedStyle(document.querySelector("#composerToolsPopover")).opacity) > 0.99');
         const metrics = await page.evaluate(`(() => {
           const popover = document.querySelector('#composerToolsPopover');
           const files = popover?.querySelector('.composer-file-actions');
@@ -64,15 +65,16 @@ export async function runSuite() {
           const sectionHeading = (text) => [...(popover?.querySelectorAll('.composer-tools-section-label') || [])].find((node) => node.textContent.trim() === text);
           const top = (node) => node?.getBoundingClientRect().top ?? null;
           const contextOrderNodes = [
-            sectionHeading('Контекст'),
-            popover?.querySelector('.composer-context-zones'),
-            sectionHeading('Агент текущего чата'),
-            popover?.querySelector('.composer-chat-agent-control'),
             modeHeading,
             mode,
             sectionHeading('Источники'),
+            popover?.querySelector('.composer-document-card'),
             popover?.querySelector('.web-search-quick-toggle'),
             files,
+            sectionHeading('Агент текущего чата'),
+            popover?.querySelector('.composer-chat-agent-control'),
+            sectionHeading('Контекст'),
+            popover?.querySelector('.composer-context-zones'),
           ];
           const contextOrderTops = contextOrderNodes.map(top);
           const modeHeadingRect = modeHeading?.getBoundingClientRect();
@@ -102,14 +104,9 @@ export async function runSuite() {
           assert.ok(metrics.contextOrderTops.every((top, index, tops) => Number.isFinite(top) && (index === 0 || top > tops[index - 1])), `${theme}/${width}: context, agent, mode and source zones must follow DOM order vertically; tops=${metrics.contextOrderTops.join(',')}`);
         }
         assert.deepEqual(metrics.hiddenCodeRect, [0, 0], `${theme}/${width}: Code action must remain unavailable`);
-        if (width <= 340) {
-          assert.equal(metrics.rows.length, 2, `${theme}/${width}: narrow file actions should stack`);
-        } else {
-          assert.equal(metrics.rows.length, 1, `${theme}/${width}: file actions should share one row`);
-          assert.ok(Math.abs(metrics.widths[0] - metrics.widths[1]) <= 1, `${theme}/${width}: file actions should be equal width`);
-        }
-        if (width >= 360) assert.equal(metrics.modeRows, 1, `${theme}/${width}: modes should stay in three columns`);
-        else assert.equal(metrics.modeRows, 3, `${theme}/${width}: modes should stack only below 360px`);
+        assert.equal(metrics.rows.length, 1, `${theme}/${width}: file actions should share one row`);
+        assert.ok(Math.abs(metrics.widths[0] - metrics.widths[1]) <= 1, `${theme}/${width}: file actions should be equal width`);
+        assert.equal(metrics.modeRows, 1, `${theme}/${width}: modes should stay in three columns`);
         results.push({ theme, width, ...metrics });
         const screenshot = await page.connection.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true }, page.sessionId);
         await writeFile(resolve(root, `output/playwright/final-v3-tools/${theme}-${width}.png`), Buffer.from(screenshot.data, 'base64'));

@@ -55,6 +55,24 @@ await runBrowserAcceptanceSuite('chat answer reveal', async ({page}) => {
     window.probeSettings = {...settingsForTargetChat(chat),stream:false};
   })()`);
   const settle = () => page.evaluate(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))`);
+  await page.evaluate(`window.trackScroll = el => {
+    const frames = [el.scrollTop];
+    window.scrollFrames = frames;
+    function sample() {
+      frames.push(el.scrollTop);
+      if (window.scrollFrames===frames && frames.length<300) requestAnimationFrame(sample);
+    }
+    requestAnimationFrame(sample);
+  }; true`);
+  async function assertSmooth(target) {
+    await page.waitFor(`(${target}).scrollHeight-(${target}).clientHeight-(${target}).scrollTop < 3`);
+    await settle();
+    const frames = await page.evaluate('scrollFrames');
+    const travel = frames.at(-1)-frames[0];
+    assert.ok(travel > 150, 'probe must overflow');
+    assert.ok(new Set(frames).size > 4, 'expected intermediate frames for '+target);
+    assert.ok(frames.every((y,i) => !i || (y >= frames[i-1] && y-frames[i-1]<travel*.5)), 'smooth progress for '+target);
+  }
   await page.evaluate(`startAssistantRequest(getCurrentChat().id,probeSettings).then(()=>true)`);
   await settle();
   assert.ok(await page.evaluate(`document.querySelector('#messageList').textContent.includes('Answer-1')`));
@@ -73,7 +91,7 @@ await runBrowserAcceptanceSuite('chat answer reveal', async ({page}) => {
   await settle();
   assert.deepEqual(await page.evaluate('thoughts.map(t=>t.text)'), ['A']);
   const suffix = ' <b>plain text</b> ' + 'длинный фрагмент\n'.repeat(30) + 'конец';
-  await page.evaluate(`think(${JSON.stringify(suffix)})`);
+  await page.evaluate(`trackScroll(document.querySelector('.thinking-streaming [data-thinking-content]')); think(${JSON.stringify(suffix)})`);
   await page.waitFor(`document.querySelector('.thinking-streaming [data-thinking-content]').textContent.endsWith('конец')`);
   await settle();
   assert.deepEqual(await page.evaluate('thoughts.map(t=>t.text)'), ['A',suffix]);
@@ -81,6 +99,7 @@ await runBrowserAcceptanceSuite('chat answer reveal', async ({page}) => {
   assert.equal(await page.evaluate(`document.querySelector('[data-thinking-content] b') !== null`), false);
   await page.evaluate(`window.bodyProbe=document.querySelector('.thinking-streaming [data-thinking-content]'); true`);
   assert.ok(await page.evaluate('bodyProbe.scrollHeight > bodyProbe.clientHeight'));
+  await assertSmooth('bodyProbe');
   assert.ok(await page.evaluate('bodyProbe.scrollHeight-bodyProbe.clientHeight-bodyProbe.scrollTop < 3'), 'follow long reasoning');
   await page.evaluate(`bodyProbe.scrollTop=0; think(' ещё')`);
   await page.waitFor(`bodyProbe.textContent.endsWith('ещё')`);
@@ -103,8 +122,33 @@ await runBrowserAcceptanceSuite('chat answer reveal', async ({page}) => {
   await page.waitFor(`document.querySelector('.stream-cursor .stream-reveal')?.textContent.includes('First words')`);
   await page.evaluate(`appendPart(' more text')`);
   await page.waitFor(`document.querySelector('.stream-cursor .stream-inline-reveal')?.textContent.includes('more text')`);
+  await page.evaluate(`trackScroll(dom.chatScroll); appendPart('\\n\\nLong paragraph.'.repeat(32))`);
+  await page.waitFor(`dom.chatScroll.scrollHeight-dom.chatScroll.clientHeight-scrollFrames[0]>150`);
+  await page.evaluate(`appendPart('\\n\\nMoving target.'.repeat(5))`);
+  await assertSmooth('dom.chatScroll');
+  await page.evaluate(`(() => {
+    const code=document.createElement('pre');
+    code.style.cssText='overflow:auto;height:36px;position:absolute;top:0';
+    code.textContent='nested\\n'.repeat(20);
+    dom.chatScroll.append(code);
+    code.scrollTop=50;
+    code.dispatchEvent(new WheelEvent('wheel',{deltaY:-20,bubbles:true}));
+    code.remove();
+  })()`);
+  assert.ok(await page.evaluate('streamAutoScrollPinned'), 'nested scrolling must not unpin the chat');
+  await page.evaluate(`dom.chatScroll.scrollBy({top:-400,behavior:'instant'})`);
+  await settle();
+  const manualTop = await page.evaluate('dom.chatScroll.scrollTop');
+  await page.evaluate(`appendPart('\\n\\nAfter manual scroll')`);
+  await page.waitFor(`dom.messageList.textContent.includes('After manual scroll')`);
+  await settle();
+  assert.equal(await page.evaluate('dom.chatScroll.scrollTop'), manualTop);
+  const thinkingHeight = await page.evaluate('bodyProbe.clientHeight');
   await page.evaluate(`finishParts(); streaming.then(()=>true)`);
   await settle();
+  assert.equal(await page.evaluate('bodyProbe.clientHeight'), thinkingHeight, 'finishing must not expand long thinking');
+  await page.evaluate('renderMessages()');
+  assert.equal(await page.evaluate(`Array.from(document.querySelectorAll('[data-thinking-content]')).at(-1).clientHeight`), thinkingHeight);
   assert.equal(await page.evaluate(`reveals.some(text=>text.includes('First words'))`), false);
   assert.equal(await page.evaluate('thoughts.length'), 3);
   assert.deepEqual(await page.evaluate('wholeThoughts'), []);

@@ -108,7 +108,7 @@ function updateThinkingText(body,thinking,final){
       appendAnimatedStreamText(body,suffix,cadence.duration+'ms');
     }else body.append(document.createTextNode(suffix));
   }
-  if(follow)body.scrollTop=body.scrollHeight;
+  if(follow)scheduleStreamScroll(body);
   if(final)thinkingCadences.delete(body);
 }
 function releaseSelectedStreamSpans(){
@@ -723,8 +723,49 @@ function updateStreamingMessage(chatId,id,content,thinking='',{final=false}={}){
 function chatScrollDistanceToBottom(el=dom.chatScroll){return Math.max(0,(el?.scrollHeight||0)-(el?.scrollTop||0)-(el?.clientHeight||0))}
 function isChatScrollLocked(el=dom.chatScroll){return Boolean(el?.classList.contains('modal-scroll-locked')||el?.classList.contains('insights-scroll-locked')||el?.classList.contains('active-panel-scroll-locked'))}
 function updateScrollToBottomButton(){const button=$('scrollToBottomBtn'),el=dom.chatScroll;if(!button||!el)return;const shouldHide=!isScrollToBottomAnimating&&chatScrollDistanceToBottom(el)<=SCROLL_TO_BOTTOM_THRESHOLD_PX;button.hidden=shouldHide;button.classList.toggle('hidden',shouldHide);button.setAttribute('aria-hidden',String(shouldHide))}
-function scrollToBottom(force=false){const el=dom.chatScroll;if(!el||isChatScrollLocked(el))return;if(!force&&!streamAutoScrollPinned){updateScrollToBottomButton();return}if(force)streamAutoScrollPinned=true;requestAnimationFrame(()=>{if(isChatScrollLocked(el)){updateScrollToBottomButton();return}isWritingChatScroll=true;el.scrollTop=el.scrollHeight;requestAnimationFrame(()=>{isWritingChatScroll=false});updateScrollToBottomButton()})}
-function cancelScrollToBottomAnimation(){if(scrollToBottomAnimationFrame){cancelAnimationFrame(scrollToBottomAnimationFrame);scrollToBottomAnimationFrame=0}isScrollToBottomAnimating=false}
+const streamScrollTargets=new Map();
+const streamScrollWrites=new WeakMap();
+let streamScrollFrame=0,streamScrollTime=0;
+function cancelStreamScroll(target=null){
+  if(target)streamScrollTargets.delete(target);else streamScrollTargets.clear();
+  if(!streamScrollTargets.size&&streamScrollFrame){cancelAnimationFrame(streamScrollFrame);streamScrollFrame=0;streamScrollTime=0}
+}
+function writeStreamScroll(el,top){
+  el.scrollTo({top,behavior:'instant'});
+  streamScrollWrites.set(el,el.scrollTop);
+}
+function tickStreamScroll(now){
+  streamScrollFrame=0;
+  const dt=streamScrollTime?Math.min(32,Math.max(1,now-streamScrollTime)):16;
+  streamScrollTime=now;
+  const selection=window.getSelection();
+  for(const [el,chatId] of streamScrollTargets){
+    if(!el.isConnected||state.currentChatId!==chatId||isChatScrollLocked()||
+       (selection&&!selection.isCollapsed)||el===dom.chatScroll&&(!streamAutoScrollPinned||isScrollToBottomAnimating)||
+       el!==dom.chatScroll&&!el.closest('details')?.open){streamScrollTargets.delete(el);continue}
+    const target=Math.max(0,el.scrollHeight-el.clientHeight),distance=target-el.scrollTop;
+    if(distance<=4){if(distance>0)writeStreamScroll(el,target);streamScrollTargets.delete(el);continue}
+    const step=Math.min(distance,1800*dt/1000,Math.max(1,distance*(1-Math.exp(-dt/95))));
+    writeStreamScroll(el,el.scrollTop+step);
+    if(el===dom.chatScroll)updateScrollToBottomButton();
+  }
+  if(streamScrollTargets.size)streamScrollFrame=requestAnimationFrame(tickStreamScroll);
+  else streamScrollTime=0;
+}
+function scheduleStreamScroll(el){
+  if(!el||isChatScrollLocked()||window.getSelection()&&!window.getSelection().isCollapsed)return;
+  if(prefersReducedScrollMotion()){cancelStreamScroll(el);writeStreamScroll(el,Math.max(0,el.scrollHeight-el.clientHeight));return}
+  streamScrollTargets.set(el,state.currentChatId);
+  if(!streamScrollFrame)streamScrollFrame=requestAnimationFrame(tickStreamScroll);
+}
+function scrollToBottom(force=false){
+  const el=dom.chatScroll;if(!el||isChatScrollLocked())return;
+  if(!force){if(streamAutoScrollPinned&&!isScrollToBottomAnimating)scheduleStreamScroll(el);else updateScrollToBottomButton();return}
+  cancelStreamScroll();streamAutoScrollPinned=true;
+  const chatId=state.currentChatId;
+  requestAnimationFrame(()=>{if(state.currentChatId!==chatId||isChatScrollLocked())return;isWritingChatScroll=true;writeStreamScroll(el,el.scrollHeight);requestAnimationFrame(()=>{isWritingChatScroll=false});updateScrollToBottomButton()});
+}
+function cancelScrollToBottomAnimation(){if(scrollToBottomAnimationFrame){cancelAnimationFrame(scrollToBottomAnimationFrame);scrollToBottomAnimationFrame=0}isScrollToBottomAnimating=false;isWritingChatScroll=false}
 function prefersReducedScrollMotion(){return Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)}
 function animateScrollToBottom(){const el=dom.chatScroll;if(!el||isChatScrollLocked(el))return;streamAutoScrollPinned=true;cancelScrollToBottomAnimation();const target=Math.max(0,el.scrollHeight-el.clientHeight);const start=el.scrollTop;if(target<=start){isWritingChatScroll=true;el.scrollTop=target;requestAnimationFrame(()=>{isWritingChatScroll=false});updateScrollToBottomButton();return}if(prefersReducedScrollMotion()){isWritingChatScroll=true;el.scrollTop=target;requestAnimationFrame(()=>{isWritingChatScroll=false});updateScrollToBottomButton();return}const startedAt=performance.now();isScrollToBottomAnimating=true;updateScrollToBottomButton();const step=now=>{if(isChatScrollLocked(el)){cancelScrollToBottomAnimation();isWritingChatScroll=false;updateScrollToBottomButton();return}const progress=Math.min(1,(now-startedAt)/SCROLL_TO_BOTTOM_ANIMATION_MS);const eased=1-Math.pow(1-progress,3);isWritingChatScroll=true;el.scrollTop=start+(target-start)*eased;if(progress<1){scrollToBottomAnimationFrame=requestAnimationFrame(step);return}el.scrollTop=Math.max(0,el.scrollHeight-el.clientHeight);requestAnimationFrame(()=>{isWritingChatScroll=false});scrollToBottomAnimationFrame=0;isScrollToBottomAnimating=false;updateScrollToBottomButton()};scrollToBottomAnimationFrame=requestAnimationFrame(step)}
 
@@ -1413,8 +1454,49 @@ if(dom.agentDialogBox)dom.agentDialogBox.addEventListener('input',updateAgentDra
 if(dom.agentDialogBox)dom.agentDialogBox.addEventListener('change',updateAgentDraftStatus);
 if(dom.agentAddFileBtn)dom.agentAddFileBtn.addEventListener('click',()=>dom.agentFileInput?.click());
 if(dom.agentFileInput)dom.agentFileInput.addEventListener('change',async e=>{const files=Array.from(e.target.files||[]);for(const file of files){const parsed=await parseFile(file,0);dom.agentDialogBox._files=[...(dom.agentDialogBox._files||[]),parsed]}renderAgentDialogFiles();dom.agentFileInput.value='';updateAgentDraftStatus()});
-function handleChatScroll(){if(!isWritingChatScroll)streamAutoScrollPinned=chatScrollDistanceToBottom()<=8;updateScrollToBottomButton()}
+function isExpectedStreamScroll(el){
+  return streamScrollWrites.has(el)&&Math.abs(el.scrollTop-streamScrollWrites.get(el))<=1;
+}
+function handleChatScroll(){
+  const el=dom.chatScroll;
+  const expected=isExpectedStreamScroll(el);
+  streamScrollWrites.delete(el);
+  if(!isWritingChatScroll&&!expected){
+    cancelStreamScroll(el);streamAutoScrollPinned=chatScrollDistanceToBottom()<=8;
+  }
+  updateScrollToBottomButton();
+}
 if(dom.chatScroll)dom.chatScroll.addEventListener('scroll',handleChatScroll,{passive:true});
+document.addEventListener('scroll',event=>{
+  const el=event.target;
+  if(el instanceof HTMLElement&&el.matches('[data-thinking-content]')){
+    const expected=isExpectedStreamScroll(el);streamScrollWrites.delete(el);
+    if(!expected)cancelStreamScroll(el);
+  }
+},{capture:true,passive:true});
+function interruptStreamScroll(event){
+  const target=event.target instanceof Element?event.target:null;
+  const thinking=target?.closest('[data-thinking-content]');
+  if(thinking){streamScrollWrites.delete(thinking);cancelStreamScroll(thinking)}
+  if(target&&dom.chatScroll?.contains(target)&&!thinking){
+    if(event.type==='wheel'){
+      for(let node=target;node&&node!==dom.chatScroll;node=node.parentElement){
+        if(hasScrollableRange(node)&&canScrollByDelta(node,event.deltaX,event.deltaY))return;
+      }
+    }
+    streamScrollWrites.delete(dom.chatScroll);
+    cancelStreamScroll(dom.chatScroll);
+    if(dom.chatScroll.scrollHeight<=dom.chatScroll.clientHeight)streamAutoScrollPinned=true;
+    if(dom.chatScroll.scrollHeight>dom.chatScroll.clientHeight&&dom.chatScroll.scrollTop>0&&
+       (event.type==='wheel'&&event.deltaY<0||event.type==='keydown'&&['ArrowUp','PageUp','Home'].includes(event.key)))streamAutoScrollPinned=false;
+    if(isScrollToBottomAnimating)cancelScrollToBottomAnimation();
+  }
+}
+for(const type of ['wheel','touchstart','pointerdown','keydown'])document.addEventListener(type,interruptStreamScroll,{capture:true,passive:true});
+document.addEventListener('selectionchange',()=>{
+  const selection=window.getSelection();
+  if(selection&&!selection.isCollapsed)cancelStreamScroll();
+});
 const scrollToBottomBtn=$('scrollToBottomBtn');if(scrollToBottomBtn)scrollToBottomBtn.addEventListener('click',animateScrollToBottom);
 document.addEventListener('click',e=>{const target=e.target instanceof Element?e.target:null;if(dom.topModelSearchResults&&target&&!target.closest('#topModelPicker'))hideTopModelSearchResults()});
 document.addEventListener('keydown',e=>{if(e.key==='Tab'){const modal=activeDialogBackdrop();if(modal){trapFocusWithin(modal,e);return}const panel=activePanelElement();if(panel&&(activePanelOwner!=='sidebar'||window.innerWidth<=860)){trapFocusWithin(panel,e);return}}if(e.key==='Escape'){resetDragOverlay();closeChatMenu();hideTopModelSearchResults();if(dismissTopLayer()){e.preventDefault();return}if(composerToolsMenu?.open){e.preventDefault();composerToolsMenu.open=false;syncComposerToolsAria();composerToolsSummary?.focus({preventScroll:true});return}if(activePanelOwner){closeActivePanel();return}if(state.editMode.active)cancelEdit();return}if(state.command.open){if(e.key==='ArrowDown'){e.preventDefault();state.command.index=Math.min(state.command.items.length-1,state.command.index+1);renderCommandMenu()}else if(e.key==='ArrowUp'){e.preventDefault();state.command.index=Math.max(0,state.command.index-1);renderCommandMenu()}else if(e.key==='Enter'){e.preventDefault();runCommand()}return}if((e.ctrlKey||e.metaKey)&&e.shiftKey&&e.key.toLowerCase()==='k'){e.preventDefault();openCommandMenu()}else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();showContextInspector()}});

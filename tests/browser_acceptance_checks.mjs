@@ -1999,7 +1999,7 @@ export async function assertComposerToolbarLayout(page) {
           const controlRect = rect(control);
           return controlRect && controlRect.left >= popoverRect.left - 1 && controlRect.right <= popoverRect.right + 1 && controlRect.top >= popoverRect.top - 1 && controlRect.bottom <= popoverRect.bottom + 1;
         })),
-        verticalOrder: Boolean(projectRect && modeRect && fileRect && projectRect.top < modeRect.top && modeRect.bottom <= fileRect.top + 1),
+        verticalOrder: Boolean(projectRect && modeRect && fileRect && modeRect.bottom <= fileRect.top + 1 && fileRect.bottom <= projectRect.top + 1),
       };
     })()`);
   }
