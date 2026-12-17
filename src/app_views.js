@@ -649,7 +649,40 @@ function updateDocumentSteps(chatId,message){
 createMessageNode=function(m){const node=_createMessageNodeWithStreamPhase(m);if(m?.documentSteps?.length){syncDocumentStepsPanel(node,m);return node}if(m?.role!=='assistant'||m.status!=='streaming')return node;const content=node.querySelector('[data-message-content]');if(!content)return node;const phase=document.createElement('div');phase.className='stream-phase';phase.setAttribute('role','status');phase.setAttribute('aria-live','polite');phase.setAttribute('aria-atomic','true');phase.dataset.streamPhase='';phase.innerHTML='<span class="stream-phase-mark" aria-hidden="true"></span><span data-stream-phase-text></span>';phase.querySelector('[data-stream-phase-text]').textContent=m.streamPhase==='generating'?'Генерирую ответ':'Отправляю запрос';content.setAttribute('aria-live','off');content.before(phase);return node};
 
 const _updateStreamingMessageWithPhase=updateStreamingMessage;
+const completedTextReveals=new WeakSet();
+function revealCompletedText(element){
+  if(!element?.isConnected||window.matchMedia('(prefers-reduced-motion: reduce)').matches||typeof element.animate!=='function')return;
+  element.animate([{opacity:.92,transform:'translateY(-2px)'},{opacity:1,transform:'none'}],
+    {duration:220,easing:'ease-out',id:'completed-text-reveal'});
+}
+function queueCompletedMessageReveal(chatId,message){
+  if(!message||completedTextReveals.has(message))return;
+  completedTextReveals.add(message);
+  requestAnimationFrame(()=>{
+    if(state.currentChatId!==chatId)return;
+    const content=dom.messageList.querySelector(`[data-message-id="${CSS.escape(message.id)}"] [data-message-content]`);
+    if(content?.textContent.trim())revealCompletedText(content);
+  });
+}
+const _renderComparePanelForReveal=renderComparePanel;
+renderComparePanel=function(){
+  _renderComparePanelForReveal();
+  const results=state.compareUi.results||[];
+  results.forEach((result,index)=>{
+    if(result.collapsed||result.status!=='complete'||!String(result.content||'').trim()||completedTextReveals.has(result))return;
+    completedTextReveals.add(result);
+    requestAnimationFrame(()=>{
+      if(!dom.compareBackdrop?.classList.contains('visible')||state.compareUi.results[index]!==result||result.collapsed)return;
+      const body=dom.compareColumns?.querySelector(`[data-compare-col="${index}"] .compare-col-body`);
+      if(body?.textContent.trim())revealCompletedText(body);
+    });
+  });
+};
 updateStreamingMessage=function(chatId,id,content,thinking='',options={}){const message=getChat(chatId)?.messages.find(item=>item.id===id);
+if(options.final&&message?.status==='complete'&&String(content||'').trim()&&state.currentChatId===chatId){
+  const rendered=dom.messageList.querySelector(`[data-message-id="${CSS.escape(id)}"] [data-message-content]`);
+  if(!rendered?.textContent.trim())queueCompletedMessageReveal(chatId,message);
+}
 if(message&&!options.final&&content!==message.content){
   const previous=streamCadences.get(message);
   const cadence=calculateStreamCadence(previous,Math.max(0,content.length-(message.content||'').length),performance.now());
