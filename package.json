@@ -54,7 +54,7 @@
     "test:doc_chat": "node --test tests/doc_chat.test.mjs",
     "test:doc_rag": "node --test tests/doc_rag.test.mjs tests/doc_rag_transport.test.mjs tests/sse_parser.test.mjs",
     "test:doc_confluence": "node --test tests/doc_confluence.test.mjs",
-    "test:browser_chat_reveal": "node tests/browser_chat_reveal.test.mjs",
+    "test:browser_chat_reveal": "node tests/browser_chat_reveal.test.mjs && node tests/browser_chat_layout.test.mjs && node tests/chat_message_style.test.mjs",
     "test:browser_document_rag": "node tests/browser_document_rag.test.mjs",
     "test:browser_doc_confluence": "node tests/doc_confluence_browser.test.mjs",
     "test:doc_import_worker": "node --test tests/doc_import_worker.test.mjs",

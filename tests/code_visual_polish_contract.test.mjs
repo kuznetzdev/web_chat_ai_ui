@@ -26,20 +26,20 @@ assert.match(
 );
 
 // 3. Mobile topbar: the chat title stays visible and is never covered by the actions.
-const mobileTopbar = styles.slice(styles.lastIndexOf('@media(max-width:860px){'));
+const mobileTopbar = styles.slice(styles.indexOf('/* Conversation header */'));
 assert.match(
   mobileTopbar,
-  /\.topbar\{grid-template-columns:44px minmax\(0,1fr\) 44px 44px;/,
+  /grid-template-columns:44px minmax\(0,1fr\) repeat\(3,44px\);/,
   'mobile topbar must reserve one column per action so the title keeps its own space',
 );
 assert.match(
   mobileTopbar,
-  /\.top-main\{display:grid;grid-column:2;grid-row:1;[^}]*padding-right:34px;/,
-  'mobile title column must stay visible and reserve room for the status indicator',
+  /\.top-main\{\s*grid-column:2;grid-row:1;[^}]*align-self:end;/,
+  'mobile title column must stay visible above the model',
 );
 assert.match(
   mobileTopbar,
-  /\.top-actions>#themeBtn\{display:inline-flex!important;grid-column:3;grid-row:1;[^}]*justify-content:center;/,
+  /\.top-actions>#themeBtn\{grid-column:4;grid-row:1\/3\}/,
   'mobile theme button must occupy its own grid column and stay centred',
 );
 assert.doesNotMatch(
@@ -51,7 +51,7 @@ assert.doesNotMatch(
 // 4. Collapsed mobile status pill: absolute, first row, and clear of the action buttons.
 assert.match(
   styles,
-  /\.top-actions>\.status-pill:has\(\.dot\.streaming\)[^}]*\{[^}]*position:absolute;[^}]*top:22px;[^}]*right:112px;/,
+  /\.top-actions>\.status-pill:has\(#appDot\)\{left:31px;right:auto;top:8px;pointer-events:none\}/,
   'collapsed status pill must stay on the first topbar row and clear the theme/menu buttons',
 );
 assert.match(
