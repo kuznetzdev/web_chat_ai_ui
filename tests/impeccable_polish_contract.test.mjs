@@ -30,7 +30,7 @@ assert.match(styles, /@keyframes typingBreath/,
 
 const streamCursorRule = styles.slice(
   styles.lastIndexOf('.stream-cursor::after'),
-  styles.indexOf('@keyframes streamCursorPulse'),
+  styles.indexOf('}', styles.lastIndexOf('.stream-cursor::after')),
 );
 assert.match(streamCursorRule, /content:'\|'/,
   'streaming cursor must retain its compatibility marker');
@@ -38,10 +38,7 @@ assert.match(streamCursorRule, /color:transparent/,
   'streaming cursor must render as a visual cue rather than a raw text pipe');
 assert.match(streamCursorRule, /border-radius:/,
   'streaming cursor marker must retain its calm rounded shape');
-assert.match(streamCursorRule, /animation:streamCursorPulse 1\.15s ease-in-out infinite/,
-  'streaming cursor must use its dedicated calm animation');
-assert.match(styles, /@keyframes streamCursorPulse\{[^}]*opacity:[^}]*transform:scaleY\([^}]*\}[^}]*50%\{[^}]*opacity:[^}]*transform:scaleY\(/s,
-  'streaming cursor animation must stay on compositor-friendly opacity and transform');
+assert.match(streamCursorRule, /animation:none/, 'stream cursor must stay steady');
 assert.match(styles, /@media\(prefers-reduced-motion:reduce\)\{[\s\S]*?\.stream-cursor::after[\s\S]*?animation:none!important[\s\S]*?opacity:1!important/s,
   'reduced motion must leave the streaming cursor visible without animation');
 assert.doesNotMatch(views, /streamRevealPlayed|scheduleReveal\(cn\)/,
@@ -56,16 +53,16 @@ assert.match(views, /if\(!rows\[i\]\)\{section\.appendChild\(nextRows\[i\]\);sch
   'new streamed table rows must reveal as they are appended');
 assert.match(views, /rows\[i\]\.appendChild\(nextCells\[j\]\);scheduleReveal\(nextCells\[j\]\)/,
   'new streamed table cells must reveal as they are appended');
-assert.match(styles, /\.stream-reveal\{[^}]*opacity:1;transform:none;[^}]*animation:streamBlockIn 240ms cubic-bezier\(\.25,0,\.4,1\) both/,
+assert.match(styles, /\.stream-reveal\{[^}]*opacity:1;transform:none;[^}]*animation:streamBlockIn var\(--stream-reveal-duration,240ms\) cubic-bezier\(\.25,0,\.4,1\) both/,
   'new stream blocks must use a short, calm fade-in without animating existing content');
-assert.match(styles, /@keyframes streamBlockIn\{0%\{opacity:0;transform:translateY\(3px\)\}100%\{opacity:1;transform:none\}\}/,
-  'the fade-in must only animate compositor-friendly opacity and a small rise');
+assert.match(styles, /@keyframes streamBlockIn\{0%\{opacity:\.82;transform:translateY\(-2px\)\}100%\{opacity:1;transform:none\}\}/,
+  'the fade-in must only animate compositor-friendly opacity and a small drop');
 assert.doesNotMatch(styles, /\.stream-reveal::before/,
   'the scan overlay must be fully removed in favor of a plain block fade');
 assert.doesNotMatch(styles, /streamScanSweep/,
   'the scan sweep animation must be fully removed');
 assert.match(views, /const STREAM_REVEAL_MS=240;/,
-  'the reveal cleanup timer must match the CSS animation duration');
+  'initial cadence must match the CSS fallback');
 assert.doesNotMatch(styles, /@keyframes streamTextReveal\{/,
   'legacy fade/translate reveal must be removed');
 assert.match(styles, /@media\(prefers-reduced-motion:reduce\)\{[^}]*\.stream-reveal\{[^}]*animation:none!important[^}]*opacity:1!important[^}]*transform:none!important/s,

@@ -96,6 +96,7 @@
       return {text:action.text + coverageNote + pdfNote + confluenceNote, sourceManifest:[]};
     }
     function noEvidence() {
+      onStage?.('noMatch');
       return {text:'Не удалось найти доступные подтверждающие фрагменты документов для ответа на вопрос.', sourceManifest:[]};
     }
     async function finishAnswer(action) {
@@ -117,8 +118,8 @@
       const notes = answerResult({text:''}).text;
       return {...result, text:result.text + notes};
     }
-    async function finishAvailable() {
-      onStage?.('fallback');
+    async function finishAvailable(reason = 'fallback') {
+      onStage?.(reason);
       if (fallbackPrepared) {
         const prepared = fallbackPrepared(overflowRetried ? {
           inputTokenCap:Math.floor(limits.inputChars / 2), responseTokenCap:limits.maxTokens,
@@ -130,7 +131,10 @@
           delivered.clear();
           return {...result, text:result.text + answerResult({text:''}).text};
         }
-        if (!evidence.length) return {text:prepared.message, sourceManifest:[]};
+        if (!evidence.length) {
+          onStage?.(prepared.message.startsWith('В окне контекста не хватает места') ? 'budget' : 'noMatch');
+          return {text:prepared.message, sourceManifest:[]};
+        }
       }
       fallback();
       if (!evidence.length) return noEvidence();
@@ -163,10 +167,10 @@
       checkAbort(signal);
       const remainingTime = 90000 - (now() - started);
       if (remainingTime <= 0) {
-        if (finalize) return finishAvailable();
+        if (finalize) return finishAvailable('timeoutFallback');
         throw new Error('Истекло время чтения документов.');
       }
-      onStage?.('planning');
+      onStage?.('planning', attempt + 1);
       const final = forceFinal || reads >= 6 || attempt >= 9;
       if (finalize && final && evidence.length) return finishAnswer({text:''});
       if (final && !evidence.length && finalize && fallbackPrepared) return finishAvailable();
@@ -176,12 +180,13 @@
       if (final && !sentText) return noEvidence();
       const requestSignature = JSON.stringify([requestMessages, limits.maxTokens]);
       try {
+        onStage?.('waiting', attempt + 1);
         raw = await boundedRequest({messages:requestMessages, maxTokens:Math.min(overflowRetried ? 128 : 256, limits.maxTokens), timeoutMs:Math.min(35000, remainingTime)});
         if (now() - started >= 90000) throw Object.assign(new Error('Истекло время чтения документов.'), {kind:'timeout'});
       } catch (error) {
         checkAbort(signal);
         if (finalize && error.kind === 'timeout') {
-          return finishAvailable();
+          return finishAvailable('timeoutFallback');
         }
         if (!overflowRetried && (error.kind === 'context_length' || /context.{0,30}(length|window|limit)|maximum context|too many tokens/i.test(String(error.body || error.message)))) {
           overflowRetried = true;
@@ -204,7 +209,7 @@
       let action;
       try { action = protocol.parseResponse(raw); } catch (_) {
         if (!repaired) { repaired = true; repair = true; continue; }
-        if (finalize) return finishAvailable();
+        if (finalize) return finishAvailable('formatFallback');
         if (final) throw new Error('Модель не вернула корректный ответ по документам.');
         fallback();
         repair = false; forceFinal = true; continue;
@@ -224,6 +229,7 @@
       }
       if (final) throw new Error('Модель не завершила анализ документов.');
       reads++;
+      onStage?.(action.action === 'read' ? 'reading' : 'searching');
       const result = protocol.runAction(snapshot, action, {maxChars});
       actionResult = result;
       actionOffset = action.offset || 0;
@@ -281,13 +287,22 @@ async function runDocumentRagRequest(chat, settings, {entry, signal = entry?.con
     if (entry && !isActiveRequest(chat.id, entry.requestId)) throw new DOMException('Aborted', 'AbortError');
   };
   assertCurrent();
+  if (entry) setChatRequestStatus(chat.id, entry.requestId, 'sending', 'Загрузка документов…', {step:'loading'});
   const input = await loadDocumentRequestInput(chat, signal);
   assertCurrent();
   const catalog = lastModelCatalog(settings);
+  if (entry) setChatRequestStatus(chat.id, entry.requestId, 'sending', 'Поиск по документам…', {step:'searching'});
   const prepared = window.LocalChatAI.docRag.prepare({
     ...input, settings, modelDetails:catalog?.detailsById || {}, models:catalog?.models || [],
   });
-  if (prepared.message) return {text:prepared.message, sourceManifest:[]};
+  if (prepared.message) {
+    if (entry) {
+      const budget = prepared.message.startsWith('В окне контекста не хватает места');
+      setChatRequestStatus(chat.id, entry.requestId, 'sending', budget ? 'В окне контекста не хватает места для фрагментов.' : 'Подтверждающие фрагменты не найдены.',
+        {step:budget ? 'budget' : 'noMatch'});
+    }
+    return {text:prepared.message, sourceManifest:[]};
+  }
   const retryPrepared = maxTokens => window.LocalChatAI.docRag.prepare({
     ...input, settings:{...settings, maxTokens}, responseReserveRatio:0.5,
     modelDetails:catalog?.detailsById || {}, models:catalog?.models || [],
@@ -301,6 +316,8 @@ async function sendPreparedDocumentAnswer(chat, settings, prepared, {entry, sign
     if (entry && !isActiveRequest(chat.id, entry.requestId)) throw new DOMException('Aborted', 'AbortError');
   };
   assertCurrent();
+  if (entry && allowFallback) setChatRequestStatus(chat.id, entry.requestId, 'sending',
+    `Выбрано фрагментов: ${prepared.sources.length} · Ожидание ответа…`, {step:'waiting', count:prepared.sources.length});
   const payload = {model:settings.modelId, messages:prepared.messages, max_tokens:prepared.maxTokens};
   const sourceManifest = prepared.sources.map(source => ({
     kind:'document', sourceId:source.id,
@@ -324,12 +341,21 @@ async function sendPreparedDocumentAnswer(chat, settings, prepared, {entry, sign
     const firstOutputTimer = setTimeout(() => controller.abort(
       timeoutApiError('stream', firstOutputTimeout, 'Модель не начала передавать ответ'),
     ), firstOutputTimeout);
-    let hasOutput = false, hasText = false;
+    let hasOutput = false, hasText = false, thinkingReported = false;
     try {
       return await requestChatStream(settings, {...payload, stream:true}, sourceManifest,
         controller, assertCurrent, (text, thinking) => {
           hasOutput = true;
-          if (text?.trim()) hasText = true;
+          const firstText = !hasText && !!text?.trim();
+          if (firstText) hasText = true;
+          if (entry && thinking?.trim() && !hasText && !thinkingReported) {
+            thinkingReported = true;
+            setChatRequestStatus(chat.id, entry.requestId, 'streaming', 'Модель обрабатывает запрос…', {step:'thinking'});
+          }
+          if (entry && firstText) {
+            thinkingReported = false;
+            setChatRequestStatus(chat.id, entry.requestId, 'streaming', 'Модель передаёт ответ…', {step:'answering'});
+          }
           clearTimeout(firstOutputTimer);
           onPartial?.(text, thinking, sourceManifest);
         }, {documentMode:true});
@@ -340,7 +366,7 @@ async function sendPreparedDocumentAnswer(chat, settings, prepared, {entry, sign
         const next = retryPrepared(Math.min(prepared.maxTokens * 2, explicitLimit));
         if(next && !next.message && next.maxTokens > prepared.maxTokens) {
           checkRecipient();
-          if(entry) setChatRequestStatus(chat.id, entry.requestId, 'streaming', 'Повтор с увеличенным лимитом ответа…');
+          if(entry) setChatRequestStatus(chat.id, entry.requestId, 'streaming', 'Повтор с увеличенным лимитом ответа…', {step:'retryLimit'});
           return await sendPreparedDocumentAnswer(chat, settings, next, {entry, signal, onPartial, allowFallback:false});
         }
       }
@@ -349,7 +375,9 @@ async function sendPreparedDocumentAnswer(chat, settings, prepared, {entry, sign
       const compatibility = !hasOutput && ['streaming_unsupported', 'invalid_stream', 'unsupported_stream'].includes(error.kind);
       if (!allowFallback || controller.signal.aborted || (!cleanEmpty && !compatibility)) throw error;
       streamFailure = error;
-      if (entry) setChatRequestStatus(chat.id, entry.requestId, 'fallback', 'Повтор без потока…');
+      if (entry) setChatRequestStatus(chat.id, entry.requestId, 'fallback',
+        cleanEmpty ? 'Модель не вернула текст. Повтор без потока…' : 'Поток недоступен. Повтор без потока…',
+        {step:cleanEmpty ? 'retryEmpty' : 'retryCompat'});
     } finally {
       clearTimeout(firstOutputTimer);
       signal?.removeEventListener('abort', forwardAbort);
@@ -359,6 +387,7 @@ async function sendPreparedDocumentAnswer(chat, settings, prepared, {entry, sign
   try {
     const result = await requestDocumentCompletion(settings, {...payload, stream:false}, signal, requestTimeouts().chat);
     assertCurrent();
+    if (entry && result.text?.trim()) setChatRequestStatus(chat.id, entry.requestId, 'sending', 'Ответ по документам получен.', {step:'answering'});
     return {...result, sourceManifest};
   } catch (error) {
     if (streamFailure && error?.kind && error.kind !== 'abort') {
@@ -370,6 +399,7 @@ async function sendPreparedDocumentAnswer(chat, settings, prepared, {entry, sign
 }
 
 async function runDocumentChatRequest(chat, settings, signal, {entry, onPartial} = {}) {
+  if (entry) setChatRequestStatus(chat.id, entry.requestId, 'sending', 'Загрузка документов…', {step:'loading'});
   const {snapshot, question} = await loadDocumentRequestInput(chat, signal);
   const context = window.LocalChatAI.contextWindow;
   const options = {docReadingMode:true, modelDetails:state.modelDetails || {}, models:state.models || []};
@@ -381,7 +411,6 @@ async function runDocumentChatRequest(chat, settings, signal, {entry, onPartial}
     return (await requestDocumentCompletion(settings, payload, requestSignal, timeoutMs)).text;
   };
   const finalize = async prepared => {
-    if (entry) setChatRequestStatus(chat.id, entry.requestId, settings.stream ? 'streaming' : 'sending', 'Формирование ответа по документам…');
     const retryPrepared = maxTokens => {
       const budget = window.LocalChatAI.contextWindow?.resolveInputTokenBudget({...settings, maxTokens}, {
         ...options, responseReserveRatio:0.5,
@@ -395,9 +424,15 @@ async function runDocumentChatRequest(chat, settings, signal, {entry, onPartial}
   const fallbackPrepared = caps => window.LocalChatAI.docRag.prepare({
     snapshot, question, settings, modelDetails:options.modelDetails, models:options.models, ...caps,
   });
-  const onStage = stage => {
-    if (entry) setChatRequestStatus(chat.id, entry.requestId, 'sending',
-      stage === 'fallback' ? 'Подбор фрагментов для ответа…' : 'Поиск и чтение документов…');
+  const onStage = (stage, count) => {
+    const labels = {planning:`Планирование поиска · шаг ${count}…`, waiting:`Шаг ${count} · модель выбирает, что прочитать…`,
+      searching:'Поиск по документам…', reading:'Чтение фрагмента документа…',
+      timeoutFallback:'Время поиска истекло. Подбираю фрагменты локально…',
+      formatFallback:'Модель не смогла выбрать разделы. Ищу локально…',
+      fallback:'Подбор фрагментов для ответа…', noMatch:'Подтверждающие фрагменты не найдены.'};
+    labels.budget = 'В окне контекста не хватает места для фрагментов.';
+    if (entry && labels[stage]) setChatRequestStatus(chat.id, entry.requestId, 'sending', labels[stage],
+      {step:stage, ...(Number.isInteger(count) ? {count} : {})});
   };
   return window.LocalChatAI.docChat.run({snapshot, question, windowSize, inputBudget:resolved?.budgetTokens,
     signal, request, finalize, fallbackPrepared, onStage});

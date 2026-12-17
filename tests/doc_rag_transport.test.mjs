@@ -97,6 +97,35 @@ test('streams one bounded document payload and retains metadata only', async () 
   assert.doesNotMatch(JSON.stringify(run.answer().sourceManifest), /PRIVATE DOCUMENT TEXT/);
 });
 
+test('reports document answer and compatibility recovery separately', async () => {
+  const run = harness({fetch: async (_url, _options, count) => count === 1
+    ? new Response('stream unsupported', {status:400}) : new Response(json('Ответ'))});
+  vm.runInContext(`globalThis.documentStatuses = [];
+    const originalStatus = setChatRequestStatus;
+    setChatRequestStatus = (...args) => { documentStatuses.push(args); return originalStatus(...args); };`, run.context);
+  await run.send();
+  const steps = Array.from(run.context.documentStatuses, args => args[4]?.step).filter(Boolean);
+  assert.deepEqual(steps, ['loading', 'searching', 'waiting', 'retryCompat', 'answering']);
+  const waiting = run.context.documentStatuses.find(args => args[4]?.step === 'waiting');
+  assert.equal(waiting[4].count, 1);
+  assert.match(waiting[3], /фрагментов: 1/);
+});
+
+test('distinguishes missing fragments from insufficient context before sending', async () => {
+  for (const [message, step] of [
+    ['В доступных документах не нашлось фрагментов.', 'noMatch'],
+    ['В окне контекста не хватает места для вопроса и фрагментов.', 'budget'],
+  ]) {
+    const run = harness({prepare:() => ({message}), fetch:async () => assert.fail('Unexpected request')});
+    vm.runInContext(`globalThis.documentStatuses = [];
+      const originalStatus = setChatRequestStatus;
+      setChatRequestStatus = (...args) => { documentStatuses.push(args); return originalStatus(...args); };`, run.context);
+    await run.send();
+    assert.deepEqual(Array.from(run.context.documentStatuses, args => args[4]?.step).filter(Boolean), ['loading', 'searching', step]);
+    assert.equal(run.calls.length, 0);
+  }
+});
+
 test('accepts a JSON completion from a streaming request without resending', async () => {
   for (const contentType of ['application/json', 'text/plain', 'text/event-stream']) {
     const run = harness({ fetch: async () => new Response(JSON.stringify({

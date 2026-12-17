@@ -73,7 +73,7 @@
     "test:profile_key_storage_status": "node tests/profile_key_storage_status.test.mjs",
     "test:context_window_indicator": "node tests/context_window_indicator.test.mjs",
 "test:context_budget": "node tests/context_budget.test.mjs",
-    "test:thinking_status": "node tests/thinking_status_contract.test.mjs",
+    "test:thinking_status": "node tests/thinking_status_contract.test.mjs && node tests/stream_cadence.test.mjs",
     "test:startup_connection_check": "node tests/startup_connection_check.test.mjs",
     "test:diagnostic_error_normalization": "node tests/diagnostic_error_normalization.test.mjs",
     "test:chat_search_cache": "node tests/chat_search_cache.test.mjs",

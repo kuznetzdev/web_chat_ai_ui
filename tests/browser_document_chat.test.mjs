@@ -123,6 +123,8 @@ await runBrowserAcceptanceSuite('local document chat', async ({ page }) => {
     const afterTimeout = await page.evaluate(`window.__documentChatTest`);
     assert.equal(afterTimeout.stalled, 1);
     assert.equal(afterTimeout.aborted, 1, 'the stalled provider request is aborted before the answer starts');
+    assert.ok(await page.evaluate(`getCurrentChat().messages.at(-1).documentSteps.some(item => item.step === 'timeoutFallback')`),
+      'history explains the change to local search after a timeout');
     assert.equal(afterTimeout.bodies.length, observed.bodies.length + 2);
     assert.equal(afterTimeout.bodies.at(-1).stream, true);
     assert.match(JSON.stringify(afterTimeout.bodies.at(-1)), /Уникальный маяк северного причала/);

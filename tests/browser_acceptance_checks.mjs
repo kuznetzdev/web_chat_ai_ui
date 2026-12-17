@@ -284,7 +284,7 @@ export async function assertParallelChatRuntime(page, origin) {
     hasCursor: true,
     cursorContent: '"|"',
     cursorWidth: '2px',
-    cursorAnimationName: 'streamCursorPulse',
+    cursorAnimationName: 'none',
     cursorClean: true,
     actionsHidden: true,
     tagsHidden: true,

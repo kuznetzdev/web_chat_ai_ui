@@ -173,6 +173,12 @@ function createExportImportController(deps) {
       variant: message?.variant || '',
       compare: Boolean(message?.compare),
       documentResponse: message?.documentResponse === true,
+      documentSteps: message?.documentResponse === true && Array.isArray(message.documentSteps)
+        ? message.documentSteps.slice(0, 64)
+          .filter(item => typeof item?.label === 'string' && typeof item.step === 'string'
+            && Number.isSafeInteger(item.seconds) && item.seconds >= 0)
+          .map(item => ({step:item.step.slice(0, 32), label:item.label.slice(0, 180), seconds:item.seconds}))
+        : undefined,
       sourceManifest: Array.isArray(message?.sourceManifest) ? message.sourceManifest.slice(0,40).filter(source => source && typeof source === 'object' && /^[FPSAWD]\d+$/.test(source.sourceId)).map(source => {
         const metadata={};
         for(const [key,limit] of [['kind',32],['sourceId',32],['title',512],['url',2048],['path',1024],['publishedAt',64],['extractor',64],['warning',512]])if(typeof source[key]==='string'&&!(key==='url'&&/^\s*data:/i.test(source[key])))metadata[key]=source[key].slice(0,limit);
