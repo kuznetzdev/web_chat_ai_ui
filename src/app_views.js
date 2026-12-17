@@ -82,6 +82,35 @@ function calculateStreamCadence(previous,addedChars,now){
   return {at:now,rate,duration:Math.round(Math.max(80,Math.min(360,340/(1+rate/18))))};
 }
 const streamCadences=new WeakMap();
+const thinkingCadences=new WeakMap();
+function appendAnimatedStreamText(target,text,duration){
+  const span=document.createElement('span');span.className='stream-inline-reveal';
+  span.style.setProperty('--stream-reveal-duration',duration||'240ms');span.textContent=text;target.append(span);
+  const unwrap=()=>unwrapStreamSpan(span);
+  span.addEventListener('animationend',unwrap,{once:true});setTimeout(unwrap,400);
+}
+function updateThinkingText(body,thinking,final){
+  if(final)body.querySelectorAll('.stream-inline-reveal').forEach(unwrapStreamSpan);
+  const previous=body.textContent||'';
+  if(thinking===previous){if(final)thinkingCadences.delete(body);return}
+  const visible=Boolean(body.isConnected&&body.closest('details')?.open&&body.getClientRects().length);
+  const selection=window.getSelection();
+  const follow=visible&&!final&&(!selection||selection.isCollapsed)&&body.scrollHeight-body.clientHeight-body.scrollTop<=8;
+  if(!thinking.startsWith(previous)){
+    body.textContent=thinking;thinkingCadences.delete(body);
+  }else{
+    const suffix=thinking.slice(previous.length);
+    const cadence=calculateStreamCadence(thinkingCadences.get(body),suffix.length,performance.now());
+    thinkingCadences.set(body,cadence);
+    if(visible&&final&&!previous){
+      body.append(document.createTextNode(suffix));revealCompletedText(body);
+    }else if(visible&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches&&!(selection&&!selection.isCollapsed&&selection.containsNode(body,true))){
+      appendAnimatedStreamText(body,suffix,cadence.duration+'ms');
+    }else body.append(document.createTextNode(suffix));
+  }
+  if(follow)body.scrollTop=body.scrollHeight;
+  if(final)thinkingCadences.delete(body);
+}
 function releaseSelectedStreamSpans(){
   const selected=document.querySelectorAll('.stream-inline-reveal[data-selected]');
   for(const span of selected)unwrapStreamSpan(span);
@@ -117,14 +146,8 @@ function patchStreamingInlineText(current,next){
   if(previous.innerHTML!==candidate.innerHTML)return false;
   const selection=window.getSelection();
   if(selection&&!selection.isCollapsed&&selection.containsNode(current,true)){current.append(document.createTextNode(suffix));return true}
-  const span=document.createElement('span');
-  span.className='stream-inline-reveal';
   const duration=current.closest('.stream-cursor').style.getPropertyValue('--stream-reveal-duration');
-  span.style.setProperty('--stream-reveal-duration',duration||'240ms');
-  span.textContent=suffix;
-  current.append(span);
-  const unwrap=()=>unwrapStreamSpan(span);
-  span.addEventListener('animationend',unwrap,{once:true});setTimeout(unwrap,400);
+  appendAnimatedStreamText(current,suffix,duration);
   return true;
 }
 function streamingStructureClasses(node){return Array.from(node.classList).filter(name=>name!=='stream-reveal').sort().join(' ')}
@@ -588,7 +611,7 @@ function pendingFileTruncationHtml(f){return f.truncated?'<span class="pending-f
 function renderAttachments(files){if(!files?.length)return'';return`<div class="attachments">${files.map(raw=>{const f=resolveAttachmentSnapshot(raw);const excerptTitle=f.office?.excerpt?` title="${escapeHtml(f.office.excerpt)}"`:'';return`<div class="attachment-card${(f.mediaKind==='image'||f.image)?' image-attachment':''}" data-attachment-file-id="${escapeHtml(f.fileId||'')}">${attachmentThumbnailHtml(f)}<div><div class="attachment-name"><span class="source-chip">[${escapeHtml(f.sourceId||'?')}]</span> ${escapeHtml(f.name)}</div><div class="attachment-meta"${excerptTitle}>${escapeHtml(attachmentMetaLabel(f))}</div>${f.warning?`<div class="attachment-warn">${escapeHtml(f.warning)}</div>`:''}</div></div>`}).join('')}</div>`}
 function renderPendingFiles(){dom.pendingFiles.innerHTML='';const processing=typeof pendingFileImportCount==='function'?pendingFileImportCount():0;if(processing){const status=document.createElement('div');status.className='pending-file-import-status';status.dataset.fileImportStatus='';status.setAttribute('role','status');status.setAttribute('aria-live','polite');status.textContent='Обрабатываются файлы';dom.pendingFiles.appendChild(status)}for(const raw of state.pendingFiles){const f=resolveAttachmentSnapshot(raw);const name=String(f.name||'файл');const removeLabel=`Удалить файл ${name} из очереди вложений`;const chip=document.createElement('div');chip.className=`pending-chip pending-file-tile${f.warning?' warn':''}`;chip.dataset.pendingFileId=f.fileId||'';chip.title=name;chip.setAttribute('role','group');chip.setAttribute('aria-label',`Прикреплённый файл ${name}`);chip.innerHTML=`${pendingFileTileHtml(f)}${pendingFileTruncationHtml(f)}<button class="icon-btn pending-file-remove" type="button" data-remove-file="${escapeHtml(raw.id)}" title="${escapeHtml(removeLabel)}" aria-label="${escapeHtml(removeLabel)}">×</button>`;dom.pendingFiles.appendChild(chip)}}
 function _flushStreamBatch(){_streamBatchTimer=null;for(const[chatId,r]of _streamBatch){_streamBatch.delete(chatId);_renderStreamNode(chatId,r.id,r.content,r.thinking,false)}}
-function _renderStreamNode(chatId,id,content,thinking,final){if(state.currentChatId!==chatId)return;const c=getChat(chatId);const m=c?.messages.find(x=>x.id===id);const node=dom.messageList.querySelector(`[data-message-id="${CSS.escape(id)}"]`);if(!node){renderMessages();scrollToBottom(false);return}const bubble=node.querySelector('.bubble');if(thinking){let tb=bubble?.querySelector('.thinking-block');if(!tb){tb=document.createElement('details');tb.className='thinking-block thinking-streaming';tb.open=true;tb.innerHTML='<summary class="thinking-head"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg><span class="thinking-label">Размышляет…</span></summary><pre class="thinking-body" data-thinking-content></pre>';bubble?.prepend(tb)}if(tb){const tBody=tb.querySelector('[data-thinking-content]');if(tBody)tBody.textContent=thinking;if(final){tb.classList.remove('thinking-streaming');const lbl=tb.querySelector('.thinking-label');if(lbl)lbl.textContent='Размышления'}}}const cn=node.querySelector('[data-message-content]');if(cn){if(final){cn.className='md';patchStreamingMarkdownContent(cn,renderMarkdown(content,{codeState:m?.status||'complete',sourceManifest:m?.sourceManifest||[],allowFileArtifacts:true,allowImages:m?.documentResponse!==true}));bubble.querySelector('.tag-row')?.remove();bubble.querySelector('.source-list')?.remove();bubble.querySelector('.source-manifest')?.remove();const sourcePanel=typeof renderSourceManifestPanel==='function'?renderSourceManifestPanel(m?.sourceManifest||[],content||''):renderDetectedSourceChips(content||'');if(m)bubble.insertAdjacentHTML('beforeend',renderTags(m)+sourcePanel);const actionsEl=node.querySelector('.msg-actions');if(actionsEl)actionsEl.classList.remove('hidden')}else{bubble.querySelector('.tag-row')?.remove();bubble.querySelector('.source-list')?.remove();bubble.querySelector('.source-manifest')?.remove();cn.className='md stream-cursor';patchStreamingMarkdownContent(cn,renderStreamingMarkdown(content,{allowImages:m?.documentResponse!==true}));}}scrollToBottom(false)}
+function _renderStreamNode(chatId,id,content,thinking,final){if(state.currentChatId!==chatId)return;const c=getChat(chatId);const m=c?.messages.find(x=>x.id===id);const node=dom.messageList.querySelector(`[data-message-id="${CSS.escape(id)}"]`);if(!node){renderMessages();scrollToBottom(false);return}const bubble=node.querySelector('.bubble');if(thinking){let tb=bubble?.querySelector('.thinking-block');if(!tb){tb=document.createElement('details');tb.className='thinking-block thinking-streaming';tb.open=true;tb.innerHTML='<summary class="thinking-head"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg><span class="thinking-label">Размышляет…</span></summary><pre class="thinking-body" data-thinking-content></pre>';bubble?.prepend(tb)}if(tb){const tBody=tb.querySelector('[data-thinking-content]');if(tBody)updateThinkingText(tBody,thinking,final);if(final){tb.classList.remove('thinking-streaming');const lbl=tb.querySelector('.thinking-label');if(lbl)lbl.textContent='Размышления'}}}const cn=node.querySelector('[data-message-content]');if(cn){if(final){cn.className='md';patchStreamingMarkdownContent(cn,renderMarkdown(content,{codeState:m?.status||'complete',sourceManifest:m?.sourceManifest||[],allowFileArtifacts:true,allowImages:m?.documentResponse!==true}));bubble.querySelector('.tag-row')?.remove();bubble.querySelector('.source-list')?.remove();bubble.querySelector('.source-manifest')?.remove();const sourcePanel=typeof renderSourceManifestPanel==='function'?renderSourceManifestPanel(m?.sourceManifest||[],content||''):renderDetectedSourceChips(content||'');if(m)bubble.insertAdjacentHTML('beforeend',renderTags(m)+sourcePanel);const actionsEl=node.querySelector('.msg-actions');if(actionsEl)actionsEl.classList.remove('hidden')}else{bubble.querySelector('.tag-row')?.remove();bubble.querySelector('.source-list')?.remove();bubble.querySelector('.source-manifest')?.remove();cn.className='md stream-cursor';patchStreamingMarkdownContent(cn,renderStreamingMarkdown(content,{allowImages:m?.documentResponse!==true}));}}scrollToBottom(false)}
 const _renderStreamNodeBase=_renderStreamNode;
 _renderStreamNode=function(chatId,id,content,thinking,final){_renderStreamNodeBase(chatId,id,content,thinking,final);if(state.currentChatId===chatId){const node=dom.messageList.querySelector(`[data-message-id="${CSS.escape(id)}"]`);if(node)setMessageStreamingState(node,{streaming:!final})}applyStreamingUiState()};
 
